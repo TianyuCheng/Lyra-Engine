@@ -115,34 +115,15 @@ namespace lyra
     };
 
     /**
-     * @brief runtime user/editor settings for the active renderer.
-     */
-    struct RendererSettings
-    {
-        bool  enable_shadows      = true;
-        bool  enable_ambient_occl = true;
-        bool  enable_reflections  = true;
-        bool  enable_wireframe    = false;
-        uint  max_ray_bounces     = 4;
-        uint  samples_per_pixel   = 1;
-        float exposure            = 1.0f;
-        uint  debug_mode          = 0; // 0 = lit, 1 = normal, 2 = albedo, 3 = wireframe, 4 = heatmaps
-        bool  enable_denoiser     = false;
-        uint  denoiser_iterations = 4;
-    };
-
-    /**
-     * @brief runtime rendering telemetry and profiling statistics.
+     * @brief runtime universal rendering telemetry and profiling statistics.
      */
     struct RendererStats
     {
-        uint  draw_calls         = 0;
-        uint  dispatch_calls     = 0;
-        uint  triangles_rendered = 0;
-        uint  meshlets_rendered  = 0;
-        uint  rays_traced        = 0;
-        float gpu_time_ms        = 0.0f;
-        float cpu_prep_time_ms   = 0.0f;
+        float gpu_time_ms      = 0.0f;
+        float cpu_time_ms      = 0.0f;
+        uint  draw_calls       = 0;
+        uint  dispatch_calls   = 0;
+        uint  primitives_count = 0; // triangles, meshlets, or splats
     };
 
     /**

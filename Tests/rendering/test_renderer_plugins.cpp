@@ -39,19 +39,10 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         CHECK(api->create_renderer(handle, desc));
         CHECK(handle.valid());
 
-        RendererSettings settings{};
-        api->get_settings(handle, settings);
-        CHECK_FALSE(settings.enable_denoiser);
-        CHECK_EQ(settings.denoiser_iterations, 4);
+        REQUIRE(api->set_config_toml != nullptr);
+        REQUIRE(api->draw_inspector != nullptr);
 
-        settings.enable_denoiser     = true;
-        settings.denoiser_iterations = 3;
-        api->set_settings(handle, settings);
-
-        RendererSettings updated_settings{};
-        api->get_settings(handle, updated_settings);
-        CHECK(updated_settings.enable_denoiser);
-        CHECK_EQ(updated_settings.denoiser_iterations, 3);
+        CHECK(api->set_config_toml(handle, "exposure = 2.5\n"));
 
         // test render with frame graph builder and logical context
         REQUIRE(api->render != nullptr);
@@ -71,6 +62,11 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         };
         auto out_target = api->render(handle, ctx);
         (void)out_target;
+
+        REQUIRE(api->get_statistics != nullptr);
+        RendererStats stats{};
+        api->get_statistics(handle, stats);
+        CHECK_GE(stats.primitives_count, 0);
 
         api->delete_renderer(handle);
     }
@@ -95,19 +91,10 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         CHECK(api->create_renderer(handle, desc));
         CHECK(handle.valid());
 
-        RendererSettings settings{};
-        api->get_settings(handle, settings);
-        CHECK_FALSE(settings.enable_denoiser);
-        CHECK_EQ(settings.denoiser_iterations, 4);
+        REQUIRE(api->set_config_toml != nullptr);
+        REQUIRE(api->draw_inspector != nullptr);
 
-        settings.enable_denoiser     = true;
-        settings.denoiser_iterations = 3;
-        api->set_settings(handle, settings);
-
-        RendererSettings updated_settings{};
-        api->get_settings(handle, updated_settings);
-        CHECK(updated_settings.enable_denoiser);
-        CHECK_EQ(updated_settings.denoiser_iterations, 3);
+        CHECK(api->set_config_toml(handle, "exposure = 2.5\n"));
 
         // test render with frame graph builder and logical context
         REQUIRE(api->render != nullptr);
@@ -127,6 +114,11 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         };
         auto out_target = api->render(handle, ctx);
         (void)out_target;
+
+        REQUIRE(api->get_statistics != nullptr);
+        RendererStats stats{};
+        api->get_statistics(handle, stats);
+        CHECK_GE(stats.primitives_count, 0);
 
         api->delete_renderer(handle);
     }
@@ -151,19 +143,10 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         CHECK(api->create_renderer(handle, desc));
         CHECK(handle.valid());
 
-        RendererSettings settings{};
-        api->get_settings(handle, settings);
-        CHECK_FALSE(settings.enable_denoiser);
-        CHECK_EQ(settings.denoiser_iterations, 4);
+        REQUIRE(api->set_config_toml != nullptr);
+        REQUIRE(api->draw_inspector != nullptr);
 
-        settings.enable_denoiser     = true;
-        settings.denoiser_iterations = 3;
-        api->set_settings(handle, settings);
-
-        RendererSettings updated_settings{};
-        api->get_settings(handle, updated_settings);
-        CHECK(updated_settings.enable_denoiser);
-        CHECK_EQ(updated_settings.denoiser_iterations, 3);
+        CHECK(api->set_config_toml(handle, "exposure = 2.5\n"));
 
         // test render with frame graph builder and logical context
         REQUIRE(api->render != nullptr);
@@ -183,6 +166,11 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         };
         auto out_target = api->render(handle, ctx);
         (void)out_target;
+
+        REQUIRE(api->get_statistics != nullptr);
+        RendererStats stats{};
+        api->get_statistics(handle, stats);
+        CHECK_GE(stats.primitives_count, 0);
 
         api->delete_renderer(handle);
     }
@@ -207,19 +195,10 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         CHECK(api->create_renderer(handle, desc));
         CHECK(handle.valid());
 
-        RendererSettings settings{};
-        api->get_settings(handle, settings);
-        CHECK_FALSE(settings.enable_denoiser);
-        CHECK_EQ(settings.denoiser_iterations, 4);
+        REQUIRE(api->set_config_toml != nullptr);
+        REQUIRE(api->draw_inspector != nullptr);
 
-        settings.enable_denoiser     = true;
-        settings.denoiser_iterations = 3;
-        api->set_settings(handle, settings);
-
-        RendererSettings updated_settings{};
-        api->get_settings(handle, updated_settings);
-        CHECK(updated_settings.enable_denoiser);
-        CHECK_EQ(updated_settings.denoiser_iterations, 3);
+        CHECK(api->set_config_toml(handle, "exposure = 2.5\n"));
 
         // test render with frame graph builder and logical context
         REQUIRE(api->render != nullptr);
@@ -239,6 +218,11 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         };
         auto out_target = api->render(handle, ctx);
         (void)out_target;
+
+        REQUIRE(api->get_statistics != nullptr);
+        RendererStats stats{};
+        api->get_statistics(handle, stats);
+        CHECK_GE(stats.primitives_count, 0);
 
         api->delete_renderer(handle);
     }

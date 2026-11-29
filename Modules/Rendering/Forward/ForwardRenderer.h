@@ -8,42 +8,56 @@
 #include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/Passes/Pass.h>
+#include "ForwardSettings.h"
 
-namespace lyra
+using namespace lyra;
+
+/**
+ * @brief Forward and Forward+ scene renderer composing modular engine passes.
+ */
+struct ForwardRenderer
 {
-    /**
-     * @brief Forward and Forward+ scene renderer composing modular engine passes.
-     */
-    class ForwardRenderer
+    ForwardRenderer()  = default;
+    ~ForwardRenderer() = default;
+
+    auto init(
+        GPUDevice        device,
+        Compiler         compiler,
+        GPUTextureFormat color_format = GPUTextureFormat::RGBA8UNORM,
+        GPUTextureFormat depth_format = GPUTextureFormat::DEPTH32FLOAT) -> bool;
+    auto shutdown() -> void;
+
+    auto render(const RenderFrameContext& ctx) -> FrameGraphHandle<FrameGraphTexture>;
+    auto resize(uint width, uint height) -> void;
+
+    auto get_settings() -> ForwardSettings& { return settings; }
+    auto get_settings() const -> const ForwardSettings& { return settings; }
+    auto set_settings(const ForwardSettings& s) -> void { settings = s; }
+
+    auto get_statistics(RendererStats& out) const -> void { out = stats; }
+
+    auto set_config_toml(CString toml_str) -> bool
     {
-    public:
-        ForwardRenderer()  = default;
-        ~ForwardRenderer() = default;
+        if (!toml_str) return false;
+        try {
+            auto parsed = toml::parse(toml_str);
+            settings.from_toml(parsed);
+            return true;
+        } catch (...) {
+            return false;
+        }
+    }
 
-        bool init(
-            GPUDevice        device,
-            Compiler         compiler,
-            GPUTextureFormat color_format = GPUTextureFormat::RGBA8UNORM,
-            GPUTextureFormat depth_format = GPUTextureFormat::DEPTH32FLOAT);
-        void shutdown();
+    auto is_initialized() const -> bool { return initialized; }
+    auto get_color_format() const -> GPUTextureFormat { return cached_color_format; }
+    auto get_depth_format() const -> GPUTextureFormat { return cached_depth_format; }
 
-        auto render(const RenderFrameContext& ctx) -> FrameGraphHandle<FrameGraphTexture>;
-        void resize(uint width, uint height);
+    auto draw_inspector() -> void;
 
-        void set_settings(const RendererSettings& s) { settings = s; }
-        void get_settings(RendererSettings& out) const { out = settings; }
-        void get_statistics(RendererStats& out) const { out = stats; }
-
-        [[nodiscard]] bool             is_initialized() const { return initialized; }
-        [[nodiscard]] GPUTextureFormat get_color_format() const { return cached_color_format; }
-        [[nodiscard]] GPUTextureFormat get_depth_format() const { return cached_depth_format; }
-
-        void draw_debug_panel();
-
-    private:
+private:
         GPUDevice        device;
         Compiler         compiler;
-        RendererSettings settings;
+        ForwardSettings  settings;
         RendererStats    stats;
         GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;
         GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
@@ -59,7 +73,5 @@ namespace lyra
 
         bool initialized = false;
     };
-
-} // namespace lyra
 
 #endif // LYRA_MODULES_RENDERING_FORWARD_RENDERER_H

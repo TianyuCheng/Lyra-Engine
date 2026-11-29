@@ -261,15 +261,7 @@ struct PathTracerApp : public TestApp
         REQUIRE(api->create_renderer(renderer_handle, rdesc));
         REQUIRE(renderer_handle.valid());
 
-        RendererSettings settings{};
-        api->get_settings(renderer_handle, settings);
-        settings.max_ray_bounces     = 4;
-        settings.samples_per_pixel   = 1;
-        settings.exposure            = 2.2f;
-        settings.debug_mode          = 0;
-        settings.enable_denoiser     = true;
-        settings.denoiser_iterations = 4;
-        api->set_settings(renderer_handle, settings);
+        api->set_config_toml(renderer_handle, "max_bounces = 4\nsamples_per_pixel = 1\nexposure = 2.2\ndebug_mode = 0\nenable_denoiser = true\ndenoiser_iterations = 4\n");
 
         arena.init(current_device);
     }

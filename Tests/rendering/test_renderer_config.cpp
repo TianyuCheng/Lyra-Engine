@@ -1,0 +1,131 @@
+#include <doctest/doctest.h>
+#include <Lyra/Rendering/RendererManager.h>
+#include <Lyra/Runtime/Application.h>
+#include <filesystem>
+#include <fstream>
+
+#include "../../Modules/Rendering/Forward/ForwardSettings.h"
+#include "../../Modules/Rendering/Deferred/DeferredSettings.h"
+#include "../../Modules/Rendering/GPUDriven/GPUDrivenSettings.h"
+#include "../../Modules/Rendering/PathTracer/PathTracerSettings.h"
+
+using namespace lyra;
+
+TEST_SUITE("rendering::renderer_config")
+{
+    TEST_CASE("ForwardSettings TOML round-trip and defaults")
+    {
+        ForwardSettings settings{};
+        CHECK_EQ(settings.max_lights_per_cluster, 256);
+        CHECK_EQ(settings.cluster_slices_z, 24);
+        CHECK_EQ(settings.shadow_map_resolution, 2048);
+        CHECK(settings.enable_shadows);
+        CHECK(settings.enable_depth_prepass);
+
+        // serialize to TOML
+        String toml_str = settings.serialize_toml();
+        CHECK_FALSE(toml_str.empty());
+
+        // modify values
+        settings.max_lights_per_cluster = 512;
+        settings.cluster_slices_z       = 32;
+        settings.enable_shadows         = false;
+        settings.shadow_map_resolution  = 4096;
+        settings.exposure               = 2.5f;
+
+        String modified_toml = settings.serialize_toml();
+        CHECK(modified_toml.find("max_lights_per_cluster = 512") != String::npos);
+
+        // deserialize back into fresh settings
+        auto restored = ForwardSettings::deserialize_toml(modified_toml);
+        CHECK_EQ(restored.max_lights_per_cluster, 512);
+        CHECK_EQ(restored.cluster_slices_z, 32);
+        CHECK_FALSE(restored.enable_shadows);
+        CHECK_EQ(restored.shadow_map_resolution, 4096);
+        CHECK_EQ(restored.exposure, 2.5f);
+    }
+
+    TEST_CASE("DeferredSettings TOML round-trip and defaults")
+    {
+        DeferredSettings settings{};
+        CHECK(settings.enable_shadows);
+        CHECK_EQ(settings.pcf_samples, 16);
+        CHECK_EQ(settings.ssr_max_step, 64);
+
+        settings.pcf_samples  = 32;
+        settings.ssr_max_step = 128;
+        settings.enable_ssr   = false;
+
+        String toml_str = settings.serialize_toml();
+        auto   restored = DeferredSettings::deserialize_toml(toml_str);
+        CHECK_EQ(restored.pcf_samples, 32);
+        CHECK_EQ(restored.ssr_max_step, 128);
+        CHECK_FALSE(restored.enable_ssr);
+    }
+
+    TEST_CASE("GPUDrivenSettings TOML round-trip and defaults")
+    {
+        GPUDrivenSettings settings{};
+        CHECK(settings.enable_hiz_culling);
+        CHECK(settings.enable_cone_culling);
+        CHECK_EQ(settings.max_draw_batches, 65536);
+
+        settings.max_draw_batches   = 131072;
+        settings.enable_hiz_culling = false;
+
+        String toml_str = settings.serialize_toml();
+        auto   restored = GPUDrivenSettings::deserialize_toml(toml_str);
+        CHECK_EQ(restored.max_draw_batches, 131072);
+        CHECK_FALSE(restored.enable_hiz_culling);
+    }
+
+    TEST_CASE("PathTracerSettings TOML round-trip and defaults")
+    {
+        PathTracerSettings settings{};
+        CHECK_EQ(settings.max_bounces, 4);
+        CHECK_EQ(settings.samples_per_pixel, 1);
+        CHECK_FALSE(settings.enable_denoiser);
+
+        settings.max_bounces         = 16;
+        settings.samples_per_pixel   = 8;
+        settings.enable_denoiser     = true;
+        settings.denoiser_iterations = 5;
+
+        String toml_str = settings.serialize_toml();
+        auto   restored = PathTracerSettings::deserialize_toml(toml_str);
+        CHECK_EQ(restored.max_bounces, 16);
+        CHECK_EQ(restored.samples_per_pixel, 8);
+        CHECK(restored.enable_denoiser);
+        CHECK_EQ(restored.denoiser_iterations, 5);
+    }
+
+    TEST_CASE("RendererManager agnostic TOML configuration lifecycle")
+    {
+        AppContext context;
+        RendererManager rm;
+        RendererDescriptor desc{};
+        rm.init(context, desc);
+
+        auto load_res = rm.load_renderer(context, "lyra-forward");
+        REQUIRE(load_res.has_value());
+        REQUIRE(rm.has_active_renderer());
+
+        // apply toml config
+        String new_config = "max_lights_per_cluster = 128\ncluster_slices_z = 16\nenable_shadows = false\n";
+        auto apply_res = rm.load_config_toml(new_config);
+        CHECK(apply_res.has_value());
+
+        // test loading from file
+        Path tmp_path = std::filesystem::temp_directory_path() / "test_forward_cfg.toml";
+        {
+            std::ofstream f(tmp_path);
+            f << "max_lights_per_cluster = 64\ncluster_slices_z = 8\n";
+        }
+        auto load_file_res = rm.load_config_file(tmp_path);
+        CHECK(load_file_res.has_value());
+
+        std::filesystem::remove(tmp_path);
+
+        rm.shutdown(context);
+    }
+}

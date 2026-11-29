@@ -7,6 +7,7 @@
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Utilities/Logger.h>
+#include "DeferredSettings.h"
 
 using namespace lyra;
 
@@ -37,7 +38,7 @@ namespace
 struct DeferredRendererInstance
 {
     RendererDescriptor descriptor;
-    RendererSettings   settings;
+    DeferredSettings   settings;
     RendererStats      stats;
 
     GPUDevice device;
@@ -301,12 +302,12 @@ struct DeferredRendererInstance
     }
 };
 
-static auto get_name() -> CString
+static CString get_name()
 {
     return "Deferred Renderer";
 }
 
-static auto get_capabilities() -> RendererCapabilities
+static RendererCapabilities get_capabilities()
 {
     RendererCapabilities caps{};
     caps.features               = RendererFeature::RASTERIZATION |
@@ -352,17 +353,31 @@ static void resize(RendererHandle handle, uint width, uint height)
     }
 }
 
-static void set_settings(RendererHandle handle, const RendererSettings& settings)
+static bool set_config_toml(RendererHandle handle, CString toml_str)
 {
     if (auto ptr = handle.as_type<DeferredRendererInstance>()) {
-        ptr->settings = settings;
+        if (!toml_str) return false;
+        try {
+            auto parsed = toml::parse(toml_str);
+            ptr->settings.from_toml(parsed);
+            return true;
+        } catch (...) {
+            return false;
+        }
     }
+    return false;
 }
 
-static void get_settings(RendererHandle handle, RendererSettings& out_settings)
+static void draw_inspector(RendererHandle handle)
 {
     if (auto ptr = handle.as_type<DeferredRendererInstance>()) {
-        out_settings = ptr->settings;
+        ptr->settings.draw_inspector();
+        ui::section("Telemetry", LYRA_ICON_INFO, [&]() {
+            ui::properties([&]() {
+                ui::integer("Draw Calls", (int&)ptr->stats.draw_calls);
+                ui::integer("Primitives Rendered", (int&)ptr->stats.primitives_count);
+            });
+        });
     }
 }
 
@@ -639,19 +654,14 @@ static FrameGraph::TextureHandle render(
         triangles += mesh.index_count / 3;
     }
 
-    renderer->stats.draw_calls         = static_cast<uint>(ctx.scene.meshes.size());
-    renderer->stats.triangles_rendered = triangles;
+    renderer->stats.draw_calls       = static_cast<uint>(ctx.scene.meshes.size());
+    renderer->stats.primitives_count = triangles;
 
     if (ctx.outputs) {
         ctx.outputs->depth = gbuffer.depth_stencil;
     }
 
     return final_color;
-}
-
-static void draw_debug_panel(RendererHandle handle)
-{
-    // debug panel UI
 }
 
 LYRA_EXPORT void prepare()
@@ -670,10 +680,9 @@ LYRA_EXPORT RendererAPI create()
     api.create_renderer  = create_renderer;
     api.delete_renderer  = delete_renderer;
     api.resize           = resize;
-    api.set_settings     = set_settings;
-    api.get_settings     = get_settings;
+    api.set_config_toml  = set_config_toml;
+    api.draw_inspector   = draw_inspector;
     api.get_statistics   = get_statistics;
     api.render           = render;
-    api.draw_debug_panel = draw_debug_panel;
     return api;
 }

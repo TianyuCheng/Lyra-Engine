@@ -3,14 +3,16 @@
 #include <Lyra/Rendering/Passes/Pass.h>
 #include <Lyra/Rendering/ShadingBuffers.h>
 #include <Lyra/Utilities/Logger.h>
+#include "GPUDrivenSettings.h"
 
 using namespace lyra;
 
 struct GPUDrivenRendererInstance
 {
     RendererDescriptor descriptor;
-    RendererSettings   settings;
+    GPUDrivenSettings  settings;
     RendererStats      stats;
+    uint               meshlets_rendered = 0;
 
     // GPU-driven pipeline state
     GPUDevice          device;
@@ -27,12 +29,12 @@ struct GPUDrivenRendererInstance
     GPUTextureView hiz_view;
 };
 
-static auto get_name() -> CString
+static CString get_name()
 {
     return "GPU Driven Renderer";
 }
 
-static auto get_capabilities() -> RendererCapabilities
+static RendererCapabilities get_capabilities()
 {
     RendererCapabilities caps{};
     caps.features               = RendererFeature::RASTERIZATION |
@@ -86,18 +88,31 @@ static void resize(RendererHandle handle, uint width, uint height)
     }
 }
 
-static void set_settings(RendererHandle handle, const RendererSettings& settings)
+static bool set_config_toml(RendererHandle handle, CString toml_str)
 {
     if (auto ptr = handle.as_type<GPUDrivenRendererInstance>()) {
-        ptr->settings = settings;
-        // TODO: update runtime toggles (e.g. enable/disable occlusion culling, wireframe mode)
+        if (!toml_str) return false;
+        try {
+            auto parsed = toml::parse(toml_str);
+            ptr->settings.from_toml(parsed);
+            return true;
+        } catch (...) {
+            return false;
+        }
     }
+    return false;
 }
 
-static void get_settings(RendererHandle handle, RendererSettings& out_settings)
+static void draw_inspector(RendererHandle handle)
 {
     if (auto ptr = handle.as_type<GPUDrivenRendererInstance>()) {
-        out_settings = ptr->settings;
+        ptr->settings.draw_inspector();
+        ui::section("Telemetry", LYRA_ICON_INFO, [&]() {
+            ui::properties([&]() {
+                ui::integer("Primitives Rendered", (int&)ptr->stats.primitives_count);
+                ui::integer("Meshlets Rendered", (int&)ptr->meshlets_rendered);
+            });
+        });
     }
 }
 
@@ -138,8 +153,8 @@ static FrameGraph::TextureHandle render(
         triangles += mesh.index_count / 3;
     }
 
-    renderer->stats.meshlets_rendered  = static_cast<uint>(ctx.scene.meshlets.size());
-    renderer->stats.triangles_rendered = triangles;
+    renderer->meshlets_rendered      = static_cast<uint>(ctx.scene.meshlets.size());
+    renderer->stats.primitives_count = triangles;
 
     if (ctx.outputs && ctx.depth_target.valid()) {
         ctx.outputs->depth = ctx.depth_target;
@@ -148,23 +163,15 @@ static FrameGraph::TextureHandle render(
     return ctx.color_target;
 }
 
-static void draw_debug_panel(RendererHandle handle)
-{
-    // TODO: render ImGui inspector widgets:
-    //  - GPU occlusion culling efficiency / culled instance count
-    //  - Meshlet cluster LOD distribution
-    //  - Hi-Z depth pyramid visualizer
-}
-
-LYRA_EXPORT auto prepare() -> void
+LYRA_EXPORT void prepare()
 {
 }
 
-LYRA_EXPORT auto cleanup() -> void
+LYRA_EXPORT void cleanup()
 {
 }
 
-LYRA_EXPORT auto create() -> RendererAPI
+LYRA_EXPORT RendererAPI create()
 {
     RendererAPI api{};
     api.get_name         = get_name;
@@ -172,10 +179,9 @@ LYRA_EXPORT auto create() -> RendererAPI
     api.create_renderer  = create_renderer;
     api.delete_renderer  = delete_renderer;
     api.resize           = resize;
-    api.set_settings     = set_settings;
-    api.get_settings     = get_settings;
+    api.set_config_toml  = set_config_toml;
+    api.draw_inspector   = draw_inspector;
     api.get_statistics   = get_statistics;
     api.render           = render;
-    api.draw_debug_panel = draw_debug_panel;
     return api;
 }

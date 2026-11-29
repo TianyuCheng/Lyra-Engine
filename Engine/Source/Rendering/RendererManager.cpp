@@ -1,9 +1,14 @@
-#include <Lyra/Rendering/RendererManager.h>
-#include <Lyra/Runtime/Application.h>
+#include <fstream>
+#include <sstream>
+#include <filesystem>
+
 #include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Runtime/Application.h>
+#include <Lyra/Rendering/RendererManager.h>
 #include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/ShadingBuffers.h>
 #include <Lyra/Rendering/SceneLighting.h>
+#include <Lyra/FileSystem/VFSTypes.h>
 
 using namespace lyra;
 
@@ -80,10 +85,6 @@ Result<void> RendererManager::load_renderer(AppContext& context, StringView plug
     active_name    = name_str;
     active_backend = to_renderer_backend(plugin_name);
 
-    if (api->set_settings) {
-        api->set_settings(active_handle, settings);
-    }
-
     if (api->resize) {
         api->resize(active_handle, descriptor.initial_extent.width, descriptor.initial_extent.height);
     }
@@ -94,8 +95,8 @@ Result<void> RendererManager::load_renderer(AppContext& context, StringView plug
 
 Result<void> RendererManager::load_renderer(AppContext& context, RendererBackend backend)
 {
-    auto plugin_name = get_renderer_plugin_name(backend);
-    auto res         = load_renderer(context, plugin_name);
+    auto plugin = get_renderer_plugin_name(backend);
+    auto res    = load_renderer(context, plugin);
     if (res) {
         active_backend = backend;
     }
@@ -208,17 +209,60 @@ void RendererManager::render(
     arena.tick();
 }
 
-void RendererManager::draw_debug_panel()
+void RendererManager::draw_inspector()
 {
-    if (has_active_renderer() && current_plugin.get_api()->draw_debug_panel) {
-        current_plugin.get_api()->draw_debug_panel(active_handle);
+    if (has_active_renderer()) {
+        auto api = current_plugin.get_api();
+        if (api && api->draw_inspector) {
+            api->draw_inspector(active_handle);
+        }
     }
 }
 
-void RendererManager::set_settings(const RendererSettings& s)
+Result<void> RendererManager::load_config_toml(StringView toml_str)
 {
-    settings = s;
-    if (has_active_renderer() && current_plugin.get_api()->set_settings) {
-        current_plugin.get_api()->set_settings(active_handle, settings);
+    if (!has_active_renderer()) {
+        return make_unexpected("no active renderer loaded");
     }
+    auto api = current_plugin.get_api();
+    if (!api || !api->set_config_toml) {
+        return make_unexpected("active renderer does not support TOML configuration");
+    }
+    String str(toml_str);
+    if (!api->set_config_toml(active_handle, str.c_str())) {
+        return make_unexpected("failed to apply TOML configuration");
+    }
+    return {};
+}
+
+Result<void> RendererManager::load_config_file(AppContext& context, FSPath vpath)
+{
+    if (!vpath) {
+        return make_unexpected("null virtual path provided");
+    }
+    auto loader = context.services.try_get<FileLoader*>();
+    if (loader && loader->exists(vpath)) {
+        auto read_res = loader->read<char>(vpath);
+        if (!read_res) {
+            return make_unexpected(read_res.error());
+        }
+        String toml_str(read_res->data(), read_res->size());
+        return load_config_toml(toml_str);
+    }
+    return make_unexpected("virtual config file not found: " + String(vpath));
+}
+
+Result<void> RendererManager::load_config_file(const Path& path)
+{
+    std::error_code ec;
+    if (std::filesystem::exists(path, ec)) {
+        std::ifstream file(path);
+        if (!file.is_open()) {
+            return make_unexpected("failed to open config file: " + path.string());
+        }
+        std::stringstream ss;
+        ss << file.rdbuf();
+        return load_config_toml(ss.str());
+    }
+    return make_unexpected("config file not found: " + path.string());
 }

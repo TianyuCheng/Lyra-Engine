@@ -38,10 +38,7 @@ struct RendererDeferredApp : public TestApp
         REQUIRE(api->create_renderer(renderer_handle, rdesc));
         REQUIRE(renderer_handle.valid());
 
-        RendererSettings settings{};
-        api->get_settings(renderer_handle, settings);
-        settings.enable_shadows = true;
-        api->set_settings(renderer_handle, settings);
+        api->set_config_toml(renderer_handle, "enable_shadows = true\n");
 
         geo_cache = make_own<GeometryCache>(retire);
         init_procedural_meshes(*geo_cache);

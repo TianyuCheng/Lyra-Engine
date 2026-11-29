@@ -6,6 +6,7 @@
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Result.h>
+#include <Lyra/Utilities/Path.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Runtime/AppTypes.h>
 #include <Lyra/Rendering/FrameArena.h>
@@ -97,9 +98,24 @@ namespace lyra
         auto get_arena() const -> const FrameArena& { return arena; }
 
         /**
-         * @brief render imgui debug controls if supported by active renderer.
+         * @brief render inspector controls for the active renderer.
          */
-        void draw_debug_panel();
+        auto draw_inspector() -> void;
+
+        /**
+         * @brief load configuration into the active renderer from a TOML string.
+         */
+        auto load_config_toml(StringView toml_str) -> Result<void>;
+
+        /**
+         * @brief load configuration from virtual file system path.
+         */
+        auto load_config_file(AppContext& context, FSPath vpath) -> Result<void>;
+
+        /**
+         * @brief load configuration from real OS path.
+         */
+        auto load_config_file(const Path& path) -> Result<void>;
 
         [[nodiscard]] bool has_active_renderer() const { return active_handle.valid() && current_plugin.is_loaded(); }
         [[nodiscard]] auto get_active_name() const -> StringView { return active_name; }
@@ -109,11 +125,7 @@ namespace lyra
         auto get_active_api() const -> const RendererAPI* { return current_plugin.get_api(); }
         auto get_active_handle() const -> RendererHandle { return active_handle; }
 
-        auto get_settings() -> RendererSettings& { return settings; }
-        auto get_settings() const -> const RendererSettings& { return settings; }
-        void set_settings(const RendererSettings& s);
-
-        const RendererStats& get_stats() const { return stats; }
+        auto get_stats() const -> const RendererStats& { return stats; }
 
     private:
         RendererPlugin            current_plugin;
@@ -121,7 +133,6 @@ namespace lyra
         String                    active_name;
         Optional<RendererBackend> active_backend;
         RendererDescriptor        descriptor = {};
-        RendererSettings          settings   = {};
         RendererStats             stats      = {};
         FrameGraphAllocator       allocator;
         FrameArena                arena;

@@ -8,6 +8,7 @@
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Graphics/RHIInits.h>
 #include <Lyra/Utilities/Logger.h>
+#include "PathTracerSettings.h"
 
 using namespace lyra;
 
@@ -49,8 +50,9 @@ namespace
 struct PathTracerRendererInstance
 {
     RendererDescriptor descriptor;
-    RendererSettings   settings;
+    PathTracerSettings settings;
     RendererStats      stats;
+    uint               rays_traced = 0;
 
     // device, compiler & pipelines
     GPUDevice                        device;
@@ -210,7 +212,7 @@ void PathTracerRendererInstance::setup_fallback_as(GPUDevice dev)
     dev.wait();
 }
 
-auto PathTracerRendererInstance::init(GPUDevice dev, Compiler comp) -> bool
+bool PathTracerRendererInstance::init(GPUDevice dev, Compiler comp)
 {
     if (!dev.valid() || !comp.handle.valid()) return false;
     device   = dev;
@@ -273,7 +275,7 @@ auto PathTracerRendererInstance::init(GPUDevice dev, Compiler comp) -> bool
     GPURayTracingPipelineDescriptor rt_desc{};
     rt_desc.label               = "path_tracer_rt_pipeline";
     rt_desc.layout              = rt_layout;
-    rt_desc.max_recursion_depth = settings.max_ray_bounces;
+    rt_desc.max_recursion_depth = settings.max_bounces;
     rt_pipeline                 = device.create_raytracing_pipeline(rt_desc);
 
     // 6. construct shader binding table
@@ -355,12 +357,12 @@ void PathTracerRendererInstance::cleanup()
     }
 }
 
-static auto get_name() -> CString
+static CString get_name()
 {
     return "PathTracer";
 }
 
-static auto get_capabilities() -> RendererCapabilities
+static RendererCapabilities get_capabilities()
 {
     RendererCapabilities caps{};
     caps.features               = RendererFeature::HARDWARE_RAYTRACING |
@@ -411,24 +413,34 @@ static void resize(RendererHandle handle, uint width, uint height)
     }
 }
 
-static void set_settings(RendererHandle handle, const RendererSettings& settings)
+static bool set_config_toml(RendererHandle handle, CString toml_str)
 {
     if (auto ptr = handle.as_type<PathTracerRendererInstance>()) {
-        if (ptr->settings.max_ray_bounces != settings.max_ray_bounces ||
-            ptr->settings.exposure != settings.exposure ||
-            ptr->settings.debug_mode != settings.debug_mode ||
-            ptr->settings.enable_denoiser != settings.enable_denoiser ||
-            ptr->settings.denoiser_iterations != settings.denoiser_iterations) {
+        if (!toml_str) return false;
+        try {
+            auto parsed = toml::parse(toml_str);
+            ptr->settings.from_toml(parsed);
             ptr->accumulated_frames = 0;
+            return true;
+        } catch (...) {
+            return false;
         }
-        ptr->settings = settings;
     }
+    return false;
 }
 
-static void get_settings(RendererHandle handle, RendererSettings& out_settings)
+static void draw_inspector(RendererHandle handle)
 {
     if (auto ptr = handle.as_type<PathTracerRendererInstance>()) {
-        out_settings = ptr->settings;
+        ptr->settings.draw_inspector();
+        ui::section("Telemetry", LYRA_ICON_INFO, [&]() {
+            ui::properties([&]() {
+                ui::integer("Primitives Rendered", (int&)ptr->stats.primitives_count);
+                ui::integer("Dispatch Calls", (int&)ptr->stats.dispatch_calls);
+                ui::integer("Accumulated Frames", (int&)ptr->accumulated_frames);
+                ui::integer("Rays Traced", (int&)ptr->rays_traced);
+            });
+        });
     }
 }
 
@@ -536,7 +548,7 @@ static FrameGraph::TextureHandle render(
                 push.width                  = extent.width;
                 push.height                 = extent.height;
                 push.sample_index           = renderer->accumulated_frames;
-                push.max_bounces            = renderer->settings.max_ray_bounces;
+                push.max_bounces            = renderer->settings.max_bounces;
                 push.frame_seed             = renderer->accumulated_frames * 1999u + 1u;
                 push.exposure               = renderer->settings.exposure > 0.0f ? renderer->settings.exposure : 1.0f;
                 push.debug_mode             = renderer->settings.debug_mode;
@@ -632,7 +644,7 @@ static FrameGraph::TextureHandle render(
                 push.width                  = extent.width;
                 push.height                 = extent.height;
                 push.sample_index           = renderer->accumulated_frames;
-                push.max_bounces            = renderer->settings.max_ray_bounces;
+                push.max_bounces            = renderer->settings.max_bounces;
                 push.frame_seed             = renderer->accumulated_frames * 1999u + 1u;
                 push.exposure               = renderer->settings.exposure > 0.0f ? renderer->settings.exposure : 1.0f;
                 push.debug_mode             = renderer->settings.debug_mode;
@@ -772,8 +784,8 @@ static FrameGraph::TextureHandle render(
     }
 
     renderer->accumulated_frames++;
-    renderer->stats.rays_traced        = extent.width * extent.height * renderer->settings.samples_per_pixel;
-    renderer->stats.triangles_rendered = triangles;
+    renderer->rays_traced            = extent.width * extent.height * renderer->settings.samples_per_pixel;
+    renderer->stats.primitives_count = triangles;
     renderer->stats.dispatch_calls++;
 
     if (ctx.outputs && ctx.depth_target.valid()) {
@@ -783,19 +795,15 @@ static FrameGraph::TextureHandle render(
     return final_output;
 }
 
-static void draw_debug_panel(RendererHandle handle)
+LYRA_EXPORT void prepare()
 {
 }
 
-LYRA_EXPORT auto prepare() -> void
+LYRA_EXPORT void cleanup()
 {
 }
 
-LYRA_EXPORT auto cleanup() -> void
-{
-}
-
-LYRA_EXPORT auto create() -> RendererAPI
+LYRA_EXPORT RendererAPI create()
 {
     RendererAPI api{};
     api.get_name         = get_name;
@@ -803,10 +811,9 @@ LYRA_EXPORT auto create() -> RendererAPI
     api.create_renderer  = create_renderer;
     api.delete_renderer  = delete_renderer;
     api.resize           = resize;
-    api.set_settings     = set_settings;
-    api.get_settings     = get_settings;
+    api.set_config_toml  = set_config_toml;
+    api.draw_inspector   = draw_inspector;
     api.get_statistics   = get_statistics;
     api.render           = render;
-    api.draw_debug_panel = draw_debug_panel;
     return api;
 }

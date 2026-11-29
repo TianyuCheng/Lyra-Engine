@@ -3,12 +3,12 @@
 
 using namespace lyra;
 
-static auto get_name() -> CString
+static CString get_name()
 {
     return "Forward/ForwardPlus Renderer";
 }
 
-static auto get_capabilities() -> RendererCapabilities
+static RendererCapabilities get_capabilities()
 {
     RendererCapabilities caps{};
     caps.features               = RendererFeature::RASTERIZATION | RendererFeature::POST_PROCESSING | RendererFeature::DEBUG_VISUALIZATION;
@@ -48,17 +48,18 @@ static void resize(RendererHandle handle, uint width, uint height)
     }
 }
 
-static void set_settings(RendererHandle handle, const RendererSettings& settings)
+static bool set_config_toml(RendererHandle handle, CString toml_str)
 {
     if (auto* renderer = handle.as_type<ForwardRenderer>()) {
-        renderer->set_settings(settings);
+        return renderer->set_config_toml(toml_str);
     }
+    return false;
 }
 
-static void get_settings(RendererHandle handle, RendererSettings& out_settings)
+static void draw_inspector(RendererHandle handle)
 {
     if (auto* renderer = handle.as_type<ForwardRenderer>()) {
-        renderer->get_settings(out_settings);
+        renderer->draw_inspector();
     }
 }
 
@@ -77,33 +78,25 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
     return ctx.color_target;
 }
 
-static void draw_debug_panel(RendererHandle handle)
-{
-    if (auto* renderer = handle.as_type<ForwardRenderer>()) {
-        renderer->draw_debug_panel();
-    }
-}
-
-LYRA_EXPORT auto prepare() -> void
+LYRA_EXPORT void prepare()
 {
 }
 
-LYRA_EXPORT auto cleanup() -> void
+LYRA_EXPORT void cleanup()
 {
 }
 
-LYRA_EXPORT auto create() -> RendererAPI
+LYRA_EXPORT RendererAPI create()
 {
     RendererAPI api{};
-    api.get_name         = get_name;
-    api.get_capabilities = get_capabilities;
-    api.create_renderer  = create_renderer;
-    api.delete_renderer  = delete_renderer;
-    api.resize           = resize;
-    api.set_settings     = set_settings;
-    api.get_settings     = get_settings;
-    api.get_statistics   = get_statistics;
-    api.render           = render;
-    api.draw_debug_panel = draw_debug_panel;
+    api.get_name          = get_name;
+    api.get_capabilities  = get_capabilities;
+    api.create_renderer   = create_renderer;
+    api.delete_renderer   = delete_renderer;
+    api.resize            = resize;
+    api.set_config_toml   = set_config_toml;
+    api.draw_inspector    = draw_inspector;
+    api.get_statistics    = get_statistics;
+    api.render            = render;
     return api;
 }

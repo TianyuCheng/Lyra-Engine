@@ -249,31 +249,6 @@ bool CompilerWrapper::compile(const CompileDescriptor& desc, CompileResultIntern
         if (check_cache(desc.module)) return true;
     }
 
-    // Check if module was already loaded in session (e.g. via Slang import or previously)
-    if (desc.defines.empty()) {
-        ComPtr<slang::IModule> existing_module;
-        if (desc.module) {
-            existing_module = session->loadModule(desc.module, nullptr);
-        }
-        if (!existing_module && desc.path) {
-            std::filesystem::path p(desc.path);
-            existing_module = session->loadModule(p.stem().string().c_str(), nullptr);
-        }
-        if (existing_module) {
-            result.module = existing_module;
-            CachedModule cached{existing_module, ""};
-            if (desc.path) {
-                module_cache[String(desc.path) + "#" + def_str] = cached;
-                std::filesystem::path p(desc.path);
-                module_cache[p.stem().string() + "#" + def_str] = cached;
-            }
-            if (desc.module) {
-                module_cache[String(desc.module) + "#" + def_str] = cached;
-            }
-            return true;
-        }
-    }
-
     String source_text;
     if (desc.source && std::strlen(desc.source) > 0) {
         source_text = desc.source;
@@ -373,7 +348,15 @@ bool CompilerWrapper::reflect(ShaderEntryPoints entries, ReflectResultInternal& 
     // make sure single module is added exactly once
     HashSet<slang::IComponentType*> modules;
     for (auto& entry : entries) {
+        if (!entry.module.valid()) {
+            get_logger()->error("Invalid shader module handle passed to reflect!");
+            return false;
+        }
         auto module = reinterpret_cast<CompileResultInternal*>(entry.module.pointer);
+        if (!module || !module->module) {
+            get_logger()->error("Invalid internal module pointer passed to reflect!");
+            return false;
+        }
         modules.insert(module->module);
     }
 

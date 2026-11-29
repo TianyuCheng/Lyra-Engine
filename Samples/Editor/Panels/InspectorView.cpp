@@ -116,7 +116,7 @@ void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode 
         ui::label("No node selected", ui::StatusRole::Muted);
         ui::separator();
         if (auto* rm = context.services.try_get<RendererManager*>()) {
-            rm->draw_debug_panel();
+            rm->draw_inspector();
         }
         return;
     }

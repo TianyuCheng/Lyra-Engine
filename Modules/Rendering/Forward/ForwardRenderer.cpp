@@ -201,8 +201,8 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
     auto fp_data = forward_pass.add(builder, params);
 
     // 6. Update telemetry stats
-    stats.draw_calls         = fp_data.draw_calls;
-    stats.triangles_rendered = fp_data.triangles_rendered;
+    stats.draw_calls       = fp_data.draw_calls;
+    stats.primitives_count = fp_data.triangles_rendered;
 
     // 7. Export outputs bundle if caller requested them
     if (ctx.outputs) {
@@ -212,60 +212,13 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
     return fp_data.color_target;
 }
 
-void ForwardRenderer::draw_debug_panel()
+void ForwardRenderer::draw_inspector()
 {
-    ui::section("Forward / Forward+ Renderer", LYRA_ICON_CAMERA, [&]() {
-        ui::section("Telemetry", LYRA_ICON_DEBUG, [&]() {
-            ui::properties([&]() {
-                String dc_str = std::to_string(stats.draw_calls);
-                ui::label("Draw Calls");
-                ui::label(dc_str.c_str(), ui::StatusRole::Info);
-
-                String tri_str = std::to_string(stats.triangles_rendered);
-                ui::label("Triangles");
-                ui::label(tri_str.c_str(), ui::StatusRole::Info);
-
-                ui::label("Forward Pass");
-                ui::label(forward_pass.valid() ? "Ready" : "Offline",
-                    forward_pass.valid() ? ui::StatusRole::Success : ui::StatusRole::Error);
-
-                ui::label("Depth Prepass");
-                ui::label(depth_prepass.valid() ? "Active" : "Offline",
-                    depth_prepass.valid() ? ui::StatusRole::Success : ui::StatusRole::Muted);
-
-                ui::label("Shadow Cascades");
-                ui::label(shadow_pass.valid() ? "Active" : "Offline",
-                    shadow_pass.valid() ? ui::StatusRole::Success : ui::StatusRole::Muted);
-
-                ui::label("Light Culling");
-                ui::label(light_culling_pass.valid() ? "Active" : "Offline",
-                    light_culling_pass.valid() ? ui::StatusRole::Success : ui::StatusRole::Muted);
-            });
-        });
-
-        ui::separator();
-
-        ui::section("Settings", LYRA_ICON_SETTINGS, [&]() {
-            ui::properties([&]() {
-                ui::toggle("Enable Shadows", settings.enable_shadows);
-                ui::toggle("Enable AO", settings.enable_ambient_occl);
-                ui::toggle("Enable Reflections", settings.enable_reflections);
-                ui::toggle("Wireframe Mode", settings.enable_wireframe);
-
-                ui::ScalarConfig exposure_cfg{.speed = 0.05f, .min = 0.1f, .max = 10.0f, .reset = 1.0f};
-                ui::number("Exposure", settings.exposure, exposure_cfg);
-
-                static constexpr CString debug_items[] = {
-                    "Lit (PBR)",
-                    "Normals",
-                    "Albedo",
-                    "Wireframe",
-                    "Light Heatmap"};
-                usize current_idx = settings.debug_mode < 5 ? settings.debug_mode : 0;
-                ui::dropdown("Debug Mode", debug_items[current_idx], debug_items, 5, [&](usize selected) {
-                    settings.debug_mode = static_cast<uint>(selected);
-                });
-            });
+    settings.draw_inspector();
+    ui::section("Telemetry", LYRA_ICON_INFO, [&]() {
+        ui::properties([&]() {
+            ui::integer("Draw Calls", (int&)stats.draw_calls);
+            ui::integer("Primitives Rendered", (int&)stats.primitives_count);
         });
     });
 }

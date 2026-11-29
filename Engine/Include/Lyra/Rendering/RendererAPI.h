@@ -83,9 +83,11 @@ namespace lyra
         bool (*create_renderer)(RendererHandle& out_handle, const RendererDescriptor& descriptor);
         void (*delete_renderer)(RendererHandle handle);
 
-        // configuration
-        void (*set_settings)(RendererHandle handle, const RendererSettings& settings);
-        void (*get_settings)(RendererHandle handle, RendererSettings& out_settings);
+        // configuration & inspection (renderer-agnostic)
+        bool (*set_config_toml)(RendererHandle handle, CString toml_str);
+        void (*draw_inspector)(RendererHandle handle);
+
+        // telemetry
         void (*get_statistics)(RendererHandle handle, RendererStats& out_stats);
 
         // frame dimension
@@ -93,9 +95,6 @@ namespace lyra
 
         // frame execution
         auto (*render)(RendererHandle handle, const RenderFrameContext& ctx) -> FrameGraph::TextureHandle;
-
-        // optional debug gui hook
-        void (*draw_debug_panel)(RendererHandle handle);
     };
 
     using RendererPlugin = Plugin<RendererAPI>;
