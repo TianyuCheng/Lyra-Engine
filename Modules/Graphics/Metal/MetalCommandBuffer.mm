@@ -238,10 +238,10 @@ void cmd::begin_render_pass(GPUCommandEncoderHandle cmdbuffer, const GPURenderPa
         if (desc.depth_stencil_attachment.view.valid()) {
             auto& view       = fetch_resource(rhi->views, desc.depth_stencil_attachment.view);
             bool  is_depth   = (view.format == MTLPixelFormatDepth16Unorm ||
-                                view.format == MTLPixelFormatDepth32Float ||
-                                view.format == MTLPixelFormatDepth32Float_Stencil8);
+                             view.format == MTLPixelFormatDepth32Float ||
+                             view.format == MTLPixelFormatDepth32Float_Stencil8);
             bool  is_stencil = (view.format == MTLPixelFormatStencil8 ||
-                                view.format == MTLPixelFormatDepth32Float_Stencil8);
+                               view.format == MTLPixelFormatDepth32Float_Stencil8);
 
             if (is_depth) {
                 mtl_pass.depthAttachment.texture     = view.texture;
@@ -388,7 +388,7 @@ void cmd::set_bind_group(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GP
     }
 
     // cast handle value directly to pointer
-    auto* bind_group = reinterpret_cast<MetalBindGroup*>(bind_group_handle.value);
+    auto bind_group = reinterpret_cast<MetalBindGroup*>(bind_group_handle.value);
     if (!bind_group) {
         get_logger()->error("bind group is invalid!");
         throw GPUValidationError("Invalid bind group handle");
@@ -396,6 +396,64 @@ void cmd::set_bind_group(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GP
 
     auto& pipeline_layout = fetch_resource(rhi->pipeline_layouts, cmd.bound_layout);
     bind_group->bind(cmd, pipeline_layout, index, offsets);
+}
+
+void cmd::set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUResourceTableHandle table_handle)
+{
+    if (!table_handle.valid()) return;
+
+    auto  rhi   = get_rhi();
+    auto& cmd   = rhi->current_frame().command(cmdbuffer);
+    auto& table = fetch_resource(rhi->resource_tables, table_handle);
+
+    if (cmd.render_encoder) {
+        if (table.argument_buffer) {
+            [cmd.render_encoder setVertexBuffer:table.argument_buffer offset:0 atIndex:index];
+            [cmd.render_encoder setFragmentBuffer:table.argument_buffer offset:0 atIndex:index];
+        }
+        for (const auto& [_, entry] : table.entries) {
+            switch (entry.type) {
+                case GPUResourceType::BUFFER:
+                    if (entry.buffer.buffer.valid()) {
+                        auto& buf = fetch_resource(rhi->buffers, entry.buffer.buffer);
+                        if (buf.buffer) [cmd.render_encoder useResource:buf.buffer usage:MTLResourceUsageRead | MTLResourceUsageWrite];
+                    }
+                    break;
+                case GPUResourceType::TEXTURE:
+                case GPUResourceType::STORAGE_TEXTURE:
+                    if (entry.texture.valid()) {
+                        auto& view = fetch_resource(rhi->views, entry.texture);
+                        if (view.texture) [cmd.render_encoder useResource:view.texture usage:MTLResourceUsageRead];
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+    } else if (cmd.compute_encoder) {
+        if (table.argument_buffer) {
+            [cmd.compute_encoder setBuffer:table.argument_buffer offset:0 atIndex:index];
+        }
+        for (const auto& [_, entry] : table.entries) {
+            switch (entry.type) {
+                case GPUResourceType::BUFFER:
+                    if (entry.buffer.buffer.valid()) {
+                        auto& buf = fetch_resource(rhi->buffers, entry.buffer.buffer);
+                        if (buf.buffer) [cmd.compute_encoder useResource:buf.buffer usage:MTLResourceUsageRead | MTLResourceUsageWrite];
+                    }
+                    break;
+                case GPUResourceType::TEXTURE:
+                case GPUResourceType::STORAGE_TEXTURE:
+                    if (entry.texture.valid()) {
+                        auto& view = fetch_resource(rhi->views, entry.texture);
+                        if (view.texture) [cmd.compute_encoder useResource:view.texture usage:MTLResourceUsageRead];
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
 }
 
 void cmd::set_immediates(GPUCommandEncoderHandle cmdbuffer, uint offset, uint size, const void* data)

@@ -42,6 +42,7 @@ namespace lyra::softgpu
         SoftResourceManager<SoftPipelineLayout>     pipeline_layouts;
         SoftResourceManager<SoftBindGroupLayout>    bind_group_layouts;
         SoftResourceManager<SoftBindGroup>          bind_groups;
+        SoftResourceManager<SoftResourceTable>      resource_tables;
         SoftResourceManager<SoftShaderModule>       shader_modules;
         SoftResourceManager<SoftRenderPipeline>     render_pipelines;
         SoftResourceManager<SoftComputePipeline>    compute_pipelines;
@@ -141,6 +142,10 @@ namespace api
     bool create_bind_group_heap(GPUBindGroupHeapHandle& heap, const GPUBindGroupHeapDescriptor& desc);
     void delete_bind_group_heap(GPUBindGroupHeapHandle heap);
     void reset_bind_group_heap(GPUBindGroupHeapHandle heap);
+
+    bool create_resource_table(GPUResourceTableHandle& table, const GPUResourceTableDescriptor& desc);
+    void delete_resource_table(GPUResourceTableHandle table);
+    void update_resource_table(GPUResourceTableHandle table, uint count, const GPUResourceTableEntry* entries);
 
     bool create_command_buffer(GPUCommandEncoderHandle& cmdbuffer, const GPUCommandBufferDescriptor& descriptor);
     bool create_command_bundle(GPUCommandEncoderHandle& cmdbuffer, const GPUCommandBundleDescriptor& descriptor);

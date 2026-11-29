@@ -45,7 +45,22 @@ namespace lyra::softgpu
         SoftBindGroup() = default;
         explicit SoftBindGroup(const GPUBindGroupDescriptor& descriptor);
 
-        const GPUBindGroupEntry* find_entry(uint binding) const;
+        const GPUBindGroupEntry* find_entry(uint binding, uint index = 0) const;
+
+        void destroy() {}
+    };
+
+    struct SoftResourceTable
+    {
+        GPUResourceTableDescriptor                 desc;
+        HashMap<GPUIndex32, GPUResourceTableEntry> entries;
+        CString                                    label = "";
+
+        SoftResourceTable() = default;
+        explicit SoftResourceTable(const GPUResourceTableDescriptor& descriptor);
+
+        void                         update(uint count, const GPUResourceTableEntry* in_entries);
+        const GPUResourceTableEntry* find_entry(GPUIndex32 index) const;
 
         void destroy() {}
     };

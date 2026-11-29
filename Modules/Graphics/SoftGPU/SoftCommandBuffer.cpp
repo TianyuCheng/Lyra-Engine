@@ -121,6 +121,13 @@ void SoftCommandBuffer::set_bind_group(uint index, GPUBindGroupHandle bind_group
     });
 }
 
+void SoftCommandBuffer::set_resource_table(uint index, GPUResourceTableHandle table)
+{
+    commands.push_back([index, table](SoftDevice&, ExecutionContext& ctx) {
+        ctx.resource_tables[index] = table;
+    });
+}
+
 void SoftCommandBuffer::set_stencil_reference(uint reference)
 {
     commands.push_back([reference](SoftDevice&, ExecutionContext& ctx) {
@@ -284,16 +291,19 @@ static void setup_draw_params(SoftDevice& device, const ExecutionContext& ctx, S
                 for (const auto& entry : bg->entries) {
                     if (entry.binding != param.binding) continue;
 
+                    usize entry_offset = param.offset + entry.index * sizeof(void*);
+                    if (entry_offset + sizeof(void*) > target_buf_size) continue;
+
                     if (entry.type == GPUResourceType::BUFFER && entry.buffer.buffer.valid()) {
                         auto ubuf = device.buffers.find(entry.buffer.buffer.to_slotmap_handle<SoftBuffer>());
                         if (ubuf) {
                             usize       dyn_off = it_bg->second.dynamic_offsets.empty() ? 0 : it_bg->second.dynamic_offsets[0];
                             usize       eff_off = entry.buffer.offset + dyn_off;
                             const void* ptr     = ubuf->data.data() + eff_off;
-                            std::memcpy(target_buf + param.offset, &ptr, sizeof(void*));
+                            std::memcpy(target_buf + entry_offset, &ptr, sizeof(void*));
                             if (param.size >= 16) {
                                 usize buf_size = (ubuf->data.size() > eff_off) ? (ubuf->data.size() - eff_off) : 0;
-                                std::memcpy(target_buf + param.offset + 8, &buf_size, sizeof(usize));
+                                std::memcpy(target_buf + entry_offset + 8, &buf_size, sizeof(usize));
                             }
                         }
                     } else if (entry.type == GPUResourceType::TEXTURE && entry.texture.valid()) {
@@ -304,17 +314,16 @@ static void setup_draw_params(SoftDevice& device, const ExecutionContext& ctx, S
                                 uint tex_idx             = p.host_tex_count++;
                                 p.host_textures[tex_idx] = SoftHostTextureWrapper(t, v);
                                 const void* ptr          = &p.host_textures[tex_idx];
-                                std::memcpy(target_buf + param.offset, &ptr, sizeof(void*));
+                                std::memcpy(target_buf + entry_offset, &ptr, sizeof(void*));
                             }
                         }
                     } else if (entry.type == GPUResourceType::SAMPLER && entry.sampler.valid()) {
                         auto s = device.samplers.find(entry.sampler.to_slotmap_handle<SoftSampler>());
                         if (s) {
                             const void* ptr = s;
-                            std::memcpy(target_buf + param.offset, &ptr, sizeof(void*));
+                            std::memcpy(target_buf + entry_offset, &ptr, sizeof(void*));
                         }
                     }
-                    break;
                 }
             }
         }
@@ -1396,16 +1405,19 @@ static void execute_dispatch_workgroups(SoftDevice& device, ExecutionContext& ct
                     for (const auto& entry : bg->entries) {
                         if (entry.binding != param.binding) continue;
 
+                        usize entry_offset = param.offset + entry.index * sizeof(void*);
+                        if (entry_offset + sizeof(void*) > target_buf_size) continue;
+
                         if (entry.type == GPUResourceType::BUFFER && entry.buffer.buffer.valid()) {
                             auto ubuf = device.buffers.find(entry.buffer.buffer.to_slotmap_handle<SoftBuffer>());
                             if (ubuf) {
                                 usize       dyn_off = it_bg->second.dynamic_offsets.empty() ? 0 : it_bg->second.dynamic_offsets[0];
                                 usize       eff_off = entry.buffer.offset + dyn_off;
                                 const void* ptr     = ubuf->data.data() + eff_off;
-                                std::memcpy(target_buf + param.offset, &ptr, sizeof(void*));
+                                std::memcpy(target_buf + entry_offset, &ptr, sizeof(void*));
                                 if (param.size >= 16) {
                                     usize buf_size = (ubuf->data.size() > eff_off) ? (ubuf->data.size() - eff_off) : 0;
-                                    std::memcpy(target_buf + param.offset + 8, &buf_size, sizeof(usize));
+                                    std::memcpy(target_buf + entry_offset + 8, &buf_size, sizeof(usize));
                                 }
                             }
                         } else if (entry.type == GPUResourceType::TEXTURE && entry.texture.valid()) {
@@ -1416,7 +1428,7 @@ static void execute_dispatch_workgroups(SoftDevice& device, ExecutionContext& ct
                                     uint tex_idx           = host_tex_count++;
                                     host_textures[tex_idx] = SoftHostTextureWrapper(t, v);
                                     const void* ptr        = &host_textures[tex_idx];
-                                    std::memcpy(target_buf + param.offset, &ptr, sizeof(void*));
+                                    std::memcpy(target_buf + entry_offset, &ptr, sizeof(void*));
                                 }
                             }
                         } else if (entry.type == GPUResourceType::STORAGE_TEXTURE && entry.texture.valid()) {
@@ -1427,17 +1439,16 @@ static void execute_dispatch_workgroups(SoftDevice& device, ExecutionContext& ct
                                     uint tex_idx              = host_rw_tex_count++;
                                     host_rw_textures[tex_idx] = SoftHostRWTextureWrapper(t, v);
                                     const void* ptr           = &host_rw_textures[tex_idx];
-                                    std::memcpy(target_buf + param.offset, &ptr, sizeof(void*));
+                                    std::memcpy(target_buf + entry_offset, &ptr, sizeof(void*));
                                 }
                             }
                         } else if (entry.type == GPUResourceType::SAMPLER && entry.sampler.valid()) {
                             auto s = device.samplers.find(entry.sampler.to_slotmap_handle<SoftSampler>());
                             if (s) {
                                 const void* ptr = s;
-                                std::memcpy(target_buf + param.offset, &ptr, sizeof(void*));
+                                std::memcpy(target_buf + entry_offset, &ptr, sizeof(void*));
                             }
                         }
-                        break;
                     }
                 }
             }
@@ -1763,6 +1774,11 @@ void cmd::set_raytracing_pipeline(GPUCommandEncoderHandle cmdbuffer, GPURayTraci
 void cmd::set_bind_group(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUBindGroupHandle bind_group, GPUBufferDynamicOffsets offsets)
 {
     get_device()->command(cmdbuffer).set_bind_group(index, bind_group, offsets);
+}
+
+void cmd::set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUResourceTableHandle table)
+{
+    get_device()->command(cmdbuffer).set_resource_table(index, table);
 }
 
 void cmd::set_immediates(GPUCommandEncoderHandle cmdbuffer, uint offset, uint size, const void* data)

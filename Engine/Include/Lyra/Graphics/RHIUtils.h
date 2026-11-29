@@ -146,6 +146,7 @@ namespace lyra
     using GPUBindGroupHandle          = GPUHandle<GPUObjectType::BIND_GROUP>;
     using GPUBindGroupHeapHandle      = GPUHandle<GPUObjectType::BIND_GROUP_HEAP>;
     using GPUBindGroupLayoutHandle    = GPUHandle<GPUObjectType::BIND_GROUP_LAYOUT>;
+    using GPUResourceTableHandle      = GPUHandle<GPUObjectType::RESOURCE_TABLE>;
     using GPUPipelineLayoutHandle     = GPUHandle<GPUObjectType::PIPELINE_LAYOUT>;
     using GPURenderPipelineHandle     = GPUHandle<GPUObjectType::RENDER_PIPELINE>;
     using GPUComputePipelineHandle    = GPUHandle<GPUObjectType::COMPUTE_PIPELINE>;
@@ -608,15 +609,38 @@ namespace lyra
         };
 
         // default trivial constructor / destructor
-        GPUBindGroupEntry() {}
+        GPUBindGroupEntry() : binding(0), index(0), type(GPUResourceType::BUFFER) {}
         ~GPUBindGroupEntry() {}
     };
 
-    // NOTE: count is non-WebGPU standard, because WebGPU does not support binding an array of resources.
-    // When count = 1, we treat this the same way WebGPU handles binding.
-    // When count > 0, we treat this as an array of resources.
-    // When count = ~usize(0), we treat this bind group layout to be bindless.
-    // https://github.com/gpuweb/gpuweb/issues/822
+    /**
+     * @brief Dynamic entry for GPUResourceTable (Bindless Resource Table: W3C #380 / Dawn ResourceTable).
+     */
+    struct GPUResourceTableEntry
+    {
+        GPUIndex32      index = 0;
+        GPUResourceType type  = GPUResourceType::TEXTURE;
+        union
+        {
+            GPUBufferBinding     buffer = {};
+            GPUSamplerHandle     sampler;
+            GPUTextureViewHandle texture;
+            GPUTlasHandle        tlas;
+        };
+
+        GPUResourceTableEntry() : index(0), type(GPUResourceType::TEXTURE) {}
+        ~GPUResourceTableEntry() {}
+    };
+
+    struct GPUResourceTableDescriptor
+    {
+        GPUIndex32 size  = 1024;
+        CString    label = "";
+    };
+
+    // Sized Binding Arrays (W3C Issue #822 / WGSL binding_array<T, N>).
+    // When count = 1, standard WebGPU 1:1 binding.
+    // When count > 1, sized array of resources scoped inside an immutable GPUBindGroup.
     struct GPUBindGroupLayoutEntry
     {
         GPUResourceType     type       = GPUResourceType::BUFFER;

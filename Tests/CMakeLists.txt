@@ -76,6 +76,7 @@ add_subdirectory(texture_sampler_modes)
 add_subdirectory(texture_perspective_correction)
 add_subdirectory(texture_lod)
 add_subdirectory(texture_anisotropic_filtering)
+add_subdirectory(binding_arrays)
 
 # 5. Render Targets & Framebuffer
 add_subdirectory(render_target_mrt)
@@ -89,6 +90,7 @@ add_subdirectory(compute_indirect_dispatch)
 # 7. Advanced RHI Subsystems
 add_subdirectory(ray_tracing)
 add_subdirectory(frame_graph)
+add_subdirectory(resource_table)
 
 # 8. UI System
 add_subdirectory(ui_system)

@@ -43,6 +43,7 @@ void VulkanCommandBuffer::signal(const VulkanSemaphore& fence, GPUBarrierSyncFla
 
 void VulkanCommandBuffer::reset()
 {
+    bound_resource_tables.clear();
 }
 
 void VulkanCommandBuffer::destroy()
@@ -311,6 +312,13 @@ void cmd::set_bind_group(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GP
     rhi->vtable.vkCmdBindDescriptorSets(cmd.command_buffer, cmd.last_bound_point, cmd.last_bound_layout,
         index, 1, &des,
         static_cast<uint32_t>(dynamic_offsets.size()), dynamic_offsets.data());
+}
+
+void cmd::set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUResourceTableHandle table)
+{
+    auto  rhi = get_rhi();
+    auto& cmd = rhi->command(cmdbuffer);
+    cmd.bound_resource_tables[index] = table;
 }
 
 void cmd::set_immediates(GPUCommandEncoderHandle cmdbuffer, uint offset, uint size, const void* data)

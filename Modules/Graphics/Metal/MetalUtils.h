@@ -57,6 +57,7 @@ struct MetalTlas;
 struct MetalBlas;
 struct MetalBindGroup;
 struct MetalBindGroupHeap;
+struct MetalResourceTable;
 struct MetalCommandBuffer;
 struct MetalCommandPool;
 struct MetalFrame;
@@ -184,6 +185,7 @@ struct MetalBindGroup
     struct Entry
     {
         uint             binding;
+        uint             index;
         GPUResourceType  type;
         MTLResourceUsage usage;
         GPUTlasHandle    tlas_handle;
@@ -252,6 +254,21 @@ struct MetalBindGroupHeap
     void  reset();
     void  destroy();
     bool  valid() const { return true; }
+};
+
+// resource table (Bindless Resource Table: W3C #380 / Dawn ResourceTable)
+struct MetalResourceTable
+{
+    GPUResourceTableDescriptor                 desc;
+    HashMap<GPUIndex32, GPUResourceTableEntry> entries;
+    id<MTLBuffer>                              argument_buffer = nil;
+    CString                                    label           = "";
+
+    explicit MetalResourceTable() = default;
+    explicit MetalResourceTable(const GPUResourceTableDescriptor& descriptor);
+    void update(uint count, const GPUResourceTableEntry* in_entries);
+    void destroy();
+    bool valid() const { return true; }
 };
 
 // pipeline layout
@@ -523,6 +540,7 @@ struct MetalRHI
     MetalResourceManager<MetalPipelineLayout>  pipeline_layouts;
     MetalResourceManager<MetalBindGroupHeap>   bind_group_heaps;
     MetalResourceManager<MetalBindGroupLayout> bind_group_layouts;
+    MetalResourceManager<MetalResourceTable>   resource_tables;
 
     auto current_frame() -> MetalFrame&
     {
@@ -639,6 +657,11 @@ namespace api
     void delete_bind_group_heap(GPUBindGroupHeapHandle heap);
     void reset_bind_group_heap(GPUBindGroupHeapHandle heap);
 
+    // resource table APIs
+    bool create_resource_table(GPUResourceTableHandle& table, const GPUResourceTableDescriptor& desc);
+    void delete_resource_table(GPUResourceTableHandle table);
+    void update_resource_table(GPUResourceTableHandle table, uint count, const GPUResourceTableEntry* entries);
+
     // command buffer APIS
     bool create_command_buffer(GPUCommandEncoderHandle& cmdbuffer, const GPUCommandBufferDescriptor& descriptor);
     bool create_command_bundle(GPUCommandEncoderHandle& cmdbuffer, const GPUCommandBundleDescriptor& descriptor);
@@ -665,6 +688,7 @@ namespace cmd
     void set_compute_pipeline(GPUCommandEncoderHandle cmdbuffer, GPUComputePipelineHandle pipeline);
     void set_raytracing_pipeline(GPUCommandEncoderHandle cmdbuffer, GPURayTracingPipelineHandle pipeline);
     void set_bind_group(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUBindGroupHandle bind_group, GPUBufferDynamicOffsets dynamic_offsets);
+    void set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUResourceTableHandle table);
     void set_immediates(GPUCommandEncoderHandle cmdbuffer, uint offset, uint size, const void* data);
     void set_index_buffer(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle buffer, GPUIndexFormat format, GPUSize64 offset, GPUSize64 size);
     void set_vertex_buffer(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 slot, GPUBufferHandle buffer, GPUSize64 offset, GPUSize64 size);

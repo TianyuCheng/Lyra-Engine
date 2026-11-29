@@ -461,6 +461,15 @@ GPUBindGroupLayout GPUDevice::create_bind_group_layout(const GPUBindGroupLayoutD
     return layout;
 }
 
+GPUResourceTable GPUDevice::create_resource_table(const GPUResourceTableDescriptor& desc) const
+{
+    GPUResourceTable table;
+    table.size = desc.size;
+    RHI::api(rhi)->create_resource_table(table.handle, desc);
+    table.handle = GPUResourceTableHandle::pack(table.handle, rhi);
+    return table;
+}
+
 GPUPipelineLayout GPUDevice::create_pipeline_layout(const GPUPipelineLayoutDescriptor& desc) const
 {
     for (auto& layout : desc.bind_group_layouts)
@@ -751,6 +760,24 @@ void GPUBindGroupLayout::destroy()
 }
 #pragma endregion GPUBindGroupLayout
 
+#pragma region GPUResourceTable
+void GPUResourceTable::update(Span<GPUResourceTableEntry> entries) const
+{
+    if (valid()) {
+        RHI::api(handle)->update_resource_table(handle.raw(), static_cast<uint>(entries.size()), entries.data());
+    }
+}
+
+void GPUResourceTable::destroy()
+{
+    if (valid()) {
+        RHI::api(handle)->delete_resource_table(handle.raw());
+        handle.reset();
+        size = 0;
+    }
+}
+#pragma endregion GPUResourceTable
+
 #pragma region GPUPipelineLayout
 void GPUPipelineLayout::destroy()
 {
@@ -835,6 +862,11 @@ void GPUCommandEncoder::set_pipeline(const GPURayTracingPipeline& pipeline) cons
 void GPUCommandEncoder::set_bind_group(GPUIndex32 index, const GPUBindGroup& bind_group, const Vector<GPUBufferDynamicOffset>& dynamic_offsets) const
 {
     RHI::api(handle)->cmd_set_bind_group(handle.raw(), index, bind_group.handle.raw(), dynamic_offsets);
+}
+
+void GPUCommandEncoder::set_resource_table(GPUIndex32 index, const GPUResourceTable& table) const
+{
+    RHI::api(handle)->cmd_set_resource_table(handle.raw(), index, table.handle.raw());
 }
 
 void GPUCommandEncoder::set_immediates(uint offset, uint size, const void* data) const

@@ -250,6 +250,28 @@ void api::reset_bind_group_heap(GPUBindGroupHeapHandle heap)
     get_rhi()->bind_group_heaps.at(heap.to_slotmap_handle<D3D12BindGroupHeap>()).reset();
 }
 
+bool api::create_resource_table(GPUResourceTableHandle& handle, const GPUResourceTableDescriptor& desc)
+{
+    auto rhi = get_rhi();
+    auto obj = D3D12ResourceTable(desc);
+    auto ind = rhi->resource_tables.add(obj);
+
+    handle = GPUResourceTableHandle::create(ind);
+    return true;
+}
+
+void api::delete_resource_table(GPUResourceTableHandle handle)
+{
+    get_rhi()->resource_tables.remove(handle.to_slotmap_handle<D3D12ResourceTable>());
+}
+
+void api::update_resource_table(GPUResourceTableHandle handle, uint count, const GPUResourceTableEntry* entries)
+{
+    auto  rhi = get_rhi();
+    auto& tbl = fetch_resource(rhi->resource_tables, handle);
+    tbl.update(count, entries);
+}
+
 bool api::create_bind_group_layout(GPUBindGroupLayoutHandle& layout, const GPUBindGroupLayoutDescriptor& desc)
 {
     auto obj = D3D12BindGroupLayout(desc);
@@ -530,6 +552,9 @@ LYRA_EXPORT auto create() -> RenderAPI
     api.reset_bind_group_heap            = api::reset_bind_group_heap;
     api.create_bind_group_layout         = api::create_bind_group_layout;
     api.delete_bind_group_layout         = api::delete_bind_group_layout;
+    api.create_resource_table            = api::create_resource_table;
+    api.delete_resource_table            = api::delete_resource_table;
+    api.update_resource_table            = api::update_resource_table;
     api.wait_idle                        = api::wait_idle;
     api.wait_fence                       = api::wait_fence;
     api.poll_fence                       = api::poll_fence;
@@ -557,6 +582,7 @@ LYRA_EXPORT auto create() -> RenderAPI
     api.cmd_set_compute_pipeline         = cmd::set_compute_pipeline;
     api.cmd_set_raytracing_pipeline      = cmd::set_raytracing_pipeline;
     api.cmd_set_bind_group               = cmd::set_bind_group;
+    api.cmd_set_resource_table           = cmd::set_resource_table;
     api.cmd_set_immediates               = cmd::set_immediates;
     api.cmd_set_index_buffer             = cmd::set_index_buffer;
     api.cmd_set_vertex_buffer            = cmd::set_vertex_buffer;

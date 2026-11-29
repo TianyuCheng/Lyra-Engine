@@ -61,15 +61,18 @@ VulkanBindGroupLayout::VulkanBindGroupLayout() : layout(VK_NULL_HANDLE)
 
 VulkanBindGroupLayout::VulkanBindGroupLayout(const GPUBindGroupLayoutDescriptor& desc)
 {
+    auto rhi = get_rhi();
     binding_types.clear();
     Vector<VkDescriptorSetLayoutBinding> bindings;
     Vector<VkDescriptorBindingFlags>     binding_flags;
 
     bindless = false;
-    for (const auto& entry : desc.entries) {
-        if (entry.count == static_cast<GPUIndex32>(~0u)) {
-            bindless = true;
-            break;
+    if (rhi->features.bindless) {
+        for (const auto& entry : desc.entries) {
+            if (entry.count > 1 || entry.count == static_cast<GPUIndex32>(~0u)) {
+                bindless = true;
+                break;
+            }
         }
     }
 
@@ -88,8 +91,10 @@ VulkanBindGroupLayout::VulkanBindGroupLayout(const GPUBindGroupLayoutDescriptor&
 
         if (bindless) {
             VkDescriptorBindingFlags flag = 0;
+            if (entry.count > 1 || entry.count == static_cast<GPUIndex32>(~0u))
+                flag |= VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
             if (entry.count == static_cast<GPUIndex32>(~0u))
-                flag |= VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT;
+                flag |= VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT;
             binding_flags.push_back(flag);
         }
     }

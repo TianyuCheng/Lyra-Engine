@@ -431,6 +431,31 @@ struct D3D12BindGroupLayout
     void create_bvh_descriptor(D3D12BindGroupHeap& heap, const GPUBindGroupEntry& entry, const D3D12BindInfo& bind_info, D3D12BindGroup& bind_group);
 };
 
+struct D3D12ResourceTable
+{
+    GPUResourceTableDescriptor                 desc;
+    HashMap<GPUIndex32, GPUResourceTableEntry> entries;
+    CString                                    label = "";
+
+    explicit D3D12ResourceTable() = default;
+    explicit D3D12ResourceTable(const GPUResourceTableDescriptor& descriptor)
+        : desc(descriptor), label(descriptor.label) {}
+
+    void update(uint count, const GPUResourceTableEntry* in_entries)
+    {
+        if (!in_entries) return;
+        for (uint i = 0; i < count; ++i) {
+            const auto& entry = in_entries[i];
+            if (entry.index < desc.size) {
+                entries[entry.index] = entry;
+            }
+        }
+    }
+
+    void destroy() { entries.clear(); }
+    bool valid() const { return true; }
+};
+
 struct D3D12PipelineLayout
 {
     ID3D12RootSignature* layout = nullptr;
@@ -581,6 +606,8 @@ struct D3D12CommandBuffer
     D3D12CommandPool* pool       = nullptr;
     GPUQueueType      queue_type = GPUQueueType::DEFAULT;
     bool              is_bundle  = false;
+
+    HashMap<GPUIndex32, GPUResourceTableHandle> bound_resource_tables = {};
 
     // implementation in D3D12CommandBuffer.cpp
     void wait(const D3D12Fence& fence, GPUBarrierSyncFlags sync);
@@ -766,6 +793,7 @@ struct D3D12RHI
     D3D12ResourceManager<D3D12PipelineLayout>  pipeline_layouts;
     D3D12ResourceManager<D3D12BindGroupHeap>   bind_group_heaps;
     D3D12ResourceManager<D3D12BindGroupLayout> bind_group_layouts;
+    D3D12ResourceManager<D3D12ResourceTable>   resource_tables;
     D3D12ResourceManager<D3D12Swapchain>       swapchains;
 
     auto current_frame() -> D3D12Frame& { return frames.at(current_frame_index % frames.size()); }
@@ -864,6 +892,11 @@ namespace api
     void delete_bind_group_heap(GPUBindGroupHeapHandle handle);
     void reset_bind_group_heap(GPUBindGroupHeapHandle handle);
 
+    // resource table apis
+    bool create_resource_table(GPUResourceTableHandle& handle, const GPUResourceTableDescriptor& desc);
+    void delete_resource_table(GPUResourceTableHandle handle);
+    void update_resource_table(GPUResourceTableHandle handle, uint count, const GPUResourceTableEntry* entries);
+
     // pipeline layout apis
     bool create_pipeline_layout(GPUPipelineLayoutHandle& layout, const GPUPipelineLayoutDescriptor& desc);
     void delete_pipeline_layout(GPUPipelineLayoutHandle layout);
@@ -913,6 +946,7 @@ namespace cmd
     void set_compute_pipeline(GPUCommandEncoderHandle cmdbuffer, GPUComputePipelineHandle pipeline);
     void set_raytracing_pipeline(GPUCommandEncoderHandle cmdbuffer, GPURayTracingPipelineHandle pipeline);
     void set_bind_group(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUBindGroupHandle bind_group, GPUBufferDynamicOffsets dynamic_offsets);
+    void set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUResourceTableHandle table);
     void set_immediates(GPUCommandEncoderHandle cmdbuffer, uint offset, uint size, const void* data);
     void set_index_buffer(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle buffer, GPUIndexFormat format, GPUSize64 offset, GPUSize64 size);
     void set_vertex_buffer(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 slot, GPUBufferHandle buffer, GPUSize64 offset, GPUSize64 size);

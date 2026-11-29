@@ -319,7 +319,11 @@ void ReflectResultInternal::init_bindings(slang::ProgramLayout* program_layout)
 {
     auto callback = [&](AccessPath path) {
         auto typ_layout = path.leaf->var_layout->getTypeLayout();
-        switch (typ_layout->getKind()) {
+        auto leaf_type  = typ_layout;
+        while (leaf_type && leaf_type->getKind() == slang::TypeReflection::Kind::Array) {
+            leaf_type = leaf_type->getElementTypeLayout();
+        }
+        switch (leaf_type->getKind()) {
             case slang::TypeReflection::Kind::ParameterBlock:
                 // parameter block has a name, we record it for bind group retrieval
                 record_parameter_block_space(path);
@@ -476,9 +480,13 @@ void ReflectResultInternal::create_automatic_constant_buffer(const AccessPath& p
 
 void ReflectResultInternal::create_binding(const AccessPath& path)
 {
-    auto node    = path.leaf;
-    auto type    = node->var_layout->getTypeLayout();
-    auto offset  = calculate_cumulative_offset(type->getParameterCategory(), path);
+    auto node      = path.leaf;
+    auto type      = node->var_layout->getTypeLayout();
+    auto leaf_type = type;
+    while (leaf_type && leaf_type->getKind() == slang::TypeReflection::Kind::Array) {
+        leaf_type = leaf_type->getElementTypeLayout();
+    }
+    auto offset  = calculate_cumulative_offset(leaf_type->getParameterCategory(), path);
     offset.space = calculate_cumulative_space(target, path);
 
     auto val = GPUBindGroupLayoutEntry{};
@@ -587,6 +595,9 @@ void ReflectResultInternal::fill_binding_stages(GPUBindGroupLayoutEntry& entry, 
 
 void ReflectResultInternal::fill_binding_type(GPUBindGroupLayoutEntry& entry, slang::TypeLayoutReflection* type) const
 {
+    while (type && type->getKind() == slang::TypeReflection::Kind::Array) {
+        type = type->getElementTypeLayout();
+    }
     auto kind = type->getKind();
 
     auto view_dimension    = GPUTextureViewDimension::x1D;

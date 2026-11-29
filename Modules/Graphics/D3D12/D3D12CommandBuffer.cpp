@@ -70,6 +70,7 @@ void D3D12CommandBuffer::reset()
 {
     wait_fences.clear();
     signal_fences.clear();
+    bound_resource_tables.clear();
     pso.pipeline = nullptr;
 }
 
@@ -316,6 +317,13 @@ void cmd::set_raytracing_pipeline(GPUCommandEncoderHandle cmdbuffer, GPURayTraci
         cmd.command_buffer->SetComputeRootSignature(cmd.pso.layout->layout);
         cmd.command_buffer->SetPipelineState(pip.pipeline);
     }
+}
+
+void cmd::set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUResourceTableHandle table)
+{
+    auto  rhi = get_rhi();
+    auto& cmd = rhi->command(cmdbuffer);
+    cmd.bound_resource_tables[index] = table;
 }
 
 void cmd::set_bind_group(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUBindGroupHandle bind_group, GPUBufferDynamicOffsets dynamic_offsets)

@@ -37,13 +37,18 @@ MetalBindGroupLayout::MetalBindGroupLayout(const GPUBindGroupLayoutDescriptor& d
             return;
         }
 
-        if (entries[0].binding.from_argument_buffer) {
+        bool use_argument_buffer = false;
+        for (const auto& entry : entries) {
+            if (entry.binding.from_argument_buffer || entry.count > 1) {
+                use_argument_buffer = true;
+                break;
+            }
+        }
+
+        if (use_argument_buffer) {
             auto            rhi       = get_rhi();
             NSMutableArray* arguments = [NSMutableArray new];
             for (const auto& entry : entries) {
-                if (!entry.binding.from_argument_buffer) {
-                    throw GPUValidationError("Mixing argument buffer and direct bindings in one bind group layout is not supported.");
-                }
                 MTLArgumentDescriptor* arg = [MTLArgumentDescriptor new];
                 arg.index                  = entry.binding.index;
                 arg.dataType               = get_mtl_data_type(entry.type);

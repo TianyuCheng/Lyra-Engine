@@ -293,6 +293,86 @@ void api::reset_bind_group_heap(GPUBindGroupHeapHandle handle)
     heap.reset();
 }
 
+#pragma region MetalResourceTable
+MetalResourceTable::MetalResourceTable(const GPUResourceTableDescriptor& descriptor)
+    : desc(descriptor), label(descriptor.label)
+{
+    auto rhi = get_rhi();
+    NSUInteger buffer_size = std::max<NSUInteger>(descriptor.size * sizeof(uint64_t), 256);
+    argument_buffer = [rhi->device newBufferWithLength:buffer_size options:MTLResourceStorageModeShared];
+    if (label && argument_buffer) {
+        rhi->set_debug_label(argument_buffer, label);
+    }
+}
+
+void MetalResourceTable::update(uint count, const GPUResourceTableEntry* in_entries)
+{
+    if (!in_entries) return;
+    auto rhi = get_rhi();
+    for (uint i = 0; i < count; ++i) {
+        const auto& entry = in_entries[i];
+        if (entry.index < desc.size) {
+            entries[entry.index] = entry;
+            if (argument_buffer) {
+                uint64_t* ptr = static_cast<uint64_t*>([argument_buffer contents]);
+                switch (entry.type) {
+                    case GPUResourceType::BUFFER: {
+                        if (entry.buffer.buffer.valid()) {
+                            auto& buf = fetch_resource(rhi->buffers, entry.buffer.buffer);
+                            if (buf.buffer) {
+                                ptr[entry.index] = [buf.buffer gpuAddress] + entry.buffer.offset;
+                            }
+                        }
+                        break;
+                    }
+                    case GPUResourceType::TEXTURE:
+                    case GPUResourceType::STORAGE_TEXTURE: {
+                        if (entry.texture.valid()) {
+                            auto& view = fetch_resource(rhi->views, entry.texture);
+                            if (view.texture) {
+                                ptr[entry.index] = [view.texture gpuResourceID]._impl;
+                            }
+                        }
+                        break;
+                    }
+                    default:
+                        ptr[entry.index] = entry.index;
+                        break;
+                }
+            }
+        }
+    }
+}
+
+void MetalResourceTable::destroy()
+{
+    @autoreleasepool {
+        argument_buffer = nil;
+    }
+    entries.clear();
+}
+#pragma endregion MetalResourceTable
+
+bool api::create_resource_table(GPUResourceTableHandle& handle, const GPUResourceTableDescriptor& desc)
+{
+    auto rhi = get_rhi();
+    auto ind = rhi->resource_tables.add(MetalResourceTable(desc));
+    handle   = GPUResourceTableHandle::create(ind);
+    return true;
+}
+
+void api::delete_resource_table(GPUResourceTableHandle handle)
+{
+    get_rhi()->resource_tables.remove(handle.to_slotmap_handle<MetalResourceTable>());
+}
+
+void api::update_resource_table(GPUResourceTableHandle handle, uint count, const GPUResourceTableEntry* entries)
+{
+    auto  rhi   = get_rhi();
+    auto& table = fetch_resource(rhi->resource_tables, handle);
+    table.update(count, entries);
+}
+
 bool api::create_bind_group_layout(GPUBindGroupLayoutHandle& handle, const GPUBindGroupLayoutDescriptor& desc)
 {
     auto rhi = get_rhi();
@@ -440,6 +520,9 @@ LYRA_EXPORT auto create() -> RenderAPI
     api.create_bind_group                = api::create_bind_group;
     api.create_bind_group_layout         = api::create_bind_group_layout;
     api.delete_bind_group_layout         = api::delete_bind_group_layout;
+    api.create_resource_table            = api::create_resource_table;
+    api.delete_resource_table            = api::delete_resource_table;
+    api.update_resource_table            = api::update_resource_table;
     api.create_bind_group_heap           = api::create_bind_group_heap;
     api.delete_bind_group_heap           = api::delete_bind_group_heap;
     api.reset_bind_group_heap            = api::reset_bind_group_heap;
@@ -472,6 +555,7 @@ LYRA_EXPORT auto create() -> RenderAPI
     api.cmd_set_compute_pipeline         = cmd::set_compute_pipeline;
     api.cmd_set_raytracing_pipeline      = cmd::set_raytracing_pipeline;
     api.cmd_set_bind_group               = cmd::set_bind_group;
+    api.cmd_set_resource_table           = cmd::set_resource_table;
     api.cmd_set_immediates               = cmd::set_immediates;
     api.cmd_set_index_buffer             = cmd::set_index_buffer;
     api.cmd_set_vertex_buffer            = cmd::set_vertex_buffer;

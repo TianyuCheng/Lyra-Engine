@@ -224,6 +224,28 @@ namespace lyra
         void destroy();
     };
 
+    struct GPUResourceTable : public GPUObjectBase
+    {
+        GPUResourceTableHandle handle;
+        GPUIndex32             size = 0;
+
+        // implicit conversion
+        FORCE_INLINE GPUResourceTable() : handle() {}
+        FORCE_INLINE GPUResourceTable(GPUResourceTableHandle handle, GPUIndex32 size = 0)
+            : handle(handle), size(size) {}
+        FORCE_INLINE operator GPUResourceTableHandle() const { return handle; }
+
+        FORCE_INLINE bool valid() const { return handle.valid(); }
+        FORCE_INLINE void reset()
+        {
+            handle.reset();
+            size = 0;
+        }
+
+        void update(Span<GPUResourceTableEntry> entries) const;
+        void destroy();
+    };
+
     struct GPUPipelineLayout : public GPUObjectBase
     {
         GPUPipelineLayoutHandle handle;
@@ -302,6 +324,7 @@ namespace lyra
         void set_pipeline(const GPUComputePipeline& pipeline) const;
         void set_pipeline(const GPURayTracingPipeline& pipeline) const;
         void set_bind_group(GPUIndex32 index, const GPUBindGroup& bind_group, const Vector<GPUBufferDynamicOffset>& dynamic_offsets = {}) const;
+        void set_resource_table(GPUIndex32 index, const GPUResourceTable& table) const;
 
         void set_immediates(uint offset, uint size, const void* data) const;
 
@@ -413,6 +436,7 @@ namespace lyra
         auto create_bind_group(const GPUBindGroupDescriptor& descriptor) const -> GPUBindGroup;
         auto create_bind_group_heap(const GPUBindGroupHeapDescriptor& descriptor) const -> GPUBindGroupHeap;
         auto create_bind_group_layout(const GPUBindGroupLayoutDescriptor& descriptor) const -> GPUBindGroupLayout;
+        auto create_resource_table(const GPUResourceTableDescriptor& descriptor) const -> GPUResourceTable;
         auto create_pipeline_layout(const GPUPipelineLayoutDescriptor& descriptor) const -> GPUPipelineLayout;
         auto create_render_pipeline(const GPURenderPipelineDescriptor& descriptor) const -> GPURenderPipeline;
         auto create_compute_pipeline(const GPUComputePipelineDescriptor& descriptor) const -> GPUComputePipeline;
@@ -487,7 +511,9 @@ namespace lyra
         template <typename HandleType>
         requires(!std::is_integral_v<HandleType>)
         static auto api(HandleType handle) -> RenderAPI*
-        { return api(handle.rhi()); }
+        {
+            return api(handle.rhi());
+        }
 
         static void wait();
 

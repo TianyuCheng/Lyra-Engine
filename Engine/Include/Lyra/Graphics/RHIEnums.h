@@ -40,6 +40,7 @@ namespace lyra
         BIND_GROUP,
         BIND_GROUP_HEAP,
         BIND_GROUP_LAYOUT,
+        RESOURCE_TABLE,
         PIPELINE_LAYOUT,
         RENDER_PIPELINE,
         COMPUTE_PIPELINE,

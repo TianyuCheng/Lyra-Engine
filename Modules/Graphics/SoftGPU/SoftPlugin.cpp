@@ -298,6 +298,25 @@ void api::reset_bind_group_heap(GPUBindGroupHeapHandle)
 {
 }
 
+bool api::create_resource_table(GPUResourceTableHandle& table, const GPUResourceTableDescriptor& desc)
+{
+    auto ind = get_device()->resource_tables.add(SoftResourceTable(desc));
+    table    = GPUResourceTableHandle::create(ind);
+    return true;
+}
+
+void api::delete_resource_table(GPUResourceTableHandle table)
+{
+    get_device()->resource_tables.remove(table.to_slotmap_handle<SoftResourceTable>());
+}
+
+void api::update_resource_table(GPUResourceTableHandle table, uint count, const GPUResourceTableEntry* entries)
+{
+    if (auto tbl = get_device()->resource_tables.find(table.to_slotmap_handle<SoftResourceTable>())) {
+        tbl->update(count, entries);
+    }
+}
+
 void api::new_frame()
 {
 }
@@ -467,6 +486,9 @@ LYRA_EXPORT RenderAPI create()
     api.create_bind_group                = api::create_bind_group;
     api.create_bind_group_layout         = api::create_bind_group_layout;
     api.delete_bind_group_layout         = api::delete_bind_group_layout;
+    api.create_resource_table            = api::create_resource_table;
+    api.delete_resource_table            = api::delete_resource_table;
+    api.update_resource_table            = api::update_resource_table;
     api.create_bind_group_heap           = api::create_bind_group_heap;
     api.delete_bind_group_heap           = api::delete_bind_group_heap;
     api.reset_bind_group_heap            = api::reset_bind_group_heap;
@@ -497,6 +519,7 @@ LYRA_EXPORT RenderAPI create()
     api.cmd_set_compute_pipeline         = cmd::set_compute_pipeline;
     api.cmd_set_raytracing_pipeline      = cmd::set_raytracing_pipeline;
     api.cmd_set_bind_group               = cmd::set_bind_group;
+    api.cmd_set_resource_table           = cmd::set_resource_table;
     api.cmd_set_immediates               = cmd::set_immediates;
     api.cmd_set_index_buffer             = cmd::set_index_buffer;
     api.cmd_set_vertex_buffer            = cmd::set_vertex_buffer;

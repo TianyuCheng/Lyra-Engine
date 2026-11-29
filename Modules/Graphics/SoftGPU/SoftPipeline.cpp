@@ -27,12 +27,37 @@ SoftBindGroup::SoftBindGroup(const GPUBindGroupDescriptor& descriptor)
     }
 }
 
-const GPUBindGroupEntry* SoftBindGroup::find_entry(uint binding) const
+const GPUBindGroupEntry* SoftBindGroup::find_entry(uint binding, uint index) const
 {
     for (const auto& entry : entries) {
-        if (entry.binding == binding) {
+        if (entry.binding == binding && entry.index == index) {
             return &entry;
         }
+    }
+    return nullptr;
+}
+
+SoftResourceTable::SoftResourceTable(const GPUResourceTableDescriptor& descriptor)
+    : desc(descriptor), label(descriptor.label)
+{
+}
+
+void SoftResourceTable::update(uint count, const GPUResourceTableEntry* in_entries)
+{
+    if (!in_entries) return;
+    for (uint i = 0; i < count; ++i) {
+        const auto& entry = in_entries[i];
+        if (entry.index < desc.size) {
+            entries[entry.index] = entry;
+        }
+    }
+}
+
+const GPUResourceTableEntry* SoftResourceTable::find_entry(GPUIndex32 index) const
+{
+    auto it = entries.find(index);
+    if (it != entries.end()) {
+        return &it->second;
     }
     return nullptr;
 }

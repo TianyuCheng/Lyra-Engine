@@ -271,6 +271,31 @@ struct VulkanBindGroupLayout
     bool valid() const { return layout != VK_NULL_HANDLE; }
 };
 
+struct VulkanResourceTable
+{
+    GPUResourceTableDescriptor                 desc;
+    HashMap<GPUIndex32, GPUResourceTableEntry> entries;
+    CString                                    label = "";
+
+    explicit VulkanResourceTable() = default;
+    explicit VulkanResourceTable(const GPUResourceTableDescriptor& descriptor)
+        : desc(descriptor), label(descriptor.label) {}
+
+    void update(uint count, const GPUResourceTableEntry* in_entries)
+    {
+        if (!in_entries) return;
+        for (uint i = 0; i < count; ++i) {
+            const auto& entry = in_entries[i];
+            if (entry.index < desc.size) {
+                entries[entry.index] = entry;
+            }
+        }
+    }
+
+    void destroy() { entries.clear(); }
+    bool valid() const { return true; }
+};
+
 struct VulkanPipelineLayout
 {
     VkPipelineLayout layout = VK_NULL_HANDLE;
@@ -430,6 +455,8 @@ struct VulkanCommandBuffer
     VulkanCommandPool* pool       = nullptr;
     GPUQueueType       queue_type = GPUQueueType::DEFAULT;
 
+    HashMap<GPUIndex32, GPUResourceTableHandle> bound_resource_tables = {};
+
     // implementation in VkCommandBuffer.cpp
     void wait(const VulkanSemaphore& fence, GPUBarrierSyncFlags sync);
     void signal(const VulkanSemaphore& fence, GPUBarrierSyncFlags sync);
@@ -545,6 +572,7 @@ using VulkanPipelineManager        = VulkanResourceManager<VulkanPipeline>;
 using VulkanPipelineLayoutManager  = VulkanResourceManager<VulkanPipelineLayout>;
 using VulkanDescriptorPoolManager  = VulkanResourceManager<VulkanDescriptorPool>;
 using VulkanBindGroupLayoutManager = VulkanResourceManager<VulkanBindGroupLayout>;
+using VulkanResourceTableManager   = VulkanResourceManager<VulkanResourceTable>;
 using VulkanCommandBufferManager   = VulkanResourceManager<VulkanCommandBuffer>;
 
 struct VulkanRHI
@@ -603,6 +631,7 @@ struct VulkanRHI
     VulkanPipelineLayoutManager  pipeline_layouts;
     VulkanDescriptorPoolManager  descriptor_pools;
     VulkanBindGroupLayoutManager bind_group_layouts;
+    VulkanResourceTableManager   resource_tables;
 
     VulkanCommandPoolManager& get_pool_mgr(GPUQueueType type)
     {
@@ -734,6 +763,10 @@ namespace api
     void delete_bind_group_heap(GPUBindGroupHeapHandle heap);
     void reset_bind_group_heap(GPUBindGroupHeapHandle heap);
 
+    bool create_resource_table(GPUResourceTableHandle& table, const GPUResourceTableDescriptor& desc);
+    void delete_resource_table(GPUResourceTableHandle table);
+    void update_resource_table(GPUResourceTableHandle table, uint count, const GPUResourceTableEntry* entries);
+
     // command buffer
     bool create_command_buffer(GPUCommandEncoderHandle& cmdbuffer, const GPUCommandBufferDescriptor& descriptor);
     bool create_command_bundle(GPUCommandEncoderHandle& cmdbuffer, const GPUCommandBundleDescriptor& descriptor);
@@ -760,6 +793,7 @@ namespace cmd
     void set_compute_pipeline(GPUCommandEncoderHandle cmdbuffer, GPUComputePipelineHandle pipeline);
     void set_raytracing_pipeline(GPUCommandEncoderHandle cmdbuffer, GPURayTracingPipelineHandle pipeline);
     void set_bind_group(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUBindGroupHandle bind_group, GPUBufferDynamicOffsets dynamic_offsets);
+    void set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUResourceTableHandle table);
     void set_immediates(GPUCommandEncoderHandle cmdbuffer, uint offset, uint size, const void* data);
     void set_index_buffer(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle buffer, GPUIndexFormat format, GPUSize64 offset, GPUSize64 size);
     void set_vertex_buffer(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 slot, GPUBufferHandle buffer, GPUSize64 offset, GPUSize64 size);

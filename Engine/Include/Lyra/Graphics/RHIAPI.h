@@ -75,6 +75,10 @@ namespace lyra
         void (*delete_bind_group_heap)(GPUBindGroupHeapHandle heap);
         void (*reset_bind_group_heap)(GPUBindGroupHeapHandle heap);
 
+        bool (*create_resource_table)(GPUResourceTableHandle& table, const GPUResourceTableDescriptor& descriptor);
+        void (*delete_resource_table)(GPUResourceTableHandle table);
+        void (*update_resource_table)(GPUResourceTableHandle table, uint count, const GPUResourceTableEntry* entries);
+
         void (*new_frame)();
         void (*end_frame)();
 
@@ -108,6 +112,7 @@ namespace lyra
         void (*cmd_set_compute_pipeline)(GPUCommandEncoderHandle cmdbuffer, GPUComputePipelineHandle pipeline);
         void (*cmd_set_raytracing_pipeline)(GPUCommandEncoderHandle cmdbuffer, GPURayTracingPipelineHandle pipeline);
         void (*cmd_set_bind_group)(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUBindGroupHandle bind_group, GPUBufferDynamicOffsets dynamic_offsets);
+        void (*cmd_set_resource_table)(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUResourceTableHandle table);
         void (*cmd_set_immediates)(GPUCommandEncoderHandle cmdbuffer, uint offset, uint size, const void* data);
         void (*cmd_set_index_buffer)(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle buffer, GPUIndexFormat format, GPUSize64 offset, GPUSize64 size);
         void (*cmd_set_vertex_buffer)(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 slot, GPUBufferHandle buffer, GPUSize64 offset, GPUSize64 size);

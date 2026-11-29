@@ -329,6 +329,25 @@ namespace api
         get_logger()->trace("reset_bind_group_heap(handle={})", heap.value);
     }
 
+    bool create_resource_table(GPUResourceTableHandle& table, const GPUResourceTableDescriptor& desc)
+    {
+        table = make_mock_handle<GPUResourceTableHandle>();
+        get_logger()->trace("create_resource_table(label={}, size={}) -> handle={}",
+            desc.label ? desc.label : "none", desc.size, table.value);
+        return true;
+    }
+
+    void delete_resource_table(GPUResourceTableHandle table)
+    {
+        get_logger()->trace("delete_resource_table(handle={})", table.value);
+    }
+
+    void update_resource_table(GPUResourceTableHandle table, uint count, const GPUResourceTableEntry* entries)
+    {
+        (void)entries;
+        get_logger()->trace("update_resource_table(handle={}, count={})", table.value, count);
+    }
+
     void new_frame()
     {
         get_logger()->trace("new_frame()");
@@ -518,6 +537,12 @@ namespace api
     {
         get_logger()->trace("cmd_set_bind_group(handle={}, index={}, group={})",
             cmdbuffer.value, index, bind_group.value);
+    }
+
+    void cmd_set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUResourceTableHandle table)
+    {
+        get_logger()->trace("cmd_set_resource_table(handle={}, index={}, table={})",
+            cmdbuffer.value, index, table.value);
     }
 
     void cmd_set_immediates(GPUCommandEncoderHandle cmdbuffer, uint offset, uint size, const void* data)
@@ -755,6 +780,9 @@ namespace lyra::mockgpu
         api.reset_bind_group_heap            = api::reset_bind_group_heap;
         api.create_bind_group_layout         = api::create_bind_group_layout;
         api.delete_bind_group_layout         = api::delete_bind_group_layout;
+        api.create_resource_table            = api::create_resource_table;
+        api.delete_resource_table            = api::delete_resource_table;
+        api.update_resource_table            = api::update_resource_table;
         api.wait_idle                        = api::wait_idle;
         api.wait_fence                       = api::wait_fence;
         api.poll_fence                       = api::poll_fence;
@@ -782,6 +810,7 @@ namespace lyra::mockgpu
         api.cmd_set_compute_pipeline         = api::cmd_set_compute_pipeline;
         api.cmd_set_raytracing_pipeline      = api::cmd_set_raytracing_pipeline;
         api.cmd_set_bind_group               = api::cmd_set_bind_group;
+        api.cmd_set_resource_table           = api::cmd_set_resource_table;
         api.cmd_set_immediates               = api::cmd_set_immediates;
         api.cmd_set_index_buffer             = api::cmd_set_index_buffer;
         api.cmd_set_vertex_buffer            = api::cmd_set_vertex_buffer;

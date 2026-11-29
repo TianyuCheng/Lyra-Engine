@@ -41,6 +41,7 @@ namespace lyra::softgpu
         SoftComputePipeline* compute_pipeline = nullptr;
 
         HashMap<uint, SoftBoundBindGroup>    bind_groups;
+        HashMap<uint, GPUResourceTableHandle> resource_tables;
         HashMap<uint, SoftBoundVertexBuffer> vertex_buffers;
         SoftBoundIndexBuffer                 index_buffer;
         Vector<ubyte>                        immediates_data;
@@ -70,6 +71,7 @@ namespace lyra::softgpu
         void set_raytracing_pipeline(GPURayTracingPipelineHandle pipeline);
 
         void set_bind_group(uint index, GPUBindGroupHandle bind_group, Span<uint> dynamic_offsets = {});
+        void set_resource_table(uint index, GPUResourceTableHandle table);
         void set_stencil_reference(uint reference);
         void set_immediates(uint offset, uint size, const void* data);
         void set_vertex_buffer(uint slot, GPUBufferHandle buffer, GPUSize64 offset, GPUSize64 size);
@@ -116,6 +118,7 @@ namespace cmd
     void set_compute_pipeline(GPUCommandEncoderHandle cmdbuffer, GPUComputePipelineHandle pipeline);
     void set_raytracing_pipeline(GPUCommandEncoderHandle cmdbuffer, GPURayTracingPipelineHandle pipeline);
     void set_bind_group(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUBindGroupHandle bind_group, GPUBufferDynamicOffsets offsets);
+    void set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUResourceTableHandle table);
     void set_immediates(GPUCommandEncoderHandle cmdbuffer, uint offset, uint size, const void* data);
     void set_index_buffer(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle buffer, GPUIndexFormat format, GPUSize64 offset, GPUSize64 size);
     void set_vertex_buffer(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 slot, GPUBufferHandle buffer, GPUSize64 offset, GPUSize64 size);
