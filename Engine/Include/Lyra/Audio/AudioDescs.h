@@ -8,6 +8,7 @@
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Audio/AudioEnums.h>
+#include <Lyra/Audio/AudioTypes.h>
 
 namespace lyra
 {

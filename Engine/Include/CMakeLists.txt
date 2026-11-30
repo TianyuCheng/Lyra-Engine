@@ -4,9 +4,6 @@ target_sources(lyra-headers INTERFACE
   FILE_SET HEADERS
   BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}
   FILES
-    # everything
-    Lyra/Lyra.hpp
-
     # detail headers
     Lyra/Utilities/Detail/Arena.h
     Lyra/Utilities/Detail/Blackboard.h
@@ -183,7 +180,66 @@ target_sources(lyra-headers INTERFACE
     Lyra/UISystem/Widgets/UIDialog.h
 )
 
+# -----------------------------------------------------------------------------
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+# Out-of-tree generated umbrella headers
+set(GENERATED_HEADER_DIR "${CMAKE_CURRENT_BINARY_DIR}/include")
+set(GENERATED_LYRA_DIR "${GENERATED_HEADER_DIR}/Lyra")
+file(MAKE_DIRECTORY "${GENERATED_LYRA_DIR}")
+
+# Collect all engine header files to track dependencies for generation
+file(GLOB_RECURSE ALL_ENGINE_HEADERS CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/Lyra/*.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/Lyra/*.hpp"
+)
+
+set(GENERATED_UMBRELLA_HEADERS
+  "${GENERATED_LYRA_DIR}/Lyra.hpp"
+  "${GENERATED_LYRA_DIR}/Utilities.hpp"
+  "${GENERATED_LYRA_DIR}/JobSystem.hpp"
+  "${GENERATED_LYRA_DIR}/FileSystem.hpp"
+  "${GENERATED_LYRA_DIR}/Assets.hpp"
+  "${GENERATED_LYRA_DIR}/Geometry.hpp"
+  "${GENERATED_LYRA_DIR}/Windowing.hpp"
+  "${GENERATED_LYRA_DIR}/Graphics.hpp"
+  "${GENERATED_LYRA_DIR}/Compiler.hpp"
+  "${GENERATED_LYRA_DIR}/Physics.hpp"
+  "${GENERATED_LYRA_DIR}/Audio.hpp"
+  "${GENERATED_LYRA_DIR}/Components.hpp"
+  "${GENERATED_LYRA_DIR}/Scene.hpp"
+  "${GENERATED_LYRA_DIR}/Scripting.hpp"
+  "${GENERATED_LYRA_DIR}/Rendering.hpp"
+  "${GENERATED_LYRA_DIR}/UISystem.hpp"
+  "${GENERATED_LYRA_DIR}/InputSystem.hpp"
+  "${GENERATED_LYRA_DIR}/Runtime.hpp"
+)
+
+# Custom command: triggers automatic regeneration whenever any header changes
+add_custom_command(
+  OUTPUT ${GENERATED_UMBRELLA_HEADERS}
+  COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/Tools/Scripts/headers.py"
+          "--output" "${GENERATED_HEADER_DIR}"
+  DEPENDS "${PROJECT_SOURCE_DIR}/Tools/Scripts/headers.py" ${ALL_ENGINE_HEADERS}
+  WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+  COMMENT "Generating out-of-tree umbrella headers for Lyra SDK"
+  VERBATIM
+)
+
+# Target for explicit dependency tracking across CMake subdirectories
+add_custom_target(lyra-headers-gen DEPENDS ${GENERATED_UMBRELLA_HEADERS})
+set_target_properties(lyra-headers-gen PROPERTIES FOLDER "Toolkit")
+
+# Also execute once during CMake configuration to guarantee files exist immediately
+execute_process(
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/Tools/Scripts/headers.py"
+            "--output" "${GENERATED_HEADER_DIR}"
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+)
+
 target_include_directories(lyra-headers INTERFACE
+  $<BUILD_INTERFACE:${GENERATED_HEADER_DIR}>
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
   $<INSTALL_INTERFACE:include>
 )

@@ -28,6 +28,12 @@ format:
 format-check:
     @{{PYTHON}} Tools/Scripts/build.py format --check
 
+headers *args="":
+    @{{PYTHON}} Tools/Scripts/headers.py {{args}}
+
+headers-check:
+    @{{PYTHON}} Tools/Scripts/headers.py --check
+
 [confirm("This will clean all build products! (y/n)")]
 clean:
     @{{PYTHON}} Tools/Scripts/build.py run --target clean

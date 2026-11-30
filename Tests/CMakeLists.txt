@@ -47,6 +47,7 @@ target_sources(lyra-unit-tests PRIVATE
 )
 target_link_libraries(lyra-unit-tests PRIVATE doctest::doctest)
 target_include_directories(lyra-unit-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/common)
+add_dependencies(lyra-unit-tests lyra-headers-gen)
 
 # rhi test cases
 # 1. Pipeline & Geometry Drawing
@@ -131,6 +132,7 @@ add_subdirectory(scripting)
 add_subdirectory(graphics)
 add_subdirectory(rendering)
 add_subdirectory(pipeline_serialization)
+add_subdirectory(headers)
 
 # ==============================================================================
 # Execution Targets

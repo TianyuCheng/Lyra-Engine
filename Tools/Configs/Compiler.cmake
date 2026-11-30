@@ -23,6 +23,9 @@ set(CMAKE_VISIBILITY_INLINES_HIDDEN OFF)
 # Enable ccache
 set(CMAKE_CXX_COMPILER_LAUNCHER ccache)
 
+# Precompiled Headers Option (defaults to OFF to optimize incremental rebuilds)
+option(LYRA_ENABLE_PCH "Enable precompiled headers for accelerated compilation" OFF)
+
 if(MSVC)
   # ignore the stupid warning from MSVC
   add_compile_options("/wd4996")

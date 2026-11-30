@@ -218,6 +218,14 @@ lyra_bindgen(engine
 # link headers and common
 target_link_libraries(lyra-engine PUBLIC lyra::commons)
 target_link_libraries(lyra-engine PUBLIC lyra::headers)
+add_dependencies(lyra-engine lyra-headers-gen)
+
+# Precompiled Headers (PCH)
+if(LYRA_ENABLE_PCH)
+  target_precompile_headers(lyra-engine PRIVATE
+    "$<$<COMPILE_LANGUAGE:CXX>:<Lyra/Lyra.hpp>>"
+  )
+endif()
 
 # link builtin plugins
 target_link_libraries(lyra-engine PRIVATE lyra::mockgpu)

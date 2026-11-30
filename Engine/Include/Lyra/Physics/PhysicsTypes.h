@@ -4,6 +4,7 @@
 #define LYRA_ENGINE_PHYSICS_PHYSICSTYPES_H
 
 #include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Result.h>

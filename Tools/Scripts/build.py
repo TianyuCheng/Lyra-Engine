@@ -176,7 +176,7 @@ def do_test(args: argparse.Namespace):
     execute(command, env_vars)
 
 def do_amalgamate(args: argparse.Namespace):
-    script_path = PROJECT_ROOT / "Tools" / "Scripts" / "amalgamate.py"
+    script_path = PROJECT_ROOT / "Tools" / "Scripts" / "headers.py"
     cmd = [sys.executable, str(script_path)]
     if args.check:
         cmd.append("--check")
@@ -273,6 +273,10 @@ def parse_args():
     amalgamate_parser = subparsers.add_parser("amalgamate")
     amalgamate_parser.add_argument("--check", action="store_true", default=False)
 
+    # just headers
+    headers_parser = subparsers.add_parser("headers")
+    headers_parser.add_argument("--check", action="store_true", default=False)
+
     # just format code
     format_parser = subparsers.add_parser("format")
     format_parser.add_argument("--check", action="store_true", default=False)
@@ -298,7 +302,7 @@ def main():
         elif args.mode == "test":
             do_test(args)
 
-        elif args.mode == "amalgamate":
+        elif args.mode in ("amalgamate", "headers"):
             do_amalgamate(args)
 
         elif args.mode == "format":
