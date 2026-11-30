@@ -318,6 +318,7 @@ struct VulkanPipeline
     // implementation in VkPipeline.cpp
     explicit VulkanPipeline();
     explicit VulkanPipeline(const GPURenderPipelineDescriptor& desc);
+    explicit VulkanPipeline(const GPUMeshPipelineDescriptor& desc);
     explicit VulkanPipeline(const GPUComputePipelineDescriptor& desc);
     explicit VulkanPipeline(const GPURayTracingPipelineDescriptor& desc);
 
@@ -744,6 +745,7 @@ namespace api
     // pipeline apis
     bool create_render_pipeline(GPURenderPipelineHandle& handle, const GPURenderPipelineDescriptor& desc);
     void delete_render_pipeline(GPURenderPipelineHandle pipeline);
+    bool create_mesh_pipeline(GPURenderPipelineHandle& handle, const GPUMeshPipelineDescriptor& desc);
     bool create_compute_pipeline(GPUComputePipelineHandle& handle, const GPUComputePipelineDescriptor& desc);
     void delete_compute_pipeline(GPUComputePipelineHandle pipeline);
     bool create_raytracing_pipeline(GPURayTracingPipelineHandle& handle, const GPURayTracingPipelineDescriptor& desc);
@@ -801,6 +803,8 @@ namespace cmd
     void draw_indexed(GPUCommandEncoderHandle cmdbuffer, GPUSize32 index_count, GPUSize32 instance_count, GPUSize32 first_index, GPUSignedOffset32 base_vertex, GPUSize32 first_instance);
     void draw_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count);
     void draw_indexed_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count);
+    void draw_mesh_tasks(GPUCommandEncoderHandle cmdbuffer, GPUSize32 group_count_x, GPUSize32 group_count_y, GPUSize32 group_count_z);
+    void draw_mesh_tasks_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset);
     void dispatch_workgroups(GPUCommandEncoderHandle cmdbuffer, GPUSize32 x, GPUSize32 y, GPUSize32 z);
     void dispatch_workgroups_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset);
     void copy_buffer_to_buffer(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle source, GPUSize64 source_offset, GPUBufferHandle destination, GPUSize64 destination_offset, GPUSize64 size);

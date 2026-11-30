@@ -109,6 +109,38 @@ SoftRenderPipeline::SoftRenderPipeline(const GPURenderPipelineDescriptor& desc)
     }
 }
 
+SoftRenderPipeline::SoftRenderPipeline(const GPUMeshPipelineDescriptor& desc)
+    : layout(desc.layout),
+      primitive(desc.primitive),
+      depth_stencil(desc.depth_stencil),
+      multisample(desc.multisample),
+      label(desc.label)
+{
+    if (desc.fragment.targets.data() && desc.fragment.targets.size() > 0) {
+        color_targets.assign(desc.fragment.targets.begin(), desc.fragment.targets.end());
+    }
+
+    if (desc.mesh.module.valid()) {
+        vshader_module = desc.mesh.module;
+        if (desc.mesh.entry_point) ventry_point = desc.mesh.entry_point;
+        auto* dev = get_device();
+        auto* sm  = dev ? dev->shader_modules.find(desc.mesh.module.to_slotmap_handle<SoftShaderModule>()) : nullptr;
+        if (sm) {
+            vshader_func = sm->host_func;
+        }
+    }
+    if (desc.fragment.module.valid()) {
+        fshader_module = desc.fragment.module;
+        if (desc.fragment.entry_point) fentry_point = desc.fragment.entry_point;
+        auto* dev = get_device();
+        auto* sm  = dev ? dev->shader_modules.find(desc.fragment.module.to_slotmap_handle<SoftShaderModule>()) : nullptr;
+        if (sm) {
+            fshader_func = sm->host_func;
+            depth_offset = sm->depth_offset;
+        }
+    }
+}
+
 SoftComputePipeline::SoftComputePipeline(const GPUComputePipelineDescriptor& desc)
     : layout(desc.layout),
       compute(desc.compute),

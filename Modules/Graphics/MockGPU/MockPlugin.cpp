@@ -259,6 +259,14 @@ namespace api
         return true;
     }
 
+    bool create_mesh_pipeline(GPURenderPipelineHandle& pipeline, const GPUMeshPipelineDescriptor& desc)
+    {
+        pipeline = make_mock_handle<GPURenderPipelineHandle>();
+        get_logger()->trace("create_mesh_pipeline(label={}) -> handle={}",
+            desc.label ? desc.label : "none", pipeline.value);
+        return true;
+    }
+
     void delete_render_pipeline(GPURenderPipelineHandle pipeline)
     {
         get_logger()->trace("delete_render_pipeline(handle={})", pipeline.value);
@@ -582,6 +590,16 @@ namespace api
         get_logger()->trace("cmd_draw_indexed_indirect(handle={}, buffer={}, offset={})", cmdbuffer.value, indirect_buffer.value, indirect_offset);
     }
 
+    void cmd_draw_mesh_tasks(GPUCommandEncoderHandle cmdbuffer, GPUSize32 group_count_x, GPUSize32 group_count_y, GPUSize32 group_count_z)
+    {
+        get_logger()->trace("cmd_draw_mesh_tasks(handle={}, gx={}, gy={}, gz={})", cmdbuffer.value, group_count_x, group_count_y, group_count_z);
+    }
+
+    void cmd_draw_mesh_tasks_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset)
+    {
+        get_logger()->trace("cmd_draw_mesh_tasks_indirect(handle={}, buffer={}, offset={})", cmdbuffer.value, indirect_buffer.value, indirect_offset);
+    }
+
     void cmd_dispatch_workgroups(GPUCommandEncoderHandle cmdbuffer, GPUSize32 x, GPUSize32 y, GPUSize32 z)
     {
         get_logger()->trace("cmd_dispatch_workgroups(handle={}, x={}, y={}, z={})", cmdbuffer.value, x, y, z);
@@ -770,6 +788,7 @@ namespace lyra::mockgpu
         api.delete_pipeline_layout           = api::delete_pipeline_layout;
         api.create_render_pipeline           = api::create_render_pipeline;
         api.delete_render_pipeline           = api::delete_render_pipeline;
+        api.create_mesh_pipeline             = api::create_mesh_pipeline;
         api.create_compute_pipeline          = api::create_compute_pipeline;
         api.delete_compute_pipeline          = api::delete_compute_pipeline;
         api.create_raytracing_pipeline       = api::create_raytracing_pipeline;
@@ -818,6 +837,8 @@ namespace lyra::mockgpu
         api.cmd_draw_indexed                 = api::cmd_draw_indexed;
         api.cmd_draw_indirect                = api::cmd_draw_indirect;
         api.cmd_draw_indexed_indirect        = api::cmd_draw_indexed_indirect;
+        api.cmd_draw_mesh_tasks              = api::cmd_draw_mesh_tasks;
+        api.cmd_draw_mesh_tasks_indirect     = api::cmd_draw_mesh_tasks_indirect;
         api.cmd_dispatch_workgroups          = api::cmd_dispatch_workgroups;
         api.cmd_dispatch_workgroups_indirect = api::cmd_dispatch_workgroups_indirect;
         api.cmd_copy_buffer_to_buffer        = api::cmd_copy_buffer_to_buffer;

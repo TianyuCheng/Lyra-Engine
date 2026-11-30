@@ -238,10 +238,10 @@ void cmd::begin_render_pass(GPUCommandEncoderHandle cmdbuffer, const GPURenderPa
         if (desc.depth_stencil_attachment.view.valid()) {
             auto& view       = fetch_resource(rhi->views, desc.depth_stencil_attachment.view);
             bool  is_depth   = (view.format == MTLPixelFormatDepth16Unorm ||
-                             view.format == MTLPixelFormatDepth32Float ||
-                             view.format == MTLPixelFormatDepth32Float_Stencil8);
+                                view.format == MTLPixelFormatDepth32Float ||
+                                view.format == MTLPixelFormatDepth32Float_Stencil8);
             bool  is_stencil = (view.format == MTLPixelFormatStencil8 ||
-                               view.format == MTLPixelFormatDepth32Float_Stencil8);
+                                view.format == MTLPixelFormatDepth32Float_Stencil8);
 
             if (is_depth) {
                 mtl_pass.depthAttachment.texture     = view.texture;
@@ -561,6 +561,43 @@ void cmd::draw_indexed_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHand
                                    indirectBuffer:indirect_buffer.buffer
                              indirectBufferOffset:indirect_offset + i * sizeof(MTLDrawIndexedPrimitivesIndirectArguments)];
     }
+}
+
+void cmd::draw_mesh_tasks(GPUCommandEncoderHandle cmdbuffer, GPUSize32 group_count_x, GPUSize32 group_count_y, GPUSize32 group_count_z)
+{
+    auto  rhi = get_rhi();
+    auto& cmd = rhi->current_frame().command(cmdbuffer);
+
+    if (!cmd.render_encoder) return;
+
+#if defined(__MAC_13_0) || defined(__IPHONE_16_0)
+    if (@available(macOS 13.0, iOS 16.0, *)) {
+        MTLSize threadgroups    = MTLSizeMake(group_count_x, group_count_y, group_count_z);
+        MTLSize threadsPerGroup = MTLSizeMake(1, 1, 1);
+        [cmd.render_encoder drawMeshThreadgroups:threadgroups
+                     threadsPerObjectThreadgroup:threadsPerGroup
+                       threadsPerMeshThreadgroup:threadsPerGroup];
+    }
+#endif
+}
+
+void cmd::draw_mesh_tasks_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer_handle, GPUSize64 indirect_offset)
+{
+    auto  rhi             = get_rhi();
+    auto& cmd             = rhi->current_frame().command(cmdbuffer);
+    auto& indirect_buffer = fetch_resource(rhi->buffers, indirect_buffer_handle);
+
+    if (!cmd.render_encoder) return;
+
+#if defined(__MAC_13_0) || defined(__IPHONE_16_0)
+    if (@available(macOS 13.0, iOS 16.0, *)) {
+        MTLSize threadsPerGroup = MTLSizeMake(1, 1, 1);
+        [cmd.render_encoder drawMeshThreadgroupsWithIndirectBuffer:indirect_buffer.buffer
+                                              indirectBufferOffset:indirect_offset
+                                       threadsPerObjectThreadgroup:threadsPerGroup
+                                         threadsPerMeshThreadgroup:threadsPerGroup];
+    }
+#endif
 }
 
 void cmd::dispatch_workgroups(GPUCommandEncoderHandle cmdbuffer, GPUSize32 x, GPUSize32 y, GPUSize32 z)

@@ -289,6 +289,7 @@ namespace lyra
         bool timestamp_query                    = false;
         bool bindless                           = false;
         bool raytracing                         = false;
+        bool mesh_shader                        = false;
     };
 
     struct GPUSupportedLimits
@@ -671,6 +672,20 @@ namespace lyra
         GPUColorTargetStates targets;
     };
 
+    // NOTE: Non-WebGPU standard API (Experimental Mesh Shader Extension)
+    // W3C WebGPU Issue #3015 / wgpu EXPERIMENTAL_MESH_SHADER
+    struct GPUTaskState : public GPUProgrammableStage
+    {
+        // inherit from programmable stage base
+    };
+
+    // NOTE: Non-WebGPU standard API (Experimental Mesh Shader Extension)
+    // W3C WebGPU Issue #3015 / wgpu EXPERIMENTAL_MESH_SHADER
+    struct GPUMeshState : public GPUProgrammableStage
+    {
+        // inherit from programmable stage base
+    };
+
     struct GPUPrimitiveState
     {
         GPUPrimitiveTopology topology           = GPUPrimitiveTopology::TRIANGLE_LIST;
@@ -772,6 +787,57 @@ namespace lyra
         GPUTextureHandle           texture;
         GPUTextureSubresourceRange subresources;
     };
+
+    /**
+     * @brief Memory layout of a non-indexed indirect draw command in a GPU indirect buffer.
+     * Matches WebGPU drawIndirect argument layout (16 bytes).
+     */
+    struct GPUDrawIndirectCommand
+    {
+        uint vertex_count   = 0;
+        uint instance_count = 0;
+        uint first_vertex   = 0;
+        uint first_instance = 0;
+    };
+    static_assert(sizeof(GPUDrawIndirectCommand) == 16, "GPUDrawIndirectCommand must be 16 bytes");
+
+    /**
+     * @brief Memory layout of an indexed indirect draw command in a GPU indirect buffer.
+     * Matches WebGPU drawIndexedIndirect argument layout (20 bytes).
+     */
+    struct GPUDrawIndexedIndirectCommand
+    {
+        uint index_count    = 0;
+        uint instance_count = 0;
+        uint first_index    = 0;
+        int  base_vertex    = 0;
+        uint first_instance = 0;
+    };
+    static_assert(sizeof(GPUDrawIndexedIndirectCommand) == 20, "GPUDrawIndexedIndirectCommand must be 20 bytes");
+
+    /**
+     * @brief Memory layout of an indirect compute dispatch command in a GPU indirect buffer.
+     * Matches WebGPU dispatchWorkgroupsIndirect argument layout (12 bytes).
+     */
+    struct GPUDispatchIndirectCommand
+    {
+        uint x = 0;
+        uint y = 0;
+        uint z = 0;
+    };
+    static_assert(sizeof(GPUDispatchIndirectCommand) == 12, "GPUDispatchIndirectCommand must be 12 bytes");
+
+    /**
+     * @brief Memory layout of an indirect task / mesh shader dispatch command in a GPU indirect buffer.
+     * Matches wgpu::DrawMeshTasksIndirectCommand (W3C WebGPU extension proposal #3015) (12 bytes).
+     */
+    struct GPUDrawMeshTasksIndirectCommand
+    {
+        uint group_count_x = 0;
+        uint group_count_y = 1;
+        uint group_count_z = 1;
+    };
+    static_assert(sizeof(GPUDrawMeshTasksIndirectCommand) == 12, "GPUDrawMeshTasksIndirectCommand must be 12 bytes");
 
 } // namespace lyra
 

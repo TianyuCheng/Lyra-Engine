@@ -415,23 +415,6 @@ static void setup_draw_params(SoftDevice& device, const ExecutionContext& ctx, S
     }
 }
 
-struct SoftDrawIndirectCommand
-{
-    uint vertex_count;
-    uint instance_count;
-    uint first_vertex;
-    uint first_instance;
-};
-
-struct SoftDrawIndexedIndirectCommand
-{
-    uint    index_count;
-    uint    instance_count;
-    uint    first_index;
-    int32_t base_vertex;
-    uint    first_instance;
-};
-
 static void execute_draw(SoftDevice& device, ExecutionContext& ctx, uint vertex_count, uint instance_count, uint first_vertex, uint first_instance)
 {
     if (instance_count == 0 || vertex_count == 0) return;
@@ -1111,9 +1094,9 @@ void SoftCommandBuffer::draw_indirect(GPUBufferHandle indirect_buffer, GPUSize64
         auto buf = device.buffers.find(indirect_buffer.to_slotmap_handle<SoftBuffer>());
         if (!buf) return;
         for (GPUSize32 i = 0; i < draw_count; ++i) {
-            GPUSize64 offset = indirect_offset + i * sizeof(SoftDrawIndirectCommand);
-            if (offset + sizeof(SoftDrawIndirectCommand) > buf->data.size()) break;
-            const auto cmd = reinterpret_cast<const SoftDrawIndirectCommand*>(buf->data.data() + offset);
+            GPUSize64 offset = indirect_offset + i * sizeof(GPUDrawIndirectCommand);
+            if (offset + sizeof(GPUDrawIndirectCommand) > buf->data.size()) break;
+            const auto cmd = reinterpret_cast<const GPUDrawIndirectCommand*>(buf->data.data() + offset);
             execute_draw(device, ctx, cmd->vertex_count, cmd->instance_count, cmd->first_vertex, cmd->first_instance);
         }
     });
@@ -1125,12 +1108,20 @@ void SoftCommandBuffer::draw_indexed_indirect(GPUBufferHandle indirect_buffer, G
         auto buf = device.buffers.find(indirect_buffer.to_slotmap_handle<SoftBuffer>());
         if (!buf) return;
         for (GPUSize32 i = 0; i < draw_count; ++i) {
-            GPUSize64 offset = indirect_offset + i * sizeof(SoftDrawIndexedIndirectCommand);
-            if (offset + sizeof(SoftDrawIndexedIndirectCommand) > buf->data.size()) break;
-            const auto cmd = reinterpret_cast<const SoftDrawIndexedIndirectCommand*>(buf->data.data() + offset);
+            GPUSize64 offset = indirect_offset + i * sizeof(GPUDrawIndexedIndirectCommand);
+            if (offset + sizeof(GPUDrawIndexedIndirectCommand) > buf->data.size()) break;
+            const auto cmd = reinterpret_cast<const GPUDrawIndexedIndirectCommand*>(buf->data.data() + offset);
             execute_draw_indexed(device, ctx, cmd->index_count, cmd->instance_count, cmd->first_index, cmd->base_vertex, cmd->first_instance);
         }
     });
+}
+
+void SoftCommandBuffer::draw_mesh_tasks(GPUSize32, GPUSize32, GPUSize32)
+{
+}
+
+void SoftCommandBuffer::draw_mesh_tasks_indirect(GPUBufferHandle, GPUSize64)
+{
 }
 
 static void execute_dispatch_workgroups(SoftDevice& device, ExecutionContext& ctx, uint x, uint y, uint z)
@@ -1814,6 +1805,16 @@ void cmd::draw_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indir
 void cmd::draw_indexed_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count)
 {
     get_device()->command(cmdbuffer).draw_indexed_indirect(indirect_buffer, indirect_offset, draw_count);
+}
+
+void cmd::draw_mesh_tasks(GPUCommandEncoderHandle cmdbuffer, GPUSize32 group_count_x, GPUSize32 group_count_y, GPUSize32 group_count_z)
+{
+    get_device()->command(cmdbuffer).draw_mesh_tasks(group_count_x, group_count_y, group_count_z);
+}
+
+void cmd::draw_mesh_tasks_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset)
+{
+    get_device()->command(cmdbuffer).draw_mesh_tasks_indirect(indirect_buffer, indirect_offset);
 }
 
 void cmd::dispatch_workgroups(GPUCommandEncoderHandle cmdbuffer, GPUSize32 x, GPUSize32 y, GPUSize32 z)

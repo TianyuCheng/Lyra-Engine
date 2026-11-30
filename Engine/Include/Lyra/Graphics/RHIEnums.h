@@ -81,6 +81,7 @@ namespace lyra
         BINDLESS,
         RAYTRACING,
         IMMEDIATES,
+        MESH_SHADER,
     };
 
     enum struct GPUQueueType : uint
@@ -212,6 +213,8 @@ namespace lyra
         CHIT      = 0x20,
         AHIT      = 0x40,
         INTERSECT = 0x80,
+        TASK      = 0x100,
+        MESH      = 0x200,
     };
 
     enum struct GPUResourceType : uint
@@ -558,6 +561,8 @@ namespace lyra
         VIDEO_ENCODE                 = 0x1u << 18,
         ACCELERATION_STRUCTURE_BUILD = 0x1u << 19,
         ACCELERATION_STRUCTURE_COPY  = 0x1u << 20,
+        TASK_SHADING                 = 0x1u << 21,
+        MESH_SHADING                 = 0x1u << 22,
     };
 
     enum struct GPUBarrierAccess : uint

@@ -61,14 +61,19 @@ public void extract_frustum_planes(float4x4 m, out float4 planes[6])
 {
     // Left: row3 + row0
     planes[0] = float4(m[0][3] + m[0][0], m[1][3] + m[1][0], m[2][3] + m[2][0], m[3][3] + m[3][0]);
+
     // Right: row3 - row0
     planes[1] = float4(m[0][3] - m[0][0], m[1][3] - m[1][0], m[2][3] - m[2][0], m[3][3] - m[3][0]);
+
     // Bottom: row3 + row1
     planes[2] = float4(m[0][3] + m[0][1], m[1][3] + m[1][1], m[2][3] + m[2][1], m[3][3] + m[3][1]);
+
     // Top: row3 - row1
     planes[3] = float4(m[0][3] - m[0][1], m[1][3] - m[1][1], m[2][3] - m[2][1], m[3][3] - m[3][1]);
+
     // Near: row2 (assuming standard Vulkan/D3D depth [0, 1])
     planes[4] = float4(m[0][2], m[1][2], m[2][2], m[3][2]);
+
     // Far: row3 - row2
     planes[5] = float4(m[0][3] - m[0][2], m[1][3] - m[1][2], m[2][3] - m[2][2], m[3][3] - m[3][2]);
 
@@ -344,3 +349,106 @@ public bool cull_distance(float3 center, float radius, float3 camera_pos, float 
 {
     return (length(center - camera_pos) - radius) > max_distance;
 }
+
+// =============================================================================
+// 8. Two-Phase GPU Culling Policies & State Machine
+// =============================================================================
+
+/**
+ * @brief Two-Phase culling execution phase identifier.
+ */
+public enum CullingPhase : uint
+{
+    EARLY = 0, // Phase 1: Test against previous frame Hi-Z depth history
+    LATE  = 1, // Phase 2: Re-test occluded objects against current frame Hi-Z pyramid
+};
+
+/**
+ * @brief Dynamic visibility state preserved in visibility_history across culling phases.
+ */
+public enum VisibilityState : uint
+{
+    OCCLUDED = 0, // Occluded in Phase 1; candidate for Phase 2 re-testing
+    VISIBLE  = 1, // Visible in current phase; emitted for indirect drawing
+    CULLED   = 2, // Culled (frustum, subpixel, normal cone, or persistently occluded)
+};
+
+/**
+ * @brief Policy interface for culling phases (Phase 1 early vs Phase 2 late disocclusion).
+ */
+public interface ICullingPhasePolicy
+{
+    /**
+     * @brief Evaluates whether a candidate should be processed in this phase
+     *        given its prior visibility state.
+     */
+    static bool should_execute(uint prev_visibility);
+
+    /**
+     * @brief Target visibility state when geometric pre-culling (frustum, subpixel, cone) fails.
+     */
+    static VisibilityState on_pre_cull_failed();
+
+    /**
+     * @brief Target visibility state when Hi-Z occlusion test fails.
+     */
+    static VisibilityState on_occlusion_failed(bool two_phase_enabled);
+
+    /**
+     * @brief Target visibility state when all culling tests pass.
+     */
+    static VisibilityState on_passed();
+};
+
+/**
+ * @brief Phase 1 (Early Culling): Evaluates all geometry against temporal depth history.
+ */
+public struct EarlyCullingPhase : ICullingPhasePolicy
+{
+    public static bool should_execute(uint prev_visibility)
+    {
+        return true; // Phase 1 processes all elements
+    }
+
+    public static VisibilityState on_pre_cull_failed()
+    {
+        return VisibilityState.CULLED;
+    }
+
+    public static VisibilityState on_occlusion_failed(bool two_phase_enabled)
+    {
+        return two_phase_enabled ? VisibilityState.OCCLUDED : VisibilityState.CULLED;
+    }
+
+    public static VisibilityState on_passed()
+    {
+        return VisibilityState.VISIBLE;
+    }
+};
+
+/**
+ * @brief Phase 2 (Late Disocclusion Culling): Re-evaluates only geometry occluded in Phase 1
+ *        against the newly constructed current-frame Hi-Z pyramid.
+ */
+public struct LateCullingPhase : ICullingPhasePolicy
+{
+    public static bool should_execute(uint prev_visibility)
+    {
+        return prev_visibility == (uint)VisibilityState.OCCLUDED;
+    }
+
+    public static VisibilityState on_pre_cull_failed()
+    {
+        return VisibilityState.CULLED;
+    }
+
+    public static VisibilityState on_occlusion_failed(bool two_phase_enabled)
+    {
+        return VisibilityState.CULLED; // Still occluded in current frame
+    }
+
+    public static VisibilityState on_passed()
+    {
+        return VisibilityState.VISIBLE; // Newly disoccluded!
+    }
+};

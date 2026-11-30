@@ -323,6 +323,7 @@ void cmd::set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index
 {
     auto  rhi = get_rhi();
     auto& cmd = rhi->command(cmdbuffer);
+
     cmd.bound_resource_tables[index] = table;
 }
 
@@ -469,6 +470,24 @@ void cmd::draw_indexed_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHand
     // indirect draw indexed
     lay->create_draw_indexed_indirect_signature();
     cmd.command_buffer->ExecuteIndirect(lay->signatures.draw_indexed_indirect.Get(), draw_count, buf.buffer, indirect_offset, nullptr, 0);
+}
+
+void cmd::draw_mesh_tasks(GPUCommandEncoderHandle cmdbuffer, GPUSize32 group_count_x, GPUSize32 group_count_y, GPUSize32 group_count_z)
+{
+    auto  rhi = get_rhi();
+    auto& cmd = rhi->command(cmdbuffer);
+    cmd.command_buffer->DispatchMesh(group_count_x, group_count_y, group_count_z);
+}
+
+void cmd::draw_mesh_tasks_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset)
+{
+    auto  rhi = get_rhi();
+    auto& cmd = rhi->command(cmdbuffer);
+    auto& buf = fetch_resource(rhi->buffers, indirect_buffer);
+    auto* lay = cmd.pso.layout;
+    if (lay && lay->signatures.dispatch_indirect) {
+        cmd.command_buffer->ExecuteIndirect(lay->signatures.dispatch_indirect.Get(), 1, buf.buffer, indirect_offset, nullptr, 0);
+    }
 }
 
 void cmd::dispatch_workgroups(GPUCommandEncoderHandle cmdbuffer, GPUSize32 x, GPUSize32 y, GPUSize32 z)

@@ -113,6 +113,7 @@ namespace lyra::softgpu
 
         SoftRenderPipeline() = default;
         explicit SoftRenderPipeline(const GPURenderPipelineDescriptor& desc);
+        explicit SoftRenderPipeline(const GPUMeshPipelineDescriptor& desc);
 
         void destroy() {}
     };

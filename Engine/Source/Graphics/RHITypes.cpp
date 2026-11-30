@@ -493,6 +493,19 @@ GPURenderPipeline GPUDevice::create_render_pipeline(const GPURenderPipelineDescr
     return pipeline;
 }
 
+GPURenderPipeline GPUDevice::create_mesh_pipeline(const GPUMeshPipelineDescriptor& desc) const
+{
+    assert(desc.layout.valid() && "create_mesh_pipeline() requires valid pipeline layout!");
+    assert(desc.mesh.module.valid() && "create_mesh_pipeline() requires valid mesh shader module!");
+
+    GPURenderPipeline pipeline;
+    if (RHI::api(rhi)->create_mesh_pipeline) {
+        RHI::api(rhi)->create_mesh_pipeline(pipeline.handle, desc);
+        pipeline.handle = GPURenderPipelineHandle::pack(pipeline.handle, rhi);
+    }
+    return pipeline;
+}
+
 GPUComputePipeline GPUDevice::create_compute_pipeline(const GPUComputePipelineDescriptor& desc) const
 {
     assert(desc.layout.valid() && "create_compute_pipeline() requires valid pipeline layout!");
@@ -914,6 +927,20 @@ void GPUCommandEncoder::draw_indirect(const GPUBuffer& indirect_buffer, GPUSize6
 void GPUCommandEncoder::draw_indexed_indirect(const GPUBuffer& indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count) const
 {
     RHI::api(handle)->cmd_draw_indexed_indirect(handle.raw(), indirect_buffer.handle.raw(), indirect_offset, draw_count);
+}
+
+void GPUCommandEncoder::draw_mesh_tasks(GPUSize32 group_count_x, GPUSize32 group_count_y, GPUSize32 group_count_z) const
+{
+    if (RHI::api(handle)->cmd_draw_mesh_tasks) {
+        RHI::api(handle)->cmd_draw_mesh_tasks(handle.raw(), group_count_x, group_count_y, group_count_z);
+    }
+}
+
+void GPUCommandEncoder::draw_mesh_tasks_indirect(const GPUBuffer& indirect_buffer, GPUSize64 indirect_offset) const
+{
+    if (RHI::api(handle)->cmd_draw_mesh_tasks_indirect) {
+        RHI::api(handle)->cmd_draw_mesh_tasks_indirect(handle.raw(), indirect_buffer.handle.raw(), indirect_offset);
+    }
 }
 
 void GPUCommandEncoder::begin_render_pass(const GPURenderPassDescriptor& descriptor) const

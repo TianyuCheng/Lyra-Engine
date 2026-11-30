@@ -25,6 +25,7 @@ bool SoftDevice::init(const RHIDescriptor& descriptor)
     // capabilities
     adapter_props.features.raytracing         = true;
     adapter_props.features.bindless           = true;
+    adapter_props.features.mesh_shader        = true;
     adapter_props.features.bgra8unorm_storage = true;
 
     // properties

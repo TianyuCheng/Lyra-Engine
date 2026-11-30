@@ -317,6 +317,15 @@ void api::delete_render_pipeline(GPURenderPipelineHandle pipeline)
     get_rhi()->pipelines.remove(pipeline.to_slotmap_handle<D3D12Pipeline>());
 }
 
+bool api::create_mesh_pipeline(GPURenderPipelineHandle& pipeline, const GPUMeshPipelineDescriptor& desc)
+{
+    auto obj = D3D12Pipeline(desc);
+    auto rhi = get_rhi();
+    auto ind = rhi->pipelines.add(obj);
+    pipeline = GPURenderPipelineHandle::create(ind);
+    return true;
+}
+
 bool api::create_compute_pipeline(GPUComputePipelineHandle& pipeline, const GPUComputePipelineDescriptor& desc)
 {
     auto obj = D3D12Pipeline(desc);
@@ -542,6 +551,7 @@ LYRA_EXPORT auto create() -> RenderAPI
     api.delete_pipeline_layout           = api::delete_pipeline_layout;
     api.create_render_pipeline           = api::create_render_pipeline;
     api.delete_render_pipeline           = api::delete_render_pipeline;
+    api.create_mesh_pipeline             = api::create_mesh_pipeline;
     api.create_compute_pipeline          = api::create_compute_pipeline;
     api.delete_compute_pipeline          = api::delete_compute_pipeline;
     api.create_raytracing_pipeline       = api::create_raytracing_pipeline;
@@ -590,6 +600,8 @@ LYRA_EXPORT auto create() -> RenderAPI
     api.cmd_draw_indexed                 = cmd::draw_indexed;
     api.cmd_draw_indirect                = cmd::draw_indirect;
     api.cmd_draw_indexed_indirect        = cmd::draw_indexed_indirect;
+    api.cmd_draw_mesh_tasks              = cmd::draw_mesh_tasks;
+    api.cmd_draw_mesh_tasks_indirect     = cmd::draw_mesh_tasks_indirect;
     api.cmd_dispatch_workgroups          = cmd::dispatch_workgroups;
     api.cmd_dispatch_workgroups_indirect = cmd::dispatch_workgroups_indirect;
     api.cmd_copy_buffer_to_buffer        = cmd::copy_buffer_to_buffer;

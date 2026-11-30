@@ -40,12 +40,12 @@ namespace lyra::softgpu
         SoftRenderPipeline*  render_pipeline  = nullptr;
         SoftComputePipeline* compute_pipeline = nullptr;
 
-        HashMap<uint, SoftBoundBindGroup>    bind_groups;
+        HashMap<uint, SoftBoundBindGroup>     bind_groups;
         HashMap<uint, GPUResourceTableHandle> resource_tables;
-        HashMap<uint, SoftBoundVertexBuffer> vertex_buffers;
-        SoftBoundIndexBuffer                 index_buffer;
-        Vector<ubyte>                        immediates_data;
-        uint                                 stencil_reference = 0;
+        HashMap<uint, SoftBoundVertexBuffer>  vertex_buffers;
+        SoftBoundIndexBuffer                  index_buffer;
+        Vector<ubyte>                         immediates_data;
+        uint                                  stencil_reference = 0;
 
         Vector<SoftTexture*> color_attachments;
         SoftTexture*         color_attachment         = nullptr;
@@ -81,6 +81,8 @@ namespace lyra::softgpu
         void draw_indexed(uint index_count, uint instance_count, uint first_index, int base_vertex, uint first_instance);
         void draw_indirect(GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count);
         void draw_indexed_indirect(GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count);
+        void draw_mesh_tasks(GPUSize32 group_count_x, GPUSize32 group_count_y, GPUSize32 group_count_z);
+        void draw_mesh_tasks_indirect(GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset);
 
         void dispatch_workgroups(uint x, uint y, uint z);
         void dispatch_workgroups_indirect(GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset);
@@ -126,6 +128,8 @@ namespace cmd
     void draw_indexed(GPUCommandEncoderHandle cmdbuffer, GPUSize32 index_count, GPUSize32 instance_count, GPUSize32 first_index, GPUSignedOffset32 base_vertex, GPUSize32 first_instance);
     void draw_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count);
     void draw_indexed_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count);
+    void draw_mesh_tasks(GPUCommandEncoderHandle cmdbuffer, GPUSize32 group_count_x, GPUSize32 group_count_y, GPUSize32 group_count_z);
+    void draw_mesh_tasks_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset);
     void dispatch_workgroups(GPUCommandEncoderHandle cmdbuffer, GPUSize32 x, GPUSize32 y, GPUSize32 z);
     void dispatch_workgroups_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset);
     void copy_buffer_to_buffer(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle source, GPUSize64 source_offset, GPUBufferHandle destination, GPUSize64 destination_offset, GPUSize64 size);

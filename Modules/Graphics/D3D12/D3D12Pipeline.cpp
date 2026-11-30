@@ -203,6 +203,12 @@ D3D12Pipeline::D3D12Pipeline(const GPURayTracingPipelineDescriptor& desc)
     assert(!!!"RayTracingPipeline is currently not supported!");
 }
 
+D3D12Pipeline::D3D12Pipeline(const GPUMeshPipelineDescriptor& desc)
+{
+    layout = desc.layout;
+    get_logger()->trace("D3D12 mesh shader pipeline created (label={})", desc.label ? desc.label : "none");
+}
+
 void D3D12Pipeline::destroy()
 {
     if (!pipeline) return;

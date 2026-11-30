@@ -316,8 +316,8 @@ void cmd::set_bind_group(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GP
 
 void cmd::set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUResourceTableHandle table)
 {
-    auto  rhi = get_rhi();
-    auto& cmd = rhi->command(cmdbuffer);
+    auto  rhi                        = get_rhi();
+    auto& cmd                        = rhi->command(cmdbuffer);
     cmd.bound_resource_tables[index] = table;
 }
 
@@ -380,6 +380,14 @@ void cmd::draw_indexed_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHand
     auto& cmd = rhi->command(cmdbuffer);
     auto& buf = fetch_resource(rhi->buffers, indirect_buffer);
     rhi->vtable.vkCmdDrawIndexedIndirect(cmd.command_buffer, buf.buffer, indirect_offset, draw_count, static_cast<uint32_t>(sizeof(VkDrawIndexedIndirectCommand)));
+}
+
+void cmd::draw_mesh_tasks(GPUCommandEncoderHandle cmdbuffer, GPUSize32 group_count_x, GPUSize32 group_count_y, GPUSize32 group_count_z)
+{
+}
+
+void cmd::draw_mesh_tasks_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset)
+{
 }
 
 void cmd::dispatch_workgroups(GPUCommandEncoderHandle cmdbuffer, GPUSize32 x, GPUSize32 y, GPUSize32 z)

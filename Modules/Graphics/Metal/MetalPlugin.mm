@@ -297,9 +297,9 @@ void api::reset_bind_group_heap(GPUBindGroupHeapHandle handle)
 MetalResourceTable::MetalResourceTable(const GPUResourceTableDescriptor& descriptor)
     : desc(descriptor), label(descriptor.label)
 {
-    auto rhi = get_rhi();
+    auto       rhi         = get_rhi();
     NSUInteger buffer_size = std::max<NSUInteger>(descriptor.size * sizeof(uint64_t), 256);
-    argument_buffer = [rhi->device newBufferWithLength:buffer_size options:MTLResourceStorageModeShared];
+    argument_buffer        = [rhi->device newBufferWithLength:buffer_size options:MTLResourceStorageModeShared];
     if (label && argument_buffer) {
         rhi->set_debug_label(argument_buffer, label);
     }
@@ -316,7 +316,8 @@ void MetalResourceTable::update(uint count, const GPUResourceTableEntry* in_entr
             if (argument_buffer) {
                 uint64_t* ptr = static_cast<uint64_t*>([argument_buffer contents]);
                 switch (entry.type) {
-                    case GPUResourceType::BUFFER: {
+                    case GPUResourceType::BUFFER:
+                    {
                         if (entry.buffer.buffer.valid()) {
                             auto& buf = fetch_resource(rhi->buffers, entry.buffer.buffer);
                             if (buf.buffer) {
@@ -326,7 +327,8 @@ void MetalResourceTable::update(uint count, const GPUResourceTableEntry* in_entr
                         break;
                     }
                     case GPUResourceType::TEXTURE:
-                    case GPUResourceType::STORAGE_TEXTURE: {
+                    case GPUResourceType::STORAGE_TEXTURE:
+                    {
                         if (entry.texture.valid()) {
                             auto& view = fetch_resource(rhi->views, entry.texture);
                             if (view.texture) {
@@ -416,6 +418,15 @@ bool api::create_render_pipeline(GPURenderPipelineHandle& handle, const GPURende
 void api::delete_render_pipeline(GPURenderPipelineHandle handle)
 {
     get_rhi()->pipelines.remove(handle.to_slotmap_handle<MetalPipeline>());
+}
+
+bool api::create_mesh_pipeline(GPURenderPipelineHandle& handle, const GPUMeshPipelineDescriptor& desc)
+{
+    auto rhi = get_rhi();
+    auto obj = MetalPipeline(desc);
+    auto ind = rhi->pipelines.add(obj);
+    handle   = GPURenderPipelineHandle::create(ind);
+    return true;
 }
 
 bool api::create_compute_pipeline(GPUComputePipelineHandle& handle, const GPUComputePipelineDescriptor& desc)
@@ -513,6 +524,7 @@ LYRA_EXPORT auto create() -> RenderAPI
     api.delete_pipeline_layout           = api::delete_pipeline_layout;
     api.create_render_pipeline           = api::create_render_pipeline;
     api.delete_render_pipeline           = api::delete_render_pipeline;
+    api.create_mesh_pipeline             = api::create_mesh_pipeline;
     api.create_compute_pipeline          = api::create_compute_pipeline;
     api.delete_compute_pipeline          = api::delete_compute_pipeline;
     api.create_raytracing_pipeline       = api::create_raytracing_pipeline;
@@ -563,6 +575,8 @@ LYRA_EXPORT auto create() -> RenderAPI
     api.cmd_draw_indexed                 = cmd::draw_indexed;
     api.cmd_draw_indirect                = cmd::draw_indirect;
     api.cmd_draw_indexed_indirect        = cmd::draw_indexed_indirect;
+    api.cmd_draw_mesh_tasks              = cmd::draw_mesh_tasks;
+    api.cmd_draw_mesh_tasks_indirect     = cmd::draw_mesh_tasks_indirect;
     api.cmd_dispatch_workgroups          = cmd::dispatch_workgroups;
     api.cmd_dispatch_workgroups_indirect = cmd::dispatch_workgroups_indirect;
     api.cmd_copy_buffer_to_buffer        = cmd::copy_buffer_to_buffer;

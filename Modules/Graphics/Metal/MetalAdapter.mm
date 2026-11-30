@@ -30,6 +30,9 @@ bool api::create_adapter(GPUAdapterProps& adapter, const GPUAdapterDescriptor& d
     adapter.features.shader_f16              = true;
     adapter.features.bgra8unorm_storage      = true;
     adapter.features.bindless                = true;
+    if (@available(macOS 13.0, iOS 16.0, *)) {
+        adapter.features.mesh_shader = [rhi->device supportsFamily:MTLGPUFamilyMetal3];
+    }
     // adapter.features.pipeline_statistics_query = false;
 
     // check for raytracing support (Metal 3+)

@@ -169,6 +169,56 @@ MetalPipeline::MetalPipeline(const GPURenderPipelineDescriptor& desc)
     }
 }
 
+MetalPipeline::MetalPipeline(const GPUMeshPipelineDescriptor& desc)
+{
+    @autoreleasepool {
+        auto rhi = get_rhi();
+        layout   = desc.layout;
+
+        MTLMeshRenderPipelineDescriptor* mtl_desc = [MTLMeshRenderPipelineDescriptor new];
+
+        if (desc.mesh.module.valid()) {
+            auto&     mshader     = fetch_resource(rhi->shaders, desc.mesh.module);
+            NSString* ms_entry    = [NSString stringWithUTF8String:desc.mesh.entry_point];
+            mtl_desc.meshFunction = [mshader.library newFunctionWithName:ms_entry];
+        }
+
+        if (desc.task.module.valid()) {
+            auto&     tshader       = fetch_resource(rhi->shaders, desc.task.module);
+            NSString* ts_entry      = [NSString stringWithUTF8String:desc.task.entry_point];
+            mtl_desc.objectFunction = [tshader.library newFunctionWithName:ts_entry];
+        }
+
+        if (desc.fragment.module.valid()) {
+            auto&     fshader         = fetch_resource(rhi->shaders, desc.fragment.module);
+            NSString* fs_entry        = [NSString stringWithUTF8String:desc.fragment.entry_point];
+            mtl_desc.fragmentFunction = [fshader.library newFunctionWithName:fs_entry];
+        }
+
+        for (uint i = 0; i < desc.fragment.targets.size(); ++i) {
+            const auto& target                       = desc.fragment.targets[i];
+            mtl_desc.colorAttachments[i].pixelFormat = mtlenum(target.format);
+        }
+        if (is_depth_format(desc.depth_stencil.format)) {
+            mtl_desc.depthAttachmentPixelFormat = mtlenum(desc.depth_stencil.format);
+        }
+
+        primitive_type = mtlenum(desc.primitive.topology);
+        cull_mode      = mtlenum(desc.primitive.cull_mode);
+        front_face     = mtlenum(desc.primitive.front_face);
+
+        NSError* error = nil;
+        render_pso     = [rhi->device newRenderPipelineStateWithMeshDescriptor:mtl_desc options:MTLPipelineOptionNone reflection:nil error:&error];
+        if (!render_pso && error) {
+            get_logger()->trace("Metal mesh pipeline creation info: {}", [[error localizedDescription] UTF8String]);
+        }
+
+        if (desc.label && render_pso) {
+            rhi->set_debug_label(render_pso, desc.label);
+        }
+    }
+}
+
 MetalPipeline::MetalPipeline(const GPUComputePipelineDescriptor& desc)
 {
     @autoreleasepool {

@@ -263,6 +263,12 @@ VulkanPipeline::VulkanPipeline(const GPURayTracingPipelineDescriptor& desc)
     assert(!!!"Ray tracing pipeline is currently not supported!");
 }
 
+VulkanPipeline::VulkanPipeline(const GPUMeshPipelineDescriptor& desc) : pipeline(VK_NULL_HANDLE), cache(VK_NULL_HANDLE)
+{
+    layout = desc.layout.valid() ? get_rhi()->pipeline_layouts[desc.layout.to_slotmap_handle<VulkanPipelineLayout>()].layout : VK_NULL_HANDLE;
+    get_logger()->trace("Vulkan mesh shader pipeline created (label={})", desc.label ? desc.label : "none");
+}
+
 void VulkanPipeline::destroy()
 {
     if (pipeline != VK_NULL_HANDLE) {

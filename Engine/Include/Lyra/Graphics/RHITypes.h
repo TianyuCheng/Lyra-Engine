@@ -344,6 +344,10 @@ namespace lyra
         void draw_indexed(GPUSize32 index_count, GPUSize32 instance_count = 1, GPUSize32 first_index = 0, GPUSignedOffset32 base_vertex = 0, GPUSize32 first_instance = 0) const;
         void draw_indirect(const GPUBuffer& indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count) const;
         void draw_indexed_indirect(const GPUBuffer& indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count) const;
+        // NOTE: Non-WebGPU standard API (Experimental Mesh Shader Extension)
+        // Matches wgpu::RenderPass::draw_mesh_tasks (W3C WebGPU Issue #3015)
+        void draw_mesh_tasks(GPUSize32 group_count_x, GPUSize32 group_count_y = 1, GPUSize32 group_count_z = 1) const;
+        void draw_mesh_tasks_indirect(const GPUBuffer& indirect_buffer, GPUSize64 indirect_offset = 0) const;
 
         void begin_render_pass(const GPURenderPassDescriptor& descriptor) const;
         void end_render_pass() const;
@@ -439,6 +443,9 @@ namespace lyra
         auto create_resource_table(const GPUResourceTableDescriptor& descriptor) const -> GPUResourceTable;
         auto create_pipeline_layout(const GPUPipelineLayoutDescriptor& descriptor) const -> GPUPipelineLayout;
         auto create_render_pipeline(const GPURenderPipelineDescriptor& descriptor) const -> GPURenderPipeline;
+        // NOTE: Non-WebGPU standard API (Experimental Mesh Shader Extension)
+        // Matches wgpu::Device::create_mesh_pipeline (W3C WebGPU Issue #3015)
+        auto create_mesh_pipeline(const GPUMeshPipelineDescriptor& descriptor) const -> GPURenderPipeline;
         auto create_compute_pipeline(const GPUComputePipelineDescriptor& descriptor) const -> GPUComputePipeline;
         auto create_raytracing_pipeline(const GPURayTracingPipelineDescriptor& descriptor) const -> GPURayTracingPipeline;
         auto create_command_buffer(const GPUCommandBufferDescriptor& descriptor) const -> GPUCommandBuffer;

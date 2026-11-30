@@ -62,6 +62,10 @@ namespace lyra
         bool (*create_render_pipeline)(GPURenderPipelineHandle& texture, const GPURenderPipelineDescriptor& descriptor);
         void (*delete_render_pipeline)(GPURenderPipelineHandle texture);
 
+        // NOTE: Non-WebGPU standard API (Experimental Mesh Shader Extension)
+        // Matches wgpu::Device::create_mesh_pipeline (W3C WebGPU Issue #3015)
+        bool (*create_mesh_pipeline)(GPURenderPipelineHandle& pipeline, const GPUMeshPipelineDescriptor& descriptor);
+
         bool (*create_compute_pipeline)(GPUComputePipelineHandle& texture, const GPUComputePipelineDescriptor& descriptor);
         void (*delete_compute_pipeline)(GPUComputePipelineHandle texture);
 
@@ -120,6 +124,11 @@ namespace lyra
         void (*cmd_draw_indexed)(GPUCommandEncoderHandle cmdbuffer, GPUSize32 index_count, GPUSize32 instance_count, GPUSize32 first_index, GPUSignedOffset32 base_vertex, GPUSize32 first_instance);
         void (*cmd_draw_indirect)(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count);
         void (*cmd_draw_indexed_indirect)(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count);
+
+        // NOTE: Non-WebGPU standard API (Experimental Mesh Shader Extension)
+        // Matches wgpu::RenderPass::draw_mesh_tasks (W3C WebGPU Issue #3015)
+        void (*cmd_draw_mesh_tasks)(GPUCommandEncoderHandle cmdbuffer, GPUSize32 group_count_x, GPUSize32 group_count_y, GPUSize32 group_count_z);
+        void (*cmd_draw_mesh_tasks_indirect)(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset);
         void (*cmd_dispatch_workgroups)(GPUCommandEncoderHandle cmdbuffer, GPUSize32 x, GPUSize32 y, GPUSize32 z);
         void (*cmd_dispatch_workgroups_indirect)(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset);
         void (*cmd_copy_buffer_to_buffer)(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle source, GPUSize64 source_offset, GPUBufferHandle destination, GPUSize64 destination_offset, GPUSize64 size);

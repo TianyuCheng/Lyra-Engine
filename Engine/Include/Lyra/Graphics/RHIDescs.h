@@ -224,6 +224,18 @@ namespace lyra
         GPUFragmentState     fragment      = {};
     };
 
+    // NOTE: Non-WebGPU standard API (Experimental Mesh Shader Extension)
+    // Matches wgpu::MeshPipelineDescriptor (W3C WebGPU Issue #3015)
+    struct GPUMeshPipelineDescriptor : public GPUPipelineDescriptorBase
+    {
+        GPUTaskState         task          = {}; // Optional task (amplification) shader stage
+        GPUMeshState         mesh          = {}; // Required mesh shader stage
+        GPUPrimitiveState    primitive     = {};
+        GPUDepthStencilState depth_stencil = {};
+        GPUMultisampleState  multisample   = {};
+        GPUFragmentState     fragment      = {};
+    };
+
     struct GPURayTracingPipelineDescriptor : public GPUPipelineDescriptorBase
     {
         uint max_recursion_depth = 5;
