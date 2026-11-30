@@ -109,9 +109,11 @@ TEST_CASE("rendering::geometry_cache" * doctest::description("GeometryCache resi
     mock_asset.min_bounds = Vector3(-1.0f);
     mock_asset.max_bounds = Vector3(1.0f);
 
-    MeshLOD lod0;
-    lod0.index_format = GPUIndexFormat::UINT32;
-    lod0.index_data.resize(36 * sizeof(uint32_t)); // 36 indices
+    MeshLOD         lod0;
+    IndexedTopology indexed;
+    indexed.index_format = GPUIndexFormat::UINT32;
+    indexed.index_data.resize(36 * sizeof(uint)); // 36 indices
+    lod0.topology = std::move(indexed);
 
     MeshAttribute pos_attr;
     pos_attr.semantics     = MeshSemantics::POSITION;

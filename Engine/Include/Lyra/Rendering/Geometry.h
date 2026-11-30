@@ -103,23 +103,6 @@ namespace lyra
     };
 
     /**
-     * @brief GPU descriptor for a single cluster/meshlet (32 bytes).
-     */
-    struct MeshletDesc
-    {
-        Vector3 center;          ///< Bounding sphere center.
-        float   radius;          ///< Bounding sphere radius.
-        int8_t  cone_axis[3];    ///< Normal cone axis for backface culling.
-        int8_t  cone_cutoff;     ///< cos(angle / 2).
-        uint    vertex_offset;   ///< Offset in meshlet_vertex_slice.
-        uint    triangle_offset; ///< Offset in meshlet_triangle_slice.
-        ushort  vertex_count;    ///< Max 64 or 128 vertices.
-        ushort  triangle_count;  ///< Max 126 triangles.
-    };
-
-    static_assert(sizeof(MeshletDesc) == 32, "MeshletDesc must be exactly 32 bytes for GPU cache line alignment");
-
-    /**
      * @brief Meshlet presentation for task and mesh shader pipelines.
      */
     struct MeshletGeometry

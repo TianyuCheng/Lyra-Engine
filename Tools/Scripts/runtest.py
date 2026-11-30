@@ -1197,13 +1197,18 @@ def generate_html_report(args, results, unit_success=True, finished=True, for_we
         .container {{
             max-width: 98%;
             margin: 0 auto;
-            padding: 2rem 3rem;
+            padding: 0 3rem 2rem 3rem;
         }}
         header {{
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+            background-color: var(--bg);
             display: flex;
             justify-content: space-between;
             align-items: flex-end;
             border-bottom: 2px solid var(--border);
+            padding-top: 1.5rem;
             padding-bottom: 1.5rem;
             margin-bottom: 2rem;
         }}
@@ -1272,9 +1277,6 @@ def generate_html_report(args, results, unit_success=True, finished=True, for_we
             padding: 1rem 0.75rem;
             text-align: left;
             border-bottom: 1px solid var(--border);
-            position: sticky;
-            top: 0;
-            z-index: 10;
         }}
         th.col-target {{
             width: 260px;

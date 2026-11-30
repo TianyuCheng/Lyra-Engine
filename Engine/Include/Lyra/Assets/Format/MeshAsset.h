@@ -1,6 +1,7 @@
 #ifndef LYRA_ENGINE_ASSETS_FORMAT_MESHASSET_H
 #define LYRA_ENGINE_ASSETS_FORMAT_MESHASSET_H
 
+#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Assets/AMSAPI.h>
@@ -14,7 +15,7 @@ namespace lyra
     /**
      * @brief Semantics for mesh attributes.
      */
-    enum struct MeshSemantics : uint32_t
+    enum struct MeshSemantics : uint
     {
         POSITION,
         NORMAL,
@@ -53,8 +54,8 @@ namespace lyra
     {
         MeshSemantics   semantics;
         GPUVertexFormat format;
-        uint32_t        element_count;
-        Vector<uint8_t> data;
+        uint            element_count;
+        Vector<ubyte>   data;
     };
 
     /**
@@ -62,10 +63,10 @@ namespace lyra
      */
     struct GeometrySlice
     {
-        uint32_t first_index;
-        uint32_t index_count;
-        uint32_t first_vertex;
-        uint32_t vertex_count;
+        uint first_index;
+        uint index_count;
+        uint first_vertex;
+        uint vertex_count;
     };
 
     /**
@@ -79,19 +80,76 @@ namespace lyra
         Vector3             max_bounds;
 
         // space for meshlet info (placeholder)
-        uint32_t first_meshlet = 0;
-        uint32_t meshlet_count = 0;
+        uint first_meshlet = 0;
+        uint meshlet_count = 0;
     };
+
+    /**
+     * @brief GPU descriptor for a single cluster/meshlet (32 bytes).
+     */
+    struct MeshletDesc
+    {
+        Vector3 center;          ///< Bounding sphere center.
+        float   radius;          ///< Bounding sphere radius.
+        byte    cone_axis[3];    ///< Normal cone axis for backface culling.
+        byte    cone_cutoff;     ///< cos(angle / 2) quantized in [-128..127].
+        uint    vertex_offset;   ///< Offset into meshlet_vertices array.
+        uint    triangle_offset; ///< Offset into meshlet_triangles array.
+        ushort  vertex_count;    ///< Number of unique vertices in cluster (<= 64).
+        ushort  triangle_count;  ///< Number of triangles in cluster (<= 126).
+    };
+
+    static_assert(sizeof(MeshletDesc) == 32, "MeshletDesc must be exactly 32 bytes for GPU cache line alignment");
+
+    /**
+     * @brief Traditional indexed geometry topology.
+     */
+    struct IndexedTopology
+    {
+        Vector<ubyte>  index_data;                            ///< Raw index buffer data.
+        GPUIndexFormat index_format = GPUIndexFormat::UINT32; ///< Format of indices.
+    };
+
+    /**
+     * @brief Meshlet/cluster topology for task and mesh shader pipelines.
+     */
+    struct MeshletTopology
+    {
+        Vector<MeshletDesc> meshlets;          ///< GPU-ready cluster descriptors.
+        Vector<uint>        meshlet_vertices;  ///< Global vertex index indirection table.
+        Vector<ubyte>       meshlet_triangles; ///< Packed micro-indices (3 bytes per triangle).
+    };
+
+    using MeshTopology = Variant<IndexedTopology, MeshletTopology>;
 
     /**
      * @brief Level of detail.
      */
     struct MeshLOD
     {
-        Vector<MeshAttribute> attributes;   ///< Vertex attribute streams for this LOD.
-        Vector<MeshSurface>   surfaces;     ///< Mesh surface for this LOD.
-        Vector<uint8_t>       index_data;   ///< Raw index data for this LOD.
-        GPUIndexFormat        index_format; ///< Format of indices for this LOD.
+        Vector<MeshAttribute> attributes;                   ///< Vertex attribute streams for this LOD.
+        Vector<MeshSurface>   surfaces;                     ///< Mesh surface for this LOD.
+        MeshTopology          topology = IndexedTopology{}; ///< Pluggable inline topology variant.
+
+        auto get_indexed() const -> const IndexedTopology*
+        {
+            return std::get_if<IndexedTopology>(&topology);
+        }
+
+        auto get_indexed() -> IndexedTopology*
+        {
+            return std::get_if<IndexedTopology>(&topology);
+        }
+
+        auto get_meshlets() const -> const MeshletTopology*
+        {
+            return std::get_if<MeshletTopology>(&topology);
+        }
+
+        auto get_meshlets() -> MeshletTopology*
+        {
+            return std::get_if<MeshletTopology>(&topology);
+        }
     };
 
     /**
@@ -106,14 +164,11 @@ namespace lyra
         static constexpr uint MESH_ASSET_VERSION = 0;
 
         static constexpr uint MESH_MAGIC = 0x534D594C; // 'LYMS'
-
         static constexpr uint CHUNK_BBOX = 0x584F4242; // 'BBOX'
-
         static constexpr uint CHUNK_ATTR = 0x52545441; // 'ATTR'
-
         static constexpr uint CHUNK_INDX = 0x58444E49; // 'INDX'
-
         static constexpr uint CHUNK_LODS = 0x53444F4C; // 'LODS'
+        static constexpr uint CHUNK_MSHL = 0x4C48534D; // 'MSHL'
 
         static auto loader() -> AssetLoaderAPI;
         static auto saver() -> AssetSaverAPI;

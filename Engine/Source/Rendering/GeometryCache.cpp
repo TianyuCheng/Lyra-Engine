@@ -5,6 +5,7 @@
 #include <Lyra/Graphics/RHIUtils.h>
 #include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/GeometryCache.h>
+#include <Lyra/Geometry/MeshProcessor.h>
 
 using namespace lyra;
 
@@ -212,7 +213,7 @@ void GeometryCache::upload_forms(
     GeometryForms      requested)
 {
     Vector<GeometryCopy> copy_ops;
-    Vector<uint8_t>      cpu_staging;
+    Vector<ubyte>        cpu_staging;
 
     if (entry.lods.size() < asset.lods.size()) {
         entry.lods.resize(asset.lods.size());
@@ -285,10 +286,20 @@ void GeometryCache::upload_indexed_lod(
     GeometryLOD&          gpu_lod,
     const MeshLOD&        lod,
     Vector<GeometryCopy>& copy_ops,
-    Vector<uint8_t>&      cpu_staging)
+    Vector<ubyte>&        cpu_staging)
 {
     IndexedGeometry geom;
-    geom.index_format = lod.index_format;
+    auto            indexed = lod.get_indexed();
+    IndexedTopology flattened_topo;
+    if (!indexed) {
+        if (const auto meshlets = lod.get_meshlets()) {
+            flattened_topo = MeshProcessor::flatten_meshlets_to_indexed(*meshlets);
+            indexed        = &flattened_topo;
+        }
+    }
+    if (indexed) {
+        geom.index_format = indexed->index_format;
+    }
 
     // 1. Identify present attribute streams
     const MeshAttribute* pos_attr       = nullptr;
@@ -397,7 +408,7 @@ void GeometryCache::upload_indexed_lod(
 
         GPUSize64 vb_staging_offset = cpu_staging.size();
         cpu_staging.resize(vb_staging_offset + total_vb_size, 0);
-        uint8_t* dst = cpu_staging.data() + vb_staging_offset;
+        ubyte* dst = cpu_staging.data() + vb_staging_offset;
 
         if (pos_attr && !pos_attr->data.empty()) {
             std::memcpy(dst + stream_offsets.position, pos_attr->data.data(), pos_attr->data.size());
@@ -450,19 +461,19 @@ void GeometryCache::upload_indexed_lod(
     }
 
     // 2. Upload index buffer
-    if (!lod.index_data.empty()) {
-        uint index_stride = get_index_format_size(lod.index_format);
-        geom.index_count  = (index_stride > 0) ? static_cast<uint>(lod.index_data.size() / index_stride) : 0;
-        geom.index_slice  = buffer_pool.allocate(lod.index_data.size(), 4);
+    if (indexed && !indexed->index_data.empty()) {
+        uint index_stride = get_index_format_size(indexed->index_format);
+        geom.index_count  = (index_stride > 0) ? static_cast<uint>(indexed->index_data.size() / index_stride) : 0;
+        geom.index_slice  = buffer_pool.allocate(indexed->index_data.size(), 4);
 
         GPUSize64 ib_staging_offset = cpu_staging.size();
-        cpu_staging.insert(cpu_staging.end(), lod.index_data.begin(), lod.index_data.end());
+        cpu_staging.insert(cpu_staging.end(), indexed->index_data.begin(), indexed->index_data.end());
 
         GeometryCopy op;
         op.src_offset = ib_staging_offset;
         op.dst_buffer = geom.index_slice.buffer;
         op.dst_offset = geom.index_slice.offset;
-        op.size       = lod.index_data.size();
+        op.size       = indexed->index_data.size();
         copy_ops.push_back(op);
     }
 
@@ -487,8 +498,19 @@ void GeometryCache::upload_ray_tracing_lod(GeometryLOD& gpu_lod, const MeshLOD& 
         }
     }
 
-    uint index_stride = get_index_format_size(lod.index_format);
-    uint index_count  = (index_stride > 0) ? static_cast<uint>(lod.index_data.size() / index_stride) : 0;
+    auto            indexed = lod.get_indexed();
+    IndexedTopology flattened_topo;
+    if (!indexed) {
+        if (const auto meshlets = lod.get_meshlets()) {
+            flattened_topo = MeshProcessor::flatten_meshlets_to_indexed(*meshlets);
+            indexed        = &flattened_topo;
+        }
+    }
+
+    if (!indexed) return;
+
+    uint index_stride = get_index_format_size(indexed->index_format);
+    uint index_count  = (index_stride > 0) ? static_cast<uint>(indexed->index_data.size() / index_stride) : 0;
 
     if (vertex_count == 0 || index_count == 0) {
         return;
@@ -504,7 +526,7 @@ void GeometryCache::upload_ray_tracing_lod(GeometryLOD& gpu_lod, const MeshLOD& 
     size.triangles.vertex_format = GPUVertexFormat::FLOAT32x3;
     size.triangles.vertex_count  = vertex_count;
     size.triangles.index_count   = index_count;
-    size.triangles.index_format  = lod.index_format;
+    size.triangles.index_format  = indexed->index_format;
 
     Vector<GPUBlasGeometrySizeDescriptor> sizes = {size};
 
@@ -516,23 +538,77 @@ void GeometryCache::upload_ray_tracing_lod(GeometryLOD& gpu_lod, const MeshLOD& 
 }
 
 void GeometryCache::upload_meshlet_lod(
-    GeometryLOD&   gpu_lod,
-    const MeshLOD& lod,
-    Vector<GeometryCopy>& /*copy_ops*/,
-    Vector<uint8_t>& /*cpu_staging*/
-)
+    GeometryLOD&          gpu_lod,
+    const MeshLOD&        lod,
+    Vector<GeometryCopy>& copy_ops,
+    Vector<ubyte>&        cpu_staging)
 {
     MeshletGeometry meshlet_geom;
-    uint            total_meshlets = 0;
+    const auto      meshlet_topo = lod.get_meshlets();
 
-    for (const auto& surf : lod.surfaces) {
-        total_meshlets += surf.meshlet_count;
-    }
-    meshlet_geom.meshlet_count = total_meshlets;
+    if (meshlet_topo && !meshlet_topo->meshlets.empty()) {
+        uint total_meshlets        = static_cast<uint>(meshlet_topo->meshlets.size());
+        meshlet_geom.meshlet_count = total_meshlets;
 
-    if (total_meshlets > 0) {
+        // 1. descriptors
         GPUSize64 desc_size        = sizeof(MeshletDesc) * total_meshlets;
         meshlet_geom.meshlet_slice = buffer_pool.allocate(desc_size, 64);
+
+        GPUSize64 desc_staging_offset = cpu_staging.size();
+        cpu_staging.resize(desc_staging_offset + desc_size);
+        std::memcpy(cpu_staging.data() + desc_staging_offset, meshlet_topo->meshlets.data(), desc_size);
+
+        GeometryCopy op_desc;
+        op_desc.src_offset = desc_staging_offset;
+        op_desc.dst_buffer = meshlet_geom.meshlet_slice.buffer;
+        op_desc.dst_offset = meshlet_geom.meshlet_slice.offset;
+        op_desc.size       = desc_size;
+        copy_ops.push_back(op_desc);
+
+        // 2. vertex indirection table
+        if (!meshlet_topo->meshlet_vertices.empty()) {
+            GPUSize64 vert_size               = sizeof(uint) * meshlet_topo->meshlet_vertices.size();
+            meshlet_geom.meshlet_vertex_slice = buffer_pool.allocate(vert_size, 16);
+
+            GPUSize64 vert_staging_offset = cpu_staging.size();
+            cpu_staging.resize(vert_staging_offset + vert_size);
+            std::memcpy(cpu_staging.data() + vert_staging_offset, meshlet_topo->meshlet_vertices.data(), vert_size);
+
+            GeometryCopy op_vert;
+            op_vert.src_offset = vert_staging_offset;
+            op_vert.dst_buffer = meshlet_geom.meshlet_vertex_slice.buffer;
+            op_vert.dst_offset = meshlet_geom.meshlet_vertex_slice.offset;
+            op_vert.size       = vert_size;
+            copy_ops.push_back(op_vert);
+        }
+
+        // 3. triangle micro-indices
+        if (!meshlet_topo->meshlet_triangles.empty()) {
+            GPUSize64 tri_size                  = meshlet_topo->meshlet_triangles.size();
+            meshlet_geom.meshlet_triangle_slice = buffer_pool.allocate(tri_size, 16);
+
+            GPUSize64 tri_staging_offset = cpu_staging.size();
+            cpu_staging.resize(tri_staging_offset + tri_size);
+            std::memcpy(cpu_staging.data() + tri_staging_offset, meshlet_topo->meshlet_triangles.data(), tri_size);
+
+            GeometryCopy op_tri;
+            op_tri.src_offset = tri_staging_offset;
+            op_tri.dst_buffer = meshlet_geom.meshlet_triangle_slice.buffer;
+            op_tri.dst_offset = meshlet_geom.meshlet_triangle_slice.offset;
+            op_tri.size       = tri_size;
+            copy_ops.push_back(op_tri);
+        }
+    } else {
+        uint total_meshlets = 0;
+        for (const auto& surf : lod.surfaces) {
+            total_meshlets += surf.meshlet_count;
+        }
+        meshlet_geom.meshlet_count = total_meshlets;
+
+        if (total_meshlets > 0) {
+            GPUSize64 desc_size        = sizeof(MeshletDesc) * total_meshlets;
+            meshlet_geom.meshlet_slice = buffer_pool.allocate(desc_size, 64);
+        }
     }
 
     gpu_lod.meshlet = std::move(meshlet_geom);

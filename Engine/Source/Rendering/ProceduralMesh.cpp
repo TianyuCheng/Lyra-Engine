@@ -8,7 +8,7 @@ using namespace lyra::detail;
 
 MeshAsset lyra::detail::build_procedural_mesh_asset(
     const Vector<ProceduralVertex>& vertices,
-    const Vector<uint32_t>&         indices,
+    const Vector<uint>&             indices,
     const Vector3&                  min_bounds,
     const Vector3&                  max_bounds)
 {
@@ -16,18 +16,20 @@ MeshAsset lyra::detail::build_procedural_mesh_asset(
     mesh.min_bounds = min_bounds;
     mesh.max_bounds = max_bounds;
 
-    MeshLOD lod;
-    lod.index_format = GPUIndexFormat::UINT32;
-    lod.index_data.resize(indices.size() * sizeof(uint32_t));
-    std::memcpy(lod.index_data.data(), indices.data(), lod.index_data.size());
+    MeshLOD         lod;
+    IndexedTopology indexed;
+    indexed.index_format = GPUIndexFormat::UINT32;
+    indexed.index_data.resize(indices.size() * sizeof(uint));
+    std::memcpy(indexed.index_data.data(), indices.data(), indexed.index_data.size());
+    lod.topology = std::move(indexed);
 
     // 1. position attribute
     MeshAttribute pos_attr;
     pos_attr.semantics     = MeshSemantics::POSITION;
     pos_attr.format        = GPUVertexFormat::FLOAT32x3;
-    pos_attr.element_count = static_cast<uint32_t>(vertices.size());
+    pos_attr.element_count = static_cast<uint>(vertices.size());
     pos_attr.data.resize(vertices.size() * sizeof(Vector3));
-    auto* pos_dst = reinterpret_cast<Vector3*>(pos_attr.data.data());
+    auto pos_dst = reinterpret_cast<Vector3*>(pos_attr.data.data());
     for (usize i = 0; i < vertices.size(); ++i) {
         pos_dst[i] = vertices[i].pos;
     }
@@ -37,9 +39,9 @@ MeshAsset lyra::detail::build_procedural_mesh_asset(
     MeshAttribute nrm_attr;
     nrm_attr.semantics     = MeshSemantics::NORMAL;
     nrm_attr.format        = GPUVertexFormat::FLOAT32x3;
-    nrm_attr.element_count = static_cast<uint32_t>(vertices.size());
+    nrm_attr.element_count = static_cast<uint>(vertices.size());
     nrm_attr.data.resize(vertices.size() * sizeof(Vector3));
-    auto* nrm_dst = reinterpret_cast<Vector3*>(nrm_attr.data.data());
+    auto nrm_dst = reinterpret_cast<Vector3*>(nrm_attr.data.data());
     for (usize i = 0; i < vertices.size(); ++i) {
         nrm_dst[i] = vertices[i].normal;
     }
@@ -49,9 +51,9 @@ MeshAsset lyra::detail::build_procedural_mesh_asset(
     MeshAttribute uv_attr;
     uv_attr.semantics     = MeshSemantics::TEXCOORD0;
     uv_attr.format        = GPUVertexFormat::FLOAT32x2;
-    uv_attr.element_count = static_cast<uint32_t>(vertices.size());
+    uv_attr.element_count = static_cast<uint>(vertices.size());
     uv_attr.data.resize(vertices.size() * sizeof(Vector2));
-    auto* uv_dst = reinterpret_cast<Vector2*>(uv_attr.data.data());
+    auto uv_dst = reinterpret_cast<Vector2*>(uv_attr.data.data());
     for (usize i = 0; i < vertices.size(); ++i) {
         uv_dst[i] = vertices[i].uv;
     }

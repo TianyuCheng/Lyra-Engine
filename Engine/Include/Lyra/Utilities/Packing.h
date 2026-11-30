@@ -135,10 +135,10 @@ namespace lyra
      */
     inline Vector4 unpack_snorm_4x8(uint packed)
     {
-        auto ix = static_cast<int8_t>(packed & 0xFFu);
-        auto iy = static_cast<int8_t>((packed >> 8) & 0xFFu);
-        auto iz = static_cast<int8_t>((packed >> 16) & 0xFFu);
-        auto iw = static_cast<int8_t>((packed >> 24) & 0xFFu);
+        auto ix = static_cast<byte>(packed & 0xFFu);
+        auto iy = static_cast<byte>((packed >> 8) & 0xFFu);
+        auto iz = static_cast<byte>((packed >> 16) & 0xFFu);
+        auto iw = static_cast<byte>((packed >> 24) & 0xFFu);
         return glm::clamp(Vector4(static_cast<float>(ix) / 127.0f,
                               static_cast<float>(iy) / 127.0f,
                               static_cast<float>(iz) / 127.0f,

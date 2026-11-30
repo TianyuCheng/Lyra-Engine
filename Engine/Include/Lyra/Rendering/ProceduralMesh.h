@@ -20,11 +20,11 @@ namespace lyra
             Vector2 uv;
         };
 
-        MeshAsset build_procedural_mesh_asset(
+        auto build_procedural_mesh_asset(
             const Vector<ProceduralVertex>& vertices,
-            const Vector<uint32_t>&         indices,
+            const Vector<uint>&             indices,
             const Vector3&                  min_bounds,
-            const Vector3&                  max_bounds);
+            const Vector3&                  max_bounds) -> MeshAsset;
     } // namespace detail
 
     // deterministic identifiers for standard procedural mesh primitives

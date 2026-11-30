@@ -8,6 +8,7 @@
 #include <Lyra/Assets/AMSAPI.h>
 #include <Lyra/Assets/AMSPreview.h>
 #include <Lyra/Assets/Format/ModelAsset.h>
+#include <Lyra/Geometry/MeshProcessor.h>
 #include "ModelUtils.h"
 
 using namespace lyra;
@@ -180,26 +181,32 @@ static void extract_primitive_indices(
     if (view.buffer < 0 || static_cast<usize>(view.buffer) >= gltf_model.buffers.size()) return;
     const auto& buffer = gltf_model.buffers[view.buffer];
 
+    auto indexed = lod.get_indexed();
+    if (!indexed) {
+        lod.topology = IndexedTopology{};
+        indexed      = lod.get_indexed();
+    }
+
     if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) {
-        lod.index_format = GPUIndexFormat::UINT16;
+        indexed->index_format = GPUIndexFormat::UINT16;
     } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT) {
-        lod.index_format = GPUIndexFormat::UINT32;
+        indexed->index_format = GPUIndexFormat::UINT32;
     } else {
         get_logger()->error("unsupported index format");
         return;
     }
 
-    usize idx_size = (lod.index_format == GPUIndexFormat::UINT16) ? 2 : 4;
+    usize idx_size = (indexed->index_format == GPUIndexFormat::UINT16) ? 2 : 4;
     usize stride   = accessor.ByteStride(view);
 
-    surface.slice.first_index = static_cast<uint>(lod.index_data.size() / idx_size);
+    surface.slice.first_index = static_cast<uint>(indexed->index_data.size() / idx_size);
     surface.slice.index_count = static_cast<uint>(accessor.count);
 
     usize req_bytes = view.byteOffset + accessor.byteOffset + (accessor.count > 0 ? (accessor.count - 1) * stride + idx_size : 0);
     if (buffer.data.size() < req_bytes || accessor.count == 0) return;
 
-    lod.index_data.resize(lod.index_data.size() + accessor.count * idx_size);
-    uint8_t*       dst = lod.index_data.data() + surface.slice.first_index * idx_size;
+    indexed->index_data.resize(indexed->index_data.size() + accessor.count * idx_size);
+    ubyte*         dst = indexed->index_data.data() + surface.slice.first_index * idx_size;
     const uint8_t* src = buffer.data.data() + view.byteOffset + accessor.byteOffset;
 
     for (usize k = 0; k < accessor.count; ++k) {
@@ -332,17 +339,19 @@ static PreviewMesh extract_preview_mesh(
         }
     }
 
-    if (lod.index_format == GPUIndexFormat::UINT16) {
-        usize         count   = lod.index_data.size() / 2;
-        const ushort* src_idx = reinterpret_cast<const ushort*>(lod.index_data.data());
-        rmesh.indices.resize(count);
-        for (usize k = 0; k < count; ++k) {
-            rmesh.indices[k] = src_idx[k];
+    if (const auto indexed = lod.get_indexed()) {
+        if (indexed->index_format == GPUIndexFormat::UINT16) {
+            usize         count   = indexed->index_data.size() / 2;
+            const ushort* src_idx = reinterpret_cast<const ushort*>(indexed->index_data.data());
+            rmesh.indices.resize(count);
+            for (usize k = 0; k < count; ++k) {
+                rmesh.indices[k] = src_idx[k];
+            }
+        } else if (indexed->index_format == GPUIndexFormat::UINT32) {
+            usize       count   = indexed->index_data.size() / 4;
+            const uint* src_idx = reinterpret_cast<const uint*>(indexed->index_data.data());
+            rmesh.indices.assign(src_idx, src_idx + count);
         }
-    } else if (lod.index_format == GPUIndexFormat::UINT32) {
-        usize       count   = lod.index_data.size() / 4;
-        const uint* src_idx = reinterpret_cast<const uint*>(lod.index_data.data());
-        rmesh.indices.assign(src_idx, src_idx + count);
     }
 
     return rmesh;
@@ -379,6 +388,18 @@ static MeshAsset cook_mesh(
 
         lod.surfaces.push_back(surface);
     }
+
+    bool has_tangent = false;
+    for (const auto& attr : lod.attributes) {
+        if (attr.semantics == MeshSemantics::TANGENT) {
+            has_tangent = true;
+            break;
+        }
+    }
+    if (!has_tangent) {
+        MeshProcessor::generate_mikktspace_tangents(lod);
+    }
+
     return mesh;
 }
 

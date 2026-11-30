@@ -13,6 +13,8 @@ find_package(boxer REQUIRED)
 find_package(spdlog REQUIRED)
 find_package(libassert REQUIRED)
 find_package(magic_enum REQUIRED)
+find_package(meshoptimizer CONFIG REQUIRED)
+find_package(mikktspace CONFIG REQUIRED)
 find_package(tl-expected CONFIG REQUIRED)
 find_package(imguizmo REQUIRED)
 find_package(nodeeditor REQUIRED)
@@ -64,6 +66,8 @@ target_link_libraries(lyra-commons INTERFACE
   $<BUILD_INTERFACE:efsw::efsw>
   $<BUILD_INTERFACE:magic_enum::magic_enum>
   $<BUILD_INTERFACE:tl::expected>
+  $<BUILD_INTERFACE:meshoptimizer::meshoptimizer>
+  $<BUILD_INTERFACE:mikktspace::mikktspace>
 
   # common
   boxer::boxer
@@ -88,6 +92,9 @@ target_sources(lyra-engine PRIVATE
   # filesystem
   FileSystem/VFSPath.cpp
   FileSystem/VFSTypes.cpp
+
+  # geometry
+  Geometry/MeshProcessor.cpp
 
   # format
   Assets/Format/MeshAsset.cpp

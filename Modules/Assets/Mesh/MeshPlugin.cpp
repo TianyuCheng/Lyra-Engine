@@ -23,8 +23,8 @@ struct ChunkHeader
 
 struct MeshReader
 {
-    const Vector<uint8_t>& content;
-    usize&                 offset;
+    const Vector<ubyte>& content;
+    usize&               offset;
 
     bool read_raw(void* dest, usize size)
     {
@@ -90,11 +90,13 @@ static bool read_mesh_lod(MeshReader& reader, MeshLOD& lod)
     }
 
     // read indices
-    if (!reader.read(lod.index_format)) return false;
+    IndexedTopology indexed;
+    if (!reader.read(indexed.index_format)) return false;
     uint index_data_size = 0;
     if (!reader.read(index_data_size)) return false;
-    lod.index_data.resize(index_data_size);
-    if (!reader.read_raw(lod.index_data.data(), index_data_size)) return false;
+    indexed.index_data.resize(index_data_size);
+    if (!reader.read_raw(indexed.index_data.data(), index_data_size)) return false;
+    lod.topology = std::move(indexed);
 
     // read surfaces
     uint surface_count = 0;
@@ -118,9 +120,47 @@ static bool read_lods_chunk(MeshReader& reader, MeshAsset* asset)
     return true;
 }
 
+static bool read_mshl_chunk(MeshReader& reader, MeshAsset* asset)
+{
+    uint lod_count = 0;
+    if (!reader.read(lod_count)) return false;
+    for (uint i = 0; i < lod_count; ++i) {
+        if (i >= asset->lods.size()) {
+            asset->lods.resize(i + 1);
+        }
+        auto& lod = asset->lods[i];
+
+        MeshletTopology meshlets;
+
+        uint meshlet_count = 0;
+        if (!reader.read(meshlet_count)) return false;
+        meshlets.meshlets.resize(meshlet_count);
+        if (meshlet_count > 0) {
+            if (!reader.read_raw(meshlets.meshlets.data(), meshlet_count * sizeof(MeshletDesc))) return false;
+        }
+
+        uint vertex_count = 0;
+        if (!reader.read(vertex_count)) return false;
+        meshlets.meshlet_vertices.resize(vertex_count);
+        if (vertex_count > 0) {
+            if (!reader.read_raw(meshlets.meshlet_vertices.data(), vertex_count * sizeof(uint))) return false;
+        }
+
+        uint triangle_byte_count = 0;
+        if (!reader.read(triangle_byte_count)) return false;
+        meshlets.meshlet_triangles.resize(triangle_byte_count);
+        if (triangle_byte_count > 0) {
+            if (!reader.read_raw(meshlets.meshlet_triangles.data(), triangle_byte_count * sizeof(ubyte))) return false;
+        }
+
+        lod.topology = std::move(meshlets);
+    }
+    return true;
+}
+
 static void* load_mesh_asset(FileLoader* loader, FSPath path)
 {
-    auto content = loader->read<uint8_t>(path);
+    auto content = loader->read<ubyte>(path);
     if (!content || content->empty()) {
         return nullptr;
     }
@@ -158,6 +198,8 @@ static void* load_mesh_asset(FileLoader* loader, FSPath path)
             success = read_bbox_chunk(reader, asset);
         } else if (chunk.type == MeshAsset::CHUNK_LODS) {
             success = read_lods_chunk(reader, asset);
+        } else if (chunk.type == MeshAsset::CHUNK_MSHL) {
+            success = read_mshl_chunk(reader, asset);
         }
 
         if (!success) {
@@ -186,28 +228,34 @@ static uint get_mesh_extensions(CString* extensions)
     return 1;
 }
 
-static bool save_mesh_asset(const void* raw_asset, OSPath path)
+struct MeshWriter
 {
-    const auto* asset = reinterpret_cast<const MeshAsset*>(raw_asset);
-    if (!asset) return false;
+    std::ofstream& file;
 
-    std::ofstream file(path, std::ios::binary);
-    if (!file.is_open()) return false;
-
-    auto write_raw = [&](const void* data, usize size) {
+    void write_raw(const void* data, usize size)
+    {
         file.write(reinterpret_cast<const char*>(data), size);
-    };
+    }
 
-    auto write_uint = [&](uint data) {
-        write_raw(&data, sizeof(uint));
-    };
+    template <typename T>
+    void write(const T& data)
+    {
+        write_raw(&data, sizeof(T));
+    }
 
-    auto write_chunk = [&](uint type, auto&& write_body) {
+    void write_uint(uint data)
+    {
+        write(data);
+    }
+
+    template <typename F>
+    void write_chunk(uint type, F&& write_body)
+    {
         ChunkHeader header;
         header.type = type;
 
         auto start_pos = file.tellp();
-        write_raw(&header, sizeof(header));
+        write(header);
         auto body_start = file.tellp();
 
         write_body();
@@ -216,51 +264,124 @@ static bool save_mesh_asset(const void* raw_asset, OSPath path)
         header.size   = static_cast<uint>(body_end - body_start);
 
         file.seekp(start_pos);
-        write_raw(&header, sizeof(header));
+        write(header);
         file.seekp(body_end);
-    };
+    }
+};
 
-    // header: magic + version
-    write_uint(MeshAsset::MESH_MAGIC);
-    write_uint(MeshAsset::MESH_ASSET_VERSION);
-
-    // bbox chunk
-    write_chunk(MeshAsset::CHUNK_BBOX, [&]() {
-        write_raw(&asset->min_bounds, sizeof(asset->min_bounds));
-        write_raw(&asset->max_bounds, sizeof(asset->max_bounds));
+static void write_bbox_chunk(MeshWriter& writer, const MeshAsset* asset)
+{
+    writer.write_chunk(MeshAsset::CHUNK_BBOX, [&]() {
+        writer.write(asset->min_bounds);
+        writer.write(asset->max_bounds);
     });
+}
 
-    // lods chunk
-    write_chunk(MeshAsset::CHUNK_LODS, [&]() {
-        write_uint(static_cast<uint>(asset->lods.size()));
+static void write_mesh_attribute(MeshWriter& writer, const MeshAttribute& attr)
+{
+    writer.write(attr.semantics);
+    writer.write(attr.format);
+    writer.write_uint(attr.element_count);
+    writer.write_uint(static_cast<uint>(attr.data.size()));
+    writer.write_raw(attr.data.data(), attr.data.size());
+}
+
+static void write_mesh_surface(MeshWriter& writer, const MeshSurface& surf)
+{
+    writer.write(surf.slice);
+    writer.write(surf.material.guid);
+    writer.write(surf.min_bounds);
+    writer.write(surf.max_bounds);
+    writer.write_uint(surf.first_meshlet);
+    writer.write_uint(surf.meshlet_count);
+}
+
+static void write_mesh_lod(MeshWriter& writer, const MeshLOD& lod)
+{
+    // attributes
+    writer.write_uint(static_cast<uint>(lod.attributes.size()));
+    for (const auto& attr : lod.attributes) {
+        write_mesh_attribute(writer, attr);
+    }
+
+    // indices
+    const auto     indexed  = lod.get_indexed();
+    GPUIndexFormat idx_fmt  = indexed ? indexed->index_format : GPUIndexFormat::UINT32;
+    uint           idx_size = indexed ? static_cast<uint>(indexed->index_data.size()) : 0;
+    writer.write(idx_fmt);
+    writer.write_uint(idx_size);
+    if (idx_size > 0 && indexed) {
+        writer.write_raw(indexed->index_data.data(), idx_size);
+    }
+
+    // surfaces
+    writer.write_uint(static_cast<uint>(lod.surfaces.size()));
+    for (const auto& surf : lod.surfaces) {
+        write_mesh_surface(writer, surf);
+    }
+}
+
+static void write_lods_chunk(MeshWriter& writer, const MeshAsset* asset)
+{
+    writer.write_chunk(MeshAsset::CHUNK_LODS, [&]() {
+        writer.write_uint(static_cast<uint>(asset->lods.size()));
         for (const auto& lod : asset->lods) {
-            // attributes
-            write_uint(static_cast<uint>(lod.attributes.size()));
-            for (const auto& attr : lod.attributes) {
-                write_raw(&attr.semantics, sizeof(attr.semantics));
-                write_raw(&attr.format, sizeof(attr.format));
-                write_uint(attr.element_count);
-                write_uint(static_cast<uint>(attr.data.size()));
-                write_raw(attr.data.data(), attr.data.size());
-            }
+            write_mesh_lod(writer, lod);
+        }
+    });
+}
 
-            // indices
-            write_raw(&lod.index_format, sizeof(lod.index_format));
-            write_uint(static_cast<uint>(lod.index_data.size()));
-            write_raw(lod.index_data.data(), lod.index_data.size());
+static void write_mshl_chunk(MeshWriter& writer, const MeshAsset* asset)
+{
+    bool has_meshlets = false;
+    for (const auto& lod : asset->lods) {
+        if (lod.get_meshlets() != nullptr) {
+            has_meshlets = true;
+            break;
+        }
+    }
+    if (!has_meshlets) return;
 
-            // surfaces
-            write_uint(static_cast<uint>(lod.surfaces.size()));
-            for (const auto& surf : lod.surfaces) {
-                write_raw(&surf.slice, sizeof(surf.slice));
-                write_raw(&surf.material.guid, sizeof(surf.material.guid));
-                write_raw(&surf.min_bounds, sizeof(surf.min_bounds));
-                write_raw(&surf.max_bounds, sizeof(surf.max_bounds));
-                write_uint(surf.first_meshlet);
-                write_uint(surf.meshlet_count);
+    writer.write_chunk(MeshAsset::CHUNK_MSHL, [&]() {
+        writer.write_uint(static_cast<uint>(asset->lods.size()));
+        for (const auto& lod : asset->lods) {
+            if (const auto meshlets = lod.get_meshlets()) {
+                writer.write_uint(static_cast<uint>(meshlets->meshlets.size()));
+                if (!meshlets->meshlets.empty()) {
+                    writer.write_raw(meshlets->meshlets.data(), meshlets->meshlets.size() * sizeof(MeshletDesc));
+                }
+                writer.write_uint(static_cast<uint>(meshlets->meshlet_vertices.size()));
+                if (!meshlets->meshlet_vertices.empty()) {
+                    writer.write_raw(meshlets->meshlet_vertices.data(), meshlets->meshlet_vertices.size() * sizeof(uint));
+                }
+                writer.write_uint(static_cast<uint>(meshlets->meshlet_triangles.size()));
+                if (!meshlets->meshlet_triangles.empty()) {
+                    writer.write_raw(meshlets->meshlet_triangles.data(), meshlets->meshlet_triangles.size() * sizeof(ubyte));
+                }
+            } else {
+                writer.write_uint(0);
+                writer.write_uint(0);
+                writer.write_uint(0);
             }
         }
     });
+}
+
+static bool save_mesh_asset(const void* raw_asset, OSPath path)
+{
+    const auto asset = reinterpret_cast<const MeshAsset*>(raw_asset);
+    if (!asset) return false;
+
+    std::ofstream file(path, std::ios::binary);
+    if (!file.is_open()) return false;
+
+    MeshWriter writer{file};
+    writer.write_uint(MeshAsset::MESH_MAGIC);
+    writer.write_uint(MeshAsset::MESH_ASSET_VERSION);
+
+    write_bbox_chunk(writer, asset);
+    write_lods_chunk(writer, asset);
+    write_mshl_chunk(writer, asset);
 
     file.close();
     return !file.fail();

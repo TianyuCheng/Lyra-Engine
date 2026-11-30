@@ -124,10 +124,12 @@ static auto build_stl_mesh(const STLRawGeometry& geom) -> MeshAsset
     norm_attr.data.resize(geom.normals.size() * sizeof(Vector3));
     memcpy(norm_attr.data.data(), geom.normals.data(), norm_attr.data.size());
 
-    lod.index_format = GPUIndexFormat::UINT32;
-    lod.index_data.resize(geom.positions.size() * sizeof(uint));
-    uint* indices = reinterpret_cast<uint*>(lod.index_data.data());
+    IndexedTopology indexed;
+    indexed.index_format = GPUIndexFormat::UINT32;
+    indexed.index_data.resize(geom.positions.size() * sizeof(uint));
+    auto indices = reinterpret_cast<uint*>(indexed.index_data.data());
     std::iota(indices, indices + geom.positions.size(), 0);
+    lod.topology = std::move(indexed);
 
     MeshSurface& surf       = lod.surfaces.emplace_back();
     surf.slice.first_index  = 0;

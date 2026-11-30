@@ -8,6 +8,7 @@
 #include <Lyra/Assets/AMSAPI.h>
 #include <Lyra/Assets/AMSPreview.h>
 #include <Lyra/Assets/Format/ModelAsset.h>
+#include <Lyra/Geometry/MeshProcessor.h>
 #include "ModelUtils.h"
 
 using namespace lyra;
@@ -176,9 +177,15 @@ static auto build_mesh_asset(const OBJRawGeometry& geom, Vector<MeshSurface> sur
         memcpy(tex_attr.data.data(), geom.texcoords.data(), tex_attr.data.size());
     }
 
-    lod.index_format = GPUIndexFormat::UINT32;
-    lod.index_data.resize(geom.indices.size() * sizeof(uint));
-    memcpy(lod.index_data.data(), geom.indices.data(), lod.index_data.size());
+    IndexedTopology indexed;
+    indexed.index_format = GPUIndexFormat::UINT32;
+    indexed.index_data.resize(geom.indices.size() * sizeof(uint));
+    memcpy(indexed.index_data.data(), geom.indices.data(), indexed.index_data.size());
+    lod.topology = std::move(indexed);
+
+    if (!geom.normals.empty() && !geom.texcoords.empty()) {
+        MeshProcessor::generate_mikktspace_tangents(lod);
+    }
 
     return mesh;
 }

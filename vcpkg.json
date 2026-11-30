@@ -19,6 +19,8 @@
     "ktx",
     "libassert",
     "magic-enum",
+    "meshoptimizer",
+    "mikktspace",
     "miniz",
     "nlohmann-json",
     "physfs",

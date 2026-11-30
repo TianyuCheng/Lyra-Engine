@@ -39,6 +39,7 @@ target_sources(lyra-unit-tests PRIVATE
   ./common/test_enums.cpp
   ./common/test_result.cpp
   ./common/test_geometry_cache.cpp
+  ./common/test_mesh_processor.cpp
   ./common/test_gizmo.cpp
   ./common/test_node_editor.cpp
   ./common/test_audio.cpp
@@ -56,6 +57,7 @@ add_subdirectory(pipeline_primitive_topologies)
 add_subdirectory(pipeline_index_formats_offsets)
 add_subdirectory(pipeline_instanced_drawing)
 add_subdirectory(pipeline_indirect_drawing)
+add_subdirectory(pipeline_meshlets)
 
 # 2. Rasterizer & Fixed-Function State
 add_subdirectory(raster_culling_winding)

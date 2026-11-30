@@ -82,6 +82,9 @@
 #include <Lyra/Assets/Format/TextureAsset.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
 
+// Geometry Processing
+#include <Lyra/Geometry/MeshProcessor.h>
+
 // Windowing & System Integration (WSI)
 #include <Lyra/Windowing/WSIAPI.h>
 #include <Lyra/Windowing/WSIEnums.h>
