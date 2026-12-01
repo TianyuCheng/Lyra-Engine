@@ -1,0 +1,94 @@
+#pragma once
+
+#ifndef LYRA_ENGINE_COMPILER_SHADERCACHE_H
+#define LYRA_ENGINE_COMPILER_SHADERCACHE_H
+
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/String.h>
+#include <Lyra/Utilities/Path.h>
+#include <Lyra/Utilities/Result.h>
+#include <Lyra/Utilities/Sync.h>
+#include <Lyra/Utilities/Collections.h>
+#include <Lyra/Compiler/SLCEnums.h>
+#include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/FileSystem/VFSTypes.h>
+#include <Lyra/Assets/Format/ShaderAsset.h>
+
+namespace lyra
+{
+    /**
+     * @brief Configuration descriptor for ShaderCache.
+     */
+    struct ShaderCacheDescriptor
+    {
+        Path cache_dir = {};
+        bool read_only = false;
+        bool enabled   = true;
+    };
+
+    /**
+     * @brief Content-addressable disk cache for compiled ShaderAsset artifacts.
+     *
+     * Stores per-target .shader binaries under a platform/XDG-compliant cache
+     * directory outside the source tree (`<cache_dir>/<target>/<hash>.shader`).
+     */
+    struct ShaderCache
+    {
+    public:
+        explicit ShaderCache(const ShaderCacheDescriptor& descriptor = {});
+
+        /**
+         * @brief Returns the default platform / XDG-compliant shader cache directory.
+         */
+        static auto default_cache_dir() -> Path;
+
+        /**
+         * @brief Returns the subdirectory name for a given CompileTarget.
+         */
+        static auto target_subdir(CompileTarget target) -> StringView;
+
+        auto is_enabled() const -> bool { return enabled; }
+        auto is_read_only() const -> bool { return read_only; }
+        auto cache_dir() const -> const Path& { return root_dir; }
+
+        /**
+         * @brief Compute a deterministic 128-bit hex key from source, transitive includes, defines, target, and entry points.
+         */
+        auto compute_key(
+            FileLoader*        loader,
+            CompileTarget      target,
+            StringView         module_path,
+            View<ShaderDefine> defines,
+            View<StringView>   entry_points) const -> Result<String>;
+
+        /**
+         * @brief Look up a cached ShaderAsset on disk by target and content key.
+         */
+        auto lookup(CompileTarget target, StringView key) const -> Result<ShaderAsset>;
+
+        /**
+         * @brief Atomically write a compiled ShaderAsset to the disk cache.
+         */
+        auto store(CompileTarget target, StringView key, const ShaderAsset& asset) const -> Result<void>;
+
+        /**
+         * @brief Return a cached ShaderAsset on hit, or compile + reflect + cache it on miss.
+         */
+        auto get_or_compile(
+            Compiler           compiler,
+            FileLoader*        loader,
+            CompileTarget      target,
+            StringView         module_path,
+            View<ShaderDefine> defines,
+            View<StringView>   entry_points) -> Result<ShaderAsset>;
+
+    private:
+        Path          root_dir;
+        bool          read_only = false;
+        bool          enabled   = true;
+        mutable Mutex mutex;
+    };
+
+} // namespace lyra
+
+#endif // LYRA_ENGINE_COMPILER_SHADERCACHE_H

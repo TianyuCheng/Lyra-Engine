@@ -4,6 +4,173 @@
 
 using namespace lyra;
 
+#pragma region PreparedShader
+struct PreparedShader
+{
+    ReflectedPipelineLayout     layout;
+    Optional<ShaderAsset>       cached_shader;
+    Optional<Own<ShaderModule>> compiled_module;
+
+    Optional<ShaderBlob> blob(CString entry_point) const;
+};
+
+Optional<ShaderBlob> PreparedShader::blob(CString entry_point) const
+{
+    if (cached_shader) {
+        return cached_shader->find_blob(entry_point);
+    }
+    if (compiled_module && *compiled_module) {
+        auto res = (*compiled_module)->get_shader_blob(entry_point);
+        if (res) {
+            return *res;
+        }
+    }
+    return std::nullopt;
+}
+#pragma endregion PreparedShader
+
+#pragma region PipelineBuildContext
+struct PipelineBuildContext
+{
+    GPUDevice    device;
+    Compiler     compiler;
+    FileLoader*  loader = nullptr;
+    ShaderCache* cache  = nullptr;
+
+    const PipelineShaderDescriptor& shader;
+
+    Result<ReflectedPipelineLayout> synthesize_layout(const ShaderAsset& shader_asset) const;
+    Optional<Result<ShaderAsset>> resolve_shader(View<StringView> entry_points) const;
+    Result<PreparedShader> prepare(View<StringView> entry_points, bool is_compute);
+    Result<GPUShaderModule> create_stage(const PreparedShader& prepared, StringView entry_name) const;
+};
+
+Result<ReflectedPipelineLayout> PipelineBuildContext::synthesize_layout(const ShaderAsset& shader_asset) const
+{
+    ReflectedPipelineLayout result{};
+    result.immediate_size = shader_asset.immediate_size;
+
+    Vector<GPUBindGroupLayoutHandle> bgl_handles;
+    for (usize i = 0; i < shader_asset.bind_group_layouts.size(); ++i) {
+        const auto& info = shader_asset.bind_group_layouts[i];
+
+        GPUBindGroupLayoutDescriptor bg_desc{};
+        bg_desc.label   = info.label.empty() ? nullptr : info.label.c_str();
+        bg_desc.entries = Span<GPUBindGroupLayoutEntry>(
+            const_cast<GPUBindGroupLayoutEntry*>(info.entries.data()),
+            info.entries.size());
+
+        auto bgl = device.create_bind_group_layout(bg_desc);
+        if (!bgl.valid()) {
+            result.destroy();
+            return tl::make_unexpected("failed to create bind group layout index " + std::to_string(i));
+        }
+
+        result.bind_group_layouts.push_back(bgl);
+        bgl_handles.push_back(bgl.handle);
+
+        if (!info.label.empty()) {
+            result.bind_group_locations[info.label] = static_cast<uint>(i);
+        }
+    }
+
+    GPUPipelineLayoutDescriptor playout_desc{};
+    playout_desc.bind_group_layouts = Span<GPUBindGroupLayoutHandle>(bgl_handles.data(), bgl_handles.size());
+    playout_desc.immediate_size     = result.immediate_size;
+
+    result.layout = device.create_pipeline_layout(playout_desc);
+    if (!result.layout.valid()) {
+        result.destroy();
+        return tl::make_unexpected("failed to create hardware pipeline layout for " + shader.module);
+    }
+
+    return result;
+}
+
+Optional<Result<ShaderAsset>> PipelineBuildContext::resolve_shader(View<StringView> entry_points) const
+{
+    // aot cooked .shader loaded directly via VFS without invoking Slang
+    if (loader && StringView(shader.module).ends_with(".shader")) {
+        auto content = loader->read<uint8_t>(shader.module.c_str());
+        if (!content || content->empty()) {
+            return tl::make_unexpected("failed to read cooked shader asset '" + shader.module + "'");
+        }
+        return ShaderAsset::deserialize_binary(content->data(), content->size());
+    }
+
+    // jit disk cache (if enabled and attached)
+    if (cache && cache->is_enabled()) {
+        auto target = resolve_compile_target(CompileTarget::AUTO, device.backend());
+        return cache->get_or_compile(compiler, loader, target, shader.module, shader.defines, entry_points);
+    }
+
+    return std::nullopt;
+}
+
+Result<PreparedShader> PipelineBuildContext::prepare(View<StringView> entry_points, bool is_compute)
+{
+    if (auto resolved = resolve_shader(entry_points)) {
+        if (!*resolved) {
+            return tl::make_unexpected(resolved->error());
+        }
+        auto synth = synthesize_layout(**resolved);
+        if (!synth) {
+            return tl::make_unexpected("layout synthesis failed for '" + shader.module + "': " + synth.error());
+        }
+        return PreparedShader{
+            .layout          = std::move(*synth),
+            .cached_shader   = std::move(**resolved),
+            .compiled_module = std::nullopt,
+        };
+    }
+
+    auto refl_layout = is_compute
+                           ? PipelineReflection::reflect_compute_layout(device, compiler, loader, shader)
+                           : PipelineReflection::reflect_render_layout(device, compiler, loader, shader);
+    if (!refl_layout) {
+        return tl::make_unexpected("reflection failed for '" + shader.module + "': " + refl_layout.error());
+    }
+
+    CompileDescriptor cdesc{};
+    cdesc.path    = shader.module.c_str();
+    cdesc.defines = shader.defines;
+
+    auto mod = compiler.compile(cdesc);
+    if (!mod) {
+        refl_layout->destroy();
+        return tl::make_unexpected("failed to compile shader module '" + shader.module + "': " + mod.error());
+    }
+
+    return PreparedShader{
+        .layout          = std::move(*refl_layout),
+        .cached_shader   = std::nullopt,
+        .compiled_module = std::move(*mod),
+    };
+}
+
+Result<GPUShaderModule> PipelineBuildContext::create_stage(const PreparedShader& prepared, StringView entry_name) const
+{
+    String entry_str(entry_name);
+    auto   blob = prepared.blob(entry_str.c_str());
+    if (!blob || !blob->data || blob->size == 0) {
+        return tl::make_unexpected("failed to get shader blob for entry '" + entry_str + "'");
+    }
+
+    auto label_str = shader.module + ":" + entry_str;
+
+    GPUShaderModuleDescriptor desc{};
+    desc.label = label_str.c_str();
+    desc.data  = blob->data;
+    desc.size  = blob->size;
+
+    auto stage = device.create_shader_module(desc);
+    if (!stage.valid()) {
+        return tl::make_unexpected("device failed to create shader module: " + label_str);
+    }
+    return stage;
+}
+#pragma endregion PipelineBuildContext
+
 #pragma region PipelineReflection
 Result<ReflectedPipelineLayout> PipelineReflection::reflect_layout(
     GPUDevice                       device,
@@ -285,6 +452,12 @@ RenderPipelineBuilder& RenderPipelineBuilder::with_label(CString l)
     return *this;
 }
 
+RenderPipelineBuilder& RenderPipelineBuilder::with_shader_cache(ShaderCache* cache)
+{
+    shader_cache = cache;
+    return *this;
+}
+
 PipelineBundle RenderPipelineBuilder::build()
 {
     if (error_message) {
@@ -292,94 +465,63 @@ PipelineBundle RenderPipelineBuilder::build()
         return {};
     }
 
-    // 1. synthesize pipeline layout directly from Slang reflection
-    auto layout = PipelineReflection::reflect_render_layout(device, compiler, loader, asset.shader);
-    if (!layout) {
-        spdlog::error("RenderPipelineBuilder: reflection failed for '{}': {}", asset.shader.module, layout.error());
+    PipelineBuildContext ctx{device, compiler, loader, shader_cache, asset.shader};
+
+    StringView entry_points[] = {
+        asset.shader.vertex_entry,
+        asset.shader.fragment_entry,
+    };
+
+    auto prepared = ctx.prepare(entry_points, false);
+    if (!prepared) {
+        spdlog::error("RenderPipelineBuilder: {}", prepared.error());
         return {};
     }
 
-    // 2. compile shader module once
-    CompileDescriptor cdesc{};
-    cdesc.path    = asset.shader.module.c_str();
-    cdesc.defines = asset.shader.defines;
-
-    auto compiled_module = compiler.compile(cdesc);
-    if (!compiled_module) {
-        layout->destroy();
-        spdlog::error("RenderPipelineBuilder: failed to compile shader module '{}': {}", asset.shader.module, compiled_module.error());
+    auto vshader = ctx.create_stage(*prepared, asset.shader.vertex_entry);
+    if (!vshader) {
+        prepared->layout.destroy();
+        spdlog::error("RenderPipelineBuilder: {}", vshader.error());
         return {};
     }
 
-    auto vblob = (*compiled_module)->get_shader_blob(asset.shader.vertex_entry.c_str());
-    if (!vblob || !vblob->data || vblob->size == 0) {
-        layout->destroy();
-        spdlog::error("RenderPipelineBuilder: failed to get shader blob for vertex entry '{}'", asset.shader.vertex_entry);
+    auto fshader = ctx.create_stage(*prepared, asset.shader.fragment_entry);
+    if (!fshader) {
+        vshader->destroy();
+        prepared->layout.destroy();
+        spdlog::error("RenderPipelineBuilder: {}", fshader.error());
         return {};
     }
 
-    GPUShaderModuleDescriptor vsm_desc{};
-    auto                      vlabel = asset.shader.module + ":" + asset.shader.vertex_entry;
-    vsm_desc.label                   = vlabel.c_str();
-    vsm_desc.data                    = vblob->data;
-    vsm_desc.size                    = vblob->size;
-    auto vshader                     = device.create_shader_module(vsm_desc);
-    if (!vshader.valid()) {
-        layout->destroy();
-        spdlog::error("RenderPipelineBuilder: device failed to create vertex shader module: {}", vlabel);
-        return {};
-    }
-
-    auto fblob = (*compiled_module)->get_shader_blob(asset.shader.fragment_entry.c_str());
-    if (!fblob || !fblob->data || fblob->size == 0) {
-        vshader.destroy();
-        layout->destroy();
-        spdlog::error("RenderPipelineBuilder: failed to get shader blob for fragment entry '{}'", asset.shader.fragment_entry);
-        return {};
-    }
-
-    GPUShaderModuleDescriptor fsm_desc{};
-    auto                      flabel = asset.shader.module + ":" + asset.shader.fragment_entry;
-    fsm_desc.label                   = flabel.c_str();
-    fsm_desc.data                    = fblob->data;
-    fsm_desc.size                    = fblob->size;
-    auto fshader                     = device.create_shader_module(fsm_desc);
-    if (!fshader.valid()) {
-        vshader.destroy();
-        layout->destroy();
-        spdlog::error("RenderPipelineBuilder: device failed to create fragment shader module: {}", flabel);
-        return {};
-    }
-
-    // 3. construct GPURenderPipelineDescriptor
+    // construct GPURenderPipelineDescriptor
     Vector<GPUColorTargetState> target_storage;
-    auto                        pdesc = asset.to_render_descriptor(target_storage);
 
-    pdesc.layout               = layout->layout.handle;
-    pdesc.vertex.module        = vshader.handle;
+    auto pdesc                 = asset.to_render_descriptor(target_storage);
+    pdesc.layout               = prepared->layout.layout.handle;
+    pdesc.vertex.module        = vshader->handle;
     pdesc.vertex.entry_point   = asset.shader.vertex_entry.c_str();
     pdesc.vertex.buffers       = vertex_layouts;
-    pdesc.fragment.module      = fshader.handle;
+    pdesc.fragment.module      = fshader->handle;
     pdesc.fragment.entry_point = asset.shader.fragment_entry.c_str();
     pdesc.label                = label ? label : asset.shader.module.c_str();
 
     auto pipeline = device.create_render_pipeline(pdesc);
 
     if (!pipeline.valid()) {
-        vshader.destroy();
-        fshader.destroy();
-        layout->destroy();
+        vshader->destroy();
+        fshader->destroy();
+        prepared->layout.destroy();
         spdlog::error("RenderPipelineBuilder: device failed to create render pipeline: {}", pdesc.label ? pdesc.label : "(unlabeled)");
         return {};
     }
 
     Vector<GPUShaderModule> sms;
-    sms.push_back(vshader);
-    sms.push_back(fshader);
+    sms.push_back(*vshader);
+    sms.push_back(*fshader);
 
     return PipelineBundle{
         .pipeline       = pipeline,
-        .layout         = std::move(*layout),
+        .layout         = std::move(prepared->layout),
         .shader_modules = std::move(sms),
     };
 }
@@ -464,6 +606,12 @@ ComputePipelineBuilder& ComputePipelineBuilder::with_label(CString l)
     return *this;
 }
 
+ComputePipelineBuilder& ComputePipelineBuilder::with_shader_cache(ShaderCache* cache)
+{
+    shader_cache = cache;
+    return *this;
+}
+
 ComputePipelineBundle ComputePipelineBuilder::build()
 {
     if (error_message) {
@@ -471,67 +619,43 @@ ComputePipelineBundle ComputePipelineBuilder::build()
         return {};
     }
 
-    // 1. synthesize pipeline layout directly from Slang compute reflection
-    auto layout = PipelineReflection::reflect_compute_layout(device, compiler, loader, asset.shader);
-    if (!layout) {
-        spdlog::error("ComputePipelineBuilder: reflection failed for '{}': {}", asset.shader.module, layout.error());
+    PipelineBuildContext ctx{device, compiler, loader, shader_cache, asset.shader};
+    StringView           entry_points[] = {asset.shader.compute_entry};
+
+    auto prepared = ctx.prepare(entry_points, true);
+    if (!prepared) {
+        spdlog::error("ComputePipelineBuilder: {}", prepared.error());
         return {};
     }
 
-    // 2. compile compute shader module once
-    CompileDescriptor cdesc{};
-    cdesc.path    = asset.shader.module.c_str();
-    cdesc.defines = asset.shader.defines;
-
-    auto compiled_module = compiler.compile(cdesc);
-    if (!compiled_module) {
-        layout->destroy();
-        spdlog::error("ComputePipelineBuilder: failed to compile compute shader '{}': {}", asset.shader.module, compiled_module.error());
+    auto cshader = ctx.create_stage(*prepared, asset.shader.compute_entry);
+    if (!cshader) {
+        prepared->layout.destroy();
+        spdlog::error("ComputePipelineBuilder: {}", cshader.error());
         return {};
     }
 
-    auto cblob = (*compiled_module)->get_shader_blob(asset.shader.compute_entry.c_str());
-    if (!cblob || !cblob->data || cblob->size == 0) {
-        layout->destroy();
-        spdlog::error("ComputePipelineBuilder: failed to get shader blob for compute entry '{}'", asset.shader.compute_entry);
-        return {};
-    }
-
-    GPUShaderModuleDescriptor csm_desc{};
-
-    auto clabel    = asset.shader.module + ":" + asset.shader.compute_entry;
-    csm_desc.label = clabel.c_str();
-    csm_desc.data  = cblob->data;
-    csm_desc.size  = cblob->size;
-    auto cshader   = device.create_shader_module(csm_desc);
-    if (!cshader.valid()) {
-        layout->destroy();
-        spdlog::error("ComputePipelineBuilder: device failed to create compute shader module: {}", clabel);
-        return {};
-    }
-
-    // 3. construct GPUComputePipelineDescriptor
+    // construct GPUComputePipelineDescriptor
     auto pdesc                = asset.to_compute_descriptor();
-    pdesc.layout              = layout->layout.handle;
-    pdesc.compute.module      = cshader.handle;
+    pdesc.layout              = prepared->layout.layout.handle;
+    pdesc.compute.module      = cshader->handle;
     pdesc.compute.entry_point = asset.shader.compute_entry.c_str();
     pdesc.label               = label ? label : asset.shader.module.c_str();
 
     auto pipeline = device.create_compute_pipeline(pdesc);
-
     if (!pipeline.valid()) {
-        cshader.destroy();
-        layout->destroy();
+        cshader->destroy();
+        prepared->layout.destroy();
         spdlog::error("ComputePipelineBuilder: device failed to create compute pipeline: {}", pdesc.label ? pdesc.label : "(unlabeled)");
         return {};
     }
 
     Vector<GPUShaderModule> sms;
-    sms.push_back(cshader);
+    sms.push_back(*cshader);
 
     return ComputePipelineBundle{
         .pipeline       = pipeline,
-        .layout         = std::move(*layout),
+        .layout         = std::move(prepared->layout),
         .shader_modules = std::move(sms),
     };
 }

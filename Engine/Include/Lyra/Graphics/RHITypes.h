@@ -432,6 +432,8 @@ namespace lyra
         FORCE_INLINE bool valid() const { return rhi != uint(-1); }
         FORCE_INLINE void reset() { rhi = uint(-1); }
 
+        auto backend() const -> RHIBackend;
+
         auto create_fence() const -> GPUFence;
         auto create_buffer(const GPUBufferDescriptor& descriptor) const -> GPUBuffer;
         auto create_texture(const GPUTextureDescriptor& descriptor) const -> GPUTexture;
@@ -498,6 +500,8 @@ namespace lyra
 
         FORCE_INLINE bool valid() const { return rhi != uint(-1); }
         FORCE_INLINE void reset() { rhi = uint(-1); }
+
+        auto backend() const -> RHIBackend;
 
         bool has_feature(GPUFeatureName feature) const;
 

@@ -5,14 +5,15 @@
 
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Result.h>
+#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/FileSystem/VFSTypes.h>
 #include <Lyra/Assets/Format/PipelineAsset.h>
+#include <Lyra/Compiler/ShaderCache.h>
 
 namespace lyra
 {
@@ -182,12 +183,12 @@ namespace lyra
         auto with_cull_mode(GPUCullMode cull_mode) -> RenderPipelineBuilder&;
         auto with_front_face(GPUFrontFace front_face) -> RenderPipelineBuilder&;
 
+        auto without_depth_stencil() -> RenderPipelineBuilder&;
         auto with_depth_stencil(const GPUDepthStencilState& ds) -> RenderPipelineBuilder&;
         auto with_depth_stencil(
             GPUTextureFormat   format        = GPUTextureFormat::DEPTH32FLOAT,
             bool               write_enabled = true,
             GPUCompareFunction compare       = GPUCompareFunction::GREATER_EQUAL) -> RenderPipelineBuilder&;
-        auto without_depth_stencil() -> RenderPipelineBuilder&;
 
         auto with_multisample(const GPUMultisampleState& ms) -> RenderPipelineBuilder&;
 
@@ -199,6 +200,7 @@ namespace lyra
             GPUColorWriteFlags write_mask = GPUColorWrite::ALL) -> RenderPipelineBuilder&;
 
         auto with_label(CString label) -> RenderPipelineBuilder&;
+        auto with_shader_cache(ShaderCache* cache) -> RenderPipelineBuilder&;
 
         /**
          * @brief Builds pipeline and reflected layout into a self-contained PipelineBundle.
@@ -209,7 +211,8 @@ namespace lyra
     private:
         GPUDevice                     device;
         Compiler                      compiler;
-        FileLoader*                   loader = nullptr;
+        FileLoader*                   loader       = nullptr;
+        ShaderCache*                  shader_cache = nullptr;
         PipelineAsset                 asset;
         Vector<GPUVertexBufferLayout> vertex_layouts;
         CString                       label          = nullptr;
@@ -236,6 +239,7 @@ namespace lyra
         auto with_defines(View<ShaderDefine> defines) -> ComputePipelineBuilder&;
 
         auto with_label(CString label) -> ComputePipelineBuilder&;
+        auto with_shader_cache(ShaderCache* cache) -> ComputePipelineBuilder&;
 
         /**
          * @brief Builds compute pipeline and reflected layout into a ComputePipelineBundle.
@@ -246,7 +250,8 @@ namespace lyra
     private:
         GPUDevice        device;
         Compiler         compiler;
-        FileLoader*      loader = nullptr;
+        FileLoader*      loader       = nullptr;
+        ShaderCache*     shader_cache = nullptr;
         PipelineAsset    asset;
         CString          label = nullptr;
         Optional<String> error_message;

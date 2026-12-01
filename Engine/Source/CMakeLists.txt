@@ -88,6 +88,7 @@ target_sources(lyra-engine PRIVATE
   Utilities/Logger.cpp
   Utilities/Msgbox.cpp
   Utilities/STBImpl.cpp
+  Utilities/AppPaths.cpp
 
   # filesystem
   FileSystem/VFSPath.cpp
@@ -106,9 +107,11 @@ target_sources(lyra-engine PRIVATE
   Assets/Format/ModelAsset.cpp
   Assets/Format/SceneAsset.cpp
   Assets/Format/PipelineAsset.cpp
+  Assets/Format/ShaderAsset.cpp
 
   # compiler
   Compiler/SLCTypes.cpp
+  Compiler/ShaderCache.cpp
 
   # graphics
   Graphics/RHIDiagnosticOverlay.cpp

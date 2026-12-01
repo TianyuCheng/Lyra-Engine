@@ -136,6 +136,14 @@ RenderAPI* RHI::api(uint rhi)
     return RHI::api();
 }
 
+RHIBackend GPUDevice::backend() const
+{
+    if (rhi < G_BACKENDS.size() && G_BACKENDS[rhi].active && G_BACKENDS[rhi].backend_type.has_value()) {
+        return *G_BACKENDS[rhi].backend_type;
+    }
+    return RHIBackend::VULKAN;
+}
+
 void RHI::destroy() const
 {
     LockGuard<Mutex> lock(get_backends_mutex());
