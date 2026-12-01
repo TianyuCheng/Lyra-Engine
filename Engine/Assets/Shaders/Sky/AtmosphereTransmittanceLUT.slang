@@ -34,29 +34,13 @@ float4 compute_transmittance(float2 uv)
     float r, mu;
     uv_to_transmittance(uv, atmo.planet_radius, atmo.atmosphere_radius, r, mu);
 
-    float b = r * mu;
-    float c = r * r - atmo.planet_radius * atmo.planet_radius;
-    float d = b * b - c;
-    if (mu < 0.0 && d >= 0.0) {
-        // ray intersects ground body
-        return float4(0.0, 0.0, 0.0, 1.0);
-    }
-
-    // intersection with top of atmosphere
-    float t_max = -r * mu + sqrt(max(0.0, r * r * (mu * mu - 1.0) + atmo.atmosphere_radius * atmo.atmosphere_radius));
-
-    const int STEP_COUNT = 40;
-    float step_size = t_max / float(STEP_COUNT);
-    float3 od = float3(0.0);
-
-    float3 p = float3(0.0, r, 0.0);
+    float3 p       = float3(0.0, r, 0.0);
     float3 sun_dir = float3(sqrt(max(0.0, 1.0 - mu * mu)), mu, 0.0);
 
-    for (int i = 0; i < STEP_COUNT; ++i) {
-        float t = (float(i) + 0.5) * step_size;
-        float3 sample_p = p + sun_dir * t;
-        float h = max(length(sample_p) - atmo.planet_radius, 0.0);
-        od += sample_atmosphere_density(atmo, h, step_size);
+    float3 od = integrate_optical_depth(atmo, p, sun_dir, 40);
+    if (od.x > 1e8) {
+        // ray intersects ground body
+        return float4(0.0, 0.0, 0.0, 1.0);
     }
 
     return float4(compute_optical_transmittance(atmo, od), 1.0);

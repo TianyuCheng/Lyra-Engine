@@ -60,15 +60,9 @@ float4 compute_multi_scattering(float2 uv)
             float3 d_dir = float3(sin_theta * cos(phi), cos_theta, sin_theta * sin(phi));
 
             float t_min, t_max;
-            if (!intersect_atmosphere(p, d_dir, atmo.planet_radius, atmo.atmosphere_radius, t_min, t_max)) {
+            bool  hit_ground = false;
+            if (!intersect_atmosphere(p, d_dir, atmo.planet_radius, atmo.atmosphere_radius, t_min, t_max, hit_ground)) {
                 continue;
-            }
-
-            bool hit_ground = false;
-            float t_g;
-            if (d_dir.y < 0.0 && intersect_planet_ground(p, d_dir, atmo.planet_radius, t_g)) {
-                t_max = min(t_max, t_g);
-                hit_ground = true;
             }
 
             const int NUM_STEPS = 16;
@@ -93,21 +87,16 @@ float4 compute_multi_scattering(float2 uv)
                 float3 trans_sun = sample_transmittance_lut(transmittance_lut, linear_sampler, r_s, mu_sample, atmo.planet_radius, atmo.atmosphere_radius);
                 float3 trans_view = compute_optical_transmittance(atmo, optical_depth);
 
-                float3 s_single = (d_od.x * atmo.rayleigh_scattering * p_r +
-                                   d_od.y * atmo.mie_scattering * p_m) * trans_sun;
+                float3 s_single = evaluate_single_scattering(atmo, d_od, p_r, p_m, trans_sun);
                 ray_l1 += s_single * trans_view;
 
-                float3 beta_s = d_od.x * atmo.rayleigh_scattering + d_od.y * atmo.mie_scattering;
+                float3 beta_s = compute_scattering_coefficients(atmo, d_od);
                 ray_f_ms += beta_s * trans_view;
             }
 
             if (hit_ground) {
-                float3 p_g = p + d_dir * t_max;
-                float3 n_g = normalize(p_g);
-                float mu_s_g = dot(n_g, sun_dir);
-                float3 trans_sun_g = sample_transmittance_lut(transmittance_lut, linear_sampler, atmo.planet_radius, mu_s_g, atmo.planet_radius, atmo.atmosphere_radius);
-                float3 sun_irrad = max(mu_s_g, 0.0) * trans_sun_g;
-                float3 g_rad = (atmo.ground_albedo / PI) * sun_irrad;
+                float3 sun_irrad = evaluate_ground_sun_irradiance(atmo, transmittance_lut, linear_sampler, p, d_dir, t_max, sun_dir);
+                float3 g_rad     = (atmo.ground_albedo / PI) * sun_irrad;
 
                 float3 trans_view = compute_optical_transmittance(atmo, optical_depth);
                 ray_l1 += g_rad * trans_view;

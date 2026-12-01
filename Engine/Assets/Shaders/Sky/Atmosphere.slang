@@ -125,17 +125,20 @@ public float3 compute_optical_transmittance(
 
 /**
  * @brief Computes ray intersection interval [t_min, t_max] with concentric spherical atmosphere shell.
+ * Also reports whether the ray is occluded by the planet ground sphere.
  */
 public bool intersect_atmosphere(
-    float3  ro,
-    float3  rd,
-    float   planet_radius,
-    float   atmosphere_radius,
+    float3    ro,
+    float3    rd,
+    float     planet_radius,
+    float     atmosphere_radius,
     out float out_t_min,
-    out float out_t_max)
+    out float out_t_max,
+    out bool  out_hit_ground)
 {
-    out_t_min = 0.0;
-    out_t_max = 0.0;
+    out_t_min      = 0.0;
+    out_t_max      = 0.0;
+    out_hit_ground = false;
 
     // atmosphere sphere intersection
     float b = dot(ro, rd);
@@ -157,10 +160,26 @@ public bool intersect_atmosphere(
     // ground sphere occlusion
     float t_ground;
     if (intersect_planet_ground(ro, rd, planet_radius, t_ground)) {
-        out_t_max = min(out_t_max, t_ground);
+        out_t_max      = min(out_t_max, t_ground);
+        out_hit_ground = true;
     }
 
     return out_t_max > out_t_min;
+}
+
+/**
+ * @brief Computes ray intersection interval [t_min, t_max] with concentric spherical atmosphere shell.
+ */
+public bool intersect_atmosphere(
+    float3    ro,
+    float3    rd,
+    float     planet_radius,
+    float     atmosphere_radius,
+    out float out_t_min,
+    out float out_t_max)
+{
+    bool hit_ground = false;
+    return intersect_atmosphere(ro, rd, planet_radius, atmosphere_radius, out_t_min, out_t_max, hit_ground);
 }
 
 // =============================================================================
@@ -351,7 +370,80 @@ public float2 sky_view_to_uv(
 }
 
 // =============================================================================
-// 5. Sun Rendering & Direct Sky Radiance
+// 5. Scattering & Integration Helpers
+// =============================================================================
+
+/**
+ * @brief Computes non-linear quadratic raymarching sample midpoint and step size for horizon detail.
+ */
+public void compute_quadratic_ray_step(
+    int       step_index,
+    int       num_steps,
+    float     t_min,
+    float     t_max,
+    out float out_t,
+    out float out_step_size)
+{
+    float u0 = float(step_index) / float(num_steps);
+    float u1 = float(step_index + 1) / float(num_steps);
+    float t0 = t_min + (t_max - t_min) * (u0 * u0);
+    float t1 = t_min + (t_max - t_min) * (u1 * u1);
+    out_step_size = t1 - t0;
+    out_t         = 0.5 * (t0 + t1);
+}
+
+/**
+ * @brief Computes combined Rayleigh + Mie scattering coefficient over a differential optical depth step.
+ */
+public float3 compute_scattering_coefficients(
+    AtmosphereParameters params,
+    float3               d_od)
+{
+    return d_od.x * params.rayleigh_scattering + d_od.y * params.mie_scattering;
+}
+
+/**
+ * @brief Evaluates single-scattered solar in-scattering contribution for a differential optical depth step.
+ */
+public float3 evaluate_single_scattering(
+    AtmosphereParameters params,
+    float3               d_od,
+    float                p_rayleigh,
+    float                p_mie,
+    float3               trans_sun,
+    float                sun_intensity = 1.0)
+{
+    return (d_od.x * params.rayleigh_scattering * p_rayleigh +
+            d_od.y * params.mie_scattering * p_mie) * (sun_intensity * trans_sun);
+}
+
+/**
+ * @brief Evaluates direct solar irradiance reaching the planet ground hit point.
+ */
+public float3 evaluate_ground_sun_irradiance(
+    AtmosphereParameters params,
+    Texture2D<float4>    transmittance_lut,
+    SamplerState         samp,
+    float3               ro,
+    float3               rd,
+    float                t_max,
+    float3               sun_dir)
+{
+    float3 p_g         = ro + rd * t_max;
+    float3 n_g         = normalize(p_g);
+    float  mu_s_g      = dot(n_g, sun_dir);
+    float3 trans_sun_g = sample_transmittance_lut(
+        transmittance_lut,
+        samp,
+        params.planet_radius,
+        mu_s_g,
+        params.planet_radius,
+        params.atmosphere_radius);
+    return max(mu_s_g, 0.0) * trans_sun_g;
+}
+
+// =============================================================================
+// 6. Sun Rendering & Direct Sky Radiance
 // =============================================================================
 
 /**
@@ -390,12 +482,8 @@ public float3 evaluate_sky_radiance(
     float3 optical_depth_view = float3(0.0);
 
     for (int i = 0; i < num_steps; ++i) {
-        float u0 = float(i) / float(num_steps);
-        float u1 = float(i + 1) / float(num_steps);
-        float t0 = t_min + (t_max - t_min) * (u0 * u0);
-        float t1 = t_min + (t_max - t_min) * (u1 * u1);
-        float step_size = t1 - t0;
-        float t = 0.5 * (t0 + t1);
+        float t, step_size;
+        compute_quadratic_ray_step(i, num_steps, t_min, t_max, t, step_size);
 
         float3 sample_p = ro + rd * t;
         float h = max(length(sample_p) - params.planet_radius, 0.0);
@@ -407,10 +495,8 @@ public float3 evaluate_sky_radiance(
         float3 trans_sun         = compute_optical_transmittance(params, optical_depth_sun);
         float3 trans_view        = compute_optical_transmittance(params, optical_depth_view);
 
-        float3 s_single = (d_od.x * params.rayleigh_scattering * p_rayleigh +
-                           d_od.y * params.mie_scattering * p_mie) * (params.sun_intensity * trans_sun);
-
-        float3 s_multi = (d_od.x * params.rayleigh_scattering + d_od.y * params.mie_scattering) * psi_multi;
+        float3 s_single = evaluate_single_scattering(params, d_od, p_rayleigh, p_mie, trans_sun, params.sun_intensity);
+        float3 s_multi  = compute_scattering_coefficients(params, d_od) * psi_multi;
 
         acc_in_scatter += (s_single + s_multi) * trans_view;
     }

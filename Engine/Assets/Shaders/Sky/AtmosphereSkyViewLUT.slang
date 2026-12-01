@@ -93,15 +93,9 @@ float4 fsmain(VertexOutput input) : SV_Target
     float3 ro = float3(0.0, r, 0.0);
 
     float t_min, t_max;
-    if (!intersect_atmosphere(ro, rd, atmo.planet_radius, atmo.atmosphere_radius, t_min, t_max)) {
+    bool  hit_ground = false;
+    if (!intersect_atmosphere(ro, rd, atmo.planet_radius, atmo.atmosphere_radius, t_min, t_max, hit_ground)) {
         return float4(0.0, 0.0, 0.0, 1.0);
-    }
-
-    bool hit_ground = false;
-    float t_g;
-    if (rd.y < 0.0 && intersect_planet_ground(ro, rd, atmo.planet_radius, t_g)) {
-        t_max = min(t_max, t_g);
-        hit_ground = true;
     }
 
     float cos_alpha = dot(rd, sun_dir);
@@ -113,12 +107,8 @@ float4 fsmain(VertexOutput input) : SV_Target
     float3 optical_depth_view = float3(0.0);
 
     for (int i = 0; i < NUM_STEPS; ++i) {
-        float u0 = float(i) / float(NUM_STEPS);
-        float u1 = float(i + 1) / float(NUM_STEPS);
-        float t0 = t_min + (t_max - t_min) * (u0 * u0);
-        float t1 = t_min + (t_max - t_min) * (u1 * u1);
-        float step_size = t1 - t0;
-        float t = 0.5 * (t0 + t1);
+        float t, step_size;
+        compute_quadratic_ray_step(i, NUM_STEPS, t_min, t_max, t, step_size);
 
         float3 sample_p = ro + rd * t;
         float h = max(length(sample_p) - atmo.planet_radius, 0.0);
@@ -133,9 +123,8 @@ float4 fsmain(VertexOutput input) : SV_Target
 
         float3 trans_view = compute_optical_transmittance(atmo, optical_depth_view);
 
-        float3 s_single = (d_od.x * atmo.rayleigh_scattering * p_rayleigh +
-                           d_od.y * atmo.mie_scattering * p_mie) * (atmo.sun_intensity * trans_sun);
-        float3 s_multi = (d_od.x * atmo.rayleigh_scattering + d_od.y * atmo.mie_scattering) * (l_multi * atmo.sun_intensity);
+        float3 s_single = evaluate_single_scattering(atmo, d_od, p_rayleigh, p_mie, trans_sun, atmo.sun_intensity);
+        float3 s_multi  = compute_scattering_coefficients(atmo, d_od) * (l_multi * atmo.sun_intensity);
 
         acc_in_scatter += (s_single + s_multi) * trans_view;
     }
@@ -144,13 +133,11 @@ float4 fsmain(VertexOutput input) : SV_Target
         float3 horizon_dir = normalize(float3(rd.x, 0.002, rd.z));
         float3 horizon_sky = evaluate_sky_radiance(atmo, ro, horizon_dir, sun_dir, 8);
 
-        float3 p_ground = ro + rd * t_max;
-        float3 n_ground = normalize(p_ground);
-        float mu_s_ground = dot(n_ground, sun_dir);
-        float3 trans_sun_ground = sample_transmittance_lut(transmittance_lut, linear_sampler, atmo.planet_radius, mu_s_ground, atmo.planet_radius, atmo.atmosphere_radius);
-        float3 ground_sun_irradiance = (atmo.sun_intensity * max(mu_s_ground, 0.0)) * trans_sun_ground;
-        float3 ground_ambient = sample_multiscatter_lut(multiscatter_lut, linear_sampler, atmo.planet_radius, mu_s_ground, atmo.planet_radius, atmo.atmosphere_radius) * (atmo.sun_intensity * 2.0 * PI);
-        float3 ground_radiance = (skybox.ground_albedo.rgb / PI) * ground_sun_irradiance + skybox.ground_albedo.rgb * ground_ambient * 0.25;
+        float3 p_ground              = ro + rd * t_max;
+        float  mu_s_ground           = dot(normalize(p_ground), sun_dir);
+        float3 ground_sun_irradiance = atmo.sun_intensity * evaluate_ground_sun_irradiance(atmo, transmittance_lut, linear_sampler, ro, rd, t_max, sun_dir);
+        float3 ground_ambient        = sample_multiscatter_lut(multiscatter_lut, linear_sampler, atmo.planet_radius, mu_s_ground, atmo.planet_radius, atmo.atmosphere_radius) * (atmo.sun_intensity * 2.0 * PI);
+        float3 ground_radiance       = (skybox.ground_albedo.rgb / PI) * ground_sun_irradiance + skybox.ground_albedo.rgb * ground_ambient * 0.25;
 
         // natural atmospheric aerial perspective / horizon haze blend:
         // near the horizon, thick air column matches horizon haze seamlessly;
