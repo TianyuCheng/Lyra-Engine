@@ -46,10 +46,10 @@ TEST_CASE("rendering::shading_model_registry" * doctest::description("Verify equ
     {
         constexpr ShadingModelID CUSTOM_GUID = 0x9876543210ULL;
         ShadingModelInfo         custom_info{
-                    .id                 = CUSTOM_GUID,
-                    .name               = "Hologram",
-                    .shader_module_path = "app://Shaders/Hologram.slang",
-                    .struct_name        = "HologramShadingModel",
+            .id                 = CUSTOM_GUID,
+            .name               = "Hologram",
+            .shader_module_path = "app://Shaders/Hologram.slang",
+            .struct_name        = "HologramShadingModel",
         };
 
         ShadingModelRegistry::register_model(custom_info);
@@ -190,8 +190,8 @@ TEST_CASE("rendering::shading_model_variant_compilation" * doctest::description(
 
     // 5. Compile and reflect Skybox shader
     CompileDescriptor sky_desc{};
-    sky_desc.module = "Skybox";
-    sky_desc.path   = "sys://Shaders/Sky/Skybox.slang";
+    sky_desc.module = "AtmosphereSkyPass";
+    sky_desc.path   = "sys://Shaders/Sky/AtmosphereSkyPass.slang";
     auto sky_mod    = compiler->compile(sky_desc);
     REQUIRE(sky_mod.has_value());
 

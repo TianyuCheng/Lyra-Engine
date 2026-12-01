@@ -67,7 +67,7 @@ private:
     passes::DepthPrepass        depth_prepass;
     passes::ShadowMapPass       shadow_pass;
     passes::LightCullingPass    light_culling_pass;
-    passes::SkyboxPass          skybox_pass;
+    passes::SkyPass             skybox_pass;
     passes::TonemappingPass     tonemap_pass;
     Ref<GeometryBindGroupCache> geometry_bind_group_cache;
 

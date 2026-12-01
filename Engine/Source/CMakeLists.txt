@@ -149,7 +149,7 @@ target_sources(lyra-engine PRIVATE
   Rendering/Passes/DepthOfFieldPass.cpp
   Rendering/Passes/FXAAPass.cpp
   Rendering/Passes/TonemappingPass.cpp
-  Rendering/Passes/SkyboxPass.cpp
+  Rendering/Passes/SkyPass.cpp
   Rendering/Passes/LightCullingPass.cpp
   Rendering/Passes/HiZPyramidPass.cpp
   Rendering/Passes/ShadowMapPass.cpp

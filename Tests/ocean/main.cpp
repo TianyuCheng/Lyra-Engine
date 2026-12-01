@@ -1,7 +1,7 @@
 #include "helper.h"
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Rendering/FrameGraph.h>
-#include <Lyra/Rendering/Passes/SkyboxPass.h>
+#include <Lyra/Rendering/Passes/SkyPass.h>
 #include <Lyra/Rendering/Passes/OceanPass.h>
 #include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/RenderScene.h>
@@ -12,7 +12,7 @@ using namespace lyra::passes;
 
 struct OceanApp : public TestApp
 {
-    passes::SkyboxPass    skybox_pass;
+    passes::SkyPass       skybox_pass;
     passes::OceanPass     ocean_pass;
     FrameGraph::Allocator fg_allocator;
     FrameArena            arena;

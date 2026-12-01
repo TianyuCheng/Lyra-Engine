@@ -90,7 +90,7 @@ target_sources(lyra-headers INTERFACE
     Lyra/Rendering/Passes/DepthOfFieldPass.h
     Lyra/Rendering/Passes/FXAAPass.h
     Lyra/Rendering/Passes/TonemappingPass.h
-    Lyra/Rendering/Passes/SkyboxPass.h
+    Lyra/Rendering/Passes/SkyPass.h
     Lyra/Rendering/Passes/LightCullingPass.h
     Lyra/Rendering/Passes/HiZPyramidPass.h
     Lyra/Rendering/Passes/ShadowMapPass.h

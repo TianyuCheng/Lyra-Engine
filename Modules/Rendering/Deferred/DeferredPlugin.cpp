@@ -2,7 +2,7 @@
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/Passes/GBufferPass.h>
 #include <Lyra/Rendering/Passes/ShadowMapPass.h>
-#include <Lyra/Rendering/Passes/SkyboxPass.h>
+#include <Lyra/Rendering/Passes/SkyPass.h>
 #include <Lyra/Rendering/Passes/LightCullingPass.h>
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Compiler/SLCTypes.h>
@@ -47,7 +47,7 @@ struct DeferredRendererInstance
     // composed passes
     passes::GBufferPass         gbuffer_pass;
     passes::ShadowMapPass       shadow_pass;
-    passes::SkyboxPass          skybox_pass;
+    passes::SkyPass             skybox_pass;
     passes::LightCullingPass    light_culling_pass;
     Ref<GeometryBindGroupCache> geometry_bind_group_cache;
 
@@ -310,12 +310,12 @@ static CString get_name()
 static RendererCapabilities get_capabilities()
 {
     RendererCapabilities caps{};
-    caps.features = RendererFeature::RASTERIZATION |
-                    RendererFeature::HARDWARE_RAYTRACING |
-                    RendererFeature::POST_PROCESSING |
-                    RendererFeature::DEBUG_VISUALIZATION;
-    caps.supported_primitives = PrimitiveSupport::MESH |
-                                PrimitiveSupport::BVH;
+    caps.features               = RendererFeature::RASTERIZATION |
+                                  RendererFeature::HARDWARE_RAYTRACING |
+                                  RendererFeature::POST_PROCESSING |
+                                  RendererFeature::DEBUG_VISUALIZATION;
+    caps.supported_primitives   = PrimitiveSupport::MESH |
+                                  PrimitiveSupport::BVH;
     caps.max_directional_lights = 4;
     caps.max_local_lights       = 4096;
     return caps;

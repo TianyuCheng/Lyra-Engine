@@ -7,7 +7,7 @@
 #include <Lyra/Rendering/Passes/ForwardPass.h>
 #include <Lyra/Rendering/Passes/ShadowMapPass.h>
 #include <Lyra/Rendering/Passes/LightCullingPass.h>
-#include <Lyra/Rendering/Passes/SkyboxPass.h>
+#include <Lyra/Rendering/Passes/SkyPass.h>
 #include <Lyra/Rendering/GeometryBindGroupCache.h>
 #include <Lyra/Components/Camera.h>
 #include <Lyra/Components/Light.h>
@@ -132,7 +132,7 @@ struct AtmosphereIBLApp : public TestApp
 {
     passes::ShadowMapPass       shadow_pass;
     passes::LightCullingPass    light_culling_pass;
-    passes::SkyboxPass          skybox_pass;
+    passes::SkyPass             skybox_pass;
     passes::ForwardPass         forward_pass;
     Ref<GeometryBindGroupCache> geometry_bind_group_cache;
     ResourceRetire              retire;
