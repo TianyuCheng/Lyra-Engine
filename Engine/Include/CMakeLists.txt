@@ -59,6 +59,7 @@ target_sources(lyra-headers INTERFACE
 
     # rendering
     Lyra/Rendering/FrameArena.h
+    Lyra/Rendering/Froxel.h
     Lyra/Rendering/ViewUniforms.h
     Lyra/Rendering/SceneLighting.h
     Lyra/Rendering/FrameGraph.h

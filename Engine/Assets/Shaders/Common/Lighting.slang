@@ -1,6 +1,7 @@
 module Lighting;
 
 import Common.Constants;
+import Common.Froxel;
 
 public struct LightData
 {
@@ -42,23 +43,15 @@ public uint compute_cluster_index(
     float  near_plane,
     float  far_plane)
 {
-    uint tile_x = uint(screen_pos.x / 16.0);
-    uint tile_y = uint(screen_pos.y / 16.0);
-
-    float linear_z  = max(abs(view_depth_z), near_plane);
-    float log_ratio = log(max(far_plane, near_plane + 0.1) / max(near_plane, 0.001));
-    float slice_f   = (log(linear_z / max(near_plane, 0.001)) / log_ratio) * float(grid_dim.z);
-    uint  tile_z    = uint(clamp(slice_f, 0.0, float(grid_dim.z - 1)));
-
-    uint3 cluster_coord = uint3(
-        clamp(tile_x, 0u, grid_dim.x - 1u),
-        clamp(tile_y, 0u, grid_dim.y - 1u),
-        tile_z
+    return screen_pos_to_froxel_index(
+        screen_pos,
+        view_depth_z,
+        grid_dim,
+        float2(16.0, 16.0),
+        near_plane,
+        far_plane,
+        FROXEL_DEPTH_EXPONENTIAL
     );
-
-    return cluster_coord.x +
-           cluster_coord.y * grid_dim.x +
-           cluster_coord.z * grid_dim.x * grid_dim.y;
 }
 
 /**

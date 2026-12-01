@@ -43,16 +43,18 @@ void LightCullingPass::destroy()
 }
 
 LightCullingData LightCullingPass::add(
-    FrameGraphBuilder& builder,
-    const RenderView&  view,
-    const RenderScene& scene,
-    GPUBufferSlice     in_lights_slice)
+    FrameGraphBuilder&      builder,
+    const RenderView&       view,
+    const RenderScene&      scene,
+    GPUBufferSlice          in_lights_slice,
+    const FroxelGridConfig& froxel_config)
 {
-    lights_slice              = in_lights_slice;
-    const uint cluster_grid_x = std::max(1u, (view.render_extent.width + 15) / 16);
-    const uint cluster_grid_y = std::max(1u, (view.render_extent.height + 15) / 16);
-    const uint cluster_grid_z = 24;
-    const uint total_clusters = cluster_grid_x * cluster_grid_y * cluster_grid_z;
+    lights_slice                        = in_lights_slice;
+    const FroxelGridDesc froxel         = FroxelGridDesc::from_view(view, froxel_config);
+    const uint           cluster_grid_x = froxel.grid_x;
+    const uint           cluster_grid_y = froxel.grid_y;
+    const uint           cluster_grid_z = froxel.grid_z;
+    const uint           total_clusters = froxel.total_froxels();
 
     return builder.add_pass<LightCullingData>(
         "LightCullingPass",
@@ -76,7 +78,7 @@ LightCullingData LightCullingPass::add(
             data.cluster_grid_buffer = pass_builder.write(data.cluster_grid_buffer);
             data.light_index_list    = pass_builder.write(data.light_index_list);
         },
-        [this, view, &scene, cluster_grid_x, cluster_grid_y, cluster_grid_z](const LightCullingData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
+        [this, view, &scene, froxel](const LightCullingData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
             if (!ctx || !ctx->cmdlist.handle.valid() || !pipeline.valid() || pipeline.layout.bind_group_layouts.empty()) {
                 return;
             }
@@ -125,18 +127,18 @@ LightCullingData LightCullingPass::add(
             push.view_matrix       = view.view;
             push.proj_matrix       = view.projection;
             push.inv_proj_matrix   = view.inv_projection;
-            push.screen_resolution = Vector2(static_cast<float>(view.render_extent.width), static_cast<float>(view.render_extent.height));
-            push.near_plane        = view.near_plane > 0.0f ? view.near_plane : 0.1f;
-            push.far_plane         = view.far_plane > push.near_plane ? view.far_plane : 100.0f;
-            push.cluster_grid_x    = cluster_grid_x;
-            push.cluster_grid_y    = cluster_grid_y;
-            push.cluster_grid_z    = cluster_grid_z;
+            push.screen_resolution = froxel.screen_resolution;
+            push.near_plane        = froxel.near_plane;
+            push.far_plane         = froxel.far_plane;
+            push.cluster_grid_x    = froxel.grid_x;
+            push.cluster_grid_y    = froxel.grid_y;
+            push.cluster_grid_z    = froxel.grid_z;
             push.num_lights        = (ctx->scene_lighting) ? ctx->scene_lighting->total_light_count : static_cast<uint>(scene.directional_lights.size() + scene.local_lights.size());
 
             auto command = ctx->cmdlist;
             command.set_pipeline(pipeline);
             command.set_bind_group(0, bg);
             command.set_immediates(0, push);
-            command.dispatch_workgroups((cluster_grid_x + 31) / 32, (cluster_grid_y + 31) / 32, cluster_grid_z);
+            command.dispatch_workgroups((froxel.grid_x + 31) / 32, (froxel.grid_y + 31) / 32, froxel.grid_z);
         });
 }

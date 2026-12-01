@@ -6,6 +6,7 @@
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Rendering/FrameGraph.h>
+#include <Lyra/Rendering/Froxel.h>
 #include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/SceneLighting.h>
@@ -51,10 +52,11 @@ namespace lyra::passes
         GPUBufferSlice get_lights_slice() const { return lights_slice; }
 
         auto add(
-            FrameGraphBuilder& builder,
-            const RenderView&  view,
-            const RenderScene& scene,
-            GPUBufferSlice     in_lights_slice = {}) -> LightCullingData;
+            FrameGraphBuilder&      builder,
+            const RenderView&       view,
+            const RenderScene&      scene,
+            GPUBufferSlice          in_lights_slice = {},
+            const FroxelGridConfig& froxel_config   = {}) -> LightCullingData;
 
     private:
         /**
