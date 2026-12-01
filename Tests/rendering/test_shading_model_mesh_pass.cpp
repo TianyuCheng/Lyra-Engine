@@ -7,7 +7,7 @@ using namespace lyra;
 
 TEST_CASE("rendering::shading_model_registry" * doctest::description("Verify equal treatment of builtin and custom shading models"))
 {
-    static_assert(std::is_same_v<ShadingModelID, GUID>, "ShadingModelID must be an alias of GUID");
+    static_assert(std::is_same_v<ShadingModelID, lyra::GUID>, "ShadingModelID must be an alias of GUID");
 
     ShadingModelRegistry::init();
 

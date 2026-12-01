@@ -196,6 +196,12 @@ namespace lyra
     struct GPUBlasBuildEntry;
     using GPUBlasBuildEntries = Span<GPUBlasBuildEntry>;
 
+    struct GPUProgrammableStage;
+    using GPURayTracingMissStages = Span<GPUProgrammableStage>;
+
+    struct GPURayTracingHitGroup;
+    using GPURayTracingHitGroups = Span<GPURayTracingHitGroup>;
+
     struct GPUMemoryBarrier;
     using GPUMemoryBarriers = Span<GPUMemoryBarrier>;
 
@@ -270,6 +276,7 @@ namespace lyra
 
     struct GPUSupportedFeatures
     {
+        bool core_features_and_limits           = true;
         bool bgra8unorm_storage                 = false;
         bool clip_distances                     = false;
         bool depth_clip_control                 = false;
@@ -286,11 +293,16 @@ namespace lyra
         bool texture_compression_astc           = false;
         bool texture_compression_astc_sliced_3d = false;
         bool texture_compression_etc2           = false;
+        bool texture_formats_tier1              = true;
         bool timestamp_query                    = false;
         bool bindless                           = false;
         bool raytracing                         = false;
+        bool immediates                         = true;
         bool mesh_shader                        = false;
     };
+
+    /// @brief Map a GPUFeatureName to its corresponding GPUSupportedFeatures member pointer (or nullptr if always enabled / unmapped).
+    auto find_feature_member(GPUFeatureName feature) -> bool GPUSupportedFeatures::*;
 
     struct GPUSupportedLimits
     {
@@ -583,6 +595,14 @@ namespace lyra
         GPUShaderModuleHandle module;
         CString               entry_point = "main";
         GPUPipelineConstants  constants   = {};
+    };
+
+    struct GPURayTracingHitGroup
+    {
+        CString              name = "HitGroup";
+        GPUProgrammableStage closest_hit;
+        GPUProgrammableStage any_hit;
+        GPUProgrammableStage intersection;
     };
 
     struct GPUBufferBinding

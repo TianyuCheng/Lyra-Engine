@@ -294,12 +294,12 @@ struct InstancedDrawingApp : public TestApp
         // Multi-buffer layouts:
         // Slot 0: Per-vertex base geometry
         Array<GPUVertexAttribute, 1> slot0_attrs{};
-        slot0_attrs[0] = {GPUVertexFormat::FLOAT32x2, 0, 0, "position"};
+        slot0_attrs[0] = {GPUVertexFormat::FLOAT32x2, 0, 0, "POSITION"};
 
         // Slot 1: Per-instance position offset and color
         Array<GPUVertexAttribute, 2> slot1_attrs{};
-        slot1_attrs[0] = {GPUVertexFormat::FLOAT32x2, offsetof(InstanceData, position), 1, "inst_position"};
-        slot1_attrs[1] = {GPUVertexFormat::FLOAT32x4, offsetof(InstanceData, color), 2, "inst_color"};
+        slot1_attrs[0] = {GPUVertexFormat::FLOAT32x2, offsetof(InstanceData, position), 1, "INSTPOS"};
+        slot1_attrs[1] = {GPUVertexFormat::FLOAT32x4, offsetof(InstanceData, color), 2, "INSTCOLOR"};
 
         Array<GPUVertexBufferLayout, 2> buffer_layouts{};
         buffer_layouts[0].array_stride = sizeof(BaseVertex);

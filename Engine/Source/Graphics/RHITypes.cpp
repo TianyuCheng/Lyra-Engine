@@ -242,54 +242,10 @@ GPUSurface RHI::request_surface(const GPUSurfaceDescriptor& descriptor) const
 #pragma region GPUAdapter
 bool GPUAdapter::has_feature(GPUFeatureName feature) const
 {
-    switch (feature) {
-        case GPUFeatureName::CORE_FEATURES_AND_LIMITS:
-            return true;
-        case GPUFeatureName::DEPTH_CLIP_CONTROL:
-            return features.depth_clip_control;
-        case GPUFeatureName::DEPTH32FLOAT_STENCIL8:
-            return features.depth32float_stencil8;
-        case GPUFeatureName::TEXTURE_COMPRESSION_BC:
-            return features.texture_compression_bc;
-        case GPUFeatureName::TEXTURE_COMPRESSION_BC_SLICED_3D:
-            return features.texture_compression_bc_sliced_3d;
-        case GPUFeatureName::TEXTURE_COMPRESSION_ETC2:
-            return features.texture_compression_etc2;
-        case GPUFeatureName::TEXTURE_COMPRESSION_ASTC:
-            return features.texture_compression_astc;
-        case GPUFeatureName::TEXTURE_COMPRESSION_ASTC_SLICED_3D:
-            return features.texture_compression_astc_sliced_3d;
-        case GPUFeatureName::TIMESTAMP_QUERY:
-            return features.timestamp_query;
-        case GPUFeatureName::INDIRECT_FIRST_INSTANCE:
-            return features.indirect_first_instance;
-        case GPUFeatureName::SHADER_F16:
-            return features.shader_f16;
-        case GPUFeatureName::RG11B10UFLOAT_PLUGINABLE:
-            return features.rg11b10ufloat_renderable;
-        case GPUFeatureName::BGRA8UNORM_STORAGE:
-            return features.bgra8unorm_storage;
-        case GPUFeatureName::FLOAT32_FILTERABLE:
-            return features.float32_filterable;
-        case GPUFeatureName::FLOAT32_BLENDABLE:
-            return features.float32_blendable;
-        case GPUFeatureName::CLIP_DISTANCES:
-            return features.clip_distances;
-        case GPUFeatureName::DUAL_SOURCE_BLENDING:
-            return features.dual_source_blending;
-        case GPUFeatureName::SUBGROUPS:
-            return features.subgroups;
-        case GPUFeatureName::TEXTURE_FORMATS_TIER1:
-            return true;
-        case GPUFeatureName::BINDLESS:
-            return features.bindless;
-        case GPUFeatureName::RAYTRACING:
-            return features.raytracing;
-        case GPUFeatureName::IMMEDIATES:
-            return true;
-        default:
-            return false;
-    }
+    if (auto member = find_feature_member(feature))
+        return features.*member;
+
+    return false;
 }
 
 GPUDevice GPUAdapter::request_device(const GPUDeviceDescriptor& descriptor)
@@ -302,14 +258,23 @@ GPUDevice GPUAdapter::request_device(const GPUDeviceDescriptor& descriptor)
     }
 
     LockGuard<Mutex> lock(get_backends_mutex());
-    auto&            device = G_BACKENDS[rhi].device;
-    device.rhi              = rhi;
-    device.adapter_info     = info;
-    device.features         = features;
+
+    GPUDevice& device   = G_BACKENDS[rhi].device;
+    device.rhi          = rhi;
+    device.adapter_info = info;
+    device.features     = {};
+
+    for (auto feature : descriptor.features) {
+        if (auto member = find_feature_member(feature)) {
+            device.features.*member = true;
+        }
+    }
+
     if (!RHI::api(rhi)->create_device(descriptor)) {
         device.reset();
         return {};
     }
+
     return device;
 }
 #pragma endregion GPUAdapter

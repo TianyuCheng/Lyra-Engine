@@ -57,8 +57,9 @@ namespace
                     g_frame_event.created_end_pin   = static_cast<PinId>(end.Get());
                 }
             }
-            ed::EndCreate();
         }
+        ed::EndCreate();
+
         if (ed::BeginDelete()) {
             ed::LinkId l;
             if (ed::QueryDeletedLink(&l)) {
@@ -67,8 +68,8 @@ namespace
                     g_frame_event.destroyed_link = static_cast<LinkId>(l.Get());
                 }
             }
-            ed::EndDelete();
         }
+        ed::EndDelete();
     }
 
     void draw_pin_icon(node::PinShape shape, float size = 10.0f)

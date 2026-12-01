@@ -117,6 +117,11 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
     vulkan11_features.shaderDrawParameters = VK_TRUE;
     append_feature((VulkanBase*)&vulkan11_features);
 
+    auto scalar_layout              = VkPhysicalDeviceScalarBlockLayoutFeatures{};
+    scalar_layout.sType             = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES;
+    scalar_layout.scalarBlockLayout = VK_TRUE;
+    append_feature((VulkanBase*)&scalar_layout);
+
     // synchronization2: support vkQueueSubmit2
     auto synchronization2             = VkPhysicalDeviceSynchronization2Features{};
     synchronization2.sType            = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES;

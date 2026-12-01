@@ -629,10 +629,8 @@ TEST_CASE("ams::batched_preview_api")
     auto caches_dir = temp_dir / "Caches";
     fs::create_directories(caches_dir);
 
-    auto caches_str = caches_dir.string();
-
     PreviewDescriptor config_desc{};
-    config_desc.caches_root = caches_str.c_str();
+    config_desc.caches_root = caches_dir.c_str();
     config_desc.width       = 64;
     config_desc.height      = 64;
     config_desc.enable_ssaa = true;

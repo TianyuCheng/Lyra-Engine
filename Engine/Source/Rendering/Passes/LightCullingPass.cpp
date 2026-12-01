@@ -66,13 +66,13 @@ LightCullingData LightCullingPass::add(
             auto grid_desc           = GPUBufferDescriptor{};
             grid_desc.label          = "cluster_grid_buffer";
             grid_desc.size           = total_clusters * 2 * sizeof(uint); // uint2 (offset, count)
-            grid_desc.usage          = GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST | GPUBufferUsage::MAP_WRITE;
+            grid_desc.usage          = GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST;
             data.cluster_grid_buffer = pass_builder.create<FrameGraphBuffer>(grid_desc);
 
             auto index_desc       = GPUBufferDescriptor{};
             index_desc.label      = "cluster_light_index_list";
             index_desc.size       = total_clusters * 64 * sizeof(uint); // max 64 lights per cluster
-            index_desc.usage      = GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST | GPUBufferUsage::MAP_WRITE;
+            index_desc.usage      = GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST;
             data.light_index_list = pass_builder.create<FrameGraphBuffer>(index_desc);
 
             data.cluster_grid_buffer = pass_builder.write(data.cluster_grid_buffer);

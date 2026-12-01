@@ -219,7 +219,7 @@ void D3D12PipelineLayout::create_dispatch_indirect_signature()
     program_desc.pArgumentDescs   = args;
 
     auto rhi = get_rhi();
-    ThrowIfFailed(rhi->device->CreateCommandSignature(&program_desc, layout, IID_PPV_ARGS(&signatures.dispatch_indirect)));
+    ThrowIfFailed(rhi->device->CreateCommandSignature(&program_desc, nullptr, IID_PPV_ARGS(&signatures.dispatch_indirect)));
 }
 
 void D3D12PipelineLayout::create_draw_indirect_signature()
@@ -235,7 +235,7 @@ void D3D12PipelineLayout::create_draw_indirect_signature()
     program_desc.pArgumentDescs   = args;
 
     auto rhi = get_rhi();
-    ThrowIfFailed(rhi->device->CreateCommandSignature(&program_desc, layout, IID_PPV_ARGS(&signatures.draw_indirect)));
+    ThrowIfFailed(rhi->device->CreateCommandSignature(&program_desc, nullptr, IID_PPV_ARGS(&signatures.draw_indirect)));
 }
 
 void D3D12PipelineLayout::create_draw_indexed_indirect_signature()
@@ -251,7 +251,7 @@ void D3D12PipelineLayout::create_draw_indexed_indirect_signature()
     program_desc.pArgumentDescs   = args;
 
     auto rhi = get_rhi();
-    ThrowIfFailed(rhi->device->CreateCommandSignature(&program_desc, layout, IID_PPV_ARGS(&signatures.draw_indexed_indirect)));
+    ThrowIfFailed(rhi->device->CreateCommandSignature(&program_desc, nullptr, IID_PPV_ARGS(&signatures.draw_indexed_indirect)));
 }
 
 #pragma endregion D3D12PipelineLayout
@@ -432,7 +432,7 @@ void D3D12BindGroupLayout::copy_sampler_descriptor(D3D12BindGroupHeap& heap, con
     auto& smp = fetch_resource(rhi->samplers, entry.sampler);
 
     D3D12_CPU_DESCRIPTOR_HANDLE src_handle = smp.sampler.handle;
-    D3D12_CPU_DESCRIPTOR_HANDLE dst_handle = rhi->gpu_sampler_heap.cpu(bind_group.sampler_index + bind_info.start);
+    D3D12_CPU_DESCRIPTOR_HANDLE dst_handle = rhi->gpu_sampler_heap.cpu(bind_group.sampler_index + bind_info.start + entry.index);
     rhi->device->CopyDescriptorsSimple(1, dst_handle, src_handle, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
 }
 
@@ -442,7 +442,7 @@ void D3D12BindGroupLayout::copy_texture_descriptor(D3D12BindGroupHeap& heap, con
     auto& tex = fetch_resource(rhi->views, entry.texture);
 
     D3D12_CPU_DESCRIPTOR_HANDLE src_handle = entry.type == GPUResourceType::TEXTURE ? tex.srv_view.handle : tex.uav_view.handle;
-    D3D12_CPU_DESCRIPTOR_HANDLE dst_handle = rhi->gpu_default_heap.cpu(bind_group.default_index + bind_info.start);
+    D3D12_CPU_DESCRIPTOR_HANDLE dst_handle = rhi->gpu_default_heap.cpu(bind_group.default_index + bind_info.start + entry.index);
     rhi->device->CopyDescriptorsSimple(1, dst_handle, src_handle, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 }
 
@@ -486,7 +486,7 @@ void D3D12BindGroupLayout::create_buffer_srv_descriptor(D3D12BindGroupHeap& heap
         srv_desc.Buffer.StructureByteStride = 0;
         srv_desc.Buffer.Flags               = D3D12_BUFFER_SRV_FLAG_RAW;
 
-        D3D12_CPU_DESCRIPTOR_HANDLE descriptor = rhi->gpu_default_heap.cpu(bind_group.default_index + bind_info.start);
+        D3D12_CPU_DESCRIPTOR_HANDLE descriptor = rhi->gpu_default_heap.cpu(bind_group.default_index + bind_info.start + entry.index);
         rhi->device->CreateShaderResourceView(buf.buffer, &srv_desc, descriptor);
     }
 }
@@ -509,7 +509,7 @@ void D3D12BindGroupLayout::create_buffer_cbv_descriptor(D3D12BindGroupHeap& heap
         cbv_desc.SizeInBytes    = static_cast<uint>(entry.buffer.size == 0 ? buf.size() : entry.buffer.size);
         cbv_desc.SizeInBytes    = (cbv_desc.SizeInBytes + 255) & ~255; // CBV alignment
 
-        D3D12_CPU_DESCRIPTOR_HANDLE descriptor = rhi->gpu_default_heap.cpu(bind_group.default_index + bind_info.start);
+        D3D12_CPU_DESCRIPTOR_HANDLE descriptor = rhi->gpu_default_heap.cpu(bind_group.default_index + bind_info.start + entry.index);
         rhi->device->CreateConstantBufferView(&cbv_desc, descriptor);
     }
 }
@@ -528,15 +528,16 @@ void D3D12BindGroupLayout::create_buffer_uav_descriptor(D3D12BindGroupHeap& heap
             bind_group.dynamic_index = index;
     } else {
         D3D12_UNORDERED_ACCESS_VIEW_DESC uav_desc{};
-        uav_desc.Format                      = DXGI_FORMAT_R8_UINT;
+        uav_desc.Format                      = DXGI_FORMAT_R32_TYPELESS;
         uav_desc.ViewDimension               = D3D12_UAV_DIMENSION_BUFFER;
-        uav_desc.Buffer.FirstElement         = entry.buffer.offset;
-        uav_desc.Buffer.NumElements          = static_cast<uint>(entry.buffer.size == 0 ? buf.size() : entry.buffer.size);
-        uav_desc.Buffer.StructureByteStride  = 1;
+        uav_desc.Buffer.FirstElement         = entry.buffer.offset / 4;
+        auto total_size                      = static_cast<uint>(entry.buffer.size == 0 ? buf.size() : entry.buffer.size);
+        uav_desc.Buffer.NumElements          = total_size / 4;
+        uav_desc.Buffer.StructureByteStride  = 0;
         uav_desc.Buffer.CounterOffsetInBytes = 0;
-        uav_desc.Buffer.Flags                = D3D12_BUFFER_UAV_FLAG_NONE;
+        uav_desc.Buffer.Flags                = D3D12_BUFFER_UAV_FLAG_RAW;
 
-        D3D12_CPU_DESCRIPTOR_HANDLE descriptor = rhi->gpu_default_heap.cpu(bind_group.default_index + bind_info.start);
+        D3D12_CPU_DESCRIPTOR_HANDLE descriptor = rhi->gpu_default_heap.cpu(bind_group.default_index + bind_info.start + entry.index);
         rhi->device->CreateUnorderedAccessView(buf.buffer, nullptr, &uav_desc, descriptor);
     }
 }
@@ -552,7 +553,7 @@ void D3D12BindGroupLayout::create_bvh_descriptor(D3D12BindGroupHeap& heap, const
     srv_desc.Shader4ComponentMapping                  = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
     srv_desc.RaytracingAccelerationStructure.Location = acc.tlas->GetGPUVirtualAddress();
 
-    D3D12_CPU_DESCRIPTOR_HANDLE descriptor = rhi->gpu_default_heap.cpu(bind_group.default_index + bind_info.start);
+    D3D12_CPU_DESCRIPTOR_HANDLE descriptor = rhi->gpu_default_heap.cpu(bind_group.default_index + bind_info.start + entry.index);
     rhi->device->CreateShaderResourceView(nullptr, &srv_desc, descriptor);
 }
 #pragma endregion D3D12BindGroupLayout

@@ -115,6 +115,7 @@ target_sources(lyra-engine PRIVATE
   Graphics/RHIDiagnostics.cpp
   Graphics/RHIInits.cpp
   Graphics/RHITypes.cpp
+  Graphics/RHIUtils.cpp
 
   # physics
   Physics/PhysicsTypes.cpp

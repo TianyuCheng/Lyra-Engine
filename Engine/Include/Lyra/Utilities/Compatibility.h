@@ -21,7 +21,7 @@
 #undef near         // commonly used words
 #undef far          // commonly used words
 #undef GENERIC_READ // conflicts with RHI enum
-#undef OPAUE
+#undef OPAQUE
 #undef DEBUG
 #undef CreateWindow // undefine CreateWindow macro
 #else

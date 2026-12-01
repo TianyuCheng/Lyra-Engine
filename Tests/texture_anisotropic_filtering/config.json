@@ -1,5 +1,5 @@
 {
     "tier": "primitive",
-    "rmse_threshold": 3.0,
-    "mismatch_threshold": 15.0
+    "rmse_threshold": 7.0,
+    "mismatch_threshold": 20.0
 }

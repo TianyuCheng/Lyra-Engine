@@ -325,7 +325,7 @@ bool lyra::texture::save_cubemap_to_ktx2(
     }
 
     JSON dummy_meta;
-    return save_to_ktx2(dummy_meta, ktx_tex, target_path, target_path.parent_path().string().c_str(), logger);
+    return save_to_ktx2(dummy_meta, ktx_tex, target_path, target_path.parent_path().c_str(), logger);
 }
 
 IBLCookResult lyra::texture::process_environment_map(

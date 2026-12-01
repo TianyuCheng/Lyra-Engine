@@ -103,7 +103,7 @@ struct PathTracerApp : public TestApp
         GPUBufferDescriptor vdesc{};
         vdesc.label              = "cornell_vbuffer";
         vdesc.size               = sizeof(PathTracerVertex) * cornell_vertices.size();
-        vdesc.usage              = GPUBufferUsage::STORAGE | GPUBufferUsage::MAP_WRITE;
+        vdesc.usage              = GPUBufferUsage::STORAGE | GPUBufferUsage::MAP_WRITE | GPUBufferUsage::BLAS_INPUT;
         vdesc.mapped_at_creation = true;
         cornell_vbuffer          = current_device.create_buffer(vdesc);
         auto vmapped             = cornell_vbuffer.get_mapped_range<PathTracerVertex>();
@@ -114,7 +114,7 @@ struct PathTracerApp : public TestApp
         GPUBufferDescriptor idesc{};
         idesc.label              = "cornell_ibuffer";
         idesc.size               = sizeof(uint) * cornell_indices.size();
-        idesc.usage              = GPUBufferUsage::INDEX | GPUBufferUsage::STORAGE | GPUBufferUsage::MAP_WRITE;
+        idesc.usage              = GPUBufferUsage::INDEX | GPUBufferUsage::STORAGE | GPUBufferUsage::MAP_WRITE | GPUBufferUsage::BLAS_INPUT;
         idesc.mapped_at_creation = true;
         cornell_ibuffer          = current_device.create_buffer(idesc);
         auto imapped             = cornell_ibuffer.get_mapped_range<uint>();

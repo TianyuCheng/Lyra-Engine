@@ -17,15 +17,19 @@ D3D12Texture::D3D12Texture(const GPUTextureDescriptor& desc)
     allocation_desc.HeapType = D3D12_HEAP_TYPE_DEFAULT;
 
     D3D12_RESOURCE_DESC resource_desc{};
-    resource_desc.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    switch (desc.dimension) {
+        case GPUTextureDimension::x1D: resource_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE1D; break;
+        case GPUTextureDimension::x2D: resource_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D; break;
+        case GPUTextureDimension::x3D: resource_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE3D; break;
+    }
     resource_desc.Width            = desc.size.width;
-    resource_desc.Height           = desc.size.height;
-    resource_desc.DepthOrArraySize = 1;
-    resource_desc.MipLevels        = 1;
+    resource_desc.Height           = desc.dimension == GPUTextureDimension::x1D ? 1 : desc.size.height;
+    resource_desc.DepthOrArraySize = static_cast<UINT16>(desc.dimension == GPUTextureDimension::x3D ? std::max(1u, desc.size.depth) : std::max(1u, desc.array_layers));
+    resource_desc.MipLevels        = static_cast<UINT16>(std::max(1u, desc.mip_level_count));
     resource_desc.Format           = is_depth_stencil_format(desc.format) && desc.usage.contains(GPUTextureUsage::TEXTURE_BINDING)
                                          ? infer_typeless_depth_format(desc.format)
                                          : infer_texture_format(desc.format);
-    resource_desc.SampleDesc.Count = 1;
+    resource_desc.SampleDesc.Count = std::max(1u, desc.sample_count);
     resource_desc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
     resource_desc.Flags            = infer_texture_flags(desc.usage, desc.format);
 
@@ -44,6 +48,8 @@ D3D12Texture::D3D12Texture(const GPUTextureDescriptor& desc)
     // record basic information
     format      = resource_desc.Format;
     rhi_format  = desc.format;
+    dimension   = desc.dimension;
+    mip_levels  = resource_desc.MipLevels;
     samples     = desc.sample_count;
     usages      = desc.usage;
     area.width  = desc.size.width;

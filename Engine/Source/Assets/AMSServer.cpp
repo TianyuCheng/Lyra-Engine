@@ -1405,7 +1405,7 @@ Result<void> AssetServer::save_asset(AssetTypeID type_id, const void* asset, OSP
     }
 
     if (!saver.save(asset, path)) {
-        return make_unexpected("Failed to save asset to " + String(path));
+        return make_unexpected("Failed to save asset to {}", to_string(path));
     }
     return {};
 }

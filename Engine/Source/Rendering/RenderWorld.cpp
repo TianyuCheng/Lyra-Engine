@@ -208,7 +208,8 @@ void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilit
     if (capabilities.supported_primitives.contains(PrimitiveSupport::MESHLET)) {
         requested |= GeometryForm::MESHLET;
     }
-    if (capabilities.supported_primitives.contains(PrimitiveSupport::BVH)) {
+    if (capabilities.supported_primitives.contains(PrimitiveSupport::BVH) &&
+        RHI::get_current_device().features.raytracing) {
         requested |= GeometryForm::RAY_TRACING;
     }
 

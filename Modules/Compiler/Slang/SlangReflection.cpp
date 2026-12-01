@@ -386,7 +386,11 @@ void ReflectResultInternal::init_vertices(slang::ProgramLayout* program_layout)
                 uint binding_index  = static_cast<uint>(node->var_layout->getBindingIndex());
                 get_logger()->trace("[VTX INPUT] NAME: {}\t LOCATION: {} SEMANTICS: {}{}", name, binding_index, semantic_name, semantic_index);
 
-                semantic_names.push_back(semantic_name);
+                String full_semantic = semantic_name ? semantic_name : "";
+                if (semantic_index > 0) {
+                    full_semantic += std::to_string(semantic_index);
+                }
+                semantic_names.push_back(std::move(full_semantic));
 
                 vertex_attributes.push_back(GPUVertexAttribute{});
                 auto& attribute           = vertex_attributes.back();

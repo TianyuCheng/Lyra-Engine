@@ -158,8 +158,8 @@ DXGI_FORMAT infer_texture_format(GPUTextureFormat format)
             return DXGI_FORMAT_R10G10B10A2_UINT;
         case GPUTextureFormat::RGB10A2UNORM:
             return DXGI_FORMAT_R10G10B10A2_UNORM;
-        case GPUTextureFormat::RG11B10UFLOAT: // TODO: Check if this mapping is correct.
-            return DXGI_FORMAT_R10G10B10A2_TYPELESS;
+        case GPUTextureFormat::RG11B10UFLOAT:
+            return DXGI_FORMAT_R11G11B10_FLOAT;
         case GPUTextureFormat::RG32UINT:
             return DXGI_FORMAT_R32G32_UINT;
         case GPUTextureFormat::RG32SINT:

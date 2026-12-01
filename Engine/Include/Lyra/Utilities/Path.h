@@ -21,6 +21,18 @@ namespace lyra
     // use const char* for (possibly) virtual file system path
     using FSPath = CString;
 
+    /// @brief Convert an OSPath to a UTF-8/narrow String (returns empty string if null).
+    inline String to_string(OSPath path)
+    {
+        return path ? Path(path).string() : String{};
+    }
+
+    /// @brief Convert a Path to a UTF-8/narrow String.
+    inline String to_string(const Path& path)
+    {
+        return path.string();
+    }
+
     // find git root directory from current directory
     inline Result<Path> git_root()
     {

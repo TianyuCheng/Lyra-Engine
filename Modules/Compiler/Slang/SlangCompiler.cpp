@@ -123,18 +123,25 @@ CompilerWrapper::CompilerWrapper(const CompilerDescriptor& descriptor)
         options.push_back(emit);
     }
 
-    // preserve entry name (SPIRV)
+    // preserve entry name and force scalar buffer layout (SPIRV)
     if (target == CompileTarget::SPIRV) {
         auto emit            = slang::CompilerOptionEntry{};
         emit.name            = slang::CompilerOptionName::VulkanUseEntryPointName;
         emit.value.kind      = slang::CompilerOptionValueKind::Int;
         emit.value.intValue0 = 1;
         options.push_back(emit);
+
+        auto scalar            = slang::CompilerOptionEntry{};
+        scalar.name            = slang::CompilerOptionName::GLSLForceScalarLayout;
+        scalar.value.kind      = slang::CompilerOptionValueKind::Int;
+        scalar.value.intValue0 = 1;
+        options.push_back(scalar);
     }
 
-    auto target_desc    = slang::TargetDesc{};
-    target_desc.format  = select_target(descriptor);
-    target_desc.profile = select_profile(descriptor);
+    auto target_desc                        = slang::TargetDesc{};
+    target_desc.format                      = select_target(descriptor);
+    target_desc.profile                     = select_profile(descriptor);
+    target_desc.forceGLSLScalarBufferLayout = (target == CompileTarget::SPIRV);
 
     Vector<CString> search_paths;
     Vector<String>  all_os_search_dirs;
@@ -628,16 +635,23 @@ static ushort find_depth_output_offset(slang::ProgramLayout* layout, CString ent
             if (t && t->getKind() == slang::TypeReflection::Kind::Scalar) {
                 if (!depth_field_name.empty()) return 0;
             }
+            auto iequals = [](const char* a, const char* b) {
+#ifdef _WIN32
+                return _stricmp(a, b) == 0;
+#else
+                return strcasecmp(a, b) == 0;
+#endif
+            };
             if (t && t->getKind() == slang::TypeReflection::Kind::Struct) {
                 for (uint f = 0; f < t->getFieldCount(); ++f) {
                     auto field = t->getFieldByIndex(f);
                     if (!field) continue;
                     const char* sem = field->getSemanticName();
-                    if (sem && (strcasecmp(sem, "SV_Depth") == 0 || strcasecmp(sem, "SV_DepthGreaterEqual") == 0 || strcasecmp(sem, "SV_DepthLessEqual") == 0)) {
+                    if (sem && (iequals(sem, "SV_Depth") || iequals(sem, "SV_DepthGreaterEqual") || iequals(sem, "SV_DepthLessEqual"))) {
                         return static_cast<ushort>(field->getOffset(SLANG_PARAMETER_CATEGORY_UNIFORM));
                     }
                     const char* fname = field->getName();
-                    if (fname && !depth_field_name.empty() && strcasecmp(fname, depth_field_name.c_str()) == 0) {
+                    if (fname && !depth_field_name.empty() && iequals(fname, depth_field_name.c_str())) {
                         return static_cast<ushort>(field->getOffset(SLANG_PARAMETER_CATEGORY_UNIFORM));
                     }
                 }

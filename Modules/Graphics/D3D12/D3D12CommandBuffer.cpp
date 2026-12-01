@@ -71,6 +71,7 @@ void D3D12CommandBuffer::reset()
     wait_fences.clear();
     signal_fences.clear();
     bound_resource_tables.clear();
+    vertex_buffers.fill({});
     pso.pipeline = nullptr;
 }
 
@@ -286,6 +287,17 @@ void cmd::set_render_pipeline(GPUCommandEncoderHandle cmdbuffer, GPURenderPipeli
         cmd.command_buffer->SetGraphicsRootSignature(cmd.pso.layout->layout);
         cmd.command_buffer->SetPipelineState(pip.pipeline);
         cmd.command_buffer->IASetPrimitiveTopology(pip.topology);
+
+        for (uint slot = 0; slot < pip.vertex_buffer_strides.size() && slot < cmd.vertex_buffers.size(); ++slot) {
+            const auto& vb = cmd.vertex_buffers[slot];
+            if (!vb.bound) continue;
+
+            D3D12_VERTEX_BUFFER_VIEW view = {};
+            view.BufferLocation           = vb.location;
+            view.SizeInBytes              = vb.size;
+            view.StrideInBytes            = pip.vertex_buffer_strides[slot];
+            cmd.command_buffer->IASetVertexBuffers(slot, 1, &view);
+        }
     }
 }
 
@@ -311,11 +323,18 @@ void cmd::set_raytracing_pipeline(GPUCommandEncoderHandle cmdbuffer, GPURayTraci
     auto& pip = fetch_resource(rhi->pipelines, pipeline);
 
     if (cmd.pso.pipeline != &pip) {
-        cmd.pso.compute  = false;
+        cmd.pso.compute  = true;
         cmd.pso.pipeline = &pip;
         cmd.pso.layout   = &fetch_resource(rhi->pipeline_layouts, pip.layout);
         cmd.command_buffer->SetComputeRootSignature(cmd.pso.layout->layout);
-        cmd.command_buffer->SetPipelineState(pip.pipeline);
+        if (pip.state_object) {
+            ComPtr<ID3D12GraphicsCommandList4> cmd4;
+            if (SUCCEEDED(cmd.command_buffer->QueryInterface(IID_PPV_ARGS(&cmd4)))) {
+                cmd4->SetPipelineState1(pip.state_object);
+            }
+        } else if (pip.pipeline) {
+            cmd.command_buffer->SetPipelineState(pip.pipeline);
+        }
     }
 }
 
@@ -406,7 +425,7 @@ void cmd::set_index_buffer(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle bu
     // create the index buffer view
     D3D12_INDEX_BUFFER_VIEW index_buffer_view = {};
     index_buffer_view.BufferLocation          = buf.buffer->GetGPUVirtualAddress() + offset;
-    index_buffer_view.SizeInBytes             = static_cast<uint>(size == 0ull ? buf.size() : size);
+    index_buffer_view.SizeInBytes             = static_cast<uint>(size == 0ull ? (buf.size() - offset) : size);
     index_buffer_view.Format                  = d3d12enum(format);
 
     // set the index buffer
@@ -420,14 +439,18 @@ void cmd::set_vertex_buffer(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 slot, 
     auto& buf = fetch_resource(rhi->buffers, buffer);
     auto* pip = cmd.pso.pipeline;
 
-    // create vertex buffer view
-    D3D12_VERTEX_BUFFER_VIEW vertex_buffer_view = {};
-    vertex_buffer_view.BufferLocation           = buf.buffer->GetGPUVirtualAddress() + offset;
-    vertex_buffer_view.SizeInBytes              = static_cast<uint>(size == 0ull ? buf.size() : size);
-    vertex_buffer_view.StrideInBytes            = pip->vertex_buffer_strides.at(slot);
+    auto& vb    = cmd.vertex_buffers.at(slot);
+    vb.location = buf.buffer->GetGPUVirtualAddress() + offset;
+    vb.size     = static_cast<uint>(size == 0ull ? (buf.size() - offset) : size);
+    vb.bound    = true;
 
-    // set the vertex buffer at the specified slot
-    cmd.command_buffer->IASetVertexBuffers(slot, 1, &vertex_buffer_view);
+    if (pip && !cmd.pso.compute && slot < pip->vertex_buffer_strides.size()) {
+        D3D12_VERTEX_BUFFER_VIEW vertex_buffer_view = {};
+        vertex_buffer_view.BufferLocation           = vb.location;
+        vertex_buffer_view.SizeInBytes              = vb.size;
+        vertex_buffer_view.StrideInBytes            = pip->vertex_buffer_strides.at(slot);
+        cmd.command_buffer->IASetVertexBuffers(slot, 1, &vertex_buffer_view);
+    }
 }
 
 void cmd::draw(GPUCommandEncoderHandle cmdbuffer, GPUSize32 vertex_count, GPUSize32 instance_count, GPUSize32 first_vertex, GPUSize32 first_instance)
@@ -476,7 +499,12 @@ void cmd::draw_mesh_tasks(GPUCommandEncoderHandle cmdbuffer, GPUSize32 group_cou
 {
     auto  rhi = get_rhi();
     auto& cmd = rhi->command(cmdbuffer);
-    cmd.command_buffer->DispatchMesh(group_count_x, group_count_y, group_count_z);
+    ComPtr<ID3D12GraphicsCommandList6> cmd6;
+    if (FAILED(cmd.command_buffer->QueryInterface(IID_PPV_ARGS(&cmd6)))) {
+        get_logger()->error("command buffer does not support mesh shaders!");
+        return;
+    }
+    cmd6->DispatchMesh(group_count_x, group_count_y, group_count_z);
 }
 
 void cmd::draw_mesh_tasks_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset)
@@ -529,6 +557,10 @@ void cmd::copy_buffer_to_texture(GPUCommandEncoderHandle cmdbuffer, const GPUTex
     auto& src = fetch_resource(rhi->buffers, source.buffer);
     auto& dst = fetch_resource(rhi->textures, destination.texture);
 
+    const bool is_3d       = (dst.dimension == GPUTextureDimension::x3D);
+    const uint array_slice = is_3d ? 0u : destination.origin.z;
+    const uint dst_z       = is_3d ? destination.origin.z : 0u;
+
     // setup texture copy location for source (buffer)
     D3D12_TEXTURE_COPY_LOCATION src_location        = {};
     src_location.pResource                          = src.buffer;
@@ -537,14 +569,14 @@ void cmd::copy_buffer_to_texture(GPUCommandEncoderHandle cmdbuffer, const GPUTex
     src_location.PlacedFootprint.Footprint.Format   = dst.format;
     src_location.PlacedFootprint.Footprint.Width    = copy_size.width;
     src_location.PlacedFootprint.Footprint.Height   = copy_size.height;
-    src_location.PlacedFootprint.Footprint.Depth    = copy_size.depth;
-    src_location.PlacedFootprint.Footprint.RowPitch = infer_row_pitch(dst.format, dst.area.width, source.bytes_per_row);
+    src_location.PlacedFootprint.Footprint.Depth    = is_3d ? copy_size.depth : 1u;
+    src_location.PlacedFootprint.Footprint.RowPitch = infer_row_pitch(dst.format, copy_size.width, source.bytes_per_row);
 
     // setup texture copy location for destination (texture)
     D3D12_TEXTURE_COPY_LOCATION dst_location = {};
     dst_location.pResource                   = dst.texture;
     dst_location.Type                        = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-    dst_location.SubresourceIndex            = destination.mip_level;
+    dst_location.SubresourceIndex            = destination.mip_level + array_slice * dst.mip_levels;
 
     // setup box for the copy region
     D3D12_BOX src_box = {};
@@ -553,10 +585,10 @@ void cmd::copy_buffer_to_texture(GPUCommandEncoderHandle cmdbuffer, const GPUTex
     src_box.front     = 0;
     src_box.right     = copy_size.width;
     src_box.bottom    = copy_size.height;
-    src_box.back      = copy_size.depth;
+    src_box.back      = is_3d ? copy_size.depth : 1u;
 
     // copy buffer to texture
-    cmd.command_buffer->CopyTextureRegion(&dst_location, destination.origin.x, destination.origin.y, destination.origin.z, &src_location, &src_box);
+    cmd.command_buffer->CopyTextureRegion(&dst_location, destination.origin.x, destination.origin.y, dst_z, &src_location, &src_box);
 }
 
 void cmd::copy_texture_to_buffer(GPUCommandEncoderHandle cmdbuffer, const GPUTexelCopyTextureInfo& source, const GPUTexelCopyBufferInfo& destination, const GPUExtent3D& copy_size)
@@ -566,11 +598,15 @@ void cmd::copy_texture_to_buffer(GPUCommandEncoderHandle cmdbuffer, const GPUTex
     auto& src = fetch_resource(rhi->textures, source.texture);
     auto& dst = fetch_resource(rhi->buffers, destination.buffer);
 
+    const bool is_3d       = (src.dimension == GPUTextureDimension::x3D);
+    const uint array_slice = is_3d ? 0u : source.origin.z;
+    const uint src_z       = is_3d ? source.origin.z : 0u;
+
     // setup texture copy location for source (texture)
     D3D12_TEXTURE_COPY_LOCATION src_location = {};
     src_location.pResource                   = src.texture;
     src_location.Type                        = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-    src_location.SubresourceIndex            = source.mip_level;
+    src_location.SubresourceIndex            = source.mip_level + array_slice * src.mip_levels;
 
     // setup texture copy location for destination (buffer)
     D3D12_TEXTURE_COPY_LOCATION dst_location        = {};
@@ -580,17 +616,17 @@ void cmd::copy_texture_to_buffer(GPUCommandEncoderHandle cmdbuffer, const GPUTex
     dst_location.PlacedFootprint.Footprint.Format   = src.format;
     dst_location.PlacedFootprint.Footprint.Width    = copy_size.width;
     dst_location.PlacedFootprint.Footprint.Height   = copy_size.height;
-    dst_location.PlacedFootprint.Footprint.Depth    = copy_size.depth;
-    dst_location.PlacedFootprint.Footprint.RowPitch = infer_row_pitch(src.format, src.area.width, destination.bytes_per_row);
+    dst_location.PlacedFootprint.Footprint.Depth    = is_3d ? copy_size.depth : 1u;
+    dst_location.PlacedFootprint.Footprint.RowPitch = infer_row_pitch(src.format, copy_size.width, destination.bytes_per_row);
 
     // setup box for the copy region
     D3D12_BOX src_box = {};
     src_box.left      = source.origin.x;
     src_box.top       = source.origin.y;
-    src_box.front     = source.origin.z;
+    src_box.front     = src_z;
     src_box.right     = source.origin.x + copy_size.width;
     src_box.bottom    = source.origin.y + copy_size.height;
-    src_box.back      = source.origin.z + copy_size.depth;
+    src_box.back      = src_z + (is_3d ? copy_size.depth : 1u);
 
     // copy texture to buffer
     cmd.command_buffer->CopyTextureRegion(&dst_location, 0, 0, 0, &src_location, &src_box);

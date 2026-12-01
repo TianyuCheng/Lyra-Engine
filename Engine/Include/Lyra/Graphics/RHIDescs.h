@@ -238,7 +238,12 @@ namespace lyra
 
     struct GPURayTracingPipelineDescriptor : public GPUPipelineDescriptorBase
     {
-        uint max_recursion_depth = 5;
+        GPUProgrammableStage    raygen              = {};
+        GPURayTracingMissStages miss                = {};
+        GPURayTracingHitGroups  hit_groups          = {};
+        uint                    max_recursion_depth = 5;
+        uint                    max_payload_size    = 64;
+        uint                    max_attribute_size  = 8;
     };
 
     struct GPURenderPassLayout : public GPUObjectDescriptorBase

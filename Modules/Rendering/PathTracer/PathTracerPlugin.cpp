@@ -83,7 +83,8 @@ struct PathTracerRendererInstance
     GPUBuffer fallback_ebuffer;
 
     // temporal accumulation state
-    uint      accumulated_frames = 0;
+    uint      accumulated_frames       = 0;
+    bool      accumulation_initialized = false;
     Matrix4x4 prev_view_proj{0.0f};
 
     bool init(GPUDevice dev, Compiler comp);
@@ -122,7 +123,7 @@ void PathTracerRendererInstance::setup_fallback_as(GPUDevice dev)
     GPUBufferDescriptor vdesc{};
     vdesc.label              = "path_tracer_fallback_vbuffer";
     vdesc.size               = sizeof(vertices);
-    vdesc.usage              = GPUBufferUsage::STORAGE | GPUBufferUsage::MAP_WRITE;
+    vdesc.usage              = GPUBufferUsage::STORAGE | GPUBufferUsage::MAP_WRITE | GPUBufferUsage::BLAS_INPUT;
     vdesc.mapped_at_creation = true;
     fallback_vbuffer         = dev.create_buffer(vdesc);
     auto mapped              = fallback_vbuffer.get_mapped_range<PathTracerVertex>();
@@ -132,7 +133,7 @@ void PathTracerRendererInstance::setup_fallback_as(GPUDevice dev)
     GPUBufferDescriptor idesc{};
     idesc.label              = "path_tracer_fallback_ibuffer";
     idesc.size               = sizeof(indices);
-    idesc.usage              = GPUBufferUsage::STORAGE | GPUBufferUsage::MAP_WRITE;
+    idesc.usage              = GPUBufferUsage::STORAGE | GPUBufferUsage::MAP_WRITE | GPUBufferUsage::BLAS_INPUT;
     idesc.mapped_at_creation = true;
     fallback_ibuffer         = dev.create_buffer(idesc);
     auto imapped             = fallback_ibuffer.get_mapped_range<uint>();
@@ -501,8 +502,9 @@ static FrameGraph::TextureHandle render(
         acc_desc.usage                = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
         renderer->accumulation_tex    = renderer->device.create_texture(acc_desc);
         renderer->accumulation_view   = renderer->accumulation_tex.create_view();
-        renderer->accumulation_extent = extent;
-        renderer->accumulated_frames  = 0;
+        renderer->accumulation_extent      = extent;
+        renderer->accumulated_frames       = 0;
+        renderer->accumulation_initialized = false;
     }
 
     // resolve active TLAS
@@ -605,6 +607,10 @@ static FrameGraph::TextureHandle render(
                 auto bg         = fg_ctx->allocate(bg_desc);
 
                 auto command = fg_ctx->cmdlist;
+                if (!renderer->accumulation_initialized) {
+                    command.resource_barrier(state_transition(renderer->accumulation_tex, undefined_texture_state(), unordered_access_texture_state(GPUBarrierSync::COMPUTE)));
+                    renderer->accumulation_initialized = true;
+                }
                 if (renderer->rt_pipeline.valid()) {
                     command.set_pipeline(renderer->rt_pipeline);
                 }
@@ -701,6 +707,10 @@ static FrameGraph::TextureHandle render(
                 auto bg         = fg_ctx->allocate(bg_desc);
 
                 auto command = fg_ctx->cmdlist;
+                if (!renderer->accumulation_initialized) {
+                    command.resource_barrier(state_transition(renderer->accumulation_tex, undefined_texture_state(), unordered_access_texture_state(GPUBarrierSync::COMPUTE)));
+                    renderer->accumulation_initialized = true;
+                }
                 if (renderer->rt_pipeline.valid()) {
                     command.set_pipeline(renderer->rt_pipeline);
                 }

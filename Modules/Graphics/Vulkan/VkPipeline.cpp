@@ -258,9 +258,83 @@ VulkanPipeline::VulkanPipeline(const GPUComputePipelineDescriptor& desc)
         rhi->set_debug_label(VK_OBJECT_TYPE_PIPELINE, (uint64_t)pipeline, desc.label);
 }
 
-VulkanPipeline::VulkanPipeline(const GPURayTracingPipelineDescriptor& desc)
+VulkanPipeline::VulkanPipeline(const GPURayTracingPipelineDescriptor& desc) : pipeline(VK_NULL_HANDLE), cache(VK_NULL_HANDLE)
 {
-    assert(!!!"Ray tracing pipeline is currently not supported!");
+    auto  rhi        = get_rhi();
+    auto& pip_layout = fetch_resource(rhi->pipeline_layouts, desc.layout);
+    this->layout     = pip_layout.layout;
+
+    // allow placeholder creation when no raygen shader is provided (e.g. inline RayQuery compute pipelines)
+    if (!desc.raygen.module.valid()) {
+        get_logger()->trace("Created Vulkan ray tracing pipeline placeholder (label={}, max_recursion_depth={})",
+            desc.label ? desc.label : "none",
+            desc.max_recursion_depth);
+        return;
+    }
+
+    Vector<VkPipelineShaderStageCreateInfo>    stages;
+    Vector<VkRayTracingShaderGroupCreateInfoKHR> groups;
+    stages.reserve(1 + desc.miss.size() + desc.hit_groups.size() * 3);
+    groups.reserve(1 + desc.miss.size() + desc.hit_groups.size());
+
+    auto add_stage = [&](const GPUProgrammableStage& stage, VkShaderStageFlagBits bit) -> uint32_t {
+        if (!stage.module.valid()) return VK_SHADER_UNUSED_KHR;
+        auto&    shader = fetch_resource(rhi->shaders, stage.module);
+        uint32_t idx    = static_cast<uint32_t>(stages.size());
+        stages.push_back(create_shader_stage(shader, stage.entry_point, bit));
+        return idx;
+    };
+
+    auto make_group = [](VkRayTracingShaderGroupTypeKHR type) {
+        VkRayTracingShaderGroupCreateInfoKHR g{};
+        g.sType              = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR;
+        g.type               = type;
+        g.generalShader      = VK_SHADER_UNUSED_KHR;
+        g.closestHitShader   = VK_SHADER_UNUSED_KHR;
+        g.anyHitShader       = VK_SHADER_UNUSED_KHR;
+        g.intersectionShader = VK_SHADER_UNUSED_KHR;
+        return g;
+    };
+
+    // 1. raygen group
+    {
+        auto g          = make_group(VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR);
+        g.generalShader = add_stage(desc.raygen, VK_SHADER_STAGE_RAYGEN_BIT_KHR);
+        groups.push_back(g);
+    }
+
+    // 2. miss groups
+    for (const auto& miss : desc.miss) {
+        auto g          = make_group(VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR);
+        g.generalShader = add_stage(miss, VK_SHADER_STAGE_MISS_BIT_KHR);
+        groups.push_back(g);
+    }
+
+    // 3. hit groups
+    for (const auto& hg : desc.hit_groups) {
+        auto type = hg.intersection.module.valid()
+                        ? VK_RAY_TRACING_SHADER_GROUP_TYPE_PROCEDURAL_HIT_GROUP_KHR
+                        : VK_RAY_TRACING_SHADER_GROUP_TYPE_TRIANGLES_HIT_GROUP_KHR;
+        auto g    = make_group(type);
+        g.closestHitShader   = add_stage(hg.closest_hit, VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR);
+        g.anyHitShader       = add_stage(hg.any_hit, VK_SHADER_STAGE_ANY_HIT_BIT_KHR);
+        g.intersectionShader = add_stage(hg.intersection, VK_SHADER_STAGE_INTERSECTION_BIT_KHR);
+        groups.push_back(g);
+    }
+
+    VkRayTracingPipelineCreateInfoKHR create_info{};
+    create_info.sType                        = VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR;
+    create_info.stageCount                   = static_cast<uint32_t>(stages.size());
+    create_info.pStages                      = stages.data();
+    create_info.groupCount                   = static_cast<uint32_t>(groups.size());
+    create_info.pGroups                      = groups.data();
+    create_info.maxPipelineRayRecursionDepth = desc.max_recursion_depth;
+    create_info.layout                       = pip_layout.layout;
+
+    vk_check(rhi->vtable.vkCreateRayTracingPipelinesKHR(rhi->device, VK_NULL_HANDLE, cache, 1, &create_info, nullptr, &pipeline));
+
+    if (desc.label)
+        rhi->set_debug_label(VK_OBJECT_TYPE_PIPELINE, (uint64_t)pipeline, desc.label);
 }
 
 VulkanPipeline::VulkanPipeline(const GPUMeshPipelineDescriptor& desc) : pipeline(VK_NULL_HANDLE), cache(VK_NULL_HANDLE)

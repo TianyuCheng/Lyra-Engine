@@ -139,7 +139,7 @@ Result<MountHandle> FileLoader::mount(FSPath vpath, OSPath path, uint priority) 
 {
     MountHandle mount;
     if (!api_->mount(loader, mount, vpath, path, priority) || !mount.valid()) {
-        return make_unexpected("Failed to mount '" + String(path ? path : "") + "' to '" + String(vpath ? vpath : "") + "'");
+        return make_unexpected("Failed to mount '{}' to '{}'", to_string(path), vpath ? vpath : "");
     }
     return mount;
 }

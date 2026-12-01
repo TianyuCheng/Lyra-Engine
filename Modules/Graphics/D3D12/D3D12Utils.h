@@ -225,8 +225,10 @@ struct D3D12Texture
     D3D12MA::Allocation* allocation = nullptr;
     DXGI_FORMAT          format     = DXGI_FORMAT_UNKNOWN;
     GPUTextureFormat     rhi_format = GPUTextureFormat::RGBA8UNORM;
+    GPUTextureDimension  dimension  = GPUTextureDimension::x2D;
     GPUExtent2D          area       = {};
     GPUTextureUsageFlags usages     = 0;
+    uint                 mip_levels = 1;
     uint                 samples    = 1;
 
     // implementation in D3D12Texture.cpp
@@ -490,7 +492,8 @@ struct D3D12PipelineLayout
 
 struct D3D12Pipeline
 {
-    ID3D12PipelineState* pipeline = nullptr;
+    ID3D12PipelineState* pipeline     = nullptr;
+    ID3D12StateObject*   state_object = nullptr;
 
     GPUPipelineLayoutHandle layout; // D3D12Pipeline does NOT own this!
 
@@ -508,7 +511,7 @@ struct D3D12Pipeline
 
     void destroy();
 
-    bool valid() const { return pipeline != nullptr; }
+    bool valid() const { return pipeline != nullptr || state_object != nullptr; }
 };
 
 struct D3D12Tlas
@@ -608,7 +611,15 @@ struct D3D12CommandBuffer
     GPUQueueType      queue_type = GPUQueueType::DEFAULT;
     bool              is_bundle  = false;
 
-    HashMap<GPUIndex32, GPUResourceTableHandle> bound_resource_tables = {};
+    struct VertexBufferBinding
+    {
+        D3D12_GPU_VIRTUAL_ADDRESS location = 0;
+        uint                      size     = 0;
+        bool                      bound    = false;
+    };
+
+    HashMap<GPUIndex32, GPUResourceTableHandle>                        bound_resource_tables = {};
+    Array<VertexBufferBinding, D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT> vertex_buffers     = {};
 
     // implementation in D3D12CommandBuffer.cpp
     void wait(const D3D12Fence& fence, GPUBarrierSyncFlags sync);

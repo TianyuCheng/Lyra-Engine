@@ -300,7 +300,9 @@ void cmd::set_raytracing_pipeline(GPUCommandEncoderHandle cmdbuffer, GPURayTraci
         cmd.last_bound_point    = VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR;
         cmd.last_bound_layout   = pip.layout;
         cmd.last_bound_pipeline = pip.pipeline;
-        rhi->vtable.vkCmdBindPipeline(cmd.command_buffer, cmd.last_bound_point, cmd.last_bound_pipeline);
+        if (cmd.last_bound_pipeline != VK_NULL_HANDLE) {
+            rhi->vtable.vkCmdBindPipeline(cmd.command_buffer, cmd.last_bound_point, cmd.last_bound_pipeline);
+        }
     }
 }
 

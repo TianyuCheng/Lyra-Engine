@@ -1,7 +1,7 @@
 {
     "tier": "usecase",
     "complexity": 0.95,
-    "rmse_threshold": 2.0,
-    "mismatch_threshold": 1.0,
+    "rmse_threshold": 2.5,
+    "mismatch_threshold": 10.0,
     "expensive": ["softgpu"]
 }

@@ -199,8 +199,132 @@ D3D12Pipeline::D3D12Pipeline(const GPURenderPipelineDescriptor& desc)
 
 D3D12Pipeline::D3D12Pipeline(const GPURayTracingPipelineDescriptor& desc)
 {
-    get_logger()->error("D3D12 Ray Tracing Pipeline creation is not yet fully implemented due to missing shader information in GPURayTracingPipelineDescriptor.");
-    assert(!!!"RayTracingPipeline is currently not supported!");
+    layout = desc.layout;
+
+    // allow placeholder creation when no raygen shader is provided (e.g. inline RayQuery compute pipelines)
+    if (!desc.raygen.module.valid()) {
+        get_logger()->trace("Created D3D12 ray tracing pipeline placeholder (label={}, max_recursion_depth={})",
+            desc.label ? desc.label : "none",
+            desc.max_recursion_depth);
+        return;
+    }
+
+    auto rhi = get_rhi();
+
+    ComPtr<ID3D12Device5> device5;
+    if (FAILED(rhi->device->QueryInterface(IID_PPV_ARGS(&device5)))) {
+        get_logger()->error("D3D12 Ray Tracing is not supported (ID3D12Device5 not found).");
+        return;
+    }
+
+    // collect unique shader modules and their exported entry points
+    struct ModuleExports
+    {
+        GPUShaderModuleHandle   module;
+        Vector<D3D12_EXPORT_DESC> exports;
+    };
+
+    Vector<std::wstring> wide_strings;
+    // worst-case strings: raygen + miss + 4 per hit group (name, chs, ahs, is)
+    wide_strings.reserve(1 + desc.miss.size() + desc.hit_groups.size() * 4);
+
+    auto store_wstring = [&](CString str) -> LPCWSTR {
+        wide_strings.push_back(to_wstring(str));
+        return wide_strings.back().c_str();
+    };
+
+    Vector<ModuleExports> module_exports;
+    auto add_export = [&](const GPUProgrammableStage& stage) -> LPCWSTR {
+        if (!stage.module.valid() || !stage.entry_point) return nullptr;
+        LPCWSTR export_name = store_wstring(stage.entry_point);
+
+        for (auto& me : module_exports) {
+            if (me.module == stage.module) {
+                // avoid duplicate export within the same DXIL library
+                for (const auto& existing : me.exports) {
+                    if (wcscmp(existing.Name, export_name) == 0) {
+                        return export_name;
+                    }
+                }
+                D3D12_EXPORT_DESC exp{};
+                exp.Name  = export_name;
+                exp.Flags = D3D12_EXPORT_FLAG_NONE;
+                me.exports.push_back(exp);
+                return export_name;
+            }
+        }
+
+        ModuleExports me{};
+        me.module = stage.module;
+        D3D12_EXPORT_DESC exp{};
+        exp.Name  = export_name;
+        exp.Flags = D3D12_EXPORT_FLAG_NONE;
+        me.exports.push_back(exp);
+        module_exports.push_back(std::move(me));
+        return export_name;
+    };
+
+    add_export(desc.raygen);
+    for (const auto& miss : desc.miss) {
+        add_export(miss);
+    }
+
+    Vector<D3D12_HIT_GROUP_DESC> hit_group_descs;
+    hit_group_descs.reserve(desc.hit_groups.size());
+    for (const auto& hg : desc.hit_groups) {
+        D3D12_HIT_GROUP_DESC hg_desc{};
+        hg_desc.HitGroupExport           = store_wstring(hg.name ? hg.name : "HitGroup");
+        hg_desc.Type                     = hg.intersection.module.valid()
+                                               ? D3D12_HIT_GROUP_TYPE_PROCEDURAL_PRIMITIVE
+                                               : D3D12_HIT_GROUP_TYPE_TRIANGLES;
+        hg_desc.ClosestHitShaderImport   = add_export(hg.closest_hit);
+        hg_desc.AnyHitShaderImport       = add_export(hg.any_hit);
+        hg_desc.IntersectionShaderImport = add_export(hg.intersection);
+        hit_group_descs.push_back(hg_desc);
+    }
+
+    Vector<D3D12_DXIL_LIBRARY_DESC> dxil_libs;
+    dxil_libs.reserve(module_exports.size());
+    for (const auto& me : module_exports) {
+        D3D12Shader&            shader = fetch_resource(rhi->shaders, me.module);
+        D3D12_DXIL_LIBRARY_DESC lib{};
+        lib.DXILLibrary.pShaderBytecode = shader.binary.data();
+        lib.DXILLibrary.BytecodeLength  = static_cast<SIZE_T>(shader.binary.size());
+        lib.NumExports                  = static_cast<UINT>(me.exports.size());
+        lib.pExports                    = me.exports.data();
+        dxil_libs.push_back(lib);
+    }
+
+    D3D12_RAYTRACING_SHADER_CONFIG shader_config{};
+    shader_config.MaxPayloadSizeInBytes   = desc.max_payload_size;
+    shader_config.MaxAttributeSizeInBytes = desc.max_attribute_size;
+
+    D3D12PipelineLayout&                pip_layout = fetch_resource(rhi->pipeline_layouts, desc.layout);
+    D3D12_GLOBAL_ROOT_SIGNATURE         global_rs{pip_layout.layout};
+    D3D12_RAYTRACING_PIPELINE_CONFIG    pipeline_config{desc.max_recursion_depth};
+
+    Vector<D3D12_STATE_SUBOBJECT> subobjects;
+    subobjects.reserve(dxil_libs.size() + hit_group_descs.size() + 3);
+
+    for (const auto& lib : dxil_libs) {
+        subobjects.push_back({D3D12_STATE_SUBOBJECT_TYPE_DXIL_LIBRARY, &lib});
+    }
+    for (const auto& hg : hit_group_descs) {
+        subobjects.push_back({D3D12_STATE_SUBOBJECT_TYPE_HIT_GROUP, &hg});
+    }
+    subobjects.push_back({D3D12_STATE_SUBOBJECT_TYPE_RAYTRACING_SHADER_CONFIG, &shader_config});
+    subobjects.push_back({D3D12_STATE_SUBOBJECT_TYPE_GLOBAL_ROOT_SIGNATURE, &global_rs});
+    subobjects.push_back({D3D12_STATE_SUBOBJECT_TYPE_RAYTRACING_PIPELINE_CONFIG, &pipeline_config});
+
+    D3D12_STATE_OBJECT_DESC so_desc{};
+    so_desc.Type          = D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE;
+    so_desc.NumSubobjects = static_cast<UINT>(subobjects.size());
+    so_desc.pSubobjects   = subobjects.data();
+
+    ThrowIfFailed(device5->CreateStateObject(&so_desc, IID_PPV_ARGS(&state_object)));
+
+    if (desc.label && state_object)
+        state_object->SetName(to_wstring(desc.label).c_str());
 }
 
 D3D12Pipeline::D3D12Pipeline(const GPUMeshPipelineDescriptor& desc)
@@ -211,8 +335,12 @@ D3D12Pipeline::D3D12Pipeline(const GPUMeshPipelineDescriptor& desc)
 
 void D3D12Pipeline::destroy()
 {
-    if (!pipeline) return;
-
-    pipeline->Release();
-    pipeline = nullptr;
+    if (pipeline) {
+        pipeline->Release();
+        pipeline = nullptr;
+    }
+    if (state_object) {
+        state_object->Release();
+        state_object = nullptr;
+    }
 }

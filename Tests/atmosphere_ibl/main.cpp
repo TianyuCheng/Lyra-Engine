@@ -234,12 +234,13 @@ struct AtmosphereIBLApp : public TestApp
 
         for (uint mip = 0; mip < NUM_MIPS; ++mip) {
             uint face_size     = std::max(1u, BASE_SIZE >> mip);
-            uint bytes_per_row = face_size * 4 * sizeof(float);
+            uint raw_row_bytes = face_size * 4 * sizeof(float);
+            uint bytes_per_row = (raw_row_bytes + 255u) & ~255u;
             uint face_bytes    = bytes_per_row * face_size;
 
             for (uint face = 0; face < 6; ++face) {
-                // align offset to 256 bytes
-                total_staging_size = (total_staging_size + 255u) & ~255u;
+                // align offset to 512 bytes (D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT)
+                total_staging_size = (total_staging_size + 511u) & ~511u;
                 jobs.push_back(CopyJob{
                     .mip           = mip,
                     .face          = face,
@@ -263,15 +264,15 @@ struct AtmosphereIBLApp : public TestApp
 
         for (const auto& job : jobs) {
             float roughness = (NUM_MIPS > 1) ? static_cast<float>(job.mip) / static_cast<float>(NUM_MIPS - 1) : 0.0f;
-            auto* pixels    = reinterpret_cast<float*>(dst_bytes + job.offset);
 
             for (uint y = 0; y < job.size; ++y) {
-                float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(job.size) * 2.0f - 1.0f;
+                float v      = (static_cast<float>(y) + 0.5f) / static_cast<float>(job.size) * 2.0f - 1.0f;
+                auto* pixels = reinterpret_cast<float*>(dst_bytes + job.offset + y * job.bytes_per_row);
                 for (uint x = 0; x < job.size; ++x) {
                     float   u       = (static_cast<float>(x) + 0.5f) / static_cast<float>(job.size) * 2.0f - 1.0f;
                     Vector3 d       = cube_face_direction(job.face, u, v);
                     Vector3 col     = evaluate_procedural_sky(d, roughness);
-                    uint    idx     = (y * job.size + x) * 4;
+                    uint    idx     = x * 4;
                     pixels[idx + 0] = col.r;
                     pixels[idx + 1] = col.g;
                     pixels[idx + 2] = col.b;
