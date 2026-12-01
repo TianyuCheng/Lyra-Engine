@@ -32,7 +32,7 @@ namespace lyra
         void close(FileHandle file) const;
 
         template <typename T>
-        auto read(FSPath vpath) const -> Result<Vector<T>>
+        Result<Vector<T>> read(FSPath vpath) const
         {
             if (!exists(vpath)) {
                 return make_unexpected("File does not exist: " + String(vpath ? vpath : ""));

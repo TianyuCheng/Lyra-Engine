@@ -16,7 +16,7 @@ class BlockAllocator;
  * its constructor is private to prevent creation with arbitrary offsets.
  * only a blockallocator can create valid handles.
  */
-class AllocationHandle
+struct AllocationHandle
 {
 public:
     static constexpr lyra::usize invalid_offset = std::numeric_limits<lyra::usize>::max();
@@ -38,7 +38,7 @@ private:
     lyra::usize offset;
 
     template <typename T>
-    friend class BlockAllocator;
+    friend struct BlockAllocator;
 };
 
 /**
@@ -54,7 +54,7 @@ private:
  * @tparam t the type of object that will be stored. this is used for alignment purposes.
  */
 template <typename T = std::byte>
-class BlockAllocator
+struct BlockAllocator
 {
 private:
     lyra::usize                             m_capacity;

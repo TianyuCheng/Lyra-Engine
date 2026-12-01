@@ -2,13 +2,13 @@
 
 using namespace lyra;
 
-static auto registry_factories() -> Vector<ScriptRegistry::Factory>&
+static Vector<ScriptRegistry::Factory>& registry_factories()
 {
     static Vector<ScriptRegistry::Factory> factories;
     return factories;
 }
 
-static auto registry_apis() -> Vector<ScriptAPI>&
+static Vector<ScriptAPI>& registry_apis()
 {
     static Vector<ScriptAPI> apis;
     return apis;
@@ -26,12 +26,12 @@ void ScriptRegistry::add(const ScriptAPI& api)
     registry_apis().push_back(api);
 }
 
-auto ScriptRegistry::get_factories() -> const Vector<ScriptRegistry::Factory>&
+const Vector<ScriptRegistry::Factory>& ScriptRegistry::get_factories()
 {
     return registry_factories();
 }
 
-auto ScriptRegistry::get_apis() -> const Vector<ScriptAPI>&
+const Vector<ScriptAPI>& ScriptRegistry::get_apis()
 {
     return registry_apis();
 }

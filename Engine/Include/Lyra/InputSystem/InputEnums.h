@@ -89,17 +89,17 @@ namespace lyra
     inline constexpr usize CUSTOM_AXIS_1D_COUNT = 4;
     inline constexpr usize CUSTOM_AXIS_2D_COUNT = 4;
 
-    FORCE_INLINE constexpr auto custom_action(usize index) -> InputAction
+    FORCE_INLINE constexpr InputAction custom_action(usize index)
     {
         return static_cast<InputAction>(static_cast<usize>(InputAction::CUSTOM_0) + index);
     }
 
-    FORCE_INLINE constexpr auto custom_axis(usize index) -> InputAxis
+    FORCE_INLINE constexpr InputAxis custom_axis(usize index)
     {
         return static_cast<InputAxis>(static_cast<usize>(InputAxis::CUSTOM_0) + index);
     }
 
-    FORCE_INLINE constexpr auto custom_axis_2d(usize index) -> InputAxis2D
+    FORCE_INLINE constexpr InputAxis2D custom_axis_2d(usize index)
     {
         return static_cast<InputAxis2D>(static_cast<usize>(InputAxis2D::CUSTOM_0) + index);
     }

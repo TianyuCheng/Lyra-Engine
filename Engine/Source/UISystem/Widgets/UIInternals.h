@@ -35,13 +35,13 @@ namespace lyra::ui::internal
     void reset_layout_counters();
 
     // retrieve the active imgui window safely
-    FORCE_INLINE auto get_current_window() -> ImGuiWindow*
+    FORCE_INLINE ImGuiWindow* get_current_window()
     {
         return ImGui::GetCurrentWindow();
     }
 
     // retrieve the active imgui context
-    FORCE_INLINE auto get_current_context() -> ImGuiContext*
+    FORCE_INLINE ImGuiContext* get_current_context()
     {
         return GImGui;
     }

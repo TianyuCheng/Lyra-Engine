@@ -83,7 +83,7 @@ struct MetalBuffer
     bool valid() const { return buffer != nil; }
 
     template <typename T>
-    auto get_mapped_data_typed() -> T*
+    T* get_mapped_data_typed()
     {
         return reinterpret_cast<T*>(mapped_data);
     }
@@ -543,7 +543,7 @@ struct MetalRHI
     MetalResourceManager<MetalBindGroupLayout> bind_group_layouts;
     MetalResourceManager<MetalResourceTable>   resource_tables;
 
-    auto current_frame() -> MetalFrame&
+    MetalFrame& current_frame()
     {
         return frames.at(current_frame_index % frames.size());
     }

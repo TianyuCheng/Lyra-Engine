@@ -182,7 +182,7 @@ void OceanPass::destroy()
     initialized = false;
 }
 
-auto OceanPass::add(FrameGraphBuilder& builder, const OceanPassParams& params) -> OceanPassData
+OceanPassData OceanPass::add(FrameGraphBuilder& builder, const OceanPassParams& params)
 {
     return builder.add_pass<OceanPassData>(
         "OceanPass",

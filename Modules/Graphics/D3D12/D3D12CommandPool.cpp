@@ -52,7 +52,7 @@ void D3D12CommandPoolManager::destroy()
     inflight_pools.clear();
 }
 
-auto D3D12CommandPoolManager::acquire_pool() -> D3D12CommandPool*
+D3D12CommandPool* D3D12CommandPoolManager::acquire_pool()
 {
     LockGuard lock(mutex);
     process_completed_pools();

@@ -12,7 +12,7 @@ void set_rhi(VulkanRHI* instance)
     VK_RHI = instance;
 }
 
-auto get_rhi() -> VulkanRHI*
+VulkanRHI* get_rhi()
 {
     return VK_RHI;
 }

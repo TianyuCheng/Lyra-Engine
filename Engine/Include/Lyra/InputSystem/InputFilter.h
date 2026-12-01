@@ -33,7 +33,7 @@ namespace lyra
             return block_mouse && block_keyboard;
         }
 
-        constexpr auto combine(const InputFilter& other) -> InputFilter&
+        constexpr InputFilter& combine(const InputFilter& other)
         {
             block_mouse    = block_mouse || other.block_mouse;
             block_keyboard = block_keyboard || other.block_keyboard;
@@ -81,7 +81,7 @@ namespace lyra
             }
         }
 
-        auto evaluate() const -> InputFilter
+        InputFilter evaluate() const
         {
             InputFilter accumulated{};
             for (usize i = 0; i < PRIORITY_COUNT; ++i) {

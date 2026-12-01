@@ -28,7 +28,7 @@ static time_t get_timestamp()
     return timestamp;
 }
 
-static auto load_json_file(const Path& path) -> Optional<JSON>
+static Optional<JSON> load_json_file(const Path& path)
 {
     std::error_code ec;
     if (!fs::exists(path, ec)) {
@@ -581,7 +581,7 @@ void AssetServer::clone_asset(AssetTypeID type_id, RawAssetHandle handle)
     });
 }
 
-auto AssetServer::find_asset_type_for_cooker(const AssetCookerAPI* cooker) const -> AssetTypeID
+AssetTypeID AssetServer::find_asset_type_for_cooker(const AssetCookerAPI* cooker) const
 {
     for (const auto& [tid, proc] : processors) {
         for (const auto& c : proc->cookers) {
@@ -603,7 +603,7 @@ bool AssetServer::is_cook_up_to_date(const Path& source_path, const Path& import
     return meta_time > 0 && meta_time >= file_time;
 }
 
-auto AssetServer::resolve_or_create_guid(const Path& rel_path, const Path& import_path) -> AssetID
+AssetID AssetServer::resolve_or_create_guid(const Path& rel_path, const Path& import_path)
 {
     AssetID guid = registry.get_guid(rel_path.generic_string());
     if (guid == 0 && fs::exists(import_path)) {
@@ -658,7 +658,7 @@ void AssetServer::commit_cooked_asset(const Path& import_path, const Path& rel_p
     reload_asset(guid);
 }
 
-auto AssetServer::cook_asset_task(AssetCookerAPI* cooker, const Path& source_path, const Path& import_path, const Path& rel_path, AssetID guid) -> AssetID
+AssetID AssetServer::cook_asset_task(AssetCookerAPI* cooker, const Path& source_path, const Path& import_path, const Path& rel_path, AssetID guid)
 {
     with_lock(pipeline_mutex, [&] {
         current_cooking_asset = rel_path.string();
@@ -774,7 +774,7 @@ Future<Result<AssetID>> AssetServer::import_asset(const Path& path, bool force)
     return future;
 }
 
-auto AssetServer::resolve_asset_path(const Path& path) const -> std::pair<Path, Path>
+std::pair<Path, Path> AssetServer::resolve_asset_path(const Path& path) const
 {
     std::error_code ec;
 
@@ -980,7 +980,7 @@ Result<void> AssetServer::delete_asset(AssetID guid)
     return {};
 }
 
-auto AssetServer::resolve_destination_path(const Path& src_full, const Path& destination) const -> std::pair<Path, Path>
+std::pair<Path, Path> AssetServer::resolve_destination_path(const Path& src_full, const Path& destination) const
 {
     auto [dst_full, dst_rel] = resolve_asset_path(destination);
     if (dst_full.empty() || dst_rel.empty()) {
@@ -1305,7 +1305,7 @@ void AssetServer::poll_events()
     }
 }
 
-auto AssetServer::preview(const PreviewScene& scene, JSON& metadata) -> Future<Path>
+Future<Path> AssetServer::preview(const PreviewScene& scene, JSON& metadata)
 {
     return preview_api().generate_thumbnail(scene, metadata);
 }

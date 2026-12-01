@@ -154,7 +154,7 @@ namespace lyra::detail
         /**
          * @brief Whether services has any subsystems registered.
          */
-        [[nodiscard]] bool empty() const noexcept
+        bool empty() const noexcept
         {
             return m_storage.empty();
         }

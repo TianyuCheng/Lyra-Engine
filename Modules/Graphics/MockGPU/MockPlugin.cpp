@@ -10,7 +10,7 @@ namespace
     std::atomic<uint64_t> g_handle_counter{1};
 
     template <typename T>
-    auto make_mock_handle() -> T
+    T make_mock_handle()
     {
         uint64_t id = g_handle_counter.fetch_add(1);
         return T(id);
@@ -25,12 +25,12 @@ namespace
 
     HashMap<uint64_t, MockBufferStorage> g_buffers;
 
-    auto get_buffer_id(GPUBufferHandle handle) -> uint64_t
+    uint64_t get_buffer_id(GPUBufferHandle handle)
     {
         return handle.value;
     }
 
-    auto get_logger() -> Logger
+    Logger get_logger()
     {
         static Logger LOGGER = create_logger("MockGPU", LogLevel::info);
         return LOGGER;
@@ -39,7 +39,7 @@ namespace
 
 namespace api
 {
-    auto get_api_name() -> CString
+    CString get_api_name()
     {
         return "MockGPU";
     }
@@ -751,7 +751,7 @@ namespace lyra::mockgpu
         // do nothing
     }
 
-    auto create() -> RenderAPI
+    RenderAPI create()
     {
         RenderAPI api{};
         api.get_api_name                     = api::get_api_name;

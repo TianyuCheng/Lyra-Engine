@@ -39,7 +39,7 @@ namespace lyra::preview
      * @brief Asynchronous coalescing GPU preview dispatcher.
      * Batches multiple 3D preview render jobs into a single atlas render pass and single command buffer.
      */
-    class BatchPreviewDispatcher
+    struct BatchPreviewDispatcher
     {
     public:
         static auto instance() -> BatchPreviewDispatcher&;

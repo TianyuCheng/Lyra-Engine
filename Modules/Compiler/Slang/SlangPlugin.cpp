@@ -7,7 +7,7 @@
 
 using namespace lyra;
 
-auto get_api_name() -> CString { return "Slang"; }
+CString get_api_name() { return "Slang"; }
 
 bool create_compiler(CompilerHandle& compiler, const CompilerDescriptor& descriptor)
 {

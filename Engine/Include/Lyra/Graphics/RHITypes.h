@@ -119,7 +119,7 @@ namespace lyra
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
         template <typename T>
-        FORCE_INLINE auto get_mapped_range() const -> TypedBufferRange<T>
+        FORCE_INLINE TypedBufferRange<T> get_mapped_range() const
         {
             auto range  = get_mapped_range();
             auto typed  = TypedBufferRange<T>{};
@@ -511,13 +511,13 @@ namespace lyra
         static auto init(const RHIDescriptor& descriptor) -> OwnedResource<RHI>;
         static auto init(StringView custom_backend, const RHIDescriptor& descriptor = {}) -> OwnedResource<RHI>;
 
-        static auto api() -> RenderAPI*;
-        static auto api(uint rhi) -> RenderAPI*;
-        static auto api(ubyte rhi) -> RenderAPI* { return api(static_cast<uint>(rhi)); }
+        static auto       api() -> RenderAPI*;
+        static auto       api(uint rhi) -> RenderAPI*;
+        static RenderAPI* api(ubyte rhi) { return api(static_cast<uint>(rhi)); }
 
         template <typename HandleType>
         requires(!std::is_integral_v<HandleType>)
-        static auto api(HandleType handle) -> RenderAPI*
+        static RenderAPI* api(HandleType handle)
         {
             return api(handle.rhi());
         }

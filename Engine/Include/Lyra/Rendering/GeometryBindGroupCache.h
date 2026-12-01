@@ -79,7 +79,7 @@ namespace lyra
             initialized = false;
         }
 
-        auto get_or_create(GPUBufferHandle vb_handle) -> GPUBindGroup
+        GPUBindGroup get_or_create(GPUBufferHandle vb_handle)
         {
             if (!vb_handle.valid() || !device.valid()) {
                 return {};
@@ -116,8 +116,12 @@ namespace lyra
             bind_groups.clear();
         }
 
-        bool valid() const { return initialized && heap.valid() && layout.valid(); }
-        auto get_layout() const -> GPUBindGroupLayoutHandle { return layout; }
+        bool valid() const
+        {
+            return initialized && heap.valid() && layout.valid();
+        }
+
+        GPUBindGroupLayoutHandle get_layout() const { return layout; }
 
     private:
         GPUDevice                    device;

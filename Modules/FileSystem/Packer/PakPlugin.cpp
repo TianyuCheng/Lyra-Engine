@@ -140,7 +140,7 @@ namespace lyra::packer::pak
         g_packers.clear();
     }
 
-    auto create() -> FilePackerAPI
+    FilePackerAPI create()
     {
         auto api          = FilePackerAPI{};
         api.get_api_name  = get_api_name;

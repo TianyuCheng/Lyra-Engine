@@ -842,7 +842,7 @@ void lyra::ui::set_clipboard_text(CString text)
     ImGui::SetClipboardText(text);
 }
 
-auto lyra::ui::get_clipboard_text() -> CString
+CString lyra::ui::get_clipboard_text()
 {
     return ImGui::GetClipboardText();
 }

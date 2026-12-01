@@ -30,7 +30,7 @@ namespace lyra
         HashMap<String, uint>                bind_group_locations;
         uint                                 immediate_size = 0;
 
-        auto get_bind_group_layout(uint group) const -> GPUBindGroupLayout
+        GPUBindGroupLayout get_bind_group_layout(uint group) const
         {
             if (group < bind_group_layouts.size()) {
                 return bind_group_layouts[group];
@@ -38,7 +38,7 @@ namespace lyra
             return GPUBindGroupLayout{};
         }
 
-        auto get_bind_group_location(StringView name) const -> Optional<uint>
+        Optional<uint> get_bind_group_location(StringView name) const
         {
             auto it = bind_group_locations.find(String(name));
             if (it != bind_group_locations.end()) {

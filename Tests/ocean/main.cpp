@@ -12,8 +12,8 @@ using namespace lyra::passes;
 
 struct OceanApp : public TestApp
 {
-    passes::SkyboxPass skybox_pass;
-    passes::OceanPass  ocean_pass;
+    passes::SkyboxPass    skybox_pass;
+    passes::OceanPass     ocean_pass;
     FrameGraph::Allocator fg_allocator;
     FrameArena            arena;
 
@@ -115,20 +115,20 @@ struct OceanApp : public TestApp
 
         // 5. Ocean surface rendering pass
         OceanPassParams ocean_params{};
-        ocean_params.color_target   = sky_data.color_output;
-        ocean_params.depth_target   = sky_data.depth_input;
-        ocean_params.view           = view;
-        ocean_params.scene          = scene;
-        ocean_params.time           = 2.4f; // deterministic keyframe for visual regression
-        ocean_params.water_depth    = 18.0f;
-        ocean_params.water_clarity  = 1.0f;
-        ocean_params.wave_speed     = 1.0f;
-        ocean_params.roughness      = 0.05f;
-        ocean_params.foam_scale     = 1.25f;
-        ocean_params.deep_color     = Vector4(0.012f, 0.055f, 0.13f, 1.0f);
-        ocean_params.shallow_color  = Vector4(0.045f, 0.28f, 0.36f, 1.0f);
-        ocean_params.color_load_op  = GPULoadOp::LOAD;
-        ocean_params.depth_load_op  = GPULoadOp::LOAD;
+        ocean_params.color_target  = sky_data.color_output;
+        ocean_params.depth_target  = sky_data.depth_input;
+        ocean_params.view          = view;
+        ocean_params.scene         = scene;
+        ocean_params.time          = 2.4f; // deterministic keyframe for visual regression
+        ocean_params.water_depth   = 18.0f;
+        ocean_params.water_clarity = 1.0f;
+        ocean_params.wave_speed    = 1.0f;
+        ocean_params.roughness     = 0.05f;
+        ocean_params.foam_scale    = 1.25f;
+        ocean_params.deep_color    = Vector4(0.012f, 0.055f, 0.13f, 1.0f);
+        ocean_params.shallow_color = Vector4(0.045f, 0.28f, 0.36f, 1.0f);
+        ocean_params.color_load_op = GPULoadOp::LOAD;
+        ocean_params.depth_load_op = GPULoadOp::LOAD;
 
         auto ocean_data = ocean_pass.add(builder, ocean_params);
 

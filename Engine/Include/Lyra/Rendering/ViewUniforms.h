@@ -34,7 +34,7 @@ namespace lyra
         }
 
         /// Retrieves or creates a cached bind group for the given camera layout.
-        auto bind_group(GPUBindGroupLayout layout, FrameArena& arena, GPUDevice device = {}) -> GPUBindGroup
+        GPUBindGroup bind_group(GPUBindGroupLayout layout, FrameArena& arena, GPUDevice device = {})
         {
             if (!layout.handle.valid() || !slice.valid()) {
                 return {};

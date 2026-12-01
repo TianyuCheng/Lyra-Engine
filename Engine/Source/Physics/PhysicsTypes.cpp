@@ -18,7 +18,7 @@ using BuiltinPhysicsPlugin = BuiltinPlugin<PhysicsAPI>;
 
 namespace
 {
-    auto get_logger() -> Logger
+    Logger get_logger()
     {
         static Logger LOGGER = create_logger("Physics", LogLevel::info);
         return LOGGER;

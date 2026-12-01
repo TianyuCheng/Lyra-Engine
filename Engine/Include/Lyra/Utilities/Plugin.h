@@ -104,8 +104,8 @@ namespace lyra
         virtual ~Plugin() { unload(); }
 
         // load plugin and function
-        auto load(StringView name) -> Result<void> { return load(String(name).c_str()); }
-        auto load(const char* name) -> Result<void>
+        Result<void> load(StringView name) { return load(String(name).c_str()); }
+        Result<void> load(const char* name)
         {
             auto new_plugin = load_dll(name);
             if (!new_plugin) {
@@ -230,7 +230,7 @@ namespace lyra
 
 #ifdef _WIN32
 template <typename APIType>
-auto lyra::Plugin<APIType>::load_dll(const char* name) -> LYRA_PLUGIN
+LYRA_PLUGIN lyra::Plugin<APIType>::load_dll(const char* name)
 {
     return LoadLibraryA(name);
 }
@@ -254,7 +254,7 @@ bool lyra::Plugin<APIType>::load_api(LYRA_PLUGIN lib, CreateFn& out_create, Prep
 }
 
 template <typename APIType>
-auto lyra::Plugin<APIType>::get_error() -> String
+lyra::String lyra::Plugin<APIType>::get_error()
 {
     // Get the error message ID, if any.
     DWORD errorMessageID = ::GetLastError();
@@ -278,7 +278,7 @@ auto lyra::Plugin<APIType>::get_error() -> String
 }
 #else
 template <typename APIType>
-auto lyra::Plugin<APIType>::load_dll(const char* name) -> LYRA_PLUGIN
+LYRA_PLUGIN lyra::Plugin<APIType>::load_dll(const char* name)
 {
     std::stringstream ss;
 #if defined(__APPLE__)
@@ -315,7 +315,7 @@ bool lyra::Plugin<APIType>::load_api(LYRA_PLUGIN lib, CreateFn& out_create, Prep
 }
 
 template <typename APIType>
-auto lyra::Plugin<APIType>::get_error() -> String
+lyra::String lyra::Plugin<APIType>::get_error()
 {
     const char* err = dlerror();
     return err ? String(err) : String();

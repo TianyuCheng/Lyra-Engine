@@ -91,11 +91,11 @@ namespace lyra
         FORCE_INLINE float time() const { return total_time; }
 
         // Per-frame temporary scratch memory
-        FORCE_INLINE auto scratch() -> MemoryArena& { return *scratch_arena; }
+        FORCE_INLINE MemoryArena& scratch() { return *scratch_arena; }
 
         // Frame input facade
-        FORCE_INLINE auto raw_input() const -> const WindowInput* { return input_state; }
-        FORCE_INLINE auto input() const -> const InputManager* { return input_manager; }
+        FORCE_INLINE const WindowInput*  raw_input() const { return input_state; }
+        FORCE_INLINE const InputManager* input() const { return input_manager; }
 
         bool is_key_down(KeyButton key) const;
         bool is_key_pressed(KeyButton key) const;
@@ -152,25 +152,25 @@ namespace lyra
 
         // Component access
         template <typename T>
-        FORCE_INLINE auto get(SceneNode node) -> T&
+        FORCE_INLINE T& get(SceneNode node)
         {
             return world->registry.get<T>(node.entity);
         }
 
         template <typename T>
-        FORCE_INLINE auto get(SceneNode node) const -> const T&
+        FORCE_INLINE const T& get(SceneNode node) const
         {
             return world->registry.get<T>(node.entity);
         }
 
         template <typename T>
-        FORCE_INLINE auto try_get(SceneNode node) -> T*
+        FORCE_INLINE T* try_get(SceneNode node)
         {
             return world->registry.try_get<T>(node.entity);
         }
 
         template <typename T>
-        FORCE_INLINE auto try_get(SceneNode node) const -> const T*
+        FORCE_INLINE const T* try_get(SceneNode node) const
         {
             return world->registry.try_get<T>(node.entity);
         }
@@ -194,7 +194,7 @@ namespace lyra
 
         // General query factory
         template <typename... Cs>
-        FORCE_INLINE auto query() -> Query<Cs...>
+        FORCE_INLINE Query<Cs...> query()
         {
             return Query<Cs...>(world);
         }

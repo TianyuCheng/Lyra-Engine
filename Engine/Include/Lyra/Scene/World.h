@@ -119,7 +119,7 @@ namespace lyra
          * @brief Create a new entity with default TransformLocal and TransformWorld components.
          * @return The created Entity.
          */
-        FORCE_INLINE auto create() -> Entity
+        FORCE_INLINE Entity create()
         {
             // every entity in the scene must have transforms attached
             auto node = registry.create();
@@ -128,7 +128,7 @@ namespace lyra
             return node;
         }
 
-        FORCE_INLINE auto create(const String& name) -> Entity
+        FORCE_INLINE Entity create(const String& name)
         {
             // every entity in the scene must have transforms attached
             auto node = create();

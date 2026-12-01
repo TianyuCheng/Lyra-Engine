@@ -95,7 +95,7 @@ namespace
     }
 
     // Importance sample GGX direction
-    inline auto importance_sample_ggx(const Vector2& xi, const Vector3& N, float roughness) -> Vector3
+    inline Vector3 importance_sample_ggx(const Vector2& xi, const Vector3& N, float roughness)
     {
         float a = roughness * roughness;
 

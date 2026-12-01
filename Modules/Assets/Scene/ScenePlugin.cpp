@@ -209,7 +209,7 @@ namespace lyra::scene::loader
 
     void cleanup() {}
 
-    auto create() -> AssetLoaderAPI
+    AssetLoaderAPI create()
     {
         auto api                     = AssetLoaderAPI{};
         api.load                     = load_scene_asset;
@@ -224,7 +224,7 @@ namespace lyra::scene::saver
     void prepare() {}
     void cleanup() {}
 
-    auto create() -> AssetSaverAPI
+    AssetSaverAPI create()
     {
         auto api                     = AssetSaverAPI{};
         api.configure                = nullptr;

@@ -101,8 +101,8 @@ TEST_SUITE("rendering::renderer_config")
 
     TEST_CASE("RendererManager agnostic TOML configuration lifecycle")
     {
-        AppContext context;
-        RendererManager rm;
+        AppContext         context;
+        RendererManager    rm;
         RendererDescriptor desc{};
         rm.init(context, desc);
 
@@ -112,7 +112,7 @@ TEST_SUITE("rendering::renderer_config")
 
         // apply toml config
         String new_config = "max_lights_per_cluster = 128\ncluster_slices_z = 16\nenable_shadows = false\n";
-        auto apply_res = rm.load_config_toml(new_config);
+        auto   apply_res  = rm.load_config_toml(new_config);
         CHECK(apply_res.has_value());
 
         // test loading from file

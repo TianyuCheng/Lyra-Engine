@@ -19,7 +19,7 @@ namespace lyra
         GPUSize64       size        = 0;
         void*           mapped_data = nullptr;
 
-        auto valid() const -> bool
+        bool valid() const
         {
             return buffer.valid() && mapped_data != nullptr;
         }
@@ -62,7 +62,7 @@ namespace lyra
 
         /// Allocates a transient uniform slice and copies the provided data into it immediately.
         template <typename T>
-        auto create_uniform(const T& data, usize alignment = 256, GPUDevice device = {}) -> GPUBufferSlice
+        GPUBufferSlice create_uniform(const T& data, usize alignment = 256, GPUDevice device = {})
         {
             auto slice = allocate_uniform(sizeof(T), alignment, device);
             if (slice.mapped_data) {
@@ -72,7 +72,7 @@ namespace lyra
         }
 
         /// Allocates a transient uniform slice and copies raw buffer data into it immediately.
-        auto create_uniform(const void* data, usize size, usize alignment = 256, GPUDevice device = {}) -> GPUBufferSlice
+        GPUBufferSlice create_uniform(const void* data, usize size, usize alignment = 256, GPUDevice device = {})
         {
             auto slice = allocate_uniform(size, alignment, device);
             if (slice.mapped_data && data && size > 0) {

@@ -12,13 +12,13 @@ using namespace lyra;
 
 namespace lyra::rhi::diagnostics
 {
-    auto get_logger() -> Logger
+    Logger get_logger()
     {
         static Logger LOGGER = create_logger("Graphics", LogLevel::info);
         return LOGGER;
     }
 
-    auto generate_iso_timestamp() -> String
+    String generate_iso_timestamp()
     {
         auto now       = std::chrono::system_clock::now();
         auto in_time_t = std::chrono::system_clock::to_time_t(now);
@@ -28,7 +28,7 @@ namespace lyra::rhi::diagnostics
         return ss.str();
     }
 
-    auto generate_file_timestamp() -> String
+    String generate_file_timestamp()
     {
         auto now       = std::chrono::system_clock::now();
         auto in_time_t = std::chrono::system_clock::to_time_t(now);

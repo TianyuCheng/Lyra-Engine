@@ -68,7 +68,7 @@ void GPUCompletionMonitor::poll_completions()
     }
 }
 
-auto GPUCompletionMonitor::wait_fence(GPUFence fence, JobPriority priority) -> Task<void>
+Task<void> GPUCompletionMonitor::wait_fence(GPUFence fence, JobPriority priority)
 {
     if (fence.poll()) {
         co_return;
@@ -80,7 +80,7 @@ auto GPUCompletionMonitor::wait_fence(GPUFence fence, JobPriority priority) -> T
     co_await std::move(task);
 }
 
-auto GPUCompletionMonitor::pending_count() -> usize
+usize GPUCompletionMonitor::pending_count()
 {
     return g_pending_count.load(memory_order_relaxed);
 }

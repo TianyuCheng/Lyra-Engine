@@ -189,7 +189,7 @@ namespace lyra::model::loader
 
     void cleanup() {}
 
-    auto create() -> AssetLoaderAPI
+    AssetLoaderAPI create()
     {
         auto api                     = AssetLoaderAPI{};
         api.load                     = load_model_asset;
@@ -204,7 +204,7 @@ namespace lyra::model::saver
     void prepare() {}
     void cleanup() {}
 
-    auto create() -> AssetSaverAPI
+    AssetSaverAPI create()
     {
         auto api                     = AssetSaverAPI{};
         api.configure                = nullptr;

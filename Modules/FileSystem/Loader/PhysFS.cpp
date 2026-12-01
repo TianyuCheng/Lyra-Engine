@@ -325,7 +325,7 @@ namespace lyra::loader::physfs
         PHYSFS_deinit();
     }
 
-    auto create() -> FileLoaderAPI
+    FileLoaderAPI create()
     {
         auto api            = FileLoaderAPI{};
         api.get_api_name    = get_api_name;

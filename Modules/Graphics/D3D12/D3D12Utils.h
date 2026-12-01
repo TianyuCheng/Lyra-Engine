@@ -196,16 +196,16 @@ struct D3D12Buffer
     explicit D3D12Buffer();
     explicit D3D12Buffer(const GPUBufferDescriptor& desc, D3D12_RESOURCE_FLAGS additional_flags = D3D12_RESOURCE_FLAG_NONE);
 
-    void map(GPUSize64 offset = 0, GPUSize64 size = 0);
-    void unmap();
-    bool mapped() const { return mapped_data != nullptr; }
-    void destroy();
-    auto size() const -> usize { return size_; }
+    void  map(GPUSize64 offset = 0, GPUSize64 size = 0);
+    void  unmap();
+    bool  mapped() const { return mapped_data != nullptr; }
+    void  destroy();
+    usize size() const { return size_; }
 
     bool valid() const { return buffer != nullptr; }
 
     template <typename T>
-    auto get_mapped_data_typed() -> T*
+    T* get_mapped_data_typed()
     {
         return reinterpret_cast<T*>(mapped_data);
     }
@@ -764,7 +764,7 @@ struct D3D12RHI
     Mutex                                    command_buffers_mutex;
     Mutex                                    queue_mutex;
 
-    auto get_pool_mgr(GPUQueueType queue, bool primary = true) -> D3D12CommandPoolManager&
+    D3D12CommandPoolManager& get_pool_mgr(GPUQueueType queue, bool primary = true)
     {
         if (!primary) return bundle_pool_mgr;
         switch (queue) {
@@ -797,7 +797,7 @@ struct D3D12RHI
     D3D12ResourceManager<D3D12ResourceTable>   resource_tables;
     D3D12ResourceManager<D3D12Swapchain>       swapchains;
 
-    auto current_frame() -> D3D12Frame& { return frames.at(current_frame_index % frames.size()); }
+    D3D12Frame& current_frame() { return frames.at(current_frame_index % frames.size()); }
 
     void wait_idle()
     {

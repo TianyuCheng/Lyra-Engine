@@ -48,12 +48,12 @@ namespace lyra::passes
 
         void destroy();
 
-        void               set_geometry_cache(Ref<GeometryBindGroupCache> cache) { geometry_cache = cache; }
-        [[nodiscard]] auto get_geometry_cache() const -> Ref<GeometryBindGroupCache> { return geometry_cache; }
-        [[nodiscard]] auto get_vertex_layout() const -> GPUBindGroupLayoutHandle { return pipeline.layout.bind_group_layouts.size() > 1 ? pipeline.layout.bind_group_layouts[1].handle : GPUBindGroupLayoutHandle{}; }
+        void                        set_geometry_cache(Ref<GeometryBindGroupCache> cache) { geometry_cache = cache; }
+        Ref<GeometryBindGroupCache> get_geometry_cache() const { return geometry_cache; }
+        GPUBindGroupLayoutHandle    get_vertex_layout() const { return pipeline.layout.bind_group_layouts.size() > 1 ? pipeline.layout.bind_group_layouts[1].handle : GPUBindGroupLayoutHandle{}; }
 
-        bool               valid() const { return initialized && pipeline.valid(); }
-        [[nodiscard]] auto get_light_view_proj() const -> const Matrix4x4& { return light_vp; }
+        bool             valid() const { return initialized && pipeline.valid(); }
+        const Matrix4x4& get_light_view_proj() const { return light_vp; }
 
         auto add(
             FrameGraphBuilder& builder,

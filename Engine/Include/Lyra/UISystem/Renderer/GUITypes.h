@@ -41,14 +41,14 @@ namespace lyra
 
         // GUIRenderer will be responsible for managing GPUTexture / GPUTextureView deletion upon delete_image
         // ownership of GPUTextureHandle and GPUTextureViewHandle will be taken over
-        auto create_texture(GPUTextureHandle texture, GPUTextureViewHandle texview) const -> GUITexture
+        GUITexture create_texture(GPUTextureHandle texture, GPUTextureViewHandle texview) const
         {
             auto texid = GUIRenderer::api()->create_texture(handle, texture, texview);
             return GUITexture{texid};
         }
 
         // GUIRenderer will be responsible for managing GPUTextureView deletion upon delete_texture
-        auto create_texture(GPUTextureViewHandle texview) const -> GUITexture
+        GUITexture create_texture(GPUTextureViewHandle texview) const
         {
             auto texid = GUIRenderer::api()->create_texture(handle, GPUTextureHandle(), texview);
             return GUITexture{texid};

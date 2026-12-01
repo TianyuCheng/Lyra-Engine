@@ -34,7 +34,7 @@ struct GPUDrivenSettings
     bool  enable_wireframe = false;
     float exposure         = 1.0f;
 
-    auto draw_inspector() -> void
+    void draw_inspector()
     {
         ui::section("GPU Culling & Hi-Z", LYRA_ICON_DEBUG, [&]() {
             ui::properties([&]() {
@@ -57,7 +57,7 @@ struct GPUDrivenSettings
         });
     }
 
-    auto to_toml() const -> TOML
+    TOML to_toml() const
     {
         TOML tbl;
         tbl.insert("enable_hiz_culling", enable_hiz_culling);
@@ -74,14 +74,14 @@ struct GPUDrivenSettings
         return tbl;
     }
 
-    auto serialize_toml() const -> String
+    String serialize_toml() const
     {
         std::stringstream ss;
         ss << to_toml() << "\n";
         return ss.str();
     }
 
-    auto from_toml(const TOML& tbl) -> void
+    void from_toml(const TOML& tbl)
     {
         if (auto val = tbl["enable_hiz_culling"].value<bool>()) enable_hiz_culling = *val;
         if (auto val = tbl["enable_frustum_culling"].value<bool>()) enable_frustum_culling = *val;
@@ -96,7 +96,7 @@ struct GPUDrivenSettings
         if (auto val = tbl["exposure"].value<double>()) exposure = static_cast<float>(*val);
     }
 
-    static auto deserialize_toml(StringView toml_text) -> GPUDrivenSettings
+    static GPUDrivenSettings deserialize_toml(StringView toml_text)
     {
         GPUDrivenSettings s;
         try {

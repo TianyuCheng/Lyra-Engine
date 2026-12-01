@@ -21,7 +21,7 @@ namespace lyra::softgpu
         }
     };
 
-    class SoftThreadPool
+    struct SoftThreadPool
     {
     public:
         SoftThreadPool() = default;

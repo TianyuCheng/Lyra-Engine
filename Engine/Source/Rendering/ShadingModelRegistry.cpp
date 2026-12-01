@@ -109,7 +109,7 @@ Optional<ShadingModelInfo> ShadingModelRegistry::get_model(ShadingModelID id)
     return std::nullopt;
 }
 
-auto ShadingModelRegistry::all_models() -> Vector<ShadingModelInfo>
+Vector<ShadingModelInfo> ShadingModelRegistry::all_models()
 {
     LockGuard<Mutex> lock(g_registry_mutex);
     if (!g_initialized) {

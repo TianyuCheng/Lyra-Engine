@@ -313,7 +313,7 @@ static ButtonState to_button_state(int action)
     return ButtonState::OFF;
 }
 
-static auto get_api_name() -> CString
+static CString get_api_name()
 {
     return "Window";
 }
@@ -697,7 +697,7 @@ static void set_cursor_mode(WindowHandle window, CursorMode mode)
     }
 }
 
-static auto get_cursor_mode(WindowHandle window) -> CursorMode
+static CursorMode get_cursor_mode(WindowHandle window)
 {
     auto handle = reinterpret_cast<GLFWwindow*>(window.window);
     if (!handle) return CursorMode::NORMAL;

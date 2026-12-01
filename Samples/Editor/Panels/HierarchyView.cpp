@@ -337,8 +337,8 @@ static void render_node(
                 }
                 if (!model_handle && ams->has_cooker_for(model_path)) {
                     auto [full_path, rel_path] = ams->resolve_asset_path(model_path);
-                    auto    fut                = ams->import_asset(rel_path, false);
-                    auto    cooked_guid        = fut.get();
+                    auto fut                   = ams->import_asset(rel_path, false);
+                    auto cooked_guid           = fut.get();
                     if (cooked_guid && *cooked_guid != 0) {
                         model_handle = ams->load_asset<ModelAsset>(*cooked_guid);
                     }
@@ -507,8 +507,8 @@ void HierarchyView::update(AppContext& context)
                             }
                             if (!model_handle && ams->has_cooker_for(model_path)) {
                                 auto [full_path, rel_path] = ams->resolve_asset_path(model_path);
-                                auto    fut                = ams->import_asset(rel_path, false);
-                                auto    cooked_guid        = fut.get();
+                                auto fut                   = ams->import_asset(rel_path, false);
+                                auto cooked_guid           = fut.get();
                                 if (cooked_guid && *cooked_guid != 0) {
                                     model_handle = ams->load_asset<ModelAsset>(*cooked_guid);
                                 }

@@ -92,7 +92,7 @@ namespace lyra
         ushort           flags        = 0;
     };
 
-    constexpr auto resolve_compile_target(CompileTarget target, RHIBackend backend) -> CompileTarget
+    constexpr CompileTarget resolve_compile_target(CompileTarget target, RHIBackend backend)
     {
         if (target != CompileTarget::AUTO) {
             return target;

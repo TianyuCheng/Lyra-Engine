@@ -33,7 +33,7 @@ namespace
         ImU32 badge_text;
     };
 
-    auto get_category_style(StringView cat) -> CategoryStyle
+    CategoryStyle get_category_style(StringView cat)
     {
         if (cat == "Scene") {
             return {
@@ -80,7 +80,7 @@ namespace
             ImColor(148, 163, 184, 220)};
     }
 
-    auto split_shortcut(StringView shortcut) -> Vector<String>
+    Vector<String> split_shortcut(StringView shortcut)
     {
         Vector<String> keys;
         usize          start = 0;
@@ -96,7 +96,7 @@ namespace
         return keys;
     }
 
-    auto to_lower(StringView str) -> String
+    String to_lower(StringView str)
     {
         String res(str);
         std::transform(res.begin(), res.end(), res.begin(), [](unsigned char c) {
@@ -118,7 +118,7 @@ namespace
         return pi == pattern.size();
     }
 
-    auto compute_score(const CommandDescriptor& cmd, StringView query) -> int
+    int compute_score(const CommandDescriptor& cmd, StringView query)
     {
         if (query.empty()) return 1;
 
@@ -224,7 +224,7 @@ void lyra::ui::command::clear()
     g_commands.clear();
 }
 
-auto lyra::ui::command::get_command(StringView id) -> const CommandDescriptor*
+const CommandDescriptor* lyra::ui::command::get_command(StringView id)
 {
     for (const auto& cmd : g_commands) {
         if (cmd.id == id) {
@@ -234,7 +234,7 @@ auto lyra::ui::command::get_command(StringView id) -> const CommandDescriptor*
     return nullptr;
 }
 
-auto lyra::ui::command::get_all_commands() -> const Vector<CommandDescriptor>&
+const Vector<CommandDescriptor>& lyra::ui::command::get_all_commands()
 {
     return g_commands;
 }

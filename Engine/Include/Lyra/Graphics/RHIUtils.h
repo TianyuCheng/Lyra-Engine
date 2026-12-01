@@ -234,13 +234,13 @@ namespace lyra
             return data[i];
         }
 
-        auto at(usize i) -> T&
+        T& at(usize i)
         {
             assert(i < count);
             return data[i];
         }
 
-        auto at(usize i) const -> T&
+        T& at(usize i) const
         {
             assert(i < count);
             return data[i];

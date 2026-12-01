@@ -17,13 +17,13 @@ using namespace lyra;
 static Atomic<uint> g_handle_counter{1};
 
 template <typename T>
-static auto make_handle() -> T
+static T make_handle()
 {
     uint id = g_handle_counter.fetch_add(1);
     return T(id);
 }
 
-static auto get_logger() -> Logger
+static Logger get_logger()
 {
     static Logger LOGGER = create_logger("Miniaudio", LogLevel::info);
     return LOGGER;
@@ -69,7 +69,7 @@ struct MiniState
 static Mutex     g_mutex;
 static MiniState g_state;
 
-static auto h_to_ma_model(AttenuationModel model) -> ma_attenuation_model
+static ma_attenuation_model h_to_ma_model(AttenuationModel model)
 {
     switch (model) {
         case AttenuationModel::Inverse:
@@ -84,13 +84,13 @@ static auto h_to_ma_model(AttenuationModel model) -> ma_attenuation_model
     return ma_attenuation_model_inverse;
 }
 
-static auto h_find_sound(SoundHandle handle) -> MiniSound*
+static MiniSound* h_find_sound(SoundHandle handle)
 {
     auto it = g_state.sounds.find(handle.value);
     return it != g_state.sounds.end() ? it->second.get() : nullptr;
 }
 
-static auto h_find_bus(AudioBusHandle handle) -> MiniBus*
+static MiniBus* h_find_bus(AudioBusHandle handle)
 {
     auto it = g_state.buses.find(handle.value);
     return it != g_state.buses.end() ? it->second.get() : nullptr;
@@ -102,7 +102,7 @@ static void h_destroy_sound(MiniSound& s)
     if (s.has_buffer) ma_audio_buffer_uninit(&s.buffer);
 }
 
-static auto h_effective_volume(const MiniBus& bus) -> float
+static float h_effective_volume(const MiniBus& bus)
 {
     return bus.muted ? 0.0f : bus.volume;
 }
@@ -539,7 +539,7 @@ void lyra::miniaudio::play_one_shot(AudioClipHandle clip, AudioBusHandle bus, fl
 void lyra::miniaudio::prepare() {}
 void lyra::miniaudio::cleanup() {}
 
-auto lyra::miniaudio::create() -> AudioAPI
+AudioAPI lyra::miniaudio::create()
 {
     AudioAPI api{};
     api.get_api_name               = get_api_name;

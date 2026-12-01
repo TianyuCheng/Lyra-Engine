@@ -74,12 +74,12 @@ namespace lyra
             return (m_trigger_mask[layer_a] & (1u << layer_b)) != 0;
         }
 
-        auto get_collision_mask(ushort layer) const -> uint
+        uint get_collision_mask(ushort layer) const
         {
             return (layer < LAYER_COUNT) ? m_collision_mask[layer] : 0u;
         }
 
-        auto get_trigger_mask(ushort layer) const -> uint
+        uint get_trigger_mask(ushort layer) const
         {
             return (layer < LAYER_COUNT) ? m_trigger_mask[layer] : 0u;
         }

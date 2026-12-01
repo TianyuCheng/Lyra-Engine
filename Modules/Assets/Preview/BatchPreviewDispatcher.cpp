@@ -159,7 +159,7 @@ auto BatchPreviewDispatcher::generate_thumbnail(
     return future;
 }
 
-auto BatchPreviewDispatcher::render_scene(const PreviewScene& scene) -> PreviewTexture
+PreviewTexture BatchPreviewDispatcher::render_scene(const PreviewScene& scene)
 {
     // flush any pending batches
     flush();
@@ -232,7 +232,7 @@ void BatchPreviewDispatcher::arm_debounce_timer_locked()
     });
 }
 
-auto BatchPreviewDispatcher::init_gpu_resources() -> bool
+bool BatchPreviewDispatcher::init_gpu_resources()
 {
     if (gpu_initialized) return true;
     if (gpu_failed) return false;

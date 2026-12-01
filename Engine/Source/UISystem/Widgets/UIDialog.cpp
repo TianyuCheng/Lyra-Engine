@@ -79,7 +79,7 @@ static lyra::Path utf8_to_path(const char* utf8_str)
     return Path(reinterpret_cast<const char8_t*>(utf8_str));
 }
 
-auto lyra::ui::dialog::open_file(const Options& options) -> std::optional<Path>
+std::optional<Path> lyra::ui::dialog::open_file(const Options& options)
 {
     NFD::Guard nfd_guard;
 
@@ -101,7 +101,7 @@ auto lyra::ui::dialog::open_file(const Options& options) -> std::optional<Path>
     return std::nullopt;
 }
 
-auto lyra::ui::dialog::open_files(const Options& options) -> Vector<Path>
+Vector<Path> lyra::ui::dialog::open_files(const Options& options)
 {
     Vector<Path> paths;
     NFD::Guard   nfd_guard;
@@ -133,7 +133,7 @@ auto lyra::ui::dialog::open_files(const Options& options) -> Vector<Path>
     return paths;
 }
 
-auto lyra::ui::dialog::save_file(const Options& options) -> std::optional<Path>
+std::optional<Path> lyra::ui::dialog::save_file(const Options& options)
 {
     NFD::Guard nfd_guard;
 
@@ -156,7 +156,7 @@ auto lyra::ui::dialog::save_file(const Options& options) -> std::optional<Path>
     return std::nullopt;
 }
 
-auto lyra::ui::dialog::select_folder(const Options& options) -> std::optional<Path>
+std::optional<Path> lyra::ui::dialog::select_folder(const Options& options)
 {
     NFD::Guard nfd_guard;
 

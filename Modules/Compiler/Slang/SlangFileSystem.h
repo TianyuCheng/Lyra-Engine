@@ -10,7 +10,7 @@
 
 using namespace lyra;
 
-class SlangBlobImpl : public ISlangBlob
+struct SlangBlobImpl : public ISlangBlob
 {
 public:
     explicit SlangBlobImpl(Vector<char> data);
@@ -33,7 +33,7 @@ auto make_blob(const void* data, size_t size) -> ComPtr<ISlangBlob>;
 auto make_blob(StringView text) -> ComPtr<ISlangBlob>;
 auto make_blob(Vector<char> data) -> ComPtr<ISlangBlob>;
 
-class SlangVFSFileSystem : public ISlangFileSystemExt
+struct SlangVFSFileSystem : public ISlangFileSystemExt
 {
 public:
     explicit SlangVFSFileSystem(FileLoader* loader, const Vector<String>& search_dirs, CompileTarget target = CompileTarget::SPIRV);

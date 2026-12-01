@@ -6,7 +6,7 @@
 
 using namespace lyra;
 
-auto get_api_name() -> CString { return "Vulkan"; }
+CString get_api_name() { return "Vulkan"; }
 
 bool api::get_surface_extent(GPUSurfaceHandle surface, GPUExtent2D& extent)
 {

@@ -30,13 +30,13 @@ struct ForwardRenderer
     auto render(const RenderFrameContext& ctx) -> FrameGraphHandle<FrameGraphTexture>;
     auto resize(uint width, uint height) -> void;
 
-    auto get_settings() -> ForwardSettings& { return settings; }
-    auto get_settings() const -> const ForwardSettings& { return settings; }
-    auto set_settings(const ForwardSettings& s) -> void { settings = s; }
+    ForwardSettings&       get_settings() { return settings; }
+    const ForwardSettings& get_settings() const { return settings; }
+    void                   set_settings(const ForwardSettings& s) { settings = s; }
 
-    auto get_statistics(RendererStats& out) const -> void { out = stats; }
+    void get_statistics(RendererStats& out) const { out = stats; }
 
-    auto set_config_toml(CString toml_str) -> bool
+    bool set_config_toml(CString toml_str)
     {
         if (!toml_str) return false;
         try {
@@ -48,30 +48,30 @@ struct ForwardRenderer
         }
     }
 
-    auto is_initialized() const -> bool { return initialized; }
-    auto get_color_format() const -> GPUTextureFormat { return cached_color_format; }
-    auto get_depth_format() const -> GPUTextureFormat { return cached_depth_format; }
+    bool             is_initialized() const { return initialized; }
+    GPUTextureFormat get_color_format() const { return cached_color_format; }
+    GPUTextureFormat get_depth_format() const { return cached_depth_format; }
 
     auto draw_inspector() -> void;
 
 private:
-        GPUDevice        device;
-        Compiler         compiler;
-        ForwardSettings  settings;
-        RendererStats    stats;
-        GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;
-        GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
+    GPUDevice        device;
+    Compiler         compiler;
+    ForwardSettings  settings;
+    RendererStats    stats;
+    GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;
+    GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
 
-        // composed engine passes
-        passes::ForwardPass         forward_pass;
-        passes::DepthPrepass        depth_prepass;
-        passes::ShadowMapPass       shadow_pass;
-        passes::LightCullingPass    light_culling_pass;
-        passes::SkyboxPass          skybox_pass;
-        passes::TonemappingPass     tonemap_pass;
-        Ref<GeometryBindGroupCache> geometry_bind_group_cache;
+    // composed engine passes
+    passes::ForwardPass         forward_pass;
+    passes::DepthPrepass        depth_prepass;
+    passes::ShadowMapPass       shadow_pass;
+    passes::LightCullingPass    light_culling_pass;
+    passes::SkyboxPass          skybox_pass;
+    passes::TonemappingPass     tonemap_pass;
+    Ref<GeometryBindGroupCache> geometry_bind_group_cache;
 
-        bool initialized = false;
-    };
+    bool initialized = false;
+};
 
 #endif // LYRA_MODULES_RENDERING_FORWARD_RENDERER_H

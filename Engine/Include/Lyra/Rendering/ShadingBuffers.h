@@ -33,7 +33,7 @@ namespace lyra
         float   fov       = 60.0f;
         Vector2 padding   = Vector2(0.0f);
 
-        static auto from_view(const RenderView& view) -> CameraUniforms
+        static CameraUniforms from_view(const RenderView& view)
         {
             CameraUniforms u{};
             u.view           = view.view;

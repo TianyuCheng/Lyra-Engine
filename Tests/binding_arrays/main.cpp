@@ -103,8 +103,8 @@ struct BindingArraysApp : public TestApp
     auto create_solid_texture(uint width, uint height, uint color_rgba) -> SimpleTexture2D
     {
         SimpleTexture2D tex;
-        auto& adapter = RHI::get_current_adapter();
-        auto& device  = RHI::get_current_device();
+        auto&           adapter = RHI::get_current_adapter();
+        auto&           device  = RHI::get_current_device();
 
         uint row_pitch = align(
             static_cast<uint>(width * sizeof(uint)),

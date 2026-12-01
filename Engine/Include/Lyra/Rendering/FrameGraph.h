@@ -294,7 +294,7 @@ namespace lyra
             }
         }
 
-        auto get_memory_hint() const -> GPUMemoryHint override
+        GPUMemoryHint get_memory_hint() const override
         {
             if constexpr (requires { desc.memory_hint; }) {
                 return desc.memory_hint;
@@ -417,7 +417,7 @@ namespace lyra
         FrameGraphPass& operator=(FrameGraphPass&&)      = delete;
 
         template <typename T = void, typename F>
-        auto compile(F&& f) -> T
+        T compile(F&& f)
         {
             if constexpr (std::is_void_v<T>) {
                 f(*this);
@@ -433,10 +433,10 @@ namespace lyra
         void preserve() { is_preserved = true; }
         bool preserved() const { return is_preserved; }
 
-        void set_queue(GPUQueueType queue) { queue_type = queue; }
-        auto get_queue() const -> GPUQueueType { return queue_type; }
+        void         set_queue(GPUQueueType queue) { queue_type = queue; }
+        GPUQueueType get_queue() const { return queue_type; }
 
-        auto get_name() const -> StringView { return name; }
+        StringView get_name() const { return name; }
 
     private:
         String          name         = "";
@@ -455,8 +455,8 @@ namespace lyra
         Vector<uint>                    creates = {};
         Vector<uint>                    deletes = {};
 
-        bool active() const { return refcnt != 0 || (entry && entry->preserved()); }
-        auto get_queue() const -> GPUQueueType { return entry ? entry->get_queue() : GPUQueueType::DEFAULT; }
+        bool         active() const { return refcnt != 0 || (entry && entry->preserved()); }
+        GPUQueueType get_queue() const { return entry ? entry->get_queue() : GPUQueueType::DEFAULT; }
     };
 
     // -------------------------------------------------------------------------
@@ -476,7 +476,7 @@ namespace lyra
         auto allocate_uniform(usize size, usize alignment = 256) const -> GPUBufferSlice;
 
         template <typename T>
-        auto create_uniform(const T& data, usize alignment = 256) const -> GPUBufferSlice
+        GPUBufferSlice create_uniform(const T& data, usize alignment = 256) const
         {
             DEBUG_ASSERT(arena != nullptr, "FrameGraphContext::create_uniform requires a valid FrameArena");
             if (!arena) {
@@ -552,7 +552,7 @@ namespace lyra
         HashMap<GPUTextureDescriptor, FGTextureVector> textures;
     };
 
-    FORCE_INLINE auto FrameGraphContext::allocate(const GPUBindGroupDescriptor& descriptor) const -> GPUBindGroup
+    FORCE_INLINE GPUBindGroup FrameGraphContext::allocate(const GPUBindGroupDescriptor& descriptor) const
     {
         if (arena) {
             return arena->allocate(descriptor, device);
@@ -560,7 +560,7 @@ namespace lyra
         return device.create_bind_group(descriptor);
     }
 
-    FORCE_INLINE auto FrameGraphContext::allocate_uniform(usize size, usize alignment) const -> GPUBufferSlice
+    FORCE_INLINE GPUBufferSlice FrameGraphContext::allocate_uniform(usize size, usize alignment) const
     {
         DEBUG_ASSERT(arena != nullptr, "FrameGraphContext::allocate_uniform requires a valid FrameArena");
         if (!arena) {
@@ -570,7 +570,7 @@ namespace lyra
         return arena->allocate_uniform(size, alignment, device);
     }
 
-    FORCE_INLINE auto FrameGraphContext::create_uniform(const void* data, usize size, usize alignment) const -> GPUBufferSlice
+    FORCE_INLINE GPUBufferSlice FrameGraphContext::create_uniform(const void* data, usize size, usize alignment) const
     {
         DEBUG_ASSERT(arena != nullptr, "FrameGraphContext::create_uniform requires a valid FrameArena");
         if (!arena) {
@@ -715,19 +715,19 @@ namespace lyra
 
         void execute(FrameGraphContext* context, FrameGraphAllocator* allocator);
 
-        auto get_physical_resource(uint pid) const -> const FrameGraphResourceModel*
+        const FrameGraphResourceModel* get_physical_resource(uint pid) const
         {
             return (pid < physical_resources.size()) ? physical_resources[pid].get() : nullptr;
         }
 
-        auto physical_resource_count() const -> usize
+        usize physical_resource_count() const
         {
             return physical_resources.size();
         }
 
-        auto get_queue_batches() const -> View<FrameGraphQueueBatch> { return batches; }
-        auto get_sync_points() const -> View<FrameGraphSyncPoint> { return sync_points; }
-        bool has_async_compute() const { return has_compute_queue; }
+        View<FrameGraphQueueBatch> get_queue_batches() const { return batches; }
+        View<FrameGraphSyncPoint>  get_sync_points() const { return sync_points; }
+        bool                       has_async_compute() const { return has_compute_queue; }
 
     private:
         void compile();
@@ -908,7 +908,7 @@ namespace lyra
                 pass_node.entry->set_queue(queue);
         }
 
-        auto get_queue() const -> GPUQueueType
+        GPUQueueType get_queue() const
         {
             auto& pass_node = graph.passes.at(pass_id);
             return pass_node.entry ? pass_node.entry->get_queue() : GPUQueueType::DEFAULT;

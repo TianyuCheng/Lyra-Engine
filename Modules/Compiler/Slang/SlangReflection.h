@@ -11,7 +11,7 @@
 
 using namespace lyra;
 
-enum class WalkAction
+enum struct WalkAction
 {
     SKIP,
     CONTINUE,
@@ -50,7 +50,7 @@ struct AccessPath
     AccessPathNode* deepest_parameter_block = nullptr;
     AccessPathNode* leaf                    = nullptr;
 
-    auto to_string() const -> String
+    String to_string() const
     {
         if (!leaf) return "";
 

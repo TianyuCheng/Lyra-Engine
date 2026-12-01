@@ -49,7 +49,7 @@ TEST_CASE("ui::node" * doctest::description("UI Node Editor API Wrapper Tests"))
     SUBCASE("Serialization and Deserialization")
     {
         ui::node::NodeEditorContext ctx;
-        auto state_str = ui::node::save_editor_state(&ctx);
+        auto                        state_str = ui::node::save_editor_state(&ctx);
         // ini state string can be empty or valid ini
         ui::node::load_editor_state(state_str, &ctx);
     }

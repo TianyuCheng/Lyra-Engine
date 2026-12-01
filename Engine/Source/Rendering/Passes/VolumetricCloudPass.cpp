@@ -137,7 +137,7 @@ void VolumetricCloudPass::destroy()
     initialized = false;
 }
 
-auto VolumetricCloudPass::add(FrameGraphBuilder& builder, const VolumetricCloudPassParams& params) -> VolumetricCloudPassData
+VolumetricCloudPassData VolumetricCloudPass::add(FrameGraphBuilder& builder, const VolumetricCloudPassParams& params)
 {
     return builder.add_pass<VolumetricCloudPassData>(
         "VolumetricCloudPass",

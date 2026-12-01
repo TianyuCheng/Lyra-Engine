@@ -14,7 +14,7 @@ using namespace lyra;
 
 namespace
 {
-    auto get_logger() -> Logger
+    Logger get_logger()
     {
         static Logger LOGGER = create_logger("RenderLayer", LogLevel::info);
         return LOGGER;

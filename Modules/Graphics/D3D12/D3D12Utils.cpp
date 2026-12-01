@@ -11,7 +11,7 @@ void set_rhi(D3D12RHI* instance)
     D3D12_RHI = instance;
 }
 
-auto get_rhi() -> D3D12RHI*
+D3D12RHI* get_rhi()
 {
     return D3D12_RHI;
 }
@@ -759,7 +759,7 @@ D3D12_BARRIER_SYNC d3d12enum(GPUBarrierSyncFlags sync)
     return result;
 }
 
-auto d3d12enum(GPUBarrierAccessFlags access) -> D3D12_BARRIER_ACCESS
+D3D12_BARRIER_ACCESS d3d12enum(GPUBarrierAccessFlags access)
 {
     D3D12_BARRIER_ACCESS result = D3D12_BARRIER_ACCESS_COMMON;
 
@@ -794,7 +794,7 @@ auto d3d12enum(GPUBarrierAccessFlags access) -> D3D12_BARRIER_ACCESS
     return result;
 }
 
-auto d3d12enum(GPUBVHFlags flags) -> D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS
+D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS d3d12enum(GPUBVHFlags flags)
 {
     D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS result = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_NONE;
     // clang-format off
@@ -807,7 +807,7 @@ auto d3d12enum(GPUBVHFlags flags) -> D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUI
     return result;
 }
 
-auto d3d12enum(GPUBVHGeometryFlags flags) -> D3D12_RAYTRACING_GEOMETRY_FLAGS
+D3D12_RAYTRACING_GEOMETRY_FLAGS d3d12enum(GPUBVHGeometryFlags flags)
 {
     D3D12_RAYTRACING_GEOMETRY_FLAGS result = D3D12_RAYTRACING_GEOMETRY_FLAG_NONE;
     // clang-format off
@@ -920,7 +920,7 @@ uint size_of(DXGI_FORMAT format)
     }
 }
 
-auto D3D12RHI::command(GPUCommandEncoderHandle handle) -> D3D12CommandBuffer&
+D3D12CommandBuffer& D3D12RHI::command(GPUCommandEncoderHandle handle)
 {
     LockGuard lock(command_buffers_mutex);
     return fetch_resource(command_buffers, handle);

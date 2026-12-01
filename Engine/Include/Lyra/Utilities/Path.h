@@ -22,7 +22,7 @@ namespace lyra
     using FSPath = CString;
 
     // find git root directory from current directory
-    inline auto git_root() -> Result<Path>
+    inline Result<Path> git_root()
     {
         // start from the current working directory
         Path current_path = std::filesystem::current_path();

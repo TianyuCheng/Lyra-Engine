@@ -463,7 +463,7 @@ TEST_CASE("ams::asset_dependencies")
 
     SUBCASE("Recursive Unloading")
     {
-        auto                    parent_handle = ams.load_asset<DummyAsset>("app://parent.dummy");
+        auto parent_handle = ams.load_asset<DummyAsset>("app://parent.dummy");
         REQUIRE(parent_handle.has_value());
         AssetHandle<DummyAsset> child_handle{2001};
 
@@ -595,7 +595,7 @@ TEST_CASE("vfs::domain_isolation")
     CHECK(file_res.has_value());
     if (file_res) {
         CHECK(loader.seek(*file_res, 0).has_value());
-        char buf[8] = {};
+        char buf[8]     = {};
         auto read_bytes = loader.read(*file_res, buf, sizeof(buf));
         CHECK(read_bytes.has_value());
         CHECK(*read_bytes == sizeof(buf));

@@ -264,7 +264,7 @@ namespace lyra::material::loader
 
     void cleanup() {}
 
-    auto create() -> AssetLoaderAPI
+    AssetLoaderAPI create()
     {
         auto api                     = AssetLoaderAPI{};
         api.configure                = nullptr;
@@ -280,7 +280,7 @@ namespace lyra::material::saver
     void prepare() {}
     void cleanup() {}
 
-    auto create() -> AssetSaverAPI
+    AssetSaverAPI create()
     {
         auto api                     = AssetSaverAPI{};
         api.configure                = nullptr;

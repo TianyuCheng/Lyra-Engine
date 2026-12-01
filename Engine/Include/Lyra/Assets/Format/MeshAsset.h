@@ -133,22 +133,22 @@ namespace lyra
         Vector<MeshSurface>   surfaces;                     ///< Mesh surface for this LOD.
         MeshTopology          topology = IndexedTopology{}; ///< Pluggable inline topology variant.
 
-        auto get_indexed() const -> const IndexedTopology*
+        const IndexedTopology* get_indexed() const
         {
             return std::get_if<IndexedTopology>(&topology);
         }
 
-        auto get_indexed() -> IndexedTopology*
+        IndexedTopology* get_indexed()
         {
             return std::get_if<IndexedTopology>(&topology);
         }
 
-        auto get_meshlets() const -> const MeshletTopology*
+        const MeshletTopology* get_meshlets() const
         {
             return std::get_if<MeshletTopology>(&topology);
         }
 
-        auto get_meshlets() -> MeshletTopology*
+        MeshletTopology* get_meshlets()
         {
             return std::get_if<MeshletTopology>(&topology);
         }

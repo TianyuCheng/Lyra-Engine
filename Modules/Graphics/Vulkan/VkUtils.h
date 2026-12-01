@@ -50,12 +50,12 @@ using namespace lyra;
 static const char* KHR_PORTABILITY_EXTENSION_NAME = "VK_KHR_portability_subset";
 static const char* LUNARG_VALIDATION_LAYER_NAME   = "VK_LAYER_KHRONOS_validation";
 
-enum class VulkanBufferFlag : uint32_t
+enum struct VulkanBufferFlag : uint32_t
 {
     NONE = 0,
 };
 
-enum class VulkanTextureFlag : uint32_t
+enum struct VulkanTextureFlag : uint32_t
 {
     NONE             = 0,
     OWNED_ALLOCATION = 1 << 0,
@@ -124,7 +124,7 @@ struct VulkanBuffer
     bool valid() const { return buffer != VK_NULL_HANDLE; }
 
     template <typename T>
-    auto get_mapped_data_typed() -> T*
+    T* get_mapped_data_typed()
     {
         return reinterpret_cast<T*>(mapped_data);
     }

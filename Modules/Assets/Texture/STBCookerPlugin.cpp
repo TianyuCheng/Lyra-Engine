@@ -73,9 +73,9 @@ static uint get_stb_extensions(CString* extensions)
 
 namespace lyra::texture::cooker::stb
 {
-    void prepare() {}
-    void cleanup() {}
-    auto create() -> AssetCookerAPI
+    void           prepare() {}
+    void           cleanup() {}
+    AssetCookerAPI create()
     {
         auto api                     = AssetCookerAPI{};
         api.configure                = configure_cooker;

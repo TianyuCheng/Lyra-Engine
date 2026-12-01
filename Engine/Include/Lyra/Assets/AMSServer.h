@@ -238,7 +238,7 @@ namespace lyra
          * @brief Get the raw asset pointer. Returns nullptr if not loaded.
          */
         template <typename AssetType>
-        auto get_asset(AssetHandle<AssetType> handle) -> AssetType*
+        AssetType* get_asset(AssetHandle<AssetType> handle)
         {
             return reinterpret_cast<AssetType*>(get_asset(AssetType::type, handle));
         }
@@ -247,7 +247,7 @@ namespace lyra
          * @brief Load an asset and increment its handle reference count.
          */
         template <typename AssetType>
-        auto load_asset(FSPath path) -> Result<AssetHandle<AssetType>>
+        Result<AssetHandle<AssetType>> load_asset(FSPath path)
         {
             auto handle = load_asset(AssetType::type, path);
             if (!handle) {
@@ -260,7 +260,7 @@ namespace lyra
          * @brief Load an asset by its GUID and increment its handle reference count.
          */
         template <typename AssetType>
-        auto load_asset(AssetID guid) -> Result<AssetHandle<AssetType>>
+        Result<AssetHandle<AssetType>> load_asset(AssetID guid)
         {
             auto handle = load_asset(AssetType::type, guid);
             if (!handle) {
@@ -282,7 +282,7 @@ namespace lyra
          * @brief Increment the reference count for an asset handle.
          */
         template <typename AssetType>
-        auto clone_asset(AssetHandle<AssetType> handle) -> AssetHandle<AssetType>
+        AssetHandle<AssetType> clone_asset(AssetHandle<AssetType> handle)
         {
             clone_asset(AssetType::type, handle);
             return handle;
@@ -292,7 +292,7 @@ namespace lyra
          * @brief Save a loaded asset by its handle to an OS filesystem path.
          */
         template <typename AssetType>
-        auto save_asset(AssetHandle<AssetType> handle, OSPath path) -> Result<void>
+        Result<void> save_asset(AssetHandle<AssetType> handle, OSPath path)
         {
             auto* asset = get_asset(handle);
             if (!asset) {
@@ -306,7 +306,7 @@ namespace lyra
          * @brief Save an in-memory asset to an OS filesystem path.
          */
         template <typename AssetType>
-        auto save_asset(const AssetType& asset, OSPath path) -> Result<void>
+        Result<void> save_asset(const AssetType& asset, OSPath path)
         {
             return save_asset(AssetType::type, &asset, path);
         }

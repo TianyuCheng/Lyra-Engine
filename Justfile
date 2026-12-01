@@ -34,6 +34,9 @@ headers *args="":
 headers-check:
     @{{PYTHON}} Tools/Scripts/headers.py --check
 
+lint *args="":
+    @{{PYTHON}} Tools/Scripts/lint.py {{args}}
+
 [confirm("This will clean all build products! (y/n)")]
 clean:
     @{{PYTHON}} Tools/Scripts/build.py run --target clean

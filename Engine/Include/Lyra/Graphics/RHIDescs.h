@@ -39,15 +39,15 @@ namespace lyra
         constexpr GPUMemoryHint() noexcept = default;
         constexpr explicit GPUMemoryHint(uint slot) noexcept : slot(slot) {}
 
-        [[nodiscard]] constexpr bool is_aliased() const noexcept { return slot != 0; }
-        [[nodiscard]] constexpr bool is_dedicated() const noexcept { return slot == 0; }
+        constexpr bool is_aliased() const noexcept { return slot != 0; }
+        constexpr bool is_dedicated() const noexcept { return slot == 0; }
 
-        static constexpr auto dedicated() noexcept -> GPUMemoryHint
+        static constexpr GPUMemoryHint dedicated() noexcept
         {
             return GPUMemoryHint{0};
         }
 
-        static constexpr auto aliased(uint slot) noexcept -> GPUMemoryHint
+        static constexpr GPUMemoryHint aliased(uint slot) noexcept
         {
             return GPUMemoryHint{slot};
         }

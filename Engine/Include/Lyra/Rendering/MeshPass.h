@@ -22,7 +22,7 @@ namespace lyra
     {
         ulong value = 0;
 
-        static auto make(uint pipeline_id, uint buffer_id, float depth, bool translucent = false) -> RenderSortKey
+        static RenderSortKey make(uint pipeline_id, uint buffer_id, float depth, bool translucent = false)
         {
             ushort depth_quant = static_cast<ushort>(glm::clamp(depth, 0.0f, 1.0f) * 65535.0f);
             if (translucent) {
@@ -97,10 +97,10 @@ namespace lyra
         MeshPass(MeshPass&&) noexcept            = default;
         MeshPass& operator=(MeshPass&&) noexcept = default;
 
-        bool init(GPUDevice dev, GPUBindGroupLayoutHandle in_vertex_layout, Ref<GeometryBindGroupCache> cache = nullptr);
-        void destroy();
-        void set_geometry_cache(Ref<GeometryBindGroupCache> cache);
-        auto get_geometry_cache() const -> Ref<GeometryBindGroupCache> { return geometry_cache; }
+        bool                        init(GPUDevice dev, GPUBindGroupLayoutHandle in_vertex_layout, Ref<GeometryBindGroupCache> cache = nullptr);
+        void                        destroy();
+        void                        set_geometry_cache(Ref<GeometryBindGroupCache> cache);
+        Ref<GeometryBindGroupCache> get_geometry_cache() const { return geometry_cache; }
 
         void prepare(
             GPUDevice          device,

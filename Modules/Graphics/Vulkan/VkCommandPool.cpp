@@ -103,7 +103,7 @@ void VulkanCommandPoolManager::destroy()
     inflight_pools.clear();
 }
 
-auto VulkanCommandPoolManager::acquire_pool() -> VulkanCommandPool*
+VulkanCommandPool* VulkanCommandPoolManager::acquire_pool()
 {
     LockGuard lock(mutex);
     process_completed_pools();

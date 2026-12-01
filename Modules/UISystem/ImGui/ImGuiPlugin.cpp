@@ -9,7 +9,7 @@
 using namespace lyra;
 using namespace lyra::imgui;
 
-static auto get_api_name() -> CString { return "ImGui"; }
+static CString get_api_name() { return "ImGui"; }
 
 static bool create_gui(GUIHandle& gui, const GUIDescriptor& descriptor)
 {
@@ -94,7 +94,7 @@ namespace lyra::imgui
         // do nothing
     }
 
-    auto create() -> GUIAPI
+    GUIAPI create()
     {
         auto api                  = GUIAPI{};
         api.get_api_name          = get_api_name;

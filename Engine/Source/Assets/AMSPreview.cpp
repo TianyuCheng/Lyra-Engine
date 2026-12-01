@@ -9,7 +9,7 @@ FORWARD_DECLARE_API(lyra::preview, AssetPreviewAPI)
 
 using PreviewPlugin = BuiltinPlugin<AssetPreviewAPI>;
 
-auto PreviewScene::calculate_bounds() const -> std::pair<Vector3, Vector3>
+std::pair<Vector3, Vector3> PreviewScene::calculate_bounds() const
 {
     Vector3 aabb_min(std::numeric_limits<float>::max());
     Vector3 aabb_max(std::numeric_limits<float>::lowest());
@@ -26,7 +26,7 @@ auto PreviewScene::calculate_bounds() const -> std::pair<Vector3, Vector3>
     return {aabb_min, aabb_max};
 }
 
-auto PreviewScene::make_textured_quad(PreviewTexture texture) -> PreviewScene
+PreviewScene PreviewScene::make_textured_quad(PreviewTexture texture)
 {
     PreviewScene scene;
     scene.is_flat = true;
@@ -76,7 +76,7 @@ auto PreviewScene::make_mesh(
     return scene;
 }
 
-auto lyra::preview_api() -> AssetPreviewAPI&
+AssetPreviewAPI& lyra::preview_api()
 {
     static Own<PreviewPlugin> PLUGIN;
     if (!PLUGIN) {

@@ -106,10 +106,10 @@ namespace lyra
                                   std::is_convertible_v<U*, const T*>>>
         constexpr Span(U& single) noexcept : Base(const_cast<T*>(std::addressof(single)), 1) {}
 
-        constexpr auto at(usize i) const -> typename Base::reference
+        constexpr typename Base::reference at(usize i) const
         {
             if (i >= this->size()) {
-                throw std::out_of_range("Span::at: index out of range");
+                throw std::out_of_range("Span::at: index out of range"); // NOLINT(no-throw-in-engine)
             }
             return (*this)[i];
         }

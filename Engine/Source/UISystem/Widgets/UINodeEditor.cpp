@@ -14,7 +14,7 @@ namespace
     ed::EditorContext* s_default_ctx = nullptr;
     Vector2            s_panning     = {0.0f, 0.0f};
 
-    auto get_default_context() -> ed::EditorContext*
+    ed::EditorContext* get_default_context()
     {
         if (!s_default_ctx) {
             ed::Config config;
@@ -24,7 +24,7 @@ namespace
         return s_default_ctx;
     }
 
-    auto ensure_context() -> ed::EditorContext*
+    ed::EditorContext* ensure_context()
     {
         auto* cur = ed::GetCurrentEditor();
         if (!cur) {
@@ -112,7 +112,7 @@ namespace
         ImGui::Dummy(ImVec2(size, size));
     }
 
-    auto to_ed_color(node::NodeColorSlot slot) -> ed::StyleColor
+    ed::StyleColor to_ed_color(node::NodeColorSlot slot)
     {
         switch (slot) {
             case node::NodeColorSlot::NodeBackground:
@@ -141,7 +141,7 @@ namespace
         return ed::StyleColor_NodeBg;
     }
 
-    auto to_ed_style_var(node::NodeStyleVar var) -> ed::StyleVar
+    ed::StyleVar to_ed_style_var(node::NodeStyleVar var)
     {
         switch (var) {
             case node::NodeStyleVar::GridSpacing:
@@ -392,13 +392,13 @@ bool node::is_editor_hovered()
     return ed::IsActive();
 }
 
-auto node::num_selected_nodes() -> int32_t
+int32_t node::num_selected_nodes()
 {
     ensure_context();
     return ed::GetSelectedNodes(nullptr, 0);
 }
 
-auto node::num_selected_links() -> int32_t
+int32_t node::num_selected_links()
 {
     ensure_context();
     return ed::GetSelectedLinks(nullptr, 0);
@@ -456,7 +456,7 @@ bool node::is_link_selected(LinkId id)
     return ed::IsLinkSelected(ed::LinkId(static_cast<uintptr_t>(id)));
 }
 
-auto node::get_node_position(NodeId id, CoordinateSpace space) -> Vector2
+Vector2 node::get_node_position(NodeId id, CoordinateSpace space)
 {
     ensure_context();
     auto pos = ed::GetNodePosition(ed::NodeId(static_cast<uintptr_t>(id)));
@@ -476,7 +476,7 @@ void node::set_node_position(NodeId id, const Vector2& pos, CoordinateSpace spac
     ed::SetNodePosition(ed::NodeId(static_cast<uintptr_t>(id)), p);
 }
 
-auto node::get_node_dimensions(NodeId id) -> Vector2
+Vector2 node::get_node_dimensions(NodeId id)
 {
     ensure_context();
     return to_vector2(ed::GetNodeSize(ed::NodeId(static_cast<uintptr_t>(id))));
@@ -490,7 +490,7 @@ void node::set_node_draggable(NodeId /*id*/, bool /*draggable*/)
 {
 }
 
-auto node::get_panning() -> Vector2
+Vector2 node::get_panning()
 {
     ensure_context();
     return s_panning;
@@ -508,7 +508,7 @@ void node::move_to_node(NodeId id)
     ed::CenterNodeOnScreen(ed::NodeId(static_cast<uintptr_t>(id)));
 }
 
-auto node::get_zoom() -> float
+float node::get_zoom()
 {
     ensure_context();
     return ed::GetCurrentZoom();
@@ -526,7 +526,7 @@ void node::navigate_to_selection(bool zoom_in, float duration)
     ed::NavigateToSelection(zoom_in, duration);
 }
 
-auto node::save_editor_state(const NodeEditorContext* /*ctx*/) -> String
+String node::save_editor_state(const NodeEditorContext* /*ctx*/)
 {
     return "";
 }

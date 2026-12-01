@@ -6,7 +6,7 @@
 
 using namespace lyra;
 
-auto get_api_name() -> CString { return "D3D12"; }
+CString get_api_name() { return "D3D12"; }
 
 bool api::get_surface_extent(GPUSurfaceHandle surface, GPUExtent2D& extent)
 {

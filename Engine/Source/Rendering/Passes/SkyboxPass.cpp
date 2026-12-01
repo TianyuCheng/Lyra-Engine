@@ -254,7 +254,7 @@ void SkyboxPass::destroy()
     initialized = false;
 }
 
-auto make_skybox_uniform(const RenderView& view, const RenderScene& scene) -> SkyboxUniform
+SkyboxUniform make_skybox_uniform(const RenderView& view, const RenderScene& scene)
 {
     SkyboxUniform u{};
     float         exposure_scale     = (view.exposure_scale > 0.0f) ? view.exposure_scale : (1.0f / (1.2f * 8192.0f));

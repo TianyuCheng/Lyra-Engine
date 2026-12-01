@@ -89,14 +89,14 @@ LYRA_EXPORT void cleanup()
 LYRA_EXPORT RendererAPI create()
 {
     RendererAPI api{};
-    api.get_name          = get_name;
-    api.get_capabilities  = get_capabilities;
-    api.create_renderer   = create_renderer;
-    api.delete_renderer   = delete_renderer;
-    api.resize            = resize;
-    api.set_config_toml   = set_config_toml;
-    api.draw_inspector    = draw_inspector;
-    api.get_statistics    = get_statistics;
-    api.render            = render;
+    api.get_name         = get_name;
+    api.get_capabilities = get_capabilities;
+    api.create_renderer  = create_renderer;
+    api.delete_renderer  = delete_renderer;
+    api.resize           = resize;
+    api.set_config_toml  = set_config_toml;
+    api.draw_inspector   = draw_inspector;
+    api.get_statistics   = get_statistics;
+    api.render           = render;
     return api;
 }

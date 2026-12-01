@@ -206,11 +206,14 @@ def do_format(args: argparse.Namespace):
             if p.suffix in extensions
         ]
 
-    exclude_patterns = {"ThirdParty", "Vendors", "external", "_deps", "Scratch", "build"}
+    exclude_dirs = {"ThirdParty", "Vendors", "external", "_deps", "Scratch", "build"}
+    exclude_files = {"miniaudio.h"}
     target_files = [
         str(PROJECT_ROOT / f)
         for f in all_files
-        if (PROJECT_ROOT / f).exists() and not any(pattern in f for pattern in exclude_patterns)
+        if (PROJECT_ROOT / f).exists()
+        and not any(part in exclude_dirs or part.startswith("cmake-build-") for part in Path(f).parts)
+        and Path(f).name not in exclude_files
     ]
 
     if not target_files:

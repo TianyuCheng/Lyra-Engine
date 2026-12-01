@@ -38,7 +38,7 @@ using namespace lyra;
 
 namespace
 {
-    auto get_logger() -> Logger
+    Logger get_logger()
     {
         static Logger LOGGER = create_logger("JoltPhysics", LogLevel::info);
         return LOGGER;
@@ -47,34 +47,34 @@ namespace
     Atomic<uint> g_handle_counter{1};
 
     template <typename T>
-    auto make_handle() -> T
+    T make_handle()
     {
         uint id = g_handle_counter.fetch_add(1);
         return T(id);
     }
 
     // math conversions
-    FORCE_INLINE auto to_jph_vec3(const Vector3& v) -> JPH::Vec3
+    FORCE_INLINE JPH::Vec3 to_jph_vec3(const Vector3& v)
     {
         return JPH::Vec3(v.x, v.y, v.z);
     }
 
-    FORCE_INLINE auto to_jph_rvec3(const Vector3& v) -> JPH::RVec3
+    FORCE_INLINE JPH::RVec3 to_jph_rvec3(const Vector3& v)
     {
         return JPH::RVec3(v.x, v.y, v.z);
     }
 
-    FORCE_INLINE auto to_lyra_vec3(const JPH::Vec3& v) -> Vector3
+    FORCE_INLINE Vector3 to_lyra_vec3(const JPH::Vec3& v)
     {
         return Vector3(static_cast<float>(v.GetX()), static_cast<float>(v.GetY()), static_cast<float>(v.GetZ()));
     }
 
-    FORCE_INLINE auto to_jph_quat(const Quaternion& q) -> JPH::Quat
+    FORCE_INLINE JPH::Quat to_jph_quat(const Quaternion& q)
     {
         return JPH::Quat(q.x, q.y, q.z, q.w);
     }
 
-    FORCE_INLINE auto to_lyra_quat(const JPH::Quat& q) -> Quaternion
+    FORCE_INLINE Quaternion to_lyra_quat(const JPH::Quat& q)
     {
         return Quaternion(q.GetW(), q.GetX(), q.GetY(), q.GetZ());
     }
@@ -383,7 +383,7 @@ namespace api
         g_shapes.erase(shape.value);
     }
 
-    static auto to_jph_motion_type(MotionType type) -> JPH::EMotionType
+    static JPH::EMotionType to_jph_motion_type(MotionType type)
     {
         switch (type) {
             case MotionType::Static:
@@ -396,7 +396,7 @@ namespace api
         return JPH::EMotionType::Dynamic;
     }
 
-    static auto to_lyra_motion_type(JPH::EMotionType type) -> MotionType
+    static MotionType to_lyra_motion_type(JPH::EMotionType type)
     {
         switch (type) {
             case JPH::EMotionType::Static:
@@ -526,7 +526,7 @@ namespace api
             JPH::EActivation::Activate);
     }
 
-    static auto get_motion_type(PhysicsWorldHandle world, PhysicsBodyHandle body) -> MotionType
+    static MotionType get_motion_type(PhysicsWorldHandle world, PhysicsBodyHandle body)
     {
         auto wit = g_worlds.find(world.value);
         if (wit == g_worlds.end()) return MotionType::Static;
@@ -570,7 +570,7 @@ namespace api
         ctx.physics_system->GetBodyInterface().SetLinearVelocity(bit->second, to_jph_vec3(velocity));
     }
 
-    static auto get_linear_velocity(PhysicsWorldHandle world, PhysicsBodyHandle body) -> Vector3
+    static Vector3 get_linear_velocity(PhysicsWorldHandle world, PhysicsBodyHandle body)
     {
         auto wit = g_worlds.find(world.value);
         if (wit == g_worlds.end()) return Vector3(0.0f);
@@ -592,7 +592,7 @@ namespace api
         ctx.physics_system->GetBodyInterface().SetAngularVelocity(bit->second, to_jph_vec3(angular_velocity));
     }
 
-    static auto get_angular_velocity(PhysicsWorldHandle world, PhysicsBodyHandle body) -> Vector3
+    static Vector3 get_angular_velocity(PhysicsWorldHandle world, PhysicsBodyHandle body)
     {
         auto wit = g_worlds.find(world.value);
         if (wit == g_worlds.end()) return Vector3(0.0f);
@@ -790,7 +790,7 @@ namespace api
 
 namespace lyra::jolt
 {
-    auto get_api() -> PhysicsAPI
+    PhysicsAPI get_api()
     {
         PhysicsAPI api{};
         api.get_api_name               = api::get_api_name;
@@ -838,9 +838,9 @@ namespace lyra::jolt
         return api;
     }
 
-    void prepare() {}
-    void cleanup() {}
-    auto create() -> PhysicsAPI
+    void       prepare() {}
+    void       cleanup() {}
+    PhysicsAPI create()
     {
         return get_api();
     }

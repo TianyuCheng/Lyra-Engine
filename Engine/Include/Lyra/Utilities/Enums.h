@@ -57,19 +57,19 @@ namespace lyra
     // lyra string & parsing helpers
     template <typename E>
     requires std::is_enum_v<E>
-    inline constexpr auto to_string(E value) noexcept -> StringView
+    inline constexpr StringView to_string(E value) noexcept
     {
         return magic_enum::enum_name(value);
     }
 
     template <typename E>
-    inline auto enum_to_string(E value) -> String
+    inline String enum_to_string(E value)
     {
         return String(magic_enum::enum_name(value));
     }
 
     template <typename E>
-    FORCE_INLINE constexpr auto enum_from_name(StringView name) noexcept -> Optional<E>
+    FORCE_INLINE constexpr Optional<E> enum_from_name(StringView name) noexcept
     {
         return magic_enum::enum_cast<E>(name);
     }
@@ -78,7 +78,7 @@ namespace lyra
      * @brief parse an enum from string with case-insensitivity and separator tolerance.
      */
     template <typename E>
-    inline auto parse_enum(StringView str) -> Optional<E>
+    inline Optional<E> parse_enum(StringView str)
     {
         if (str.empty()) return std::nullopt;
 

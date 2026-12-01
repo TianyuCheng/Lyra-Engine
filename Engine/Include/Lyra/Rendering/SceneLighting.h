@@ -74,7 +74,7 @@ namespace lyra
             total_light_count       = 0;
         }
 
-        auto valid() const -> bool
+        bool valid() const
         {
             return lights_slice.valid();
         }

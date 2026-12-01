@@ -47,7 +47,7 @@ namespace lyra
         static auto write_crash_dump(const RHICrashReport& report, const Path& output_dir = ".") -> Path;
         static auto on_device_loss(StringView failure_reason, StringView backend = "", bool trigger_break = true) -> Path;
 
-        static auto get_base_api() -> RenderAPI* { return s_base_api; }
+        static RenderAPI* get_base_api() { return s_base_api; }
 
     private:
         static auto push_entry(const RHIBreadcrumbEntry& entry) -> uint;

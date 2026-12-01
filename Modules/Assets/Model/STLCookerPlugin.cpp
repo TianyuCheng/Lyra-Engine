@@ -105,7 +105,7 @@ static void apply_stl_orientation(const JSON& metadata, STLRawGeometry& geom)
     }
 }
 
-static auto build_stl_mesh(const STLRawGeometry& geom) -> MeshAsset
+static MeshAsset build_stl_mesh(const STLRawGeometry& geom)
 {
     MeshAsset mesh;
     MeshLOD&  lod = mesh.lods.emplace_back();
@@ -250,9 +250,9 @@ static uint get_stl_extensions(CString* extensions)
 
 namespace lyra::stl::cooker
 {
-    void prepare() {}
-    void cleanup() {}
-    auto create() -> AssetCookerAPI
+    void           prepare() {}
+    void           cleanup() {}
+    AssetCookerAPI create()
     {
         auto api                     = AssetCookerAPI{};
         api.configure                = configure_stl;

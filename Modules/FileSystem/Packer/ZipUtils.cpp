@@ -12,12 +12,12 @@ static Logger get_shared_logger()
     return logger;
 }
 
-auto lyra::packer::zip::get_logger() -> Logger
+Logger lyra::packer::zip::get_logger()
 {
     return get_shared_logger();
 }
 
-auto ZipArchive::normalize_path(FSPath vpath) -> String
+String ZipArchive::normalize_path(FSPath vpath)
 {
     if (!vpath) return String("");
 

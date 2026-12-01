@@ -122,7 +122,7 @@ namespace lyra::texture::loader
 
     void cleanup() {}
 
-    auto create() -> AssetLoaderAPI
+    AssetLoaderAPI create()
     {
         auto api                     = AssetLoaderAPI{};
         api.configure                = nullptr;

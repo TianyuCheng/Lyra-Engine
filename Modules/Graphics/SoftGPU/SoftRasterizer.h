@@ -70,7 +70,7 @@ namespace lyra::softgpu
         mutable Function<void(const SoftShadedVertex&, Vector4* out_colors, uint max_targets)> fragment_shader_mrt;
     };
 
-    class SoftRasterizer
+    struct SoftRasterizer
     {
     public:
         static void clip_and_project_triangle(const SoftShadedVertex& v0, const SoftShadedVertex& v1, const SoftShadedVertex& v2,

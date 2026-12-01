@@ -3,7 +3,7 @@
 
 using namespace lyra;
 
-auto UILayer::context() const -> void*
+void* UILayer::context() const
 {
     return gui->context<void>();
 }

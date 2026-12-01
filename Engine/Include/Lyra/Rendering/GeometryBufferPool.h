@@ -38,7 +38,7 @@ namespace lyra
          * @brief Sub-allocate contiguous element storage with matching struct alignment.
          */
         template <typename T>
-        auto allocate_typed(usize count = 1) -> BufferSlice
+        BufferSlice allocate_typed(usize count = 1)
         {
             return allocate(static_cast<GPUSize64>(sizeof(T) * count), static_cast<GPUSize64>(alignof(T)));
         }

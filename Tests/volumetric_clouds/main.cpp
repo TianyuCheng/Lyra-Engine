@@ -132,8 +132,8 @@ struct VolumetricCloudsApp : public TestApp
         cloud_params.top_altitude         = 4.2f;
         cloud_params.planet_radius        = 6360.0f;
         cloud_params.max_march_distance   = 45.0f;
-        cloud_params.coverage           = 0.48f;
-        cloud_params.density_scale      = 0.55f;
+        cloud_params.coverage             = 0.48f;
+        cloud_params.density_scale        = 0.55f;
         cloud_params.cloud_type           = 0.75f; // cumulus heavy
         cloud_params.shape_scale          = 0.35f;
         cloud_params.detail_scale         = 2.8f;

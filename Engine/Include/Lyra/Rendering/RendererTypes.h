@@ -27,7 +27,7 @@ namespace lyra
         PATH_TRACER,
     };
 
-    constexpr auto to_string(RendererBackend backend) -> CString
+    constexpr CString to_string(RendererBackend backend)
     {
         switch (backend) {
             case RendererBackend::FORWARD:
@@ -42,7 +42,7 @@ namespace lyra
         return "Unknown";
     }
 
-    constexpr auto get_renderer_plugin_name(RendererBackend backend) -> CString
+    constexpr CString get_renderer_plugin_name(RendererBackend backend)
     {
         switch (backend) {
             case RendererBackend::FORWARD:
@@ -57,7 +57,7 @@ namespace lyra
         return "";
     }
 
-    inline auto to_renderer_backend(StringView name) -> Optional<RendererBackend>
+    inline Optional<RendererBackend> to_renderer_backend(StringView name)
     {
         if (name.starts_with("lyra-")) {
             name.remove_prefix(5);

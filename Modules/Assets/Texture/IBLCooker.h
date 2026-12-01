@@ -50,7 +50,7 @@ namespace lyra::texture
             pixels.resize(total_floats);
         }
 
-        [[nodiscard]] auto get_face_slice(uint mip, uint face) const -> Span<float>
+        Span<float> get_face_slice(uint mip, uint face) const
         {
             if (mip >= num_mips || face >= 6) return {};
             uint  face_size = std::max(1u, base_size >> mip);

@@ -44,7 +44,7 @@ namespace lyra
             return as_type<apus::slot_map_handle<SlotType>>(value);
         }
 
-        constexpr static auto type_name() -> StringView
+        constexpr static StringView type_name()
         {
             return to_string(TYPE);
         }

@@ -32,7 +32,7 @@ namespace lyra::preview
     {
         BatchPreviewDispatcher::shutdown();
     }
-    auto create() -> AssetPreviewAPI
+    AssetPreviewAPI create()
     {
         AssetPreviewAPI api{};
         api.configure          = configure_preview;

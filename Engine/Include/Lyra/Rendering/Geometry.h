@@ -63,19 +63,19 @@ namespace lyra
         uint weights0  = OMITTED; ///< Byte offset within vertex_slice, or OMITTED (bone weights 0..3).
         uint weights1  = OMITTED; ///< Byte offset within vertex_slice, or OMITTED (bone weights 4..7).
 
-        [[nodiscard]] constexpr bool has_position() const noexcept { return position != OMITTED; }
-        [[nodiscard]] constexpr bool has_normal() const noexcept { return normal != OMITTED; }
-        [[nodiscard]] constexpr bool has_tangent() const noexcept { return tangent != OMITTED; }
-        [[nodiscard]] constexpr bool has_bitangent() const noexcept { return bitangent != OMITTED; }
-        [[nodiscard]] constexpr bool has_texcoord0() const noexcept { return texcoord0 != OMITTED; }
-        [[nodiscard]] constexpr bool has_texcoord1() const noexcept { return texcoord1 != OMITTED; }
-        [[nodiscard]] constexpr bool has_color0() const noexcept { return color0 != OMITTED; }
-        [[nodiscard]] constexpr bool has_joints0() const noexcept { return joints0 != OMITTED; }
-        [[nodiscard]] constexpr bool has_weights0() const noexcept { return weights0 != OMITTED; }
-        [[nodiscard]] constexpr bool has_joints1() const noexcept { return joints1 != OMITTED; }
-        [[nodiscard]] constexpr bool has_weights1() const noexcept { return weights1 != OMITTED; }
-        [[nodiscard]] constexpr bool has_skinning() const noexcept { return has_joints0() && has_weights0(); }
-        [[nodiscard]] constexpr bool has_extended_skinning() const noexcept { return has_skinning() && has_joints1() && has_weights1(); }
+        constexpr bool has_position() const noexcept { return position != OMITTED; }
+        constexpr bool has_normal() const noexcept { return normal != OMITTED; }
+        constexpr bool has_tangent() const noexcept { return tangent != OMITTED; }
+        constexpr bool has_bitangent() const noexcept { return bitangent != OMITTED; }
+        constexpr bool has_texcoord0() const noexcept { return texcoord0 != OMITTED; }
+        constexpr bool has_texcoord1() const noexcept { return texcoord1 != OMITTED; }
+        constexpr bool has_color0() const noexcept { return color0 != OMITTED; }
+        constexpr bool has_joints0() const noexcept { return joints0 != OMITTED; }
+        constexpr bool has_weights0() const noexcept { return weights0 != OMITTED; }
+        constexpr bool has_joints1() const noexcept { return joints1 != OMITTED; }
+        constexpr bool has_weights1() const noexcept { return weights1 != OMITTED; }
+        constexpr bool has_skinning() const noexcept { return has_joints0() && has_weights0(); }
+        constexpr bool has_extended_skinning() const noexcept { return has_skinning() && has_joints1() && has_weights1(); }
 
         [[nodiscard]] constexpr uint bone_influences() const noexcept
         {

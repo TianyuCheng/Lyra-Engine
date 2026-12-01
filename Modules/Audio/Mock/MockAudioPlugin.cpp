@@ -12,13 +12,13 @@ using namespace lyra;
 static Atomic<uint> g_handle_counter{1};
 
 template <typename T>
-static auto make_mock_handle() -> T
+static T make_mock_handle()
 {
     uint id = g_handle_counter.fetch_add(1);
     return T(id);
 }
 
-static auto get_logger() -> Logger
+static Logger get_logger()
 {
     static Logger LOGGER = create_logger("MockAudio", LogLevel::info);
     return LOGGER;
@@ -443,7 +443,7 @@ namespace lyra::mockaudio
     void prepare() {}
     void cleanup() {}
 
-    auto create() -> AudioAPI
+    AudioAPI create()
     {
         AudioAPI api{};
         api.get_api_name               = get_api_name;

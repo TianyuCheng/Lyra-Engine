@@ -100,7 +100,7 @@ namespace lyra
     /**
      * @brief Computes a stable, deterministic ScriptID from a script name at compile-time or runtime.
      */
-    constexpr auto hash_script_name(StringView name) -> ScriptID
+    constexpr ScriptID hash_script_name(StringView name)
     {
         std::size_t seed = 0;
         for (char c : name) {

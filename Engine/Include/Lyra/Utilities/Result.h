@@ -33,7 +33,7 @@ namespace lyra
 
     /// Factory function for Unexpected<E> matching std::make_unexpected / tl::make_unexpected
     template <typename E>
-    constexpr auto make_unexpected(E&& e) -> tl::unexpected<std::decay_t<E>>
+    constexpr tl::unexpected<std::decay_t<E>> make_unexpected(E&& e)
     {
         return tl::make_unexpected(std::forward<E>(e));
     }

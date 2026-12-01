@@ -88,14 +88,14 @@ namespace lyra
         /**
          * @brief access the shared FrameGraph allocator.
          */
-        auto get_allocator() -> FrameGraphAllocator& { return allocator; }
-        auto get_allocator() const -> const FrameGraphAllocator& { return allocator; }
+        FrameGraphAllocator&       get_allocator() { return allocator; }
+        const FrameGraphAllocator& get_allocator() const { return allocator; }
 
         /**
          * @brief access the shared per-frame transient arena.
          */
-        auto get_arena() -> FrameArena& { return arena; }
-        auto get_arena() const -> const FrameArena& { return arena; }
+        FrameArena&       get_arena() { return arena; }
+        const FrameArena& get_arena() const { return arena; }
 
         /**
          * @brief render inspector controls for the active renderer.
@@ -117,15 +117,15 @@ namespace lyra
          */
         auto load_config_file(const Path& path) -> Result<void>;
 
-        [[nodiscard]] bool has_active_renderer() const { return active_handle.valid() && current_plugin.is_loaded(); }
-        [[nodiscard]] auto get_active_name() const -> StringView { return active_name; }
-        [[nodiscard]] auto get_active_backend() const -> Optional<RendererBackend> { return active_backend; }
+        bool                      has_active_renderer() const { return active_handle.valid() && current_plugin.is_loaded(); }
+        StringView                get_active_name() const { return active_name; }
+        Optional<RendererBackend> get_active_backend() const { return active_backend; }
 
-        auto get_active_api() -> RendererAPI* { return current_plugin.get_api(); }
-        auto get_active_api() const -> const RendererAPI* { return current_plugin.get_api(); }
-        auto get_active_handle() const -> RendererHandle { return active_handle; }
+        RendererAPI*       get_active_api() { return current_plugin.get_api(); }
+        const RendererAPI* get_active_api() const { return current_plugin.get_api(); }
+        RendererHandle     get_active_handle() const { return active_handle; }
 
-        auto get_stats() const -> const RendererStats& { return stats; }
+        const RendererStats& get_stats() const { return stats; }
 
     private:
         RendererPlugin            current_plugin;

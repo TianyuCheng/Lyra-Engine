@@ -11,13 +11,13 @@ namespace
     Atomic<uint> g_handle_counter{1};
 
     template <typename T>
-    auto make_mock_handle() -> T
+    T make_mock_handle()
     {
         uint id = g_handle_counter.fetch_add(1);
         return T(id);
     }
 
-    auto get_logger() -> Logger
+    Logger get_logger()
     {
         static Logger LOGGER = create_logger("MockPhysics", LogLevel::info);
         return LOGGER;
@@ -495,7 +495,7 @@ void lyra::mockphysics::extract_debug_lines(PhysicsWorldHandle world, Vector<Vec
 void lyra::mockphysics::prepare() {}
 void lyra::mockphysics::cleanup() {}
 
-auto lyra::mockphysics::create() -> PhysicsAPI
+PhysicsAPI lyra::mockphysics::create()
 {
     PhysicsAPI api{};
     api.get_api_name               = get_api_name;

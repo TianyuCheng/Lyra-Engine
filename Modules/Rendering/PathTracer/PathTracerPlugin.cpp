@@ -86,7 +86,7 @@ struct PathTracerRendererInstance
     uint      accumulated_frames = 0;
     Matrix4x4 prev_view_proj{0.0f};
 
-    auto init(GPUDevice dev, Compiler comp) -> bool;
+    bool init(GPUDevice dev, Compiler comp);
     void setup_sbt(GPUDevice dev);
     void setup_fallback_as(GPUDevice dev);
     void cleanup();

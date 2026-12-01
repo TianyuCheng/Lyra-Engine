@@ -48,7 +48,7 @@ namespace lyra::passes
 
         bool valid() const { return initialized && pipeline.valid(); }
 
-        [[nodiscard]] auto get_lights_slice() const -> GPUBufferSlice { return lights_slice; }
+        GPUBufferSlice get_lights_slice() const { return lights_slice; }
 
         auto add(
             FrameGraphBuilder& builder,

@@ -56,7 +56,7 @@ namespace lyra::ui
     auto tree_node(const TreeItemDescriptor& desc, ActionRef on_header, ActionRef children) -> TreeItemResponse;
 
     // convenience overload for simple nodes / leaves by integer id
-    inline auto tree_node(uint64_t id, CString label, CString icon = nullptr, bool is_selected = false, bool is_leaf = false) -> TreeItemResponse
+    inline TreeItemResponse tree_node(uint64_t id, CString label, CString icon = nullptr, bool is_selected = false, bool is_leaf = false)
     {
         TreeItemDescriptor desc;
         desc.id          = id;
@@ -69,7 +69,7 @@ namespace lyra::ui
         return tree_node(desc);
     }
 
-    inline auto tree_node(uint64_t id, CString label, CString icon, bool is_selected, bool is_leaf, ActionRef children) -> TreeItemResponse
+    inline TreeItemResponse tree_node(uint64_t id, CString label, CString icon, bool is_selected, bool is_leaf, ActionRef children)
     {
         TreeItemDescriptor desc;
         desc.id          = id;
@@ -83,7 +83,7 @@ namespace lyra::ui
     }
 
     // convenience overload for simple nodes / leaves by string id
-    inline auto tree_node(CString id_str, CString label, CString icon = nullptr, bool is_selected = false, bool is_leaf = false) -> TreeItemResponse
+    inline TreeItemResponse tree_node(CString id_str, CString label, CString icon = nullptr, bool is_selected = false, bool is_leaf = false)
     {
         TreeItemDescriptor desc;
         desc.id_str      = id_str;
@@ -96,7 +96,7 @@ namespace lyra::ui
         return tree_node(desc);
     }
 
-    inline auto tree_node(CString id_str, CString label, CString icon, bool is_selected, bool is_leaf, ActionRef children) -> TreeItemResponse
+    inline TreeItemResponse tree_node(CString id_str, CString label, CString icon, bool is_selected, bool is_leaf, ActionRef children)
     {
         TreeItemDescriptor desc;
         desc.id_str      = id_str;
@@ -110,19 +110,19 @@ namespace lyra::ui
     }
 
     // convenience helpers for terminal leaves
-    inline auto tree_leaf(const TreeItemDescriptor& desc) -> TreeItemResponse
+    inline TreeItemResponse tree_leaf(const TreeItemDescriptor& desc)
     {
         TreeItemDescriptor copy = desc;
         copy.flags |= TreeNodeFlag::Leaf;
         return tree_node(copy);
     }
 
-    inline auto tree_leaf(uint64_t id, CString label, CString icon = nullptr, bool is_selected = false) -> TreeItemResponse
+    inline TreeItemResponse tree_leaf(uint64_t id, CString label, CString icon = nullptr, bool is_selected = false)
     {
         return tree_node(id, label, icon, is_selected, true);
     }
 
-    inline auto tree_leaf(CString id_str, CString label, CString icon = nullptr, bool is_selected = false) -> TreeItemResponse
+    inline TreeItemResponse tree_leaf(CString id_str, CString label, CString icon = nullptr, bool is_selected = false)
     {
         return tree_node(id_str, label, icon, is_selected, true);
     }

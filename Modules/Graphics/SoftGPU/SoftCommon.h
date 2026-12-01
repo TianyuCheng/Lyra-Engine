@@ -21,7 +21,7 @@
 
 namespace lyra::softgpu
 {
-    inline auto get_logger() -> Logger
+    inline Logger get_logger()
     {
         auto l = spdlog::get("SoftGPU");
         if (!l) {
@@ -43,7 +43,7 @@ namespace lyra::softgpu
     using SoftResourceManager = Slotmap<T, SoftDestroyer<T>>;
 
     template <typename TResource, typename Deleter, typename Handle>
-    inline auto fetch_resource(apus::slot_map<TResource, Deleter>& pool, Handle handle) -> TResource&
+    inline TResource& fetch_resource(apus::slot_map<TResource, Deleter>& pool, Handle handle)
     {
         if (!handle.valid()) {
             get_logger()->error("Resource handle {} is invalid!", Handle::type_name());
@@ -59,7 +59,7 @@ namespace lyra::softgpu
     }
 
     template <typename TResource, typename Deleter, typename Handle>
-    inline auto fetch_resource(const apus::slot_map<TResource, Deleter>& pool, Handle handle) -> const TResource&
+    inline const TResource& fetch_resource(const apus::slot_map<TResource, Deleter>& pool, Handle handle)
     {
         if (!handle.valid()) {
             get_logger()->error("Resource handle {} is invalid!", Handle::type_name());

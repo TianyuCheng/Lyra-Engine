@@ -52,7 +52,7 @@ namespace lyra::softgpu
         SoftTexture*         depth_stencil_attachment = nullptr;
     };
 
-    class SoftCommandBuffer
+    struct SoftCommandBuffer
     {
     public:
         SoftCommandBuffer() = default;

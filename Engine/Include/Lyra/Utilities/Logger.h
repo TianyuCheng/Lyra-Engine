@@ -91,9 +91,9 @@ namespace lyra
             // do nothing
         }
 
-        auto get_console() -> ConsoleSink& { return console; }
+        ConsoleSink& get_console() { return console; }
 
-        auto get_console() const -> const ConsoleSink& { return console; }
+        const ConsoleSink& get_console() const { return console; }
 
     protected:
         void sink_it_(const spdlog::details::log_msg& msg) override

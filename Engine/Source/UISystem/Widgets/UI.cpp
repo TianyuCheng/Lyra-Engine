@@ -15,7 +15,7 @@ void lyra::ui::set_context(void* context)
 
 namespace
 {
-    auto to_imgui_window_flags(PanelFlags flags) -> ImGuiWindowFlags
+    ImGuiWindowFlags to_imgui_window_flags(PanelFlags flags)
     {
         ImGuiWindowFlags imgui_flags = ImGuiWindowFlags_None;
         if (flags.contains(PanelFlag::NoScrollbar)) {
@@ -59,13 +59,13 @@ void lyra::ui::panel(CString title, bool* p_open, PanelFlags flags, ActionRef co
     ImGui::End();
 }
 
-auto lyra::ui::get_available_space() -> Vector2
+Vector2 lyra::ui::get_available_space()
 {
     ImVec2 s = ImGui::GetContentRegionAvail();
     return Vector2{s.x, s.y};
 }
 
-auto lyra::ui::get_mouse_pos() -> Vector2
+Vector2 lyra::ui::get_mouse_pos()
 {
     ImVec2 pos = ImGui::GetMousePos();
     return Vector2{pos.x, pos.y};
@@ -411,7 +411,7 @@ bool lyra::ui::is_modal_active()
 // 7. Geometry & Item Metrics
 // =============================================================================
 
-auto lyra::ui::get_cursor_screen_pos() -> Vector2
+Vector2 lyra::ui::get_cursor_screen_pos()
 {
     ImVec2 pos = ImGui::GetCursorScreenPos();
     return {pos.x, pos.y};
@@ -422,7 +422,7 @@ void lyra::ui::set_cursor_screen_pos(Vector2 pos)
     ImGui::SetCursorScreenPos(ImVec2(pos.x, pos.y));
 }
 
-auto lyra::ui::get_cursor_pos() -> Vector2
+Vector2 lyra::ui::get_cursor_pos()
 {
     ImVec2 pos = ImGui::GetCursorPos();
     return {pos.x, pos.y};
@@ -459,26 +459,26 @@ float lyra::ui::calc_text_width(usize num_chars)
     return static_cast<float>(num_chars) * get_char_width();
 }
 
-auto lyra::ui::get_item_rect() -> Rect
+Rect lyra::ui::get_item_rect()
 {
     ImVec2 min = ImGui::GetItemRectMin();
     ImVec2 max = ImGui::GetItemRectMax();
     return Rect(Vector2(min.x, min.y), Vector2(max.x, max.y));
 }
 
-auto lyra::ui::get_item_rect_min() -> Vector2
+Vector2 lyra::ui::get_item_rect_min()
 {
     ImVec2 min = ImGui::GetItemRectMin();
     return {min.x, min.y};
 }
 
-auto lyra::ui::get_item_rect_max() -> Vector2
+Vector2 lyra::ui::get_item_rect_max()
 {
     ImVec2 max = ImGui::GetItemRectMax();
     return {max.x, max.y};
 }
 
-auto lyra::ui::get_item_rect_size() -> Vector2
+Vector2 lyra::ui::get_item_rect_size()
 {
     ImVec2 size = ImGui::GetItemRectSize();
     return {size.x, size.y};
@@ -549,7 +549,7 @@ bool lyra::ui::drag_drop_target(CString type, FunctionRef<void(const void* data,
 // 9. Canvas & 2D Custom Drawing
 // =============================================================================
 
-static FORCE_INLINE auto to_imgui_color(Vector4 color) -> ImU32
+static FORCE_INLINE ImU32 to_imgui_color(Vector4 color)
 {
     return ImGui::ColorConvertFloat4ToU32(ImVec4(color.x, color.y, color.z, color.w));
 }

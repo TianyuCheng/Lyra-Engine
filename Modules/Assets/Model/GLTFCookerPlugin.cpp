@@ -508,9 +508,9 @@ static uint get_gltf_extensions(CString* extensions)
 
 namespace lyra::gltf::cooker
 {
-    void prepare() {}
-    void cleanup() {}
-    auto create() -> AssetCookerAPI
+    void           prepare() {}
+    void           cleanup() {}
+    AssetCookerAPI create()
     {
         auto api                     = AssetCookerAPI{};
         api.configure                = configure_gltf;

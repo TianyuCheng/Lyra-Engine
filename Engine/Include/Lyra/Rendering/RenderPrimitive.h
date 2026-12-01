@@ -56,8 +56,8 @@ namespace lyra
     {
         uint value = 0;
 
-        [[nodiscard]] constexpr bool     is_custom() const noexcept { return value != 0; }
-        [[nodiscard]] constexpr bool     is_standard() const noexcept { return value == 0; }
+        constexpr bool                   is_custom() const noexcept { return value != 0; }
+        constexpr bool                   is_standard() const noexcept { return value == 0; }
         [[nodiscard]] constexpr explicit operator bool() const noexcept { return is_custom(); }
 
         static constexpr CustomPipelineID standard() noexcept { return {0}; }

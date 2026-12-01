@@ -62,7 +62,7 @@ namespace lyra
             clear_color = Vector4(0.18f, 0.18f, 0.20f, 1.0f);
         }
 
-        [[nodiscard]] bool empty() const
+        bool empty() const
         {
             return meshes.empty() && meshlets.empty() && sdfs.empty() && bvh_instances.empty();
         }

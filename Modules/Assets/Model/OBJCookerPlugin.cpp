@@ -143,7 +143,7 @@ static auto extract_shape_surface(
     return surface;
 }
 
-static auto build_mesh_asset(const OBJRawGeometry& geom, Vector<MeshSurface> surfaces) -> MeshAsset
+static MeshAsset build_mesh_asset(const OBJRawGeometry& geom, Vector<MeshSurface> surfaces)
 {
     MeshAsset mesh;
     mesh.min_bounds = geom.min_bounds;
@@ -280,9 +280,9 @@ static uint get_obj_extensions(CString* extensions)
 
 namespace lyra::obj::cooker
 {
-    void prepare() {}
-    void cleanup() {}
-    auto create() -> AssetCookerAPI
+    void           prepare() {}
+    void           cleanup() {}
+    AssetCookerAPI create()
     {
         auto api                     = AssetCookerAPI{};
         api.configure                = configure_obj;

@@ -101,15 +101,15 @@ namespace lyra
         /**
          * @brief Get window and graphics descriptors.
          */
-        auto& get_window_descriptor() const { return descriptor.wsi; }
-        auto& get_graphics_descriptor() const { return descriptor.rhi; }
-        auto& get_compiler_descriptor() const { return descriptor.slc; }
-        auto& get_job_system_descriptor() const { return descriptor.jobs; }
-        auto& get_filesystem_descriptor() const { return descriptor.vfs; }
-        auto  get_file_loader() -> FileLoader* { return loader ? loader.get() : descriptor.slc.fs_loader; }
-        auto  get_file_loader() const -> const FileLoader* { return loader ? loader.get() : descriptor.slc.fs_loader; }
-        auto  get_max_workers() const -> uint { return descriptor.jobs.max_workers; }
-        auto  get_max_background_workers() const -> uint { return descriptor.jobs.max_background_workers; }
+        auto&             get_window_descriptor() const { return descriptor.wsi; }
+        auto&             get_graphics_descriptor() const { return descriptor.rhi; }
+        auto&             get_compiler_descriptor() const { return descriptor.slc; }
+        auto&             get_job_system_descriptor() const { return descriptor.jobs; }
+        auto&             get_filesystem_descriptor() const { return descriptor.vfs; }
+        FileLoader*       get_file_loader() { return loader ? loader.get() : descriptor.slc.fs_loader; }
+        const FileLoader* get_file_loader() const { return loader ? loader.get() : descriptor.slc.fs_loader; }
+        uint              get_max_workers() const { return descriptor.jobs.max_workers; }
+        uint              get_max_background_workers() const { return descriptor.jobs.max_background_workers; }
 
     private:
         void init(const Window&);
