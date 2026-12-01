@@ -3,8 +3,11 @@
 
 void populate_adapter_properties(GPUSupportedLimits& limits, GPUProperties& properties, GPUSupportedFeatures& features)
 {
-    ComPtr<ID3D12Device> device;
-    ThrowIfFailed(D3D12CreateDevice(get_rhi()->adapter, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&device)));
+    auto rhi = get_rhi();
+    if (!rhi->device) {
+        ThrowIfFailed(D3D12CreateDevice(rhi->adapter, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&rhi->device)));
+    }
+    ID3D12Device* device = rhi->device;
 
     // query d3d12 feature data
     D3D12_FEATURE_DATA_D3D12_OPTIONS d3d12_options = {};
@@ -129,11 +132,8 @@ bool api::create_adapter(GPUAdapterProps& adapter, const GPUAdapterDescriptor& d
             continue;
         }
 
-        // check if the adapter supports Direct3D 12
-        ID3D12Device* current_device = nullptr;
-        if (SUCCEEDED(D3D12CreateDevice(current_adapter, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&current_device)))) {
-            // this adapter works - store it
-            current_device->Release();
+        // check if the adapter supports Direct3D 12 without instantiating a full device
+        if (SUCCEEDED(D3D12CreateDevice(current_adapter, D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device), nullptr))) {
             rhi->adapter = current_adapter;
             break;
         }
@@ -151,8 +151,15 @@ bool api::create_adapter(GPUAdapterProps& adapter, const GPUAdapterDescriptor& d
 void api::delete_adapter()
 {
     auto rhi = get_rhi();
-    if (!rhi || !rhi->adapter) return;
+    if (!rhi) return;
 
-    rhi->adapter->Release();
-    rhi->adapter = nullptr;
+    if (rhi->device) {
+        rhi->device->Release();
+        rhi->device = nullptr;
+    }
+
+    if (rhi->adapter) {
+        rhi->adapter->Release();
+        rhi->adapter = nullptr;
+    }
 }

@@ -5,8 +5,10 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
 {
     auto rhi = get_rhi();
 
-    // create device
-    ThrowIfFailed(D3D12CreateDevice(rhi->adapter, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&rhi->device)));
+    // create device (reuse device created during adapter property query if available)
+    if (!rhi->device) {
+        ThrowIfFailed(D3D12CreateDevice(rhi->adapter, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&rhi->device)));
+    }
 
     // fetch debug device
     if (rhi->rhiflags.contains(RHIFlag::DEBUG))

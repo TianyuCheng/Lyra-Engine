@@ -17,12 +17,17 @@ bool api::create_instance(const RHIDescriptor& desc)
         ThrowIfFailed(D3D12GetDebugInterface(IID_PPV_ARGS(&dc)));
         ThrowIfFailed(dc->QueryInterface(IID_PPV_ARGS(&rhi->debug_control)));
 
-        if (desc.flags.contains(RHIFlag::DEBUG))
-            rhi->debug_control->EnableDebugLayer();
+        rhi->debug_control->EnableDebugLayer();
 
         if (desc.flags.contains(RHIFlag::VALIDATION)) {
-            rhi->debug_control->SetEnableGPUBasedValidation(true);
             rhi->debug_control->SetEnableSynchronizedCommandQueueValidation(TRUE);
+
+            // GPU-Based Validation instruments shaders/PSOs and every draw/dispatch on the GPU,
+            // making execution significantly slower; keep CPU debug-layer validation on by default
+            // and allow opting into GBV via LYRA_D3D12_GPU_VALIDATION=1.
+            if (const char* gbv = std::getenv("LYRA_D3D12_GPU_VALIDATION"); gbv && std::string_view(gbv) == "1") {
+                rhi->debug_control->SetEnableGPUBasedValidation(true);
+            }
         }
 
         factory_flags |= DXGI_CREATE_FACTORY_DEBUG;
