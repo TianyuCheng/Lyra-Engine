@@ -30,9 +30,9 @@ struct ForwardRenderer
     auto render(const RenderFrameContext& ctx) -> FrameGraphHandle<FrameGraphTexture>;
     auto resize(uint width, uint height) -> void;
 
-    ForwardSettings&       get_settings() { return settings; }
+    ForwardSettings& get_settings() { return settings; }
     const ForwardSettings& get_settings() const { return settings; }
-    void                   set_settings(const ForwardSettings& s) { settings = s; }
+    void set_settings(const ForwardSettings& s) { settings = s; }
 
     void get_statistics(RendererStats& out) const { out = stats; }
 
@@ -48,7 +48,7 @@ struct ForwardRenderer
         }
     }
 
-    bool             is_initialized() const { return initialized; }
+    bool is_initialized() const { return initialized; }
     GPUTextureFormat get_color_format() const { return cached_color_format; }
     GPUTextureFormat get_depth_format() const { return cached_depth_format; }
 

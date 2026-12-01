@@ -23,8 +23,8 @@ namespace lyra
         constexpr Bounds2D(Vector2 min, Vector2 max) : min(min), max(max) {}
         constexpr Bounds2D(float min_x, float min_y, float max_x, float max_y) : min(min_x, min_y), max(max_x, max_y) {}
 
-        constexpr float   width() const { return max.x - min.x; }
-        constexpr float   height() const { return max.y - min.y; }
+        constexpr float width() const { return max.x - min.x; }
+        constexpr float height() const { return max.y - min.y; }
         constexpr Vector2 size() const { return {max.x - min.x, max.y - min.y}; }
         constexpr Vector2 center() const { return (min + max) * 0.5f; }
         constexpr Vector2 extents() const { return (max - min) * 0.5f; }
@@ -91,9 +91,9 @@ namespace lyra
         {
         }
 
-        constexpr float   width() const { return max.x - min.x; }
-        constexpr float   height() const { return max.y - min.y; }
-        constexpr float   depth() const { return max.z - min.z; }
+        constexpr float width() const { return max.x - min.x; }
+        constexpr float height() const { return max.y - min.y; }
+        constexpr float depth() const { return max.z - min.z; }
         constexpr Vector3 size() const { return {max.x - min.x, max.y - min.y, max.z - min.z}; }
         constexpr Vector3 center() const { return (min + max) * 0.5f; }
         constexpr Vector3 extents() const { return (max - min) * 0.5f; }

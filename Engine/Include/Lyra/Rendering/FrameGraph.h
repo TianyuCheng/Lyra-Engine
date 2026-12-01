@@ -433,7 +433,7 @@ namespace lyra
         void preserve() { is_preserved = true; }
         bool preserved() const { return is_preserved; }
 
-        void         set_queue(GPUQueueType queue) { queue_type = queue; }
+        void set_queue(GPUQueueType queue) { queue_type = queue; }
         GPUQueueType get_queue() const { return queue_type; }
 
         StringView get_name() const { return name; }
@@ -455,7 +455,7 @@ namespace lyra
         Vector<uint>                    creates = {};
         Vector<uint>                    deletes = {};
 
-        bool         active() const { return refcnt != 0 || (entry && entry->preserved()); }
+        bool active() const { return refcnt != 0 || (entry && entry->preserved()); }
         GPUQueueType get_queue() const { return entry ? entry->get_queue() : GPUQueueType::DEFAULT; }
     };
 
@@ -726,8 +726,8 @@ namespace lyra
         }
 
         View<FrameGraphQueueBatch> get_queue_batches() const { return batches; }
-        View<FrameGraphSyncPoint>  get_sync_points() const { return sync_points; }
-        bool                       has_async_compute() const { return has_compute_queue; }
+        View<FrameGraphSyncPoint> get_sync_points() const { return sync_points; }
+        bool has_async_compute() const { return has_compute_queue; }
 
     private:
         void compile();
@@ -927,11 +927,11 @@ namespace lyra
     {
     public:
         explicit FrameGraphBuilder();
-        FrameGraphBuilder(FrameGraphBuilder&&)                  = delete;
-        FrameGraphBuilder(const FrameGraphBuilder&)             = delete;
-        FrameGraphBuilder&  operator=(const FrameGraphBuilder&) = delete;
-        FrameGraphBuilder&& operator=(FrameGraphBuilder&&)      = delete;
-        virtual ~FrameGraphBuilder()                            = default;
+        FrameGraphBuilder(FrameGraphBuilder&&)                 = delete;
+        FrameGraphBuilder(const FrameGraphBuilder&)            = delete;
+        FrameGraphBuilder& operator=(const FrameGraphBuilder&) = delete;
+        FrameGraphBuilder&& operator=(FrameGraphBuilder&&)     = delete;
+        virtual ~FrameGraphBuilder()                           = default;
 
         // modern idiomatic pass declaration with PassData
         template <typename Data, typename Setup, typename Exec>
@@ -1045,7 +1045,7 @@ namespace lyra
 
         [[nodiscard]] auto build() -> Own<FrameGraph>;
 
-        Blackboard&       get_blackboard() { return blackboard; }
+        Blackboard& get_blackboard() { return blackboard; }
         const Blackboard& get_blackboard() const { return blackboard; }
 
     private:

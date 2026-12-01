@@ -46,7 +46,7 @@ namespace lyra::detail
         void clear() noexcept;
 
         usize size() const noexcept;
-        bool  empty() const noexcept;
+        bool empty() const noexcept;
 
     private:
         absl::flat_hash_map<std::type_index, std::any> m_storage;

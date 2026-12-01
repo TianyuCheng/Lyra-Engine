@@ -89,8 +89,8 @@ static uint get_dds_extensions(CString* extensions)
 
 namespace lyra::texture::cooker::dds
 {
-    void           prepare() {}
-    void           cleanup() {}
+    void prepare() {}
+    void cleanup() {}
     AssetCookerAPI create()
     {
         auto api                     = AssetCookerAPI{};

@@ -36,9 +36,9 @@ namespace lyra
             float                       delta_time = 0.0f);
 
         const RenderScene& get_scene() const { return scene; }
-        RenderScene&       get_scene() { return scene; }
-        const RenderView&  get_view() const { return view; }
-        RenderView&        get_view() { return view; }
+        RenderScene& get_scene() { return scene; }
+        const RenderView& get_view() const { return view; }
+        RenderView& get_view() { return view; }
 
         void set_asset_server(AssetServer* in_ams) { ams = in_ams; }
 

@@ -310,7 +310,7 @@ struct RayTracingPipelineApp : public TestApp
         sbt_buffer                  = device.create_buffer(buf_desc);
 
         auto mapped = sbt_buffer.get_mapped_range();
-        auto* dst   = reinterpret_cast<uint8_t*>(mapped.data);
+        auto dst    = reinterpret_cast<uint8_t*>(mapped.data);
         std::memset(dst, 0, static_cast<usize>(sbt_size));
         std::memcpy(dst + raygen_offset, handles.data() + 0 * handle_size, static_cast<usize>(handle_size));
         std::memcpy(dst + miss_offset, handles.data() + 1 * handle_size, static_cast<usize>(handle_size));

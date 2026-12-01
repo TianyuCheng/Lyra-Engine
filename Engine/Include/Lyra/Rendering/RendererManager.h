@@ -88,13 +88,13 @@ namespace lyra
         /**
          * @brief access the shared FrameGraph allocator.
          */
-        FrameGraphAllocator&       get_allocator() { return allocator; }
+        FrameGraphAllocator& get_allocator() { return allocator; }
         const FrameGraphAllocator& get_allocator() const { return allocator; }
 
         /**
          * @brief access the shared per-frame transient arena.
          */
-        FrameArena&       get_arena() { return arena; }
+        FrameArena& get_arena() { return arena; }
         const FrameArena& get_arena() const { return arena; }
 
         /**
@@ -117,13 +117,13 @@ namespace lyra
          */
         auto load_config_file(const Path& path) -> Result<void>;
 
-        bool                      has_active_renderer() const { return active_handle.valid() && current_plugin.is_loaded(); }
-        StringView                get_active_name() const { return active_name; }
+        bool has_active_renderer() const { return active_handle.valid() && current_plugin.is_loaded(); }
+        StringView get_active_name() const { return active_name; }
         Optional<RendererBackend> get_active_backend() const { return active_backend; }
 
-        RendererAPI*       get_active_api() { return current_plugin.get_api(); }
+        RendererAPI* get_active_api() { return current_plugin.get_api(); }
         const RendererAPI* get_active_api() const { return current_plugin.get_api(); }
-        RendererHandle     get_active_handle() const { return active_handle; }
+        RendererHandle get_active_handle() const { return active_handle; }
 
         const RendererStats& get_stats() const { return stats; }
 

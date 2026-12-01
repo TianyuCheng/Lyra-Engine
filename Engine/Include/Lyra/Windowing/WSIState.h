@@ -57,7 +57,7 @@ namespace lyra
         void update(const WindowHandle& handle);
         void reset();
 
-        float     get_delta_time() const { return delta_time; }
+        float get_delta_time() const { return delta_time; }
         TimePoint get_elapsed_time() const { return elapsed_time; }
 
         bool is_mouse_down(MouseButton button) const;

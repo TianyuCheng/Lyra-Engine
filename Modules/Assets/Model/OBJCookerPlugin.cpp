@@ -280,8 +280,8 @@ static uint get_obj_extensions(CString* extensions)
 
 namespace lyra::obj::cooker
 {
-    void           prepare() {}
-    void           cleanup() {}
+    void prepare() {}
+    void cleanup() {}
     AssetCookerAPI create()
     {
         auto api                     = AssetCookerAPI{};

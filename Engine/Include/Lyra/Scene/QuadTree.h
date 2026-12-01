@@ -344,12 +344,12 @@ namespace lyra
         // Inspection & Statistics
         // =====================================================================
 
-        FORCE_INLINE usize           size() const { return element_count; }
-        FORCE_INLINE usize           node_count() const { return nodes.size(); }
-        FORCE_INLINE bool            empty() const { return element_count == 0; }
+        FORCE_INLINE usize size() const { return element_count; }
+        FORCE_INLINE usize node_count() const { return nodes.size(); }
+        FORCE_INLINE bool empty() const { return element_count == 0; }
         FORCE_INLINE const Bounds2D& bounds() const { return nodes.empty() ? root_bounds : nodes[0].bounds; }
-        FORCE_INLINE uint            max_depth() const { return max_depth_limit; }
-        FORCE_INLINE uint            max_elements_per_node() const { return node_capacity; }
+        FORCE_INLINE uint max_depth() const { return max_depth_limit; }
+        FORCE_INLINE uint max_elements_per_node() const { return node_capacity; }
 
     private:
         /**

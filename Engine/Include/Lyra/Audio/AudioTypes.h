@@ -60,7 +60,7 @@ namespace lyra
     {
         SoundHandle handle;
 
-        FORCE_INLINE      operator SoundHandle() const { return handle; }
+        FORCE_INLINE operator SoundHandle() const { return handle; }
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
         void play();
@@ -90,7 +90,7 @@ namespace lyra
     {
         AudioClipHandle handle;
 
-        FORCE_INLINE      operator AudioClipHandle() const { return handle; }
+        FORCE_INLINE operator AudioClipHandle() const { return handle; }
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
         auto get_duration() const -> float;
@@ -104,7 +104,7 @@ namespace lyra
     {
         AudioBusHandle handle;
 
-        FORCE_INLINE      operator AudioBusHandle() const { return handle; }
+        FORCE_INLINE operator AudioBusHandle() const { return handle; }
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
         void set_volume(float volume);

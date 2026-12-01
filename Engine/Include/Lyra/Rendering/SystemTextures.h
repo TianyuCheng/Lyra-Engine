@@ -38,54 +38,54 @@ namespace lyra
         void shutdown();
 
         // standard fallback textures
-        GPUTextureHandle     get_white_texture() const { return white_texture; }
+        GPUTextureHandle get_white_texture() const { return white_texture; }
         GPUTextureViewHandle get_white_view() const { return white_view; }
 
-        GPUTextureHandle     get_black_texture() const { return black_texture; }
+        GPUTextureHandle get_black_texture() const { return black_texture; }
         GPUTextureViewHandle get_black_view() const { return black_view; }
 
         // normal & bump / height map fallbacks
-        GPUTextureHandle     get_normal_texture() const { return normal_texture; }
+        GPUTextureHandle get_normal_texture() const { return normal_texture; }
         GPUTextureViewHandle get_normal_view() const { return normal_view; }
-        GPUTextureHandle     get_default_normal_texture() const { return normal_texture; }
+        GPUTextureHandle get_default_normal_texture() const { return normal_texture; }
         GPUTextureViewHandle get_default_normal_view() const { return normal_view; }
 
-        GPUTextureHandle     get_bump_texture() const { return bump_texture; }
+        GPUTextureHandle get_bump_texture() const { return bump_texture; }
         GPUTextureViewHandle get_bump_view() const { return bump_view; }
-        GPUTextureHandle     get_default_bump_texture() const { return bump_texture; }
+        GPUTextureHandle get_default_bump_texture() const { return bump_texture; }
         GPUTextureViewHandle get_default_bump_view() const { return bump_view; }
 
-        GPUTextureHandle     get_default_pbr_texture() const { return default_pbr_texture; }
+        GPUTextureHandle get_default_pbr_texture() const { return default_pbr_texture; }
         GPUTextureViewHandle get_default_pbr_view() const { return default_pbr_view; }
 
         // magenta / purple for unsupported or missing materials
-        GPUTextureHandle     get_magenta_texture() const { return magenta_texture; }
+        GPUTextureHandle get_magenta_texture() const { return magenta_texture; }
         GPUTextureViewHandle get_magenta_view() const { return magenta_view; }
-        GPUTextureHandle     get_error_texture() const { return magenta_texture; }
+        GPUTextureHandle get_error_texture() const { return magenta_texture; }
         GPUTextureViewHandle get_error_view() const { return magenta_view; }
 
         // low-contrast subtle checkerboard for placeholder textures
-        GPUTextureHandle     get_checkerboard_texture() const { return checkerboard_texture; }
+        GPUTextureHandle get_checkerboard_texture() const { return checkerboard_texture; }
         GPUTextureViewHandle get_checkerboard_view() const { return checkerboard_view; }
 
         // procedural rayleigh-scattering atmospheric skymap (pure sky gradient without sun disc or clouds)
-        GPUTextureHandle     get_skymap_texture() const { return skymap_texture; }
+        GPUTextureHandle get_skymap_texture() const { return skymap_texture; }
         GPUTextureViewHandle get_skymap_view() const { return skymap_view; }
 
         // precomputed environment BRDF split-sum LUT
-        GPUTextureHandle     get_brdf_lut_texture() const { return brdf_lut_texture; }
+        GPUTextureHandle get_brdf_lut_texture() const { return brdf_lut_texture; }
         GPUTextureViewHandle get_brdf_lut_view() const { return brdf_lut_view; }
 
         // default environment cubemap fallback
-        GPUTextureHandle     get_environment_cubemap_texture() const { return environment_cubemap_texture; }
+        GPUTextureHandle get_environment_cubemap_texture() const { return environment_cubemap_texture; }
         GPUTextureViewHandle get_environment_cubemap_view() const { return environment_cubemap_view; }
 
         // precomputed IES photometric light profiles atlas (256x16)
-        GPUTextureHandle     get_ies_atlas_texture() const { return ies_atlas_texture; }
+        GPUTextureHandle get_ies_atlas_texture() const { return ies_atlas_texture; }
         GPUTextureViewHandle get_ies_atlas_view() const { return ies_atlas_view; }
 
         // blue noise for dithering & ray tracing
-        GPUTextureHandle     get_blue_noise_texture() const { return blue_noise_texture; }
+        GPUTextureHandle get_blue_noise_texture() const { return blue_noise_texture; }
         GPUTextureViewHandle get_blue_noise_view() const { return blue_noise_view; }
 
     private:

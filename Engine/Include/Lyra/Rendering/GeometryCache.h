@@ -126,7 +126,7 @@ namespace lyra
         /**
          * @brief Direct access to underlying GeometryBufferPool.
          */
-        GeometryBufferPool&       get_buffer_pool() { return buffer_pool; }
+        GeometryBufferPool& get_buffer_pool() { return buffer_pool; }
         const GeometryBufferPool& get_buffer_pool() const { return buffer_pool; }
 
     private:

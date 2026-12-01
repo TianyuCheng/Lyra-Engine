@@ -79,7 +79,7 @@ namespace lyra
         PhysicsMaterialHandle handle;
         PhysicsWorldHandle    world;
 
-        FORCE_INLINE      operator PhysicsMaterialHandle() const { return handle; }
+        FORCE_INLINE operator PhysicsMaterialHandle() const { return handle; }
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
         void destroy();
@@ -93,7 +93,7 @@ namespace lyra
         PhysicsShapeHandle handle;
         ShapeType          type = ShapeType::Box;
 
-        FORCE_INLINE      operator PhysicsShapeHandle() const { return handle; }
+        FORCE_INLINE operator PhysicsShapeHandle() const { return handle; }
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
         static auto create_box(const Vector3& half_extents) -> PhysicsShape;
@@ -115,7 +115,7 @@ namespace lyra
         PhysicsBodyHandle  handle;
         PhysicsWorldHandle world;
 
-        FORCE_INLINE      operator PhysicsBodyHandle() const { return handle; }
+        FORCE_INLINE operator PhysicsBodyHandle() const { return handle; }
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
         void set_transform(const Vector3& pos, const Quaternion& rot);
@@ -146,7 +146,7 @@ namespace lyra
         PhysicsCharacterHandle handle;
         PhysicsWorldHandle     world;
 
-        FORCE_INLINE      operator PhysicsCharacterHandle() const { return handle; }
+        FORCE_INLINE operator PhysicsCharacterHandle() const { return handle; }
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
         void update(const Vector3& desired_velocity, float delta_time, const Vector3& gravity = Vector3(0.0f, -9.81f, 0.0f));
@@ -163,12 +163,12 @@ namespace lyra
     {
         PhysicsWorldHandle handle;
 
-        FORCE_INLINE      operator PhysicsWorldHandle() const { return handle; }
+        FORCE_INLINE operator PhysicsWorldHandle() const { return handle; }
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
         static auto create() -> PhysicsWorld;
         static auto create(const PhysicsWorldDescriptor& desc) -> PhysicsWorld;
-        void        destroy();
+        void destroy();
 
         void step(float delta_time, uint collision_steps = 1);
 

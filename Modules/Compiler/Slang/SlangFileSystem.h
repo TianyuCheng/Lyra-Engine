@@ -22,7 +22,7 @@ public:
     SLANG_IUNKNOWN_ALL
 
     SLANG_NO_THROW const void* SLANG_MCALL getBufferPointer() override;
-    SLANG_NO_THROW size_t SLANG_MCALL      getBufferSize() override;
+    SLANG_NO_THROW size_t SLANG_MCALL getBufferSize() override;
 
 private:
     std::atomic<uint32_t> m_refCount{0};

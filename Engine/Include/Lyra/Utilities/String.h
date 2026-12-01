@@ -188,13 +188,14 @@ namespace lyra
 
         constexpr const char* c_str() const noexcept { return data; }
         constexpr const char* data_ptr() const noexcept { return data; }
-        constexpr char*       data_ptr() noexcept { return data; }
-        constexpr             operator const char*() const noexcept { return data; }
+        constexpr char* data_ptr() noexcept { return data; }
+
+        constexpr operator const char*() const noexcept { return data; }
         operator StringView() const noexcept { return StringView(data); }
 
         constexpr usize capacity() const noexcept { return N; }
-        usize           size() const noexcept { return strnlen_s(data, N); }
-        constexpr bool  empty() const noexcept { return data[0] == '\0'; }
+        constexpr bool empty() const noexcept { return data[0] == '\0'; }
+        usize size() const noexcept { return strnlen_s(data, N); }
 
         bool operator==(const char* other) const noexcept { return other && strcmp(data, other) == 0; }
         bool operator==(StringView other) const noexcept { return StringView(data) == other; }

@@ -53,7 +53,7 @@ namespace lyra
         bool is_viewport_dragging() const { return viewport_dragging; }
         bool is_camera_capturing() const { return camera_capturing; }
 
-        auto&       get_canvas() { return canvas; }
+        auto& get_canvas() { return canvas; }
         const auto& get_canvas() const { return canvas; }
 
         auto get_gizmo_operation() const -> ui::gizmo::Operation { return gizmo_operation; }

@@ -23,9 +23,9 @@ namespace lyra::softgpu
         explicit SoftBuffer(const GPUBufferDescriptor& desc);
 
         MappedBufferRange get_mapped_range(GPUSize64 offset = 0, GPUSize64 len = 0);
-        void              map(GPUMapMode mode, GPUSize64 offset, GPUSize64 len);
-        void              unmap();
-        void              destroy();
+        void map(GPUMapMode mode, GPUSize64 offset, GPUSize64 len);
+        void unmap();
+        void destroy();
     };
 } // namespace lyra::softgpu
 

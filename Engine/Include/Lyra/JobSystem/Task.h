@@ -418,8 +418,8 @@ namespace lyra
                 void await_resume() const noexcept {}
             };
             FinalAwaiter final_suspend() noexcept { return {}; }
-            void         return_void() noexcept {}
-            void         unhandled_exception() noexcept { DEBUG_BREAK(); }
+            void return_void() noexcept {}
+            void unhandled_exception() noexcept { DEBUG_BREAK(); }
         };
     };
 

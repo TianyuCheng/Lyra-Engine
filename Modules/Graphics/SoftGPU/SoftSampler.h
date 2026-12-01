@@ -57,7 +57,7 @@ namespace lyra::softgpu
         SoftSampler() = default;
         explicit SoftSampler(const GPUSamplerDescriptor& descriptor);
 
-        float   wrap_coord(float coord, GPUAddressMode mode) const;
+        float wrap_coord(float coord, GPUAddressMode mode) const;
         Vector4 sample_2d(const SoftTexture& tex, const SoftTextureView& view, float u, float v, float lod = 0.0f) const;
         Vector4 sample_2d_grad(const SoftTexture& tex, const SoftTextureView& view, float u, float v,
             float dudx, float dvdx, float dudy, float dvdy) const;

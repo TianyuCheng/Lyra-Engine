@@ -27,9 +27,9 @@ static bool process_exr(JSON& metadata, OSPath source_path, OSPath target_path)
 
         generate_thumbnail_from_pixels(metadata, pixels, width, height, sizeof(float), VK_FORMAT_R32G32B32A32_SFLOAT, target_path);
 
-        bool is_env = metadata.value("is_environment", false) ||
-                      source_path_str.find("env") != String::npos ||
-                      source_path_str.find("sky") != String::npos;
+        bool is_env  = metadata.value("is_environment", false) ||
+                       source_path_str.find("env") != String::npos ||
+                       source_path_str.find("sky") != String::npos;
         bool success = false;
         if (is_env) {
             auto res = process_environment_map(metadata, pixels, width, height, target_path, get_logger());
@@ -56,8 +56,8 @@ static uint get_exr_extensions(CString* extensions)
 
 namespace lyra::texture::cooker::exr
 {
-    void           prepare() {}
-    void           cleanup() {}
+    void prepare() {}
+    void cleanup() {}
     AssetCookerAPI create()
     {
         auto api                     = AssetCookerAPI{};

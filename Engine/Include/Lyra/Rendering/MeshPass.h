@@ -3,33 +3,38 @@
 #ifndef LYRA_ENGINE_RENDERING_MESH_PASS_H
 #define LYRA_ENGINE_RENDERING_MESH_PASS_H
 
-#include <Lyra/Utilities/Math.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Collections.h>
-#include <Lyra/Utilities/Function.h>
 #include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Rendering/GeometryBindGroupCache.h>
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/RenderView.h>
-#include <Lyra/Rendering/GeometryBindGroupCache.h>
+#include <Lyra/Utilities/Collections.h>
+#include <Lyra/Utilities/Function.h>
+#include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Stdint.h>
 
 namespace lyra
 {
 
     /**
-     * @brief 64-bit sort key for state sorting: minimizes pipeline and buffer changes, sorts depth.
+     * @brief 64-bit sort key for state sorting: minimizes pipeline and buffer
+     * changes, sorts depth.
      */
     struct RenderSortKey
     {
         ulong value = 0;
 
-        static RenderSortKey make(uint pipeline_id, uint buffer_id, float depth, bool translucent = false)
+        static RenderSortKey make(uint pipeline_id, uint buffer_id, float depth,
+            bool translucent = false)
         {
-            ushort depth_quant = static_cast<ushort>(glm::clamp(depth, 0.0f, 1.0f) * 65535.0f);
+            ushort depth_quant =
+                static_cast<ushort>(glm::clamp(depth, 0.0f, 1.0f) * 65535.0f);
             if (translucent) {
                 depth_quant = 65535 - depth_quant;
             }
 
-            ulong v = (static_cast<ulong>(pipeline_id) << 32) | (static_cast<ulong>(buffer_id) << 16) | static_cast<ulong>(depth_quant);
+            ulong v = (static_cast<ulong>(pipeline_id) << 32) |
+                      (static_cast<ulong>(buffer_id) << 16) |
+                      static_cast<ulong>(depth_quant);
             return {v};
         }
 
@@ -37,10 +42,12 @@ namespace lyra
     };
 
     /**
-     * @brief Per-instance immediate push constants for vertex pulling and instance data.
-     * @note Memory layout directly mirrors the GPU shader layout of struct `InstanceData` in
-     *       `sys://Shaders/Forward/Forward.slang`. Any layout modification must be kept strictly
-     *       in sync across both C++ and Slang shader definitions.
+     * @brief Per-instance immediate push constants for vertex pulling and instance
+     * data.
+     * @note Memory layout directly mirrors the GPU shader layout of struct
+     * `InstanceData` in `sys://Shaders/Forward/Forward.slang`. Any layout
+     * modification must be kept strictly in sync across both C++ and Slang shader
+     * definitions.
      */
     struct alignas(16) MeshDrawInstance
     {
@@ -70,7 +77,8 @@ namespace lyra
     };
 
     /**
-     * @brief contiguous batch of draw commands sharing the same pipeline and vertex buffer.
+     * @brief contiguous batch of draw commands sharing the same pipeline and vertex
+     * buffer.
      */
     struct MeshDrawBatch
     {
@@ -81,12 +89,14 @@ namespace lyra
     };
 
     /**
-     * @brief pass execution coordinator for filtering, sorting, and dispatching mesh draw batches.
+     * @brief pass execution coordinator for filtering, sorting, and dispatching
+     * mesh draw batches.
      */
     struct MeshPass
     {
     public:
-        using PipelineResolver = FunctionRef<GPURenderPipeline(const MeshPrimitive&)>;
+        using PipelineResolver =
+            FunctionRef<GPURenderPipeline(const MeshPrimitive&)>;
 
         MeshPass() = default;
         ~MeshPass();
@@ -97,18 +107,17 @@ namespace lyra
         MeshPass(MeshPass&&) noexcept            = default;
         MeshPass& operator=(MeshPass&&) noexcept = default;
 
-        bool                        init(GPUDevice dev, GPUBindGroupLayoutHandle in_vertex_layout, Ref<GeometryBindGroupCache> cache = nullptr);
-        void                        destroy();
-        void                        set_geometry_cache(Ref<GeometryBindGroupCache> cache);
-        Ref<GeometryBindGroupCache> get_geometry_cache() const { return geometry_cache; }
+        bool init(GPUDevice dev, GPUBindGroupLayoutHandle in_vertex_layout,
+            Ref<GeometryBindGroupCache> cache = nullptr);
+        void destroy();
+        void set_geometry_cache(Ref<GeometryBindGroupCache> cache);
+        auto get_geometry_cache() const { return geometry_cache; }
 
-        void prepare(
-            GPUDevice          device,
-            const RenderScene& scene,
-            const RenderView&  view,
-            PipelineResolver   resolve_pipeline);
+        void prepare(GPUDevice device, const RenderScene& scene,
+            const RenderView& view, PipelineResolver resolve_pipeline);
 
-        void draw(GPUCommandEncoder& command, GPUBindGroup pass_bind_group = {}) const;
+        void draw(GPUCommandEncoder& command,
+            GPUBindGroup             pass_bind_group = {}) const;
         void clear();
 
         uint get_draw_call_count() const { return draw_calls; }

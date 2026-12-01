@@ -250,10 +250,10 @@ struct MetalBindGroupHeap
     explicit MetalBindGroupHeap(const GPUBindGroupHeapDescriptor& desc);
 
     void* allocate(usize size, usize alignment);
-    auto  allocate(const GPUBindGroupDescriptor& desc) -> GPUBindGroupHandle;
-    void  reset();
-    void  destroy();
-    bool  valid() const { return true; }
+    auto allocate(const GPUBindGroupDescriptor& desc) -> GPUBindGroupHandle;
+    void reset();
+    void destroy();
+    bool valid() const { return true; }
 };
 
 // resource table (Bindless Resource Table: W3C #380 / Dawn ResourceTable)

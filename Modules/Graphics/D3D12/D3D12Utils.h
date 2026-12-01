@@ -196,10 +196,10 @@ struct D3D12Buffer
     explicit D3D12Buffer();
     explicit D3D12Buffer(const GPUBufferDescriptor& desc, D3D12_RESOURCE_FLAGS additional_flags = D3D12_RESOURCE_FLAG_NONE);
 
-    void  map(GPUSize64 offset = 0, GPUSize64 size = 0);
-    void  unmap();
-    bool  mapped() const { return mapped_data != nullptr; }
-    void  destroy();
+    void map(GPUSize64 offset = 0, GPUSize64 size = 0);
+    void unmap();
+    bool mapped() const { return mapped_data != nullptr; }
+    void destroy();
     usize size() const { return size_; }
 
     bool valid() const { return buffer != nullptr; }

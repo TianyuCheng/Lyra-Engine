@@ -54,8 +54,8 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
     rhi->features.acceleration_structure = is_requested(desc.features, GPUFeatureName::ACCELERATION_STRUCTURE) ||
                                            is_requested(desc.features, GPUFeatureName::RAY_QUERY) ||
                                            is_requested(desc.features, GPUFeatureName::RAYTRACING_PIPELINE);
-    rhi->features.ray_query           = is_requested(desc.features, GPUFeatureName::RAY_QUERY);
-    rhi->features.raytracing_pipeline = is_requested(desc.features, GPUFeatureName::RAYTRACING_PIPELINE);
+    rhi->features.ray_query              = is_requested(desc.features, GPUFeatureName::RAY_QUERY);
+    rhi->features.raytracing_pipeline    = is_requested(desc.features, GPUFeatureName::RAYTRACING_PIPELINE);
 
     // add validation layer
     if (rhi->rhiflags.contains(RHIFlag::VALIDATION)) {

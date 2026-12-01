@@ -43,10 +43,10 @@ namespace lyra
             filter_pipeline.clear_all();
         }
 
-        auto&       get_filter_pipeline() { return filter_pipeline; }
+        auto& get_filter_pipeline() { return filter_pipeline; }
         const auto& get_filter_pipeline() const { return filter_pipeline; }
 
-        auto&       get_manager() { return manager; }
+        auto& get_manager() { return manager; }
         const auto& get_manager() const { return manager; }
 
     private:

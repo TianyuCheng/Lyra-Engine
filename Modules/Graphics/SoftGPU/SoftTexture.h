@@ -34,19 +34,19 @@ namespace lyra::softgpu
         SoftTexture() = default;
         explicit SoftTexture(const GPUTextureDescriptor& desc);
 
-        usize               pixel_bytes() const;
+        usize pixel_bytes() const;
         const SoftMipLevel& get_mip(uint mip) const;
-        ubyte*              get_texel_ptr(uint x, uint y, uint z = 0, uint mip = 0, uint layer = 0);
-        const ubyte*        get_texel_ptr(uint x, uint y, uint z = 0, uint mip = 0, uint layer = 0) const;
+        ubyte* get_texel_ptr(uint x, uint y, uint z = 0, uint mip = 0, uint layer = 0);
+        const ubyte* get_texel_ptr(uint x, uint y, uint z = 0, uint mip = 0, uint layer = 0) const;
 
         Vector4 read_rgba(uint x, uint y, uint z = 0, uint mip = 0, uint layer = 0) const;
-        void    write_rgba(uint x, uint y, const Vector4& color, uint z = 0, uint mip = 0, uint layer = 0);
+        void write_rgba(uint x, uint y, const Vector4& color, uint z = 0, uint mip = 0, uint layer = 0);
 
         float read_depth(uint x, uint y, uint mip = 0, uint layer = 0) const;
-        void  write_depth(uint x, uint y, float depth, uint mip = 0, uint layer = 0);
+        void write_depth(uint x, uint y, float depth, uint mip = 0, uint layer = 0);
 
         ubyte read_stencil(uint x, uint y, uint mip = 0, uint layer = 0) const;
-        void  write_stencil(uint x, uint y, ubyte stencil, uint mip = 0, uint layer = 0);
+        void write_stencil(uint x, uint y, ubyte stencil, uint mip = 0, uint layer = 0);
 
         void clear_color(const GPUColor& color, uint mip = 0, uint layer = 0);
         void clear_depth_stencil(float depth, ubyte stencil, bool clear_depth = true, bool clear_stencil = true);
@@ -84,10 +84,10 @@ namespace lyra::softgpu
 
     struct ISlangHostTexture
     {
-        virtual SlangTextureDimensions GetDimensions(int mipLevel = -1)                                                              = 0;
-        virtual void                   Load(const int32_t* v, void* outData, usize dataSize)                                         = 0;
-        virtual void                   Sample(void* samplerState, const float* loc, void* outData, usize dataSize)                   = 0;
-        virtual void                   SampleLevel(void* samplerState, const float* loc, float level, void* outData, usize dataSize) = 0;
+        virtual SlangTextureDimensions GetDimensions(int mipLevel = -1)                                            = 0;
+        virtual void Load(const int32_t* v, void* outData, usize dataSize)                                         = 0;
+        virtual void Sample(void* samplerState, const float* loc, void* outData, usize dataSize)                   = 0;
+        virtual void SampleLevel(void* samplerState, const float* loc, float level, void* outData, usize dataSize) = 0;
     };
 
     struct SoftHostTextureWrapper : public ISlangHostTexture
@@ -99,9 +99,9 @@ namespace lyra::softgpu
         SoftHostTextureWrapper(const SoftTexture* t, const SoftTextureView* v) : tex(t), view(v) {}
 
         SlangTextureDimensions GetDimensions(int mipLevel = -1) override;
-        void                   Load(const int32_t* v, void* outData, usize dataSize) override;
-        void                   Sample(void* samplerState, const float* loc, void* outData, usize dataSize) override;
-        void                   SampleLevel(void* samplerState, const float* loc, float level, void* outData, usize dataSize) override;
+        void Load(const int32_t* v, void* outData, usize dataSize) override;
+        void Sample(void* samplerState, const float* loc, void* outData, usize dataSize) override;
+        void SampleLevel(void* samplerState, const float* loc, float level, void* outData, usize dataSize) override;
     };
 
     struct ISlangHostRWTexture : public ISlangHostTexture
@@ -123,11 +123,11 @@ namespace lyra::softgpu
         SoftHostRWTextureWrapper(SoftTexture* t, const SoftTextureView* v);
 
         SlangTextureDimensions GetDimensions(int mipLevel = -1) override;
-        void                   Load(const int32_t* v, void* outData, usize dataSize) override;
-        void                   Sample(void* samplerState, const float* loc, void* outData, usize dataSize) override;
-        void                   SampleLevel(void* samplerState, const float* loc, float level, void* outData, usize dataSize) override;
-        void*                  refAt(const uint32_t* loc) override;
-        void                   flush();
+        void Load(const int32_t* v, void* outData, usize dataSize) override;
+        void Sample(void* samplerState, const float* loc, void* outData, usize dataSize) override;
+        void SampleLevel(void* samplerState, const float* loc, float level, void* outData, usize dataSize) override;
+        void* refAt(const uint32_t* loc) override;
+        void flush();
     };
 } // namespace lyra::softgpu
 

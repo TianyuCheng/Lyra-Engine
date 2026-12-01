@@ -87,12 +87,12 @@ namespace lyra::softgpu
         uint               geometry_id  = 0;
         uint               primitive_id = 0;
 
-        void               trace_ray_inline(const SoftTlas& tlas, uint flags, ubyte ray_mask,
-                          const Vector3& orig, const Vector3& dir, float min_t, float max_t,
-                          const SoftResourceManager<SoftBlas>& blas_pool);
-        bool               proceed() { return false; }
+        void trace_ray_inline(const SoftTlas& tlas, uint flags, ubyte ray_mask,
+            const Vector3& orig, const Vector3& dir, float min_t, float max_t,
+            const SoftResourceManager<SoftBlas>& blas_pool);
+        bool proceed() { return false; }
         SoftRayQueryStatus committed_status() const { return status; }
-        Vector2            committed_triangle_barycentrics() const { return barycentrics; }
+        Vector2 committed_triangle_barycentrics() const { return barycentrics; }
     };
 } // namespace lyra::softgpu
 

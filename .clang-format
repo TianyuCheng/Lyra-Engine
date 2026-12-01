@@ -18,7 +18,9 @@ AllowAllArgumentsOnNextLine: true
 AllowShortBlocksOnASingleLine: true
 AlignAfterOpenBracket: DontAlign
 AlignConsecutiveAssignments: true
-AlignConsecutiveDeclarations: true
+AlignConsecutiveDeclarations:
+  Enabled: true
+  AlignFunctionDeclarations: false
 AlignConsecutiveMacros:
   Enabled: true
   AcrossEmptyLines: true

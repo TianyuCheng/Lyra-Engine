@@ -63,7 +63,7 @@ namespace lyra::passes
             float                               delta_time,
             const AutoExposureSettings&         settings = {});
 
-        [[nodiscard]] GPUTexture     get_exposure_texture() const { return exposure_texture; }
+        [[nodiscard]] GPUTexture get_exposure_texture() const { return exposure_texture; }
         [[nodiscard]] GPUTextureView get_exposure_view() const { return exposure_view; }
 
     private:

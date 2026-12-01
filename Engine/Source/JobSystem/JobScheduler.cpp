@@ -16,7 +16,7 @@
 
 #if defined(__APPLE__)
 extern "C" void* objc_autoreleasePoolPush(void);
-extern "C" void  objc_autoreleasePoolPop(void*);
+extern "C" void objc_autoreleasePoolPop(void*);
 
 struct AutoReleaseScope
 {

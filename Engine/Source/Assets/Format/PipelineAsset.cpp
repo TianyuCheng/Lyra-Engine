@@ -119,8 +119,8 @@ PipelineAsset PipelineAsset::from_toml(const TOML& table)
         ds.depth_compare = parse_compare_function((*ds_tbl)["depth_compare"].value_or("greater_equal"));
         ds.depth_write_enabled =
             (*ds_tbl)["depth_write"].value_or((*ds_tbl)["depth_test"].value_or(true));
-        ds.format = parse_enum<GPUTextureFormat>((*ds_tbl)["format"].value_or(""))
-                        .value_or(GPUTextureFormat::DEPTH32FLOAT);
+        ds.format     = parse_enum<GPUTextureFormat>((*ds_tbl)["format"].value_or(""))
+                            .value_or(GPUTextureFormat::DEPTH32FLOAT);
         ds.depth_bias = (*ds_tbl)["depth_bias"].value_or(0);
         ds.depth_bias_constant =
             static_cast<float>((*ds_tbl)["depth_bias_constant"].value_or(0.0));
@@ -148,8 +148,8 @@ PipelineAsset PipelineAsset::from_toml(const TOML& table)
         for (const auto& elem : *targets_arr) {
             if (const auto target_tbl = elem.as_table()) {
                 GPUColorTargetState target{};
-                target.format = parse_enum<GPUTextureFormat>((*target_tbl)["format"].value_or("rgba8_unorm"))
-                                    .value_or(GPUTextureFormat::RGBA8UNORM);
+                target.format     = parse_enum<GPUTextureFormat>((*target_tbl)["format"].value_or("rgba8_unorm"))
+                                        .value_or(GPUTextureFormat::RGBA8UNORM);
                 target.write_mask = parse_write_mask((*target_tbl)["write_mask"].value_or("all"));
 
                 auto preset_opt = parse_enum<BlendPreset>((*target_tbl)["blend"].value_or("none"));

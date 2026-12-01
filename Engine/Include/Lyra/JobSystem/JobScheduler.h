@@ -69,7 +69,7 @@ namespace lyra
 
         // closure allocator for high-performance lambda dispatch without heap churn
         static void* allocate_closure(usize size);
-        static void  deallocate_closure(void* ptr, usize size);
+        static void deallocate_closure(void* ptr, usize size);
 
         // schedule arbitrary invocable / lambda (default priority)
         template <typename F>
@@ -118,7 +118,7 @@ namespace lyra
 
         // coroutine awaiters (defined in Task.h)
         static MainThreadAwaiter main_thread() noexcept;
-        static WorkerAwaiter     worker(JobPriority priority = JobPriority::NORMAL) noexcept;
+        static WorkerAwaiter worker(JobPriority priority = JobPriority::NORMAL) noexcept;
     };
 
     // internal helper to assist running available work while waiting
