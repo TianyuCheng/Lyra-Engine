@@ -8,7 +8,7 @@
 
 namespace lyra::softgpu
 {
-    class SoftThreadPool;
+    struct SoftThreadPool;
 
     struct SoftShadedVertex
     {

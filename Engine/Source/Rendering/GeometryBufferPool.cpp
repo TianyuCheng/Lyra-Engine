@@ -132,7 +132,7 @@ GeometryBufferPool::Slab& GeometryBufferPool::create_slab(GPUSize64 capacity, bo
 
     if (RHI::api()) {
         auto& device = RHI::get_current_device();
-        if (device.features.raytracing) {
+        if (device.features.acceleration_structure) {
             desc.usage |= GPUBufferUsage::BLAS_INPUT;
         }
         slab.buffer = device.create_buffer(desc);

@@ -92,6 +92,7 @@ add_subdirectory(compute_indirect_dispatch)
 
 # 7. Advanced RHI Subsystems
 add_subdirectory(ray_tracing)
+add_subdirectory(ray_tracing_pipeline)
 add_subdirectory(frame_graph)
 add_subdirectory(resource_table)
 

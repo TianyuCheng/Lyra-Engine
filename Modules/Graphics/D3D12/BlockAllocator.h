@@ -8,7 +8,7 @@
 
 // forward declaration for friend access
 template <typename T>
-class BlockAllocator;
+struct BlockAllocator;
 
 /**
  * a typesafe handle representing a memory allocation.

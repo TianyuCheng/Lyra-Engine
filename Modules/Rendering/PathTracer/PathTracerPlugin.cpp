@@ -367,12 +367,12 @@ static CString get_name()
 static RendererCapabilities get_capabilities()
 {
     RendererCapabilities caps{};
-    caps.features               = RendererFeature::HARDWARE_RAYTRACING |
-                                  RendererFeature::ACCUMULATION |
-                                  RendererFeature::POST_PROCESSING |
-                                  RendererFeature::DEBUG_VISUALIZATION;
-    caps.supported_primitives   = PrimitiveSupport::BVH |
-                                  PrimitiveSupport::MESH;
+    caps.features = RendererFeature::HARDWARE_RAYTRACING |
+                    RendererFeature::ACCUMULATION |
+                    RendererFeature::POST_PROCESSING |
+                    RendererFeature::DEBUG_VISUALIZATION;
+    caps.supported_primitives = PrimitiveSupport::BVH |
+                                PrimitiveSupport::MESH;
     caps.max_directional_lights = 16;
     caps.max_local_lights       = 4096;
     caps.supports_hdr           = true;
@@ -495,13 +495,13 @@ static FrameGraph::TextureHandle render(
         if (renderer->accumulation_tex.valid()) renderer->accumulation_tex.destroy();
 
         GPUTextureDescriptor acc_desc{};
-        acc_desc.label                = "path_tracer_accumulation";
-        acc_desc.dimension            = GPUTextureDimension::x2D;
-        acc_desc.size                 = GPUExtent3D{extent.width, extent.height, 1};
-        acc_desc.format               = GPUTextureFormat::RGBA32FLOAT;
-        acc_desc.usage                = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
-        renderer->accumulation_tex    = renderer->device.create_texture(acc_desc);
-        renderer->accumulation_view   = renderer->accumulation_tex.create_view();
+        acc_desc.label                     = "path_tracer_accumulation";
+        acc_desc.dimension                 = GPUTextureDimension::x2D;
+        acc_desc.size                      = GPUExtent3D{extent.width, extent.height, 1};
+        acc_desc.format                    = GPUTextureFormat::RGBA32FLOAT;
+        acc_desc.usage                     = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
+        renderer->accumulation_tex         = renderer->device.create_texture(acc_desc);
+        renderer->accumulation_view        = renderer->accumulation_tex.create_view();
         renderer->accumulation_extent      = extent;
         renderer->accumulated_frames       = 0;
         renderer->accumulation_initialized = false;

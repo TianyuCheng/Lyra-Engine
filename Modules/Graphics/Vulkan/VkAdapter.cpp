@@ -160,13 +160,15 @@ static void populate_device_properties(GPUProperties& properties)
     // subgroup properties (requires VK_KHR_shader_subgroup_extended_types or Vulkan 1.1+)
     if (!rhi->props2.pNext) return;
 
-    // look for VkPhysicalDeviceSubgroupProperties in the pNext chain
-    const VkPhysicalDeviceSubgroupProperties* subgroup_props = nullptr;
-    const VkBaseInStructure*                  current        = reinterpret_cast<const VkBaseInStructure*>(rhi->props2.pNext);
+    // look for subgroup and raytracing pipeline properties in the pNext chain
+    const VkPhysicalDeviceSubgroupProperties*              subgroup_props = nullptr;
+    const VkPhysicalDeviceRayTracingPipelinePropertiesKHR* rt_props       = nullptr;
+    const VkBaseInStructure*                               current        = reinterpret_cast<const VkBaseInStructure*>(rhi->props2.pNext);
     while (current) {
         if (current->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES) {
             subgroup_props = reinterpret_cast<const VkPhysicalDeviceSubgroupProperties*>(current);
-            break;
+        } else if (current->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_PROPERTIES_KHR) {
+            rt_props = reinterpret_cast<const VkPhysicalDeviceRayTracingPipelinePropertiesKHR*>(current);
         }
         current = current->pNext;
     }
@@ -174,6 +176,13 @@ static void populate_device_properties(GPUProperties& properties)
     if (subgroup_props) {
         properties.subgroup_max_size = subgroup_props->subgroupSize;
         properties.subgroup_min_size = subgroup_props->subgroupSize; // Vulkan reports fixed size
+    }
+
+    if (rt_props) {
+        properties.shader_group_handle_size      = rt_props->shaderGroupHandleSize;
+        properties.shader_group_handle_alignment = rt_props->shaderGroupHandleAlignment;
+        properties.shader_group_base_alignment   = rt_props->shaderGroupBaseAlignment;
+        properties.max_ray_recursion_depth       = rt_props->maxRayRecursionDepth;
     }
 }
 
@@ -194,13 +203,19 @@ static void populate_device_features(GPUSupportedFeatures& features)
 
     features.bindless = supported_extensions.contains(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
 
-    features.raytracing =
+    features.acceleration_structure =
         supported_extensions.contains(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME) &&
-        supported_extensions.contains(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME) &&
-        supported_extensions.contains(VK_KHR_RAY_QUERY_EXTENSION_NAME) &&
         supported_extensions.contains(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) &&
-        supported_extensions.contains(VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME) &&
         supported_extensions.contains(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
+
+    features.ray_query =
+        features.acceleration_structure &&
+        supported_extensions.contains(VK_KHR_RAY_QUERY_EXTENSION_NAME);
+
+    features.raytracing_pipeline =
+        features.acceleration_structure &&
+        supported_extensions.contains(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME) &&
+        supported_extensions.contains(VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME);
 
     features.depth_clip_control = supported_extensions.contains("VK_EXT_depth_clip_control");
     features.timestamp_query    = true;
@@ -242,8 +257,14 @@ bool api::create_adapter(GPUAdapterProps& adapter, const GPUAdapterDescriptor& d
 
     rhi->adapter = candidates.rbegin()->second;
 
+    VkPhysicalDeviceRayTracingPipelinePropertiesKHR rt_props{};
+    rt_props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_PROPERTIES_KHR;
+
     VkPhysicalDeviceSubgroupProperties subgroup_props{};
     subgroup_props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES;
+    if (get_supported_device_extensions(rhi->adapter).contains(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME)) {
+        subgroup_props.pNext = &rt_props;
+    }
 
     rhi->props2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
     rhi->props2.pNext = &subgroup_props;

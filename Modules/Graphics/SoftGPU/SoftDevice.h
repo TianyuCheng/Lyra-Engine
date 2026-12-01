@@ -15,7 +15,7 @@
 
 namespace lyra::softgpu
 {
-    class SoftCommandBuffer;
+    struct SoftCommandBuffer;
 
     struct SoftQuerySet
     {
@@ -132,6 +132,7 @@ namespace api
     void delete_compute_pipeline(GPUComputePipelineHandle pipeline);
     bool create_raytracing_pipeline(GPURayTracingPipelineHandle& handle, const GPURayTracingPipelineDescriptor& desc);
     void delete_raytracing_pipeline(GPURayTracingPipelineHandle pipeline);
+    bool get_raytracing_shader_group_handles(GPURayTracingPipelineHandle pipeline, uint first_group, uint group_count, GPUSize64 data_size, void* data);
 
     void new_frame();
     void end_frame();

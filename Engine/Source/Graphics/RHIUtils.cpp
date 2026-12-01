@@ -26,7 +26,9 @@ bool GPUSupportedFeatures::* lyra::find_feature_member(GPUFeatureName feature)
         case GPUFeatureName::SUBGROUPS:                          return &GPUSupportedFeatures::subgroups;
         case GPUFeatureName::TEXTURE_FORMATS_TIER1:              return &GPUSupportedFeatures::texture_formats_tier1;
         case GPUFeatureName::BINDLESS:                           return &GPUSupportedFeatures::bindless;
-        case GPUFeatureName::RAYTRACING:                         return &GPUSupportedFeatures::raytracing;
+        case GPUFeatureName::ACCELERATION_STRUCTURE:             return &GPUSupportedFeatures::acceleration_structure;
+        case GPUFeatureName::RAY_QUERY:                          return &GPUSupportedFeatures::ray_query;
+        case GPUFeatureName::RAYTRACING_PIPELINE:                return &GPUSupportedFeatures::raytracing_pipeline;
         case GPUFeatureName::IMMEDIATES:                         return &GPUSupportedFeatures::immediates;
         case GPUFeatureName::MESH_SHADER:                        return &GPUSupportedFeatures::mesh_shader;
         default:                                                 return nullptr;

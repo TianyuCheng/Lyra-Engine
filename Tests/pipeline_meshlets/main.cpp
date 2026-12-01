@@ -246,7 +246,7 @@ float4 fsmain(VertexOutput input) : SV_Target0
                     glm::vec3 cone_axis(m.cone_axis[0] / 127.0f, m.cone_axis[1] / 127.0f, m.cone_axis[2] / 127.0f);
                     glm::vec4 cone_col(cone_axis * 0.5f + 0.5f, 1.0f);
 
-                    for (uint t = 0; t < m.triangle_count * 3; ++t) {
+                    for (uint t = 0; t < static_cast<uint>(m.triangle_count) * 3u; ++t) {
                         ubyte local_idx = meshlet_topo->meshlet_triangles[m.triangle_offset + t];
                         uint  vert_idx  = meshlet_topo->meshlet_vertices[m.vertex_offset + local_idx];
 

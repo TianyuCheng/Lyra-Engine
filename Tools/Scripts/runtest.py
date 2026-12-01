@@ -173,6 +173,7 @@ RHI_TEST_ORDER = [
 
     # 7. Advanced RHI Subsystems
     "ray_tracing",
+    "ray_tracing_pipeline",
     "frame_graph",
 
     # 8. Post-Processing Pipeline
@@ -243,6 +244,7 @@ RHI_TEST_ASPECTS = {
 
     # 7. Advanced RHI Subsystems
     "ray_tracing": "Ray Tracing",
+    "ray_tracing_pipeline": "Ray Tracing",
     "frame_graph": "Frame Graph",
 
     # 8. Post-Processing Pipeline

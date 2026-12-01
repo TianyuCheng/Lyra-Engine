@@ -18,9 +18,15 @@ D3D12Texture::D3D12Texture(const GPUTextureDescriptor& desc)
 
     D3D12_RESOURCE_DESC resource_desc{};
     switch (desc.dimension) {
-        case GPUTextureDimension::x1D: resource_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE1D; break;
-        case GPUTextureDimension::x2D: resource_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D; break;
-        case GPUTextureDimension::x3D: resource_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE3D; break;
+        case GPUTextureDimension::x1D:
+            resource_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE1D;
+            break;
+        case GPUTextureDimension::x2D:
+            resource_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+            break;
+        case GPUTextureDimension::x3D:
+            resource_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE3D;
+            break;
     }
     resource_desc.Width            = desc.size.width;
     resource_desc.Height           = desc.dimension == GPUTextureDimension::x1D ? 1 : desc.size.height;

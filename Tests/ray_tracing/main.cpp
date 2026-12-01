@@ -315,7 +315,7 @@ TEST_CASE("rhi::vulkan::ray_tracing" * doctest::description("Basic ray tracing u
     desc.height        = 480;
     desc.rhi_flags     = RHIFlag::DEBUG | RHIFlag::VALIDATION;
     desc.compile_flags = CompileFlag::DEBUG | CompileFlag::REFLECT;
-    desc.features      = {GPUFeatureName::RAYTRACING};
+    desc.features      = {GPUFeatureName::ACCELERATION_STRUCTURE, GPUFeatureName::RAY_QUERY};
     RayTracingApp(desc).run();
 }
 #endif
@@ -331,7 +331,7 @@ TEST_CASE("rhi::d3d12::ray_tracing" * doctest::description("Basic ray tracing us
     desc.height        = 480;
     desc.rhi_flags     = RHIFlag::DEBUG | RHIFlag::VALIDATION;
     desc.compile_flags = CompileFlag::DEBUG | CompileFlag::REFLECT;
-    desc.features      = {GPUFeatureName::RAYTRACING};
+    desc.features      = {GPUFeatureName::ACCELERATION_STRUCTURE, GPUFeatureName::RAY_QUERY};
     RayTracingApp(desc).run();
 }
 #endif
@@ -347,7 +347,7 @@ TEST_CASE("rhi::metal::ray_tracing" * doctest::description("Basic ray tracing us
     desc.height        = 480;
     desc.rhi_flags     = RHIFlag::DEBUG | RHIFlag::VALIDATION;
     desc.compile_flags = CompileFlag::DEBUG;
-    desc.features      = {GPUFeatureName::RAYTRACING};
+    desc.features      = {GPUFeatureName::ACCELERATION_STRUCTURE, GPUFeatureName::RAY_QUERY};
     RayTracingApp(desc).run();
 }
 #endif
@@ -363,6 +363,6 @@ TEST_CASE("rhi::softgpu::ray_tracing" * doctest::description("Basic ray tracing 
     desc.rhi_flags      = RHIFlag::DEBUG;
     desc.compile_target = CompileTarget::SPIRV;
     desc.compile_flags  = CompileFlag::DEBUG | CompileFlag::REFLECT;
-    desc.features       = {GPUFeatureName::RAYTRACING};
+    desc.features       = {GPUFeatureName::ACCELERATION_STRUCTURE, GPUFeatureName::RAY_QUERY};
     RayTracingApp(desc).run();
 }

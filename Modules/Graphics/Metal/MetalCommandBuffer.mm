@@ -635,6 +635,14 @@ void cmd::dispatch_workgroups_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBuf
                                           threadsPerThreadgroup:threads_per_group];
 }
 
+void cmd::trace_rays(GPUCommandEncoderHandle cmdbuffer, const GPUTraceRaysDescriptor& descriptor)
+{
+    (void)cmdbuffer;
+    (void)descriptor;
+    get_logger()->error("Metal backend does not yet support cmd::trace_rays!");
+    assert(false && "Metal backend does not yet support cmd::trace_rays!");
+}
+
 void cmd::copy_buffer_to_buffer(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle source_handle, GPUSize64 source_offset, GPUBufferHandle dest_handle, GPUSize64 dest_offset, GPUSize64 size)
 {
     auto  rhi    = get_rhi();

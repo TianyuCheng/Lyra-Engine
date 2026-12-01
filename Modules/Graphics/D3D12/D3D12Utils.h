@@ -502,6 +502,9 @@ struct D3D12Pipeline
     // D3D12 does not record the vertex buffer strides during pipelien creation
     Vector<uint> vertex_buffer_strides;
 
+    // Ordered raytracing shader group export names: [raygen, miss..., hit_groups...]
+    Vector<std::wstring> rt_group_exports;
+
     // implementation in D3D12Pipeline.cpp
     explicit D3D12Pipeline();
     explicit D3D12Pipeline(const GPURenderPipelineDescriptor& desc);
@@ -618,8 +621,8 @@ struct D3D12CommandBuffer
         bool                      bound    = false;
     };
 
-    HashMap<GPUIndex32, GPUResourceTableHandle>                        bound_resource_tables = {};
-    Array<VertexBufferBinding, D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT> vertex_buffers     = {};
+    HashMap<GPUIndex32, GPUResourceTableHandle>                           bound_resource_tables = {};
+    Array<VertexBufferBinding, D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT> vertex_buffers        = {};
 
     // implementation in D3D12CommandBuffer.cpp
     void wait(const D3D12Fence& fence, GPUBarrierSyncFlags sync);
@@ -921,6 +924,7 @@ namespace api
     void delete_compute_pipeline(GPUComputePipelineHandle pipeline);
     bool create_raytracing_pipeline(GPURayTracingPipelineHandle& handle, const GPURayTracingPipelineDescriptor& desc);
     void delete_raytracing_pipeline(GPURayTracingPipelineHandle pipeline);
+    bool get_raytracing_shader_group_handles(GPURayTracingPipelineHandle pipeline, uint first_group, uint group_count, GPUSize64 data_size, void* data);
 
     // d3d12 frame logic
     void new_frame();
@@ -971,6 +975,7 @@ namespace cmd
     void draw_mesh_tasks_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset);
     void dispatch_workgroups(GPUCommandEncoderHandle cmdbuffer, GPUSize32 x, GPUSize32 y, GPUSize32 z);
     void dispatch_workgroups_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset);
+    void trace_rays(GPUCommandEncoderHandle cmdbuffer, const GPUTraceRaysDescriptor& descriptor);
     void copy_buffer_to_buffer(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle source, GPUSize64 source_offset, GPUBufferHandle destination, GPUSize64 destination_offset, GPUSize64 size);
     void copy_buffer_to_texture(GPUCommandEncoderHandle cmdbuffer, const GPUTexelCopyBufferInfo& source, const GPUTexelCopyTextureInfo& destination, GPUExtent3D copy_size);
     void copy_texture_to_buffer(GPUCommandEncoderHandle cmdbuffer, const GPUTexelCopyTextureInfo& source, const GPUTexelCopyBufferInfo& destination, const GPUExtent3D& copy_size);

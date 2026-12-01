@@ -40,7 +40,7 @@ namespace lyra
 
     /// Factory function for Unexpected<String> using fmt::format
     template <typename... Args>
-    requires (sizeof...(Args) > 0)
+    requires(sizeof...(Args) > 0)
     tl::unexpected<String> make_unexpected(fmt::format_string<Args...> fmt_str, Args&&... args)
     {
         return tl::make_unexpected(fmt::format(fmt_str, std::forward<Args>(args)...));

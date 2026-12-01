@@ -469,6 +469,18 @@ void api::delete_raytracing_pipeline(GPURayTracingPipelineHandle handle)
     get_rhi()->pipelines.remove(handle.to_slotmap_handle<MetalPipeline>());
 }
 
+bool api::get_raytracing_shader_group_handles(GPURayTracingPipelineHandle pipeline, uint first_group, uint group_count, GPUSize64 data_size, void* data)
+{
+    (void)pipeline;
+    (void)first_group;
+    (void)group_count;
+    (void)data_size;
+    (void)data;
+    get_logger()->error("Metal backend does not yet support get_raytracing_shader_group_handles!");
+    assert(false && "Metal backend does not yet support get_raytracing_shader_group_handles!");
+    return false;
+}
+
 auto get_api_name() -> CString
 {
     return "Metal";
@@ -528,7 +540,8 @@ LYRA_EXPORT auto create() -> RenderAPI
     api.create_compute_pipeline          = api::create_compute_pipeline;
     api.delete_compute_pipeline          = api::delete_compute_pipeline;
     api.create_raytracing_pipeline       = api::create_raytracing_pipeline;
-    api.delete_raytracing_pipeline       = api::delete_raytracing_pipeline;
+    api.delete_raytracing_pipeline          = api::delete_raytracing_pipeline;
+    api.get_raytracing_shader_group_handles = api::get_raytracing_shader_group_handles;
     api.create_bind_group                = api::create_bind_group;
     api.create_bind_group_layout         = api::create_bind_group_layout;
     api.delete_bind_group_layout         = api::delete_bind_group_layout;
@@ -579,6 +592,7 @@ LYRA_EXPORT auto create() -> RenderAPI
     api.cmd_draw_mesh_tasks_indirect     = cmd::draw_mesh_tasks_indirect;
     api.cmd_dispatch_workgroups          = cmd::dispatch_workgroups;
     api.cmd_dispatch_workgroups_indirect = cmd::dispatch_workgroups_indirect;
+    api.cmd_trace_rays                   = cmd::trace_rays;
     api.cmd_copy_buffer_to_buffer        = cmd::copy_buffer_to_buffer;
     api.cmd_copy_buffer_to_texture       = cmd::copy_buffer_to_texture;
     api.cmd_copy_texture_to_buffer       = cmd::copy_texture_to_buffer;

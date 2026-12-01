@@ -272,7 +272,7 @@ VulkanPipeline::VulkanPipeline(const GPURayTracingPipelineDescriptor& desc) : pi
         return;
     }
 
-    Vector<VkPipelineShaderStageCreateInfo>    stages;
+    Vector<VkPipelineShaderStageCreateInfo>      stages;
     Vector<VkRayTracingShaderGroupCreateInfoKHR> groups;
     stages.reserve(1 + desc.miss.size() + desc.hit_groups.size() * 3);
     groups.reserve(1 + desc.miss.size() + desc.hit_groups.size());
@@ -312,10 +312,10 @@ VulkanPipeline::VulkanPipeline(const GPURayTracingPipelineDescriptor& desc) : pi
 
     // 3. hit groups
     for (const auto& hg : desc.hit_groups) {
-        auto type = hg.intersection.module.valid()
-                        ? VK_RAY_TRACING_SHADER_GROUP_TYPE_PROCEDURAL_HIT_GROUP_KHR
-                        : VK_RAY_TRACING_SHADER_GROUP_TYPE_TRIANGLES_HIT_GROUP_KHR;
-        auto g    = make_group(type);
+        auto type            = hg.intersection.module.valid()
+                                   ? VK_RAY_TRACING_SHADER_GROUP_TYPE_PROCEDURAL_HIT_GROUP_KHR
+                                   : VK_RAY_TRACING_SHADER_GROUP_TYPE_TRIANGLES_HIT_GROUP_KHR;
+        auto g               = make_group(type);
         g.closestHitShader   = add_stage(hg.closest_hit, VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR);
         g.anyHitShader       = add_stage(hg.any_hit, VK_SHADER_STAGE_ANY_HIT_BIT_KHR);
         g.intersectionShader = add_stage(hg.intersection, VK_SHADER_STAGE_INTERSECTION_BIT_KHR);

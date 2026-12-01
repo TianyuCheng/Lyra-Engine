@@ -299,6 +299,8 @@ namespace lyra
 
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
+        bool get_shader_group_handles(uint first_group, uint group_count, GPUSize64 data_size, void* data) const;
+
         void destroy();
     };
 
@@ -336,6 +338,7 @@ namespace lyra
 
         void dispatch_workgroups(GPUSize32 x, GPUSize32 y = 1, GPUSize32 z = 1) const;
         void dispatch_workgroups_indirect(const GPUBuffer& indirect_buffer, GPUSize64 indirect_offset) const;
+        void trace_rays(const GPUTraceRaysDescriptor& descriptor) const;
 
         void set_index_buffer(const GPUBuffer& buffer, GPUIndexFormat index_format, GPUSize64 offset = 0, GPUSize64 size = 0) const;
         void set_vertex_buffer(GPUIndex32 slot, const GPUBuffer& buffer, GPUSize64 offset = 0, GPUSize64 size = 0) const;

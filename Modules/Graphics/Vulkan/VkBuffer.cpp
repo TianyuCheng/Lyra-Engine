@@ -14,9 +14,12 @@ VulkanBuffer::VulkanBuffer(const GPUBufferDescriptor& desc, VkBufferUsageFlags a
     VmaAllocationCreateInfo alloc_create_info  = {};
 
     // device buffer address
+    const bool has_as  = rhi->features.acceleration_structure;
+    const bool has_rtp = rhi->features.raytracing_pipeline;
     const bool needs_device_address =
         desc.virtual_address ||
-        (rhi->features.raytracing && (desc.usage.contains(GPUBufferUsage::BLAS_INPUT) || desc.usage.contains(GPUBufferUsage::TLAS_INPUT)));
+        (has_as && (desc.usage.contains(GPUBufferUsage::BLAS_INPUT) || desc.usage.contains(GPUBufferUsage::TLAS_INPUT))) ||
+        (has_rtp && desc.usage.contains(GPUBufferUsage::SHADER_BINDING_TABLE));
     if (needs_device_address)
         additional_usages |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 
@@ -24,8 +27,11 @@ VulkanBuffer::VulkanBuffer(const GPUBufferDescriptor& desc, VkBufferUsageFlags a
     buffer_create_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     buffer_create_info.size  = desc.size;
     buffer_create_info.usage = vkenum(desc.usage) | additional_usages;
-    if (!rhi->features.raytracing) {
+    if (!has_as) {
         buffer_create_info.usage &= ~VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+    }
+    if (!has_rtp) {
+        buffer_create_info.usage &= ~VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR;
     }
 
     // allocation create info

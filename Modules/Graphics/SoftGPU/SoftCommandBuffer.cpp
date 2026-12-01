@@ -1827,6 +1827,12 @@ void cmd::dispatch_workgroups_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBuf
     get_device()->command(cmdbuffer).dispatch_workgroups_indirect(indirect_buffer, indirect_offset);
 }
 
+void cmd::trace_rays(GPUCommandEncoderHandle cmdbuffer, const GPUTraceRaysDescriptor& descriptor)
+{
+    (void)cmdbuffer;
+    (void)descriptor;
+}
+
 void cmd::copy_buffer_to_buffer(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle source, GPUSize64 source_offset, GPUBufferHandle destination, GPUSize64 destination_offset, GPUSize64 size)
 {
     get_device()->command(cmdbuffer).copy_buffer_to_buffer(source, source_offset, destination, destination_offset, size);

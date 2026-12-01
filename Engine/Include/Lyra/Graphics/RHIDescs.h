@@ -246,6 +246,17 @@ namespace lyra
         uint                    max_attribute_size  = 8;
     };
 
+    struct GPUTraceRaysDescriptor
+    {
+        GPUShaderBindingTableRegion raygen   = {};
+        GPUShaderBindingTableRegion miss     = {};
+        GPUShaderBindingTableRegion hit      = {};
+        GPUShaderBindingTableRegion callable = {};
+        GPUSize32                   width    = 1;
+        GPUSize32                   height   = 1;
+        GPUSize32                   depth    = 1;
+    };
+
     struct GPURenderPassLayout : public GPUObjectDescriptorBase
     {
         GPUTextureFormats color_formats;

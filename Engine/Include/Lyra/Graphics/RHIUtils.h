@@ -296,7 +296,9 @@ namespace lyra
         bool texture_formats_tier1              = true;
         bool timestamp_query                    = false;
         bool bindless                           = false;
-        bool raytracing                         = false;
+        bool acceleration_structure             = false;
+        bool ray_query                          = false;
+        bool raytracing_pipeline                = false;
         bool immediates                         = true;
         bool mesh_shader                        = false;
     };
@@ -343,10 +345,14 @@ namespace lyra
 
     struct GPUProperties
     {
-        uint subgroup_max_size            = 0;
-        uint subgroup_min_size            = 0;
-        uint texture_row_pitch_alignment  = 0;
-        uint min_uniform_buffer_alignment = 0;
+        uint subgroup_max_size             = 0;
+        uint subgroup_min_size             = 0;
+        uint texture_row_pitch_alignment   = 0;
+        uint min_uniform_buffer_alignment  = 0;
+        uint shader_group_handle_size      = 32;
+        uint shader_group_handle_alignment = 32;
+        uint shader_group_base_alignment   = 64;
+        uint max_ray_recursion_depth       = 31;
     };
 
     struct GPUAdapterInfo
@@ -603,6 +609,14 @@ namespace lyra
         GPUProgrammableStage closest_hit;
         GPUProgrammableStage any_hit;
         GPUProgrammableStage intersection;
+    };
+
+    struct GPUShaderBindingTableRegion
+    {
+        GPUBufferHandle buffer;
+        GPUSize64       offset = 0;
+        GPUSize64       size   = 0;
+        GPUSize64       stride = 0;
     };
 
     struct GPUBufferBinding

@@ -407,6 +407,38 @@ void cmd::dispatch_workgroups_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBuf
     rhi->vtable.vkCmdDispatchIndirect(cmd.command_buffer, buf.buffer, indirect_offset);
 }
 
+void cmd::trace_rays(GPUCommandEncoderHandle cmdbuffer, const GPUTraceRaysDescriptor& descriptor)
+{
+    auto  rhi = get_rhi();
+    auto& cmd = rhi->command(cmdbuffer);
+
+    auto to_region = [&](const GPUShaderBindingTableRegion& region) -> VkStridedDeviceAddressRegionKHR {
+        VkStridedDeviceAddressRegionKHR out{};
+        if (region.buffer.valid() && region.size > 0) {
+            auto& buf         = fetch_resource(rhi->buffers, region.buffer);
+            out.deviceAddress = buf.device_address + region.offset;
+            out.stride        = region.stride;
+            out.size          = region.size;
+        }
+        return out;
+    };
+
+    VkStridedDeviceAddressRegionKHR raygen_region   = to_region(descriptor.raygen);
+    VkStridedDeviceAddressRegionKHR miss_region     = to_region(descriptor.miss);
+    VkStridedDeviceAddressRegionKHR hit_region      = to_region(descriptor.hit);
+    VkStridedDeviceAddressRegionKHR callable_region = to_region(descriptor.callable);
+
+    rhi->vtable.vkCmdTraceRaysKHR(
+        cmd.command_buffer,
+        &raygen_region,
+        &miss_region,
+        &hit_region,
+        &callable_region,
+        descriptor.width,
+        descriptor.height,
+        descriptor.depth);
+}
+
 void cmd::copy_buffer_to_buffer(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle source, GPUSize64 source_offset, GPUBufferHandle destination, GPUSize64 destination_offset, GPUSize64 size)
 {
     auto  rhi = get_rhi();

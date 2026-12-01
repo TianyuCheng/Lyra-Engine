@@ -492,6 +492,12 @@ GPURayTracingPipeline GPUDevice::create_raytracing_pipeline(const GPURayTracingP
     return pipeline;
 }
 
+bool GPURayTracingPipeline::get_shader_group_handles(uint first_group, uint group_count, GPUSize64 data_size, void* data) const
+{
+    assert(handle.valid() && "get_shader_group_handles() requires a valid GPURayTracingPipeline!");
+    return RHI::api(handle)->get_raytracing_shader_group_handles(handle.raw(), first_group, group_count, data_size, data);
+}
+
 GPUCommandBuffer GPUDevice::create_command_buffer(const GPUCommandBufferDescriptor& desc) const
 {
     GPUCommandBuffer command_buffer;
@@ -857,6 +863,11 @@ void GPUCommandEncoder::set_immediates(uint offset, uint size, const void* data)
 void GPUCommandEncoder::dispatch_workgroups(GPUSize32 x, GPUSize32 y, GPUSize32 z) const
 {
     RHI::api(handle)->cmd_dispatch_workgroups(handle.raw(), x, y, z);
+}
+
+void GPUCommandEncoder::trace_rays(const GPUTraceRaysDescriptor& descriptor) const
+{
+    RHI::api(handle)->cmd_trace_rays(handle.raw(), descriptor);
 }
 
 void GPUCommandEncoder::dispatch_workgroups_indirect(const GPUBuffer& indirect_buffer, GPUSize64 indirect_offset) const

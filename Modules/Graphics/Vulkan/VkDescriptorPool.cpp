@@ -206,7 +206,7 @@ VkDescriptorPool create_descriptor_pool(uint max_sets)
     Vector<VkDescriptorPoolSize> pool_sizes;
     pool_sizes.reserve(allocations.size());
     for (const auto& kv : allocations) {
-        if (!rhi->features.raytracing && kv.first == VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR)
+        if (!rhi->features.acceleration_structure && kv.first == VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR)
             continue;
 
         auto pool_size            = VkDescriptorPoolSize{};

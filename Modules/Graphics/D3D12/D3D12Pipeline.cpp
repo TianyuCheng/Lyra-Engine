@@ -220,7 +220,7 @@ D3D12Pipeline::D3D12Pipeline(const GPURayTracingPipelineDescriptor& desc)
     // collect unique shader modules and their exported entry points
     struct ModuleExports
     {
-        GPUShaderModuleHandle   module;
+        GPUShaderModuleHandle     module;
         Vector<D3D12_EXPORT_DESC> exports;
     };
 
@@ -234,7 +234,7 @@ D3D12Pipeline::D3D12Pipeline(const GPURayTracingPipelineDescriptor& desc)
     };
 
     Vector<ModuleExports> module_exports;
-    auto add_export = [&](const GPUProgrammableStage& stage) -> LPCWSTR {
+    auto                  add_export = [&](const GPUProgrammableStage& stage) -> LPCWSTR {
         if (!stage.module.valid() || !stage.entry_point) return nullptr;
         LPCWSTR export_name = store_wstring(stage.entry_point);
 
@@ -264,16 +264,25 @@ D3D12Pipeline::D3D12Pipeline(const GPURayTracingPipelineDescriptor& desc)
         return export_name;
     };
 
-    add_export(desc.raygen);
+    rt_group_exports.reserve(1 + desc.miss.size() + desc.hit_groups.size());
+
+    LPCWSTR raygen_export = add_export(desc.raygen);
+    if (raygen_export) {
+        rt_group_exports.push_back(raygen_export);
+    }
     for (const auto& miss : desc.miss) {
-        add_export(miss);
+        LPCWSTR miss_export = add_export(miss);
+        if (miss_export) {
+            rt_group_exports.push_back(miss_export);
+        }
     }
 
     Vector<D3D12_HIT_GROUP_DESC> hit_group_descs;
     hit_group_descs.reserve(desc.hit_groups.size());
     for (const auto& hg : desc.hit_groups) {
         D3D12_HIT_GROUP_DESC hg_desc{};
-        hg_desc.HitGroupExport           = store_wstring(hg.name ? hg.name : "HitGroup");
+        LPCWSTR              hg_export   = store_wstring(hg.name ? hg.name : "HitGroup");
+        hg_desc.HitGroupExport           = hg_export;
         hg_desc.Type                     = hg.intersection.module.valid()
                                                ? D3D12_HIT_GROUP_TYPE_PROCEDURAL_PRIMITIVE
                                                : D3D12_HIT_GROUP_TYPE_TRIANGLES;
@@ -281,6 +290,7 @@ D3D12Pipeline::D3D12Pipeline(const GPURayTracingPipelineDescriptor& desc)
         hg_desc.AnyHitShaderImport       = add_export(hg.any_hit);
         hg_desc.IntersectionShaderImport = add_export(hg.intersection);
         hit_group_descs.push_back(hg_desc);
+        rt_group_exports.push_back(hg_export);
     }
 
     Vector<D3D12_DXIL_LIBRARY_DESC> dxil_libs;
@@ -299,9 +309,9 @@ D3D12Pipeline::D3D12Pipeline(const GPURayTracingPipelineDescriptor& desc)
     shader_config.MaxPayloadSizeInBytes   = desc.max_payload_size;
     shader_config.MaxAttributeSizeInBytes = desc.max_attribute_size;
 
-    D3D12PipelineLayout&                pip_layout = fetch_resource(rhi->pipeline_layouts, desc.layout);
-    D3D12_GLOBAL_ROOT_SIGNATURE         global_rs{pip_layout.layout};
-    D3D12_RAYTRACING_PIPELINE_CONFIG    pipeline_config{desc.max_recursion_depth};
+    D3D12PipelineLayout&             pip_layout = fetch_resource(rhi->pipeline_layouts, desc.layout);
+    D3D12_GLOBAL_ROOT_SIGNATURE      global_rs{pip_layout.layout};
+    D3D12_RAYTRACING_PIPELINE_CONFIG pipeline_config{desc.max_recursion_depth};
 
     Vector<D3D12_STATE_SUBOBJECT> subobjects;
     subobjects.reserve(dxil_libs.size() + hit_group_descs.size() + 3);

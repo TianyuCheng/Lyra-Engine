@@ -24,7 +24,11 @@ void populate_adapter_properties(GPUSupportedLimits& limits, GPUProperties& prop
     D3D12_FEATURE_DATA_D3D12_OPTIONS5 options5 = {};
     if (SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &options5, sizeof(options5)))) {
         if (options5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_0) {
-            features.raytracing = true;
+            features.acceleration_structure = true;
+            features.raytracing_pipeline    = true;
+        }
+        if (options5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_1) {
+            features.ray_query = true;
         }
     }
 
@@ -99,6 +103,12 @@ void populate_adapter_properties(GPUSupportedLimits& limits, GPUProperties& prop
     // push constant alignment
     // (push constant is not a native concept in D3D12, our current implementation does not have this requirement)
     properties.min_uniform_buffer_alignment = 32;
+
+    // raytracing shader binding table properties
+    properties.shader_group_handle_size      = D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES;
+    properties.shader_group_handle_alignment = D3D12_RAYTRACING_SHADER_RECORD_BYTE_ALIGNMENT;
+    properties.shader_group_base_alignment   = D3D12_RAYTRACING_SHADER_TABLE_BYTE_ALIGNMENT;
+    properties.max_ray_recursion_depth       = D3D12_RAYTRACING_MAX_DECLARABLE_TRACE_RECURSION_DEPTH;
 
     // wave/subgroup properties (requires shader model 6.0+)
     if (shader_model.HighestShaderModel >= D3D_SHADER_MODEL_6_0) {

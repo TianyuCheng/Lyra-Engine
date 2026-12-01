@@ -497,8 +497,8 @@ void cmd::draw_indexed_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHand
 
 void cmd::draw_mesh_tasks(GPUCommandEncoderHandle cmdbuffer, GPUSize32 group_count_x, GPUSize32 group_count_y, GPUSize32 group_count_z)
 {
-    auto  rhi = get_rhi();
-    auto& cmd = rhi->command(cmdbuffer);
+    auto                               rhi = get_rhi();
+    auto&                              cmd = rhi->command(cmdbuffer);
     ComPtr<ID3D12GraphicsCommandList6> cmd6;
     if (FAILED(cmd.command_buffer->QueryInterface(IID_PPV_ARGS(&cmd6)))) {
         get_logger()->error("command buffer does not support mesh shaders!");
@@ -537,6 +537,48 @@ void cmd::dispatch_workgroups_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBuf
     // dispatch indirect
     lay->create_dispatch_indirect_signature();
     cmd.command_buffer->ExecuteIndirect(lay->signatures.dispatch_indirect.Get(), 1, buf.buffer, indirect_offset, nullptr, 0);
+}
+
+void cmd::trace_rays(GPUCommandEncoderHandle cmdbuffer, const GPUTraceRaysDescriptor& descriptor)
+{
+    auto  rhi = get_rhi();
+    auto& cmd = rhi->command(cmdbuffer);
+
+    ComPtr<ID3D12GraphicsCommandList4> cmd4;
+    if (FAILED(cmd.command_buffer->QueryInterface(IID_PPV_ARGS(&cmd4)))) {
+        get_logger()->error("command buffer does not support ray tracing (ID3D12GraphicsCommandList4)!");
+        return;
+    }
+
+    D3D12_DISPATCH_RAYS_DESC dispatch_desc = {};
+    if (descriptor.raygen.buffer.valid() && descriptor.raygen.size > 0) {
+        auto& buf                                            = fetch_resource(rhi->buffers, descriptor.raygen.buffer);
+        dispatch_desc.RayGenerationShaderRecord.StartAddress = buf.buffer->GetGPUVirtualAddress() + descriptor.raygen.offset;
+        dispatch_desc.RayGenerationShaderRecord.SizeInBytes  = descriptor.raygen.size;
+    }
+    if (descriptor.miss.buffer.valid() && descriptor.miss.size > 0) {
+        auto& buf                                   = fetch_resource(rhi->buffers, descriptor.miss.buffer);
+        dispatch_desc.MissShaderTable.StartAddress  = buf.buffer->GetGPUVirtualAddress() + descriptor.miss.offset;
+        dispatch_desc.MissShaderTable.SizeInBytes   = descriptor.miss.size;
+        dispatch_desc.MissShaderTable.StrideInBytes = descriptor.miss.stride;
+    }
+    if (descriptor.hit.buffer.valid() && descriptor.hit.size > 0) {
+        auto& buf                                 = fetch_resource(rhi->buffers, descriptor.hit.buffer);
+        dispatch_desc.HitGroupTable.StartAddress  = buf.buffer->GetGPUVirtualAddress() + descriptor.hit.offset;
+        dispatch_desc.HitGroupTable.SizeInBytes   = descriptor.hit.size;
+        dispatch_desc.HitGroupTable.StrideInBytes = descriptor.hit.stride;
+    }
+    if (descriptor.callable.buffer.valid() && descriptor.callable.size > 0) {
+        auto& buf                                       = fetch_resource(rhi->buffers, descriptor.callable.buffer);
+        dispatch_desc.CallableShaderTable.StartAddress  = buf.buffer->GetGPUVirtualAddress() + descriptor.callable.offset;
+        dispatch_desc.CallableShaderTable.SizeInBytes   = descriptor.callable.size;
+        dispatch_desc.CallableShaderTable.StrideInBytes = descriptor.callable.stride;
+    }
+    dispatch_desc.Width  = descriptor.width;
+    dispatch_desc.Height = descriptor.height;
+    dispatch_desc.Depth  = descriptor.depth;
+
+    cmd4->DispatchRays(&dispatch_desc);
 }
 
 void cmd::copy_buffer_to_buffer(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle source, GPUSize64 source_offset, GPUBufferHandle destination, GPUSize64 destination_offset, GPUSize64 size)

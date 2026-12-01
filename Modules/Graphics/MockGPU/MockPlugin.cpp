@@ -298,6 +298,15 @@ namespace api
         get_logger()->trace("delete_raytracing_pipeline(handle={})", pipeline.value);
     }
 
+    bool get_raytracing_shader_group_handles(GPURayTracingPipelineHandle pipeline, uint first_group, uint group_count, GPUSize64 data_size, void* data)
+    {
+        get_logger()->trace("get_raytracing_shader_group_handles(handle={}, first={}, count={})", pipeline.value, first_group, group_count);
+        if (data && data_size > 0) {
+            std::memset(data, 0, static_cast<usize>(data_size));
+        }
+        return true;
+    }
+
     bool create_bind_group(GPUBindGroupHandle& group, const GPUBindGroupDescriptor& desc)
     {
         group = make_mock_handle<GPUBindGroupHandle>();
@@ -610,6 +619,11 @@ namespace api
         get_logger()->trace("cmd_dispatch_workgroups_indirect(handle={}, buffer={}, offset={})", cmdbuffer.value, indirect_buffer.value, indirect_offset);
     }
 
+    void cmd_trace_rays(GPUCommandEncoderHandle cmdbuffer, const GPUTraceRaysDescriptor& descriptor)
+    {
+        get_logger()->trace("cmd_trace_rays(handle={}, width={}, height={}, depth={})", cmdbuffer.value, descriptor.width, descriptor.height, descriptor.depth);
+    }
+
     void cmd_copy_buffer_to_buffer(
         GPUCommandEncoderHandle cmdbuffer,
         GPUBufferHandle         source,
@@ -754,114 +768,116 @@ namespace lyra::mockgpu
     RenderAPI create()
     {
         RenderAPI api{};
-        api.get_api_name                     = api::get_api_name;
-        api.create_instance                  = api::create_instance;
-        api.delete_instance                  = api::delete_instance;
-        api.create_adapter                   = api::create_adapter;
-        api.delete_adapter                   = api::delete_adapter;
-        api.create_surface                   = api::create_surface;
-        api.delete_surface                   = api::delete_surface;
-        api.get_surface_extent               = api::get_surface_extent;
-        api.get_surface_format               = api::get_surface_format;
-        api.get_surface_frames               = api::get_surface_frames;
-        api.create_device                    = api::create_device;
-        api.delete_device                    = api::delete_device;
-        api.create_fence                     = api::create_fence;
-        api.delete_fence                     = api::delete_fence;
-        api.create_buffer                    = api::create_buffer;
-        api.delete_buffer                    = api::delete_buffer;
-        api.create_sampler                   = api::create_sampler;
-        api.delete_sampler                   = api::delete_sampler;
-        api.create_texture                   = api::create_texture;
-        api.delete_texture                   = api::delete_texture;
-        api.create_texture_view              = api::create_texture_view;
-        api.delete_texture_view              = api::delete_texture_view;
-        api.create_shader_module             = api::create_shader_module;
-        api.delete_shader_module             = api::delete_shader_module;
-        api.create_query_set                 = api::create_query_set;
-        api.delete_query_set                 = api::delete_query_set;
-        api.create_blas                      = api::create_blas;
-        api.delete_blas                      = api::delete_blas;
-        api.create_tlas                      = api::create_tlas;
-        api.delete_tlas                      = api::delete_tlas;
-        api.create_pipeline_layout           = api::create_pipeline_layout;
-        api.delete_pipeline_layout           = api::delete_pipeline_layout;
-        api.create_render_pipeline           = api::create_render_pipeline;
-        api.delete_render_pipeline           = api::delete_render_pipeline;
-        api.create_mesh_pipeline             = api::create_mesh_pipeline;
-        api.create_compute_pipeline          = api::create_compute_pipeline;
-        api.delete_compute_pipeline          = api::delete_compute_pipeline;
-        api.create_raytracing_pipeline       = api::create_raytracing_pipeline;
-        api.delete_raytracing_pipeline       = api::delete_raytracing_pipeline;
-        api.create_bind_group                = api::create_bind_group;
-        api.create_bind_group_heap           = api::create_bind_group_heap;
-        api.delete_bind_group_heap           = api::delete_bind_group_heap;
-        api.reset_bind_group_heap            = api::reset_bind_group_heap;
-        api.create_bind_group_layout         = api::create_bind_group_layout;
-        api.delete_bind_group_layout         = api::delete_bind_group_layout;
-        api.create_resource_table            = api::create_resource_table;
-        api.delete_resource_table            = api::delete_resource_table;
-        api.update_resource_table            = api::update_resource_table;
-        api.wait_idle                        = api::wait_idle;
-        api.wait_fence                       = api::wait_fence;
-        api.poll_fence                       = api::poll_fence;
-        api.map_buffer                       = api::map_buffer;
-        api.unmap_buffer                     = api::unmap_buffer;
-        api.get_mapped_state                 = api::get_mapped_state;
-        api.get_mapped_range                 = api::get_mapped_range;
-        api.create_command_buffer            = api::create_command_buffer;
-        api.create_command_bundle            = api::create_command_bundle;
-        api.submit_command_buffer            = api::submit_command_buffer;
-        api.get_blas_sizes                   = api::get_blas_sizes;
-        api.get_tlas_sizes                   = api::get_tlas_sizes;
-        api.new_frame                        = api::new_frame;
-        api.end_frame                        = api::end_frame;
-        api.acquire_next_frame               = api::acquire_next_frame;
-        api.present_curr_frame               = api::present_curr_frame;
-        api.cmd_insert_debug_marker          = api::cmd_insert_debug_marker;
-        api.cmd_push_debug_group             = api::cmd_push_debug_group;
-        api.cmd_pop_debug_group              = api::cmd_pop_debug_group;
-        api.cmd_wait_fence                   = api::cmd_wait_fence;
-        api.cmd_signal_fence                 = api::cmd_signal_fence;
-        api.cmd_begin_render_pass            = api::cmd_begin_render_pass;
-        api.cmd_end_render_pass              = api::cmd_end_render_pass;
-        api.cmd_set_render_pipeline          = api::cmd_set_render_pipeline;
-        api.cmd_set_compute_pipeline         = api::cmd_set_compute_pipeline;
-        api.cmd_set_raytracing_pipeline      = api::cmd_set_raytracing_pipeline;
-        api.cmd_set_bind_group               = api::cmd_set_bind_group;
-        api.cmd_set_resource_table           = api::cmd_set_resource_table;
-        api.cmd_set_immediates               = api::cmd_set_immediates;
-        api.cmd_set_index_buffer             = api::cmd_set_index_buffer;
-        api.cmd_set_vertex_buffer            = api::cmd_set_vertex_buffer;
-        api.cmd_draw                         = api::cmd_draw;
-        api.cmd_draw_indexed                 = api::cmd_draw_indexed;
-        api.cmd_draw_indirect                = api::cmd_draw_indirect;
-        api.cmd_draw_indexed_indirect        = api::cmd_draw_indexed_indirect;
-        api.cmd_draw_mesh_tasks              = api::cmd_draw_mesh_tasks;
-        api.cmd_draw_mesh_tasks_indirect     = api::cmd_draw_mesh_tasks_indirect;
-        api.cmd_dispatch_workgroups          = api::cmd_dispatch_workgroups;
-        api.cmd_dispatch_workgroups_indirect = api::cmd_dispatch_workgroups_indirect;
-        api.cmd_copy_buffer_to_buffer        = api::cmd_copy_buffer_to_buffer;
-        api.cmd_copy_buffer_to_texture       = api::cmd_copy_buffer_to_texture;
-        api.cmd_copy_texture_to_buffer       = api::cmd_copy_texture_to_buffer;
-        api.cmd_copy_texture_to_texture      = api::cmd_copy_texture_to_texture;
-        api.cmd_clear_buffer                 = api::cmd_clear_buffer;
-        api.cmd_clear_texture                = api::cmd_clear_texture;
-        api.cmd_set_viewport                 = api::cmd_set_viewport;
-        api.cmd_set_scissor_rect             = api::cmd_set_scissor_rect;
-        api.cmd_set_blend_constant           = api::cmd_set_blend_constant;
-        api.cmd_set_stencil_reference        = api::cmd_set_stencil_reference;
-        api.cmd_begin_occlusion_query        = api::cmd_begin_occlusion_query;
-        api.cmd_end_occlusion_query          = api::cmd_end_occlusion_query;
-        api.cmd_write_timestamp              = api::cmd_write_timestamp;
-        api.cmd_write_blas_properties        = api::cmd_write_blas_properties;
-        api.cmd_resolve_query_set            = api::cmd_resolve_query_set;
-        api.cmd_memory_barrier               = api::cmd_memory_barrier;
-        api.cmd_buffer_barrier               = api::cmd_buffer_barrier;
-        api.cmd_texture_barrier              = api::cmd_texture_barrier;
-        api.cmd_build_tlases                 = api::cmd_build_tlases;
-        api.cmd_build_blases                 = api::cmd_build_blases;
-        api.cmd_copy_blas                    = api::cmd_copy_blas;
+        api.get_api_name                        = api::get_api_name;
+        api.create_instance                     = api::create_instance;
+        api.delete_instance                     = api::delete_instance;
+        api.create_adapter                      = api::create_adapter;
+        api.delete_adapter                      = api::delete_adapter;
+        api.create_surface                      = api::create_surface;
+        api.delete_surface                      = api::delete_surface;
+        api.get_surface_extent                  = api::get_surface_extent;
+        api.get_surface_format                  = api::get_surface_format;
+        api.get_surface_frames                  = api::get_surface_frames;
+        api.create_device                       = api::create_device;
+        api.delete_device                       = api::delete_device;
+        api.create_fence                        = api::create_fence;
+        api.delete_fence                        = api::delete_fence;
+        api.create_buffer                       = api::create_buffer;
+        api.delete_buffer                       = api::delete_buffer;
+        api.create_sampler                      = api::create_sampler;
+        api.delete_sampler                      = api::delete_sampler;
+        api.create_texture                      = api::create_texture;
+        api.delete_texture                      = api::delete_texture;
+        api.create_texture_view                 = api::create_texture_view;
+        api.delete_texture_view                 = api::delete_texture_view;
+        api.create_shader_module                = api::create_shader_module;
+        api.delete_shader_module                = api::delete_shader_module;
+        api.create_query_set                    = api::create_query_set;
+        api.delete_query_set                    = api::delete_query_set;
+        api.create_blas                         = api::create_blas;
+        api.delete_blas                         = api::delete_blas;
+        api.create_tlas                         = api::create_tlas;
+        api.delete_tlas                         = api::delete_tlas;
+        api.create_pipeline_layout              = api::create_pipeline_layout;
+        api.delete_pipeline_layout              = api::delete_pipeline_layout;
+        api.create_render_pipeline              = api::create_render_pipeline;
+        api.delete_render_pipeline              = api::delete_render_pipeline;
+        api.create_mesh_pipeline                = api::create_mesh_pipeline;
+        api.create_compute_pipeline             = api::create_compute_pipeline;
+        api.delete_compute_pipeline             = api::delete_compute_pipeline;
+        api.create_raytracing_pipeline          = api::create_raytracing_pipeline;
+        api.delete_raytracing_pipeline          = api::delete_raytracing_pipeline;
+        api.get_raytracing_shader_group_handles = api::get_raytracing_shader_group_handles;
+        api.create_bind_group                   = api::create_bind_group;
+        api.create_bind_group_heap              = api::create_bind_group_heap;
+        api.delete_bind_group_heap              = api::delete_bind_group_heap;
+        api.reset_bind_group_heap               = api::reset_bind_group_heap;
+        api.create_bind_group_layout            = api::create_bind_group_layout;
+        api.delete_bind_group_layout            = api::delete_bind_group_layout;
+        api.create_resource_table               = api::create_resource_table;
+        api.delete_resource_table               = api::delete_resource_table;
+        api.update_resource_table               = api::update_resource_table;
+        api.wait_idle                           = api::wait_idle;
+        api.wait_fence                          = api::wait_fence;
+        api.poll_fence                          = api::poll_fence;
+        api.map_buffer                          = api::map_buffer;
+        api.unmap_buffer                        = api::unmap_buffer;
+        api.get_mapped_state                    = api::get_mapped_state;
+        api.get_mapped_range                    = api::get_mapped_range;
+        api.create_command_buffer               = api::create_command_buffer;
+        api.create_command_bundle               = api::create_command_bundle;
+        api.submit_command_buffer               = api::submit_command_buffer;
+        api.get_blas_sizes                      = api::get_blas_sizes;
+        api.get_tlas_sizes                      = api::get_tlas_sizes;
+        api.new_frame                           = api::new_frame;
+        api.end_frame                           = api::end_frame;
+        api.acquire_next_frame                  = api::acquire_next_frame;
+        api.present_curr_frame                  = api::present_curr_frame;
+        api.cmd_insert_debug_marker             = api::cmd_insert_debug_marker;
+        api.cmd_push_debug_group                = api::cmd_push_debug_group;
+        api.cmd_pop_debug_group                 = api::cmd_pop_debug_group;
+        api.cmd_wait_fence                      = api::cmd_wait_fence;
+        api.cmd_signal_fence                    = api::cmd_signal_fence;
+        api.cmd_begin_render_pass               = api::cmd_begin_render_pass;
+        api.cmd_end_render_pass                 = api::cmd_end_render_pass;
+        api.cmd_set_render_pipeline             = api::cmd_set_render_pipeline;
+        api.cmd_set_compute_pipeline            = api::cmd_set_compute_pipeline;
+        api.cmd_set_raytracing_pipeline         = api::cmd_set_raytracing_pipeline;
+        api.cmd_set_bind_group                  = api::cmd_set_bind_group;
+        api.cmd_set_resource_table              = api::cmd_set_resource_table;
+        api.cmd_set_immediates                  = api::cmd_set_immediates;
+        api.cmd_set_index_buffer                = api::cmd_set_index_buffer;
+        api.cmd_set_vertex_buffer               = api::cmd_set_vertex_buffer;
+        api.cmd_draw                            = api::cmd_draw;
+        api.cmd_draw_indexed                    = api::cmd_draw_indexed;
+        api.cmd_draw_indirect                   = api::cmd_draw_indirect;
+        api.cmd_draw_indexed_indirect           = api::cmd_draw_indexed_indirect;
+        api.cmd_draw_mesh_tasks                 = api::cmd_draw_mesh_tasks;
+        api.cmd_draw_mesh_tasks_indirect        = api::cmd_draw_mesh_tasks_indirect;
+        api.cmd_dispatch_workgroups             = api::cmd_dispatch_workgroups;
+        api.cmd_dispatch_workgroups_indirect    = api::cmd_dispatch_workgroups_indirect;
+        api.cmd_trace_rays                      = api::cmd_trace_rays;
+        api.cmd_copy_buffer_to_buffer           = api::cmd_copy_buffer_to_buffer;
+        api.cmd_copy_buffer_to_texture          = api::cmd_copy_buffer_to_texture;
+        api.cmd_copy_texture_to_buffer          = api::cmd_copy_texture_to_buffer;
+        api.cmd_copy_texture_to_texture         = api::cmd_copy_texture_to_texture;
+        api.cmd_clear_buffer                    = api::cmd_clear_buffer;
+        api.cmd_clear_texture                   = api::cmd_clear_texture;
+        api.cmd_set_viewport                    = api::cmd_set_viewport;
+        api.cmd_set_scissor_rect                = api::cmd_set_scissor_rect;
+        api.cmd_set_blend_constant              = api::cmd_set_blend_constant;
+        api.cmd_set_stencil_reference           = api::cmd_set_stencil_reference;
+        api.cmd_begin_occlusion_query           = api::cmd_begin_occlusion_query;
+        api.cmd_end_occlusion_query             = api::cmd_end_occlusion_query;
+        api.cmd_write_timestamp                 = api::cmd_write_timestamp;
+        api.cmd_write_blas_properties           = api::cmd_write_blas_properties;
+        api.cmd_resolve_query_set               = api::cmd_resolve_query_set;
+        api.cmd_memory_barrier                  = api::cmd_memory_barrier;
+        api.cmd_buffer_barrier                  = api::cmd_buffer_barrier;
+        api.cmd_texture_barrier                 = api::cmd_texture_barrier;
+        api.cmd_build_tlases                    = api::cmd_build_tlases;
+        api.cmd_build_blases                    = api::cmd_build_blases;
+        api.cmd_copy_blas                       = api::cmd_copy_blas;
         return api;
     }
 

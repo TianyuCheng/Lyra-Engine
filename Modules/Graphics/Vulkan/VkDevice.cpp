@@ -49,9 +49,13 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
     Vector<CString> debugger_extensions = {};
     Vector<CString> validation_layers   = {};
 
-    rhi->features            = GPUSupportedFeatures{};
-    rhi->features.bindless   = is_requested(desc.features, GPUFeatureName::BINDLESS);
-    rhi->features.raytracing = is_requested(desc.features, GPUFeatureName::RAYTRACING);
+    rhi->features                        = GPUSupportedFeatures{};
+    rhi->features.bindless               = is_requested(desc.features, GPUFeatureName::BINDLESS);
+    rhi->features.acceleration_structure = is_requested(desc.features, GPUFeatureName::ACCELERATION_STRUCTURE) ||
+                                           is_requested(desc.features, GPUFeatureName::RAY_QUERY) ||
+                                           is_requested(desc.features, GPUFeatureName::RAYTRACING_PIPELINE);
+    rhi->features.ray_query           = is_requested(desc.features, GPUFeatureName::RAY_QUERY);
+    rhi->features.raytracing_pipeline = is_requested(desc.features, GPUFeatureName::RAYTRACING_PIPELINE);
 
     // add validation layer
     if (rhi->rhiflags.contains(RHIFlag::VALIDATION)) {
@@ -86,15 +90,19 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
     if (rhi->features.bindless)
         device_extensions.push_back(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
 
-    // load raytracing extensions
-    if (rhi->features.raytracing) {
+    // load acceleration structure / raytracing extensions
+    if (rhi->features.acceleration_structure) {
         device_extensions.push_back(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME);
-        device_extensions.push_back(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME);
-        device_extensions.push_back(VK_KHR_RAY_QUERY_EXTENSION_NAME);
         device_extensions.push_back(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);
         device_extensions.push_back(VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME);
-        device_extensions.push_back(VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME);
         device_extensions.push_back(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
+    }
+    if (rhi->features.ray_query) {
+        device_extensions.push_back(VK_KHR_RAY_QUERY_EXTENSION_NAME);
+    }
+    if (rhi->features.raytracing_pipeline) {
+        device_extensions.push_back(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME);
+        device_extensions.push_back(VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME);
     }
 
     // features
@@ -164,9 +172,9 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
         append_feature((VulkanBase*)&descriptor_indexing);
     }
 
-    // optional: used to get device address for raytracing buffers
+    // optional: used to get device address for acceleration structure / SBT buffers
     auto buffer_device_address = VkPhysicalDeviceBufferDeviceAddressFeatures{};
-    if (rhi->features.raytracing) {
+    if (rhi->features.acceleration_structure) {
         buffer_device_address.sType               = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES;
         buffer_device_address.pNext               = nullptr;
         buffer_device_address.bufferDeviceAddress = VK_TRUE;
@@ -175,7 +183,7 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
 
     // optional: used for host query reset in raytracing
     auto host_query_reset = VkPhysicalDeviceHostQueryResetFeatures{};
-    if (rhi->features.raytracing) {
+    if (rhi->features.acceleration_structure) {
         device_extensions.push_back(VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME);
         host_query_reset.sType          = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES;
         host_query_reset.pNext          = nullptr;
@@ -185,7 +193,7 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
 
     // optional: used to support bvh building
     auto acceleration_structure = VkPhysicalDeviceAccelerationStructureFeaturesKHR{};
-    if (rhi->features.raytracing) {
+    if (rhi->features.acceleration_structure) {
         acceleration_structure.sType                 = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
         acceleration_structure.pNext                 = nullptr;
         acceleration_structure.accelerationStructure = VK_TRUE;
@@ -194,7 +202,7 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
 
     // optional: used to raytracing pipelines
     auto raytracing_pipeline = VkPhysicalDeviceRayTracingPipelineFeaturesKHR{};
-    if (rhi->features.raytracing) {
+    if (rhi->features.raytracing_pipeline) {
         raytracing_pipeline.sType                        = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR;
         raytracing_pipeline.pNext                        = nullptr;
         raytracing_pipeline.rayTracingPipeline           = VK_TRUE;
@@ -204,7 +212,7 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
 
     // optional: used to ray query in other shader types.
     auto ray_query = VkPhysicalDeviceRayQueryFeaturesKHR{};
-    if (rhi->features.raytracing) {
+    if (rhi->features.ray_query) {
         ray_query.sType    = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
         ray_query.pNext    = nullptr;
         ray_query.rayQuery = VK_TRUE;
@@ -341,6 +349,7 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
         VK_LOAD(rhi, vkCmdTraceRaysKHR);
         VK_LOAD(rhi, vkCmdTraceRaysIndirectKHR);
         VK_LOAD(rhi, vkCreateRayTracingPipelinesKHR);
+        VK_LOAD(rhi, vkGetRayTracingShaderGroupHandlesKHR);
     }
 
     // load ray query functions
@@ -350,7 +359,7 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
     }
 
     // create memory allocator
-    bool enable_buffer_device_address = rhi->features.raytracing;
+    bool enable_buffer_device_address = rhi->features.acceleration_structure;
     create_allocator(rhi, enable_buffer_device_address);
 
     // graphics queue

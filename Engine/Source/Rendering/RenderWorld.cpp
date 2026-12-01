@@ -209,7 +209,7 @@ void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilit
         requested |= GeometryForm::MESHLET;
     }
     if (capabilities.supported_primitives.contains(PrimitiveSupport::BVH) &&
-        RHI::get_current_device().features.raytracing) {
+        RHI::get_current_device().features.acceleration_structure) {
         requested |= GeometryForm::RAY_TRACING;
     }
 
@@ -434,7 +434,7 @@ void RenderWorld::build_acceleration_structures(const RendererCapabilities& capa
     }
 
     auto& device = RHI::get_current_device();
-    if (!device.features.raytracing) {
+    if (!device.features.acceleration_structure) {
         return;
     }
 

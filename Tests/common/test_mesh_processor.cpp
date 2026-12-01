@@ -179,7 +179,7 @@ TEST_CASE("geometry::meshlet_partitioning_and_flattening" * doctest::description
         CHECK(m.radius > 0.0f);
 
         // Verify micro-indices point to local vertices within [0, vertex_count)
-        for (uint t = 0; t < m.triangle_count * 3; ++t) {
+        for (uint t = 0; t < static_cast<uint>(m.triangle_count) * 3u; ++t) {
             ubyte micro_idx = meshlets->meshlet_triangles[m.triangle_offset + t];
             CHECK(micro_idx < m.vertex_count);
         }

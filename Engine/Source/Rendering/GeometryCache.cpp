@@ -487,7 +487,7 @@ void GeometryCache::upload_ray_tracing_lod(GeometryLOD& gpu_lod, const MeshLOD& 
     }
 
     auto& device = RHI::get_current_device();
-    if (!device.features.raytracing) {
+    if (!device.features.acceleration_structure) {
         return;
     }
 

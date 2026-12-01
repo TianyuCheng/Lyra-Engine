@@ -380,7 +380,7 @@ TEST_CASE("rhi::vulkan::path_tracer" * doctest::description("Reference Path Trac
     desc.height        = 480;
     desc.rhi_flags     = RHIFlag::DEBUG | RHIFlag::VALIDATION;
     desc.compile_flags = CompileFlag::DEBUG;
-    desc.features      = {GPUFeatureName::RAYTRACING};
+    desc.features      = {GPUFeatureName::ACCELERATION_STRUCTURE, GPUFeatureName::RAY_QUERY};
     PathTracerApp(desc).run();
 }
 #endif
@@ -396,7 +396,7 @@ TEST_CASE("rhi::d3d12::path_tracer" * doctest::description("Reference Path Trace
     desc.height        = 480;
     desc.rhi_flags     = RHIFlag::DEBUG | RHIFlag::VALIDATION;
     desc.compile_flags = CompileFlag::DEBUG;
-    desc.features      = {GPUFeatureName::RAYTRACING};
+    desc.features      = {GPUFeatureName::ACCELERATION_STRUCTURE, GPUFeatureName::RAY_QUERY};
     PathTracerApp(desc).run();
 }
 #endif
@@ -412,7 +412,7 @@ TEST_CASE("rhi::metal::path_tracer" * doctest::description("Reference Path Trace
     desc.height        = 480;
     desc.rhi_flags     = RHIFlag::DEBUG | RHIFlag::VALIDATION;
     desc.compile_flags = CompileFlag::DEBUG;
-    desc.features      = {GPUFeatureName::RAYTRACING};
+    desc.features      = {GPUFeatureName::ACCELERATION_STRUCTURE, GPUFeatureName::RAY_QUERY};
     PathTracerApp(desc).run();
 }
 #endif
@@ -427,6 +427,6 @@ TEST_CASE("rhi::softgpu::path_tracer" * doctest::description("Reference Path Tra
     desc.height        = 480;
     desc.rhi_flags     = RHIFlag::DEBUG;
     desc.compile_flags = CompileFlag::DEBUG;
-    desc.features      = {GPUFeatureName::RAYTRACING};
+    desc.features      = {GPUFeatureName::ACCELERATION_STRUCTURE, GPUFeatureName::RAY_QUERY};
     PathTracerApp(desc).run();
 }
