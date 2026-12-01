@@ -1,12 +1,11 @@
 module Ocean;
 
 // references: Tessendorf 2001 (ocean simulation), Finch 2004 (Gerstner waves)
-import Common.RayTracing;
+import Common.Constants;
 import Common.BSDF;
 import Common.Noise;
 import Common.Tonemapping;
 
-static const float PI = 3.14159265358979323846;
 static const float GRAVITY = 9.81;
 static const float WATER_IOR = 1.333; // refractive index of pure water
 
@@ -132,7 +131,6 @@ public WaterSurfacePoint evaluate_gerstner_waves(
 
 /**
  * @brief Computes physical underwater spectral light absorption using the Beer-Lambert law.
- * Reuses beer_lambert() from Common.RayTracing.
  *
  * @param water_depth Distance traveled by light through the water column in meters
  * @param water_clarity Pure ocean (1.0), coastal water (0.5), or muddy lake (0.1)
@@ -143,7 +141,7 @@ public float3 compute_water_transmittance(float water_depth, float water_clarity
     // Pure ocean water absorption coefficients (red absorbs much faster than blue)
     const float3 BASE_ABSORPTION = float3(0.35, 0.06, 0.02); // 1/m
     float3 absorption = BASE_ABSORPTION / max(water_clarity, 0.05);
-    return beer_lambert(absorption, water_depth);
+    return exp(-absorption * water_depth);
 }
 
 /**

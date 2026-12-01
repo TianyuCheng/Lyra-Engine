@@ -35,10 +35,10 @@ namespace lyra
             const RendererCapabilities& capabilities,
             float                       delta_time = 0.0f);
 
-        [[nodiscard]] const RenderScene& get_scene() const { return scene; }
-        [[nodiscard]] RenderScene&       get_scene() { return scene; }
-        [[nodiscard]] const RenderView&  get_view() const { return view; }
-        [[nodiscard]] RenderView&        get_view() { return view; }
+        const RenderScene& get_scene() const { return scene; }
+        RenderScene&       get_scene() { return scene; }
+        const RenderView&  get_view() const { return view; }
+        RenderView&        get_view() { return view; }
 
         void set_asset_server(AssetServer* in_ams) { ams = in_ams; }
 

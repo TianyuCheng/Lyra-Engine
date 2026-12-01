@@ -1,4 +1,5 @@
 import lyra;
+import Common.Constants;
 import Sky.Atmosphere;
 
 [[lyra::binding(0, 0)]]
@@ -64,15 +65,10 @@ float4 compute_multi_scattering(float2 uv)
             }
 
             bool hit_ground = false;
-            float b_g = dot(p, d_dir);
-            float c_g = dot(p, p) - atmo.planet_radius * atmo.planet_radius;
-            float d_g = b_g * b_g - c_g;
-            if (d_dir.y < 0.0 && d_g >= 0.0) {
-                float t_g = -b_g - sqrt(d_g);
-                if (t_g > 0.0) {
-                    t_max = min(t_max, t_g);
-                    hit_ground = true;
-                }
+            float t_g;
+            if (d_dir.y < 0.0 && intersect_planet_ground(p, d_dir, atmo.planet_radius, t_g)) {
+                t_max = min(t_max, t_g);
+                hit_ground = true;
             }
 
             const int NUM_STEPS = 16;
@@ -90,24 +86,18 @@ float4 compute_multi_scattering(float2 uv)
                 float h = max(length(sample_p) - atmo.planet_radius, 0.0);
                 float r_s = length(sample_p);
 
-                float d_r = exp(-h / atmo.rayleigh_scale_height) * step_size;
-                float d_m = exp(-h / atmo.mie_scale_height) * step_size;
-                float d_o = max(0.0, 1.0 - abs(h - 25.0) / 15.0) * step_size;
-                optical_depth += float3(d_r, d_m, d_o);
+                float3 d_od = sample_atmosphere_density(atmo, h, step_size);
+                optical_depth += d_od;
 
                 float mu_sample = dot(normalize(sample_p), sun_dir);
                 float3 trans_sun = sample_transmittance_lut(transmittance_lut, linear_sampler, r_s, mu_sample, atmo.planet_radius, atmo.atmosphere_radius);
+                float3 trans_view = compute_optical_transmittance(atmo, optical_depth);
 
-                float3 tau_view = atmo.rayleigh_scattering * optical_depth.x +
-                                  atmo.mie_extinction * optical_depth.y +
-                                  atmo.ozone_absorption * optical_depth.z;
-                float3 trans_view = exp(-tau_view);
-
-                float3 s_single = (d_r * atmo.rayleigh_scattering * p_r +
-                                   d_m * atmo.mie_scattering * p_m) * trans_sun;
+                float3 s_single = (d_od.x * atmo.rayleigh_scattering * p_r +
+                                   d_od.y * atmo.mie_scattering * p_m) * trans_sun;
                 ray_l1 += s_single * trans_view;
 
-                float3 beta_s = d_r * atmo.rayleigh_scattering + d_m * atmo.mie_scattering;
+                float3 beta_s = d_od.x * atmo.rayleigh_scattering + d_od.y * atmo.mie_scattering;
                 ray_f_ms += beta_s * trans_view;
             }
 
@@ -119,10 +109,7 @@ float4 compute_multi_scattering(float2 uv)
                 float3 sun_irrad = max(mu_s_g, 0.0) * trans_sun_g;
                 float3 g_rad = (atmo.ground_albedo / PI) * sun_irrad;
 
-                float3 tau_view = atmo.rayleigh_scattering * optical_depth.x +
-                                  atmo.mie_extinction * optical_depth.y +
-                                  atmo.ozone_absorption * optical_depth.z;
-                float3 trans_view = exp(-tau_view);
+                float3 trans_view = compute_optical_transmittance(atmo, optical_depth);
                 ray_l1 += g_rad * trans_view;
                 ray_f_ms += atmo.ground_albedo * trans_view;
             }

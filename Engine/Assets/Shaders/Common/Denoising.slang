@@ -1,6 +1,6 @@
 module Denoising;
 
-static const float EPSILON = 1e-6;
+import Common.Constants;
 
 // =============================================================================
 // 1. Color Space Representations for Denoising (YCoCg)

@@ -97,10 +97,10 @@ namespace lyra
         MeshPass(MeshPass&&) noexcept            = default;
         MeshPass& operator=(MeshPass&&) noexcept = default;
 
-        bool               init(GPUDevice dev, GPUBindGroupLayoutHandle in_vertex_layout, Ref<GeometryBindGroupCache> cache = nullptr);
-        void               destroy();
-        void               set_geometry_cache(Ref<GeometryBindGroupCache> cache);
-        [[nodiscard]] auto get_geometry_cache() const -> Ref<GeometryBindGroupCache> { return geometry_cache; }
+        bool init(GPUDevice dev, GPUBindGroupLayoutHandle in_vertex_layout, Ref<GeometryBindGroupCache> cache = nullptr);
+        void destroy();
+        void set_geometry_cache(Ref<GeometryBindGroupCache> cache);
+        auto get_geometry_cache() const -> Ref<GeometryBindGroupCache> { return geometry_cache; }
 
         void prepare(
             GPUDevice          device,
@@ -111,8 +111,8 @@ namespace lyra
         void draw(GPUCommandEncoder& command, GPUBindGroup pass_bind_group = {}) const;
         void clear();
 
-        [[nodiscard]] uint get_draw_call_count() const { return draw_calls; }
-        [[nodiscard]] uint get_triangle_count() const { return triangles_rendered; }
+        uint get_draw_call_count() const { return draw_calls; }
+        uint get_triangle_count() const { return triangles_rendered; }
 
     private:
         GPUDevice                   device;

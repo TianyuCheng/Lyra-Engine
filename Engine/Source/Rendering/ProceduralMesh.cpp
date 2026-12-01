@@ -4,74 +4,82 @@ using namespace lyra;
 
 static const float PI = 3.14159265358979323846f;
 
-using namespace lyra::detail;
-
-MeshAsset lyra::detail::build_procedural_mesh_asset(
-    const Vector<ProceduralVertex>& vertices,
-    const Vector<uint>&             indices,
-    const Vector3&                  min_bounds,
-    const Vector3&                  max_bounds)
+namespace
 {
-    MeshAsset mesh;
-    mesh.min_bounds = min_bounds;
-    mesh.max_bounds = max_bounds;
+    struct ProceduralVertex
+    {
+        Vector3 pos;
+        Vector3 normal;
+        Vector2 uv;
+    };
 
-    MeshLOD         lod;
-    IndexedTopology indexed;
-    indexed.index_format = GPUIndexFormat::UINT32;
-    indexed.index_data.resize(indices.size() * sizeof(uint));
-    std::memcpy(indexed.index_data.data(), indices.data(), indexed.index_data.size());
-    lod.topology = std::move(indexed);
+    auto build_procedural_mesh_asset(
+        const Vector<ProceduralVertex>& vertices,
+        const Vector<uint>&             indices,
+        const Vector3&                  min_bounds,
+        const Vector3&                  max_bounds) -> MeshAsset
+    {
+        MeshAsset mesh;
+        mesh.min_bounds = min_bounds;
+        mesh.max_bounds = max_bounds;
 
-    // 1. position attribute
-    MeshAttribute pos_attr;
-    pos_attr.semantics     = MeshSemantics::POSITION;
-    pos_attr.format        = GPUVertexFormat::FLOAT32x3;
-    pos_attr.element_count = static_cast<uint>(vertices.size());
-    pos_attr.data.resize(vertices.size() * sizeof(Vector3));
-    auto pos_dst = reinterpret_cast<Vector3*>(pos_attr.data.data());
-    for (usize i = 0; i < vertices.size(); ++i) {
-        pos_dst[i] = vertices[i].pos;
+        MeshLOD         lod;
+        IndexedTopology indexed;
+        indexed.index_format = GPUIndexFormat::UINT32;
+        indexed.index_data.resize(indices.size() * sizeof(uint));
+        std::memcpy(indexed.index_data.data(), indices.data(), indexed.index_data.size());
+        lod.topology = std::move(indexed);
+
+        // 1. position attribute
+        MeshAttribute pos_attr;
+        pos_attr.semantics     = MeshSemantics::POSITION;
+        pos_attr.format        = GPUVertexFormat::FLOAT32x3;
+        pos_attr.element_count = static_cast<uint>(vertices.size());
+        pos_attr.data.resize(vertices.size() * sizeof(Vector3));
+        auto pos_dst = reinterpret_cast<Vector3*>(pos_attr.data.data());
+        for (usize i = 0; i < vertices.size(); ++i) {
+            pos_dst[i] = vertices[i].pos;
+        }
+        lod.attributes.push_back(std::move(pos_attr));
+
+        // 2. normal attribute
+        MeshAttribute nrm_attr;
+        nrm_attr.semantics     = MeshSemantics::NORMAL;
+        nrm_attr.format        = GPUVertexFormat::FLOAT32x3;
+        nrm_attr.element_count = static_cast<uint>(vertices.size());
+        nrm_attr.data.resize(vertices.size() * sizeof(Vector3));
+        auto nrm_dst = reinterpret_cast<Vector3*>(nrm_attr.data.data());
+        for (usize i = 0; i < vertices.size(); ++i) {
+            nrm_dst[i] = vertices[i].normal;
+        }
+        lod.attributes.push_back(std::move(nrm_attr));
+
+        // 3. texcoord attribute
+        MeshAttribute uv_attr;
+        uv_attr.semantics     = MeshSemantics::TEXCOORD0;
+        uv_attr.format        = GPUVertexFormat::FLOAT32x2;
+        uv_attr.element_count = static_cast<uint>(vertices.size());
+        uv_attr.data.resize(vertices.size() * sizeof(Vector2));
+        auto uv_dst = reinterpret_cast<Vector2*>(uv_attr.data.data());
+        for (usize i = 0; i < vertices.size(); ++i) {
+            uv_dst[i] = vertices[i].uv;
+        }
+        lod.attributes.push_back(std::move(uv_attr));
+
+        // single surface covering entire procedural primitive
+        MeshSurface surface;
+        surface.slice.first_index  = 0;
+        surface.slice.index_count  = static_cast<uint32_t>(indices.size());
+        surface.slice.first_vertex = 0;
+        surface.slice.vertex_count = static_cast<uint32_t>(vertices.size());
+        surface.min_bounds         = min_bounds;
+        surface.max_bounds         = max_bounds;
+        lod.surfaces.push_back(surface);
+
+        mesh.lods.push_back(std::move(lod));
+        return mesh;
     }
-    lod.attributes.push_back(std::move(pos_attr));
-
-    // 2. normal attribute
-    MeshAttribute nrm_attr;
-    nrm_attr.semantics     = MeshSemantics::NORMAL;
-    nrm_attr.format        = GPUVertexFormat::FLOAT32x3;
-    nrm_attr.element_count = static_cast<uint>(vertices.size());
-    nrm_attr.data.resize(vertices.size() * sizeof(Vector3));
-    auto nrm_dst = reinterpret_cast<Vector3*>(nrm_attr.data.data());
-    for (usize i = 0; i < vertices.size(); ++i) {
-        nrm_dst[i] = vertices[i].normal;
-    }
-    lod.attributes.push_back(std::move(nrm_attr));
-
-    // 3. texcoord attribute
-    MeshAttribute uv_attr;
-    uv_attr.semantics     = MeshSemantics::TEXCOORD0;
-    uv_attr.format        = GPUVertexFormat::FLOAT32x2;
-    uv_attr.element_count = static_cast<uint>(vertices.size());
-    uv_attr.data.resize(vertices.size() * sizeof(Vector2));
-    auto uv_dst = reinterpret_cast<Vector2*>(uv_attr.data.data());
-    for (usize i = 0; i < vertices.size(); ++i) {
-        uv_dst[i] = vertices[i].uv;
-    }
-    lod.attributes.push_back(std::move(uv_attr));
-
-    // single surface covering entire procedural primitive
-    MeshSurface surface;
-    surface.slice.first_index  = 0;
-    surface.slice.index_count  = static_cast<uint32_t>(indices.size());
-    surface.slice.first_vertex = 0;
-    surface.slice.vertex_count = static_cast<uint32_t>(vertices.size());
-    surface.min_bounds         = min_bounds;
-    surface.max_bounds         = max_bounds;
-    lod.surfaces.push_back(surface);
-
-    mesh.lods.push_back(std::move(lod));
-    return mesh;
-}
+} // namespace
 
 const MeshAsset* lyra::find_procedural_mesh(AssetID guid)
 {

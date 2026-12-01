@@ -1,8 +1,6 @@
 import lyra;
+import Common.Constants;
 import Common.Packing;
-
-static const float PI = 3.14159265358979323846;
-static const float GOLDEN_ANGLE = 2.399963229728653; // PI * (3 - sqrt(5))
 
 struct DOFParams
 {

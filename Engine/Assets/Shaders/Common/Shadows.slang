@@ -1,7 +1,7 @@
 module Shadows;
 
 // references: Fernando 2005 (PCSS), Reeves 1987 (PCF), Engel 2006 (CSM)
-static const float PI = 3.14159265358979323846;
+import Common.Constants;
 
 // 16-sample Vogel / Poisson disk distribution for uniform circular sampling
 static const float2 POISSON_DISK_16[16] = {

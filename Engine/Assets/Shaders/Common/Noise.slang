@@ -1,6 +1,6 @@
 module Noise;
 
-static const float PI = 3.14159265358979323846;
+import Common.Constants;
 
 // -----------------------------------------------------------------------------
 // 1. Integer & Floating-Point Hash Functions (PRNG)

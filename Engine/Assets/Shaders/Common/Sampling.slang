@@ -1,10 +1,6 @@
 module Sampling;
 
-static const float PI        = 3.14159265358979323846;
-static const float TWO_PI    = 6.28318530717958647692;
-static const float INV_PI    = 0.31830988618379067154;
-static const float INV_TWO_PI= 0.15915494309189533576;
-static const float EPSILON   = 1e-6;
+import Common.Constants;
 
 // -----------------------------------------------------------------------------
 // Orthonormal Basis Construction

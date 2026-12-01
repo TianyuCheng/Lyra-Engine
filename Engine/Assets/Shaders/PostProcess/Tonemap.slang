@@ -10,9 +10,9 @@ struct VertexOutput
 struct TonemapParams
 {
     float exposure;
-    uint  operator_type;     // 0 = ACES, 1 = Reinhard, 2 = AgX, 3 = Uncharted2
     float bloom_intensity;   // bloom multiplier
     uint  use_auto_exposure; // 0 = manual, 1 = read from exposure_texture
+    uint  _pad;
 };
 
 [[lyra::immediates]]
@@ -29,6 +29,58 @@ Texture2D<float4> bloom_texture;
 
 [[lyra::binding(3, 0)]]
 Texture2D<float4> exposure_texture;
+
+// -----------------------------------------------------------------------------
+// Compile-time Tonemap Operator Dispatch
+// -----------------------------------------------------------------------------
+
+public interface ITonemapOperator
+{
+    public static float3 apply(float3 color);
+};
+
+public struct ACESTonemap : ITonemapOperator
+{
+    public static float3 apply(float3 color) { return tonemap_aces_film(color); }
+};
+
+public struct ReinhardTonemap : ITonemapOperator
+{
+    public static float3 apply(float3 color) { return tonemap_reinhard(color); }
+};
+
+public struct AgXTonemap : ITonemapOperator
+{
+    public static float3 apply(float3 color) { return tonemap_agx(color); }
+};
+
+public struct Uncharted2Tonemap : ITonemapOperator
+{
+    public static float3 apply(float3 color) { return tonemap_uncharted2(color); }
+};
+
+float4 evaluate_tonemap<TOp : ITonemapOperator>(VertexOutput input)
+{
+    float4 hdr_sample   = hdr_texture.Sample(linear_sampler, input.uv);
+    float3 bloom_sample = bloom_texture.Sample(linear_sampler, input.uv).rgb;
+
+    // Composite bloom in linear HDR space before tonemapping
+    float3 hdr_color = hdr_sample.rgb + bloom_sample * params.bloom_intensity;
+
+    // Determine exposure scale
+    float exposure = max(params.exposure, 0.001);
+    if (params.use_auto_exposure != 0) {
+        float auto_scale = exposure_texture.Load(int3(0, 0, 0)).r;
+        if (auto_scale > 0.0) {
+            exposure = auto_scale;
+        }
+    }
+
+    float3 color  = hdr_color * exposure;
+    float3 mapped = TOp.apply(color);
+    float3 srgb   = linear_to_srgb(mapped);
+    return float4(srgb, 1.0);
+}
 
 [shader("vertex")]
 VertexOutput vsmain(uint vertex_id : SV_VertexID)
@@ -51,44 +103,25 @@ VertexOutput vsmain(uint vertex_id : SV_VertexID)
 }
 
 [shader("fragment")]
-float4 fsmain(VertexOutput input) : SV_Target
+float4 fs_aces(VertexOutput input) : SV_Target
 {
-    float4 hdr_sample   = hdr_texture.Sample(linear_sampler, input.uv);
-    float3 bloom_sample = bloom_texture.Sample(linear_sampler, input.uv).rgb;
+    return evaluate_tonemap<ACESTonemap>(input);
+}
 
-    // Composite bloom in linear HDR space before tonemapping
-    float3 hdr_color = hdr_sample.rgb + bloom_sample * params.bloom_intensity;
+[shader("fragment")]
+float4 fs_reinhard(VertexOutput input) : SV_Target
+{
+    return evaluate_tonemap<ReinhardTonemap>(input);
+}
 
-    // Determine exposure scale
-    float exposure = max(params.exposure, 0.001);
-    if (params.use_auto_exposure != 0) {
-        float auto_scale = exposure_texture.Load(int3(0, 0, 0)).r;
-        if (auto_scale > 0.0) {
-            exposure = auto_scale;
-        }
-    }
+[shader("fragment")]
+float4 fs_agx(VertexOutput input) : SV_Target
+{
+    return evaluate_tonemap<AgXTonemap>(input);
+}
 
-    float3 color = hdr_color * exposure;
-
-    float3 mapped = color;
-    switch (params.operator_type) {
-        case 0:
-            mapped = tonemap_aces_film(color);
-            break;
-        case 1:
-            mapped = tonemap_reinhard(color);
-            break;
-        case 2:
-            mapped = tonemap_agx(color);
-            break;
-        case 3:
-            mapped = tonemap_uncharted2(color);
-            break;
-        default:
-            mapped = tonemap_aces_film(color);
-            break;
-    }
-
-    float3 srgb = linear_to_srgb(mapped);
-    return float4(srgb, 1.0);
+[shader("fragment")]
+float4 fs_uncharted2(VertexOutput input) : SV_Target
+{
+    return evaluate_tonemap<Uncharted2Tonemap>(input);
 }

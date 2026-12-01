@@ -11,22 +11,6 @@
 
 namespace lyra
 {
-    namespace detail
-    {
-        struct ProceduralVertex
-        {
-            Vector3 pos;
-            Vector3 normal;
-            Vector2 uv;
-        };
-
-        auto build_procedural_mesh_asset(
-            const Vector<ProceduralVertex>& vertices,
-            const Vector<uint>&             indices,
-            const Vector3&                  min_bounds,
-            const Vector3&                  max_bounds) -> MeshAsset;
-    } // namespace detail
-
     // deterministic identifiers for standard procedural mesh primitives
     inline constexpr AssetID PROCEDURAL_CUBE_GUID      = 0xC0BE000000000001ULL;
     inline constexpr AssetID PROCEDURAL_SPHERE_GUID    = 0x548E000000000002ULL;

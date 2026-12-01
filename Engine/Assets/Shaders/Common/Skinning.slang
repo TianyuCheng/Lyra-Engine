@@ -1,6 +1,6 @@
 module Skinning;
 
-static const float EPSILON = 1e-6;
+import Common.Constants;
 
 // =============================================================================
 // 1. Skinned Vertex Output Structure

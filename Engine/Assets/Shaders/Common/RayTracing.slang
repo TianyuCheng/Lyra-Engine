@@ -1,12 +1,7 @@
 module RayTracing;
 
+import Common.Constants;
 import Common.Sampling;
-
-static const float PI         = 3.14159265358979323846;
-static const float TWO_PI     = 6.28318530717958647692;
-static const float INV_PI     = 0.31830988618379067154;
-static const float INV_4PI    = 0.07957747154594766788;
-static const float EPSILON    = 1e-6;
 
 // =============================================================================
 // 1. Core Ray & Ray Cone Data Structures

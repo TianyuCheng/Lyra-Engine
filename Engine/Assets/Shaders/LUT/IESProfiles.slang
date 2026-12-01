@@ -1,7 +1,6 @@
 import lyra;
+import Common.Constants;
 import Common.Lighting;
-
-static const float PI = 3.14159265358979323846;
 
 [[lyra::binding(0, 0)]]
 RWTexture2D<float4> out_ies_atlas;

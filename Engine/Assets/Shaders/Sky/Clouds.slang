@@ -5,15 +5,9 @@ module Clouds;
 //             Wrenninge 2013 (Production Volume Rendering),
 //             Bouthors et al. 2008 (Multiple scattering in clouds)
 
+import Common.Constants;
 import Common.Noise;
 import Sky.Atmosphere;
-
-// =============================================================================
-// 0. Constants & Configuration Structures
-// =============================================================================
-
-static const float CLOUD_PI = 3.14159265358979323846;
-static const float INV_4PI  = 0.07957747154594766788; // 1.0 / (4.0 * PI)
 
 /**
  * @brief Volumetric cloud simulation parameters.

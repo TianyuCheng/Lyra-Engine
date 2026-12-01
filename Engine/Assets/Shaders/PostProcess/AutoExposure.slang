@@ -1,8 +1,7 @@
 import lyra;
+import Common.Constants;
 import Common.Camera;
 import Common.Colorspace;
-
-static const float EPSILON = 1e-6;
 
 // 64-bin histogram configuration
 static const uint  HISTOGRAM_BINS = 64;

@@ -6,6 +6,7 @@
 #include <Lyra/Rendering/ShadingBuffers.h>
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Graphics/RHIInits.h>
+#include "../../Modules/Rendering/PathTracer/PathTracerTypes.h"
 
 struct PathTracerApp : public TestApp
 {

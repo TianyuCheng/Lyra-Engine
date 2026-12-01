@@ -79,12 +79,15 @@ namespace lyra::passes
             GPUTextureFormat                    output_format  = GPUTextureFormat::RGBA8UNORM,
             FrameGraphHandle<FrameGraphTexture> output_target  = {}) -> TonemappingData;
 
-        bool valid() const { return initialized && pipeline.valid(); }
+        bool valid() const
+        {
+            return initialized && pipelines[0].valid() && pipelines[1].valid() && pipelines[2].valid() && pipelines[3].valid();
+        }
 
     private:
-        GPUDevice      device;
-        PipelineBundle pipeline;
-        GPUSampler     sampler;
+        GPUDevice                device;
+        Array<PipelineBundle, 4> pipelines;
+        GPUSampler               sampler;
 
         // fallback 1x1 textures when bloom or auto-exposure are not supplied
         GPUTexture     default_bloom_tex;

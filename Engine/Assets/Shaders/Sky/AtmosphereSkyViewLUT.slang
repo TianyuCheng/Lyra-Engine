@@ -1,4 +1,5 @@
 import lyra;
+import Common.Constants;
 import Sky.Atmosphere;
 
 struct VertexOutput
@@ -97,15 +98,10 @@ float4 fsmain(VertexOutput input) : SV_Target
     }
 
     bool hit_ground = false;
-    float b_g = dot(ro, rd);
-    float c_g = dot(ro, ro) - atmo.planet_radius * atmo.planet_radius;
-    float d_g = b_g * b_g - c_g;
-    if (rd.y < 0.0 && d_g >= 0.0) {
-        float t_g = -b_g - sqrt(d_g);
-        if (t_g > 0.0) {
-            t_max = min(t_max, t_g);
-            hit_ground = true;
-        }
+    float t_g;
+    if (rd.y < 0.0 && intersect_planet_ground(ro, rd, atmo.planet_radius, t_g)) {
+        t_max = min(t_max, t_g);
+        hit_ground = true;
     }
 
     float cos_alpha = dot(rd, sun_dir);
@@ -128,23 +124,18 @@ float4 fsmain(VertexOutput input) : SV_Target
         float h = max(length(sample_p) - atmo.planet_radius, 0.0);
         float r_sample = length(sample_p);
 
-        float d_r = exp(-h / atmo.rayleigh_scale_height) * step_size;
-        float d_m = exp(-h / atmo.mie_scale_height) * step_size;
-        float d_o = max(0.0, 1.0 - abs(h - 25.0) / 15.0) * step_size;
-        optical_depth_view += float3(d_r, d_m, d_o);
+        float3 d_od = sample_atmosphere_density(atmo, h, step_size);
+        optical_depth_view += d_od;
 
         float mu_s = dot(normalize(sample_p), sun_dir);
         float3 trans_sun = sample_transmittance_lut(transmittance_lut, linear_sampler, r_sample, mu_s, atmo.planet_radius, atmo.atmosphere_radius);
         float3 l_multi = sample_multiscatter_lut(multiscatter_lut, linear_sampler, r_sample, mu_s, atmo.planet_radius, atmo.atmosphere_radius);
 
-        float3 tau_view = atmo.rayleigh_scattering * optical_depth_view.x +
-                          atmo.mie_extinction * optical_depth_view.y +
-                          atmo.ozone_absorption * optical_depth_view.z;
-        float3 trans_view = exp(-tau_view);
+        float3 trans_view = compute_optical_transmittance(atmo, optical_depth_view);
 
-        float3 s_single = (d_r * atmo.rayleigh_scattering * p_rayleigh +
-                           d_m * atmo.mie_scattering * p_mie) * (atmo.sun_intensity * trans_sun);
-        float3 s_multi = (d_r * atmo.rayleigh_scattering + d_m * atmo.mie_scattering) * (l_multi * atmo.sun_intensity);
+        float3 s_single = (d_od.x * atmo.rayleigh_scattering * p_rayleigh +
+                           d_od.y * atmo.mie_scattering * p_mie) * (atmo.sun_intensity * trans_sun);
+        float3 s_multi = (d_od.x * atmo.rayleigh_scattering + d_od.y * atmo.mie_scattering) * (l_multi * atmo.sun_intensity);
 
         acc_in_scatter += (s_single + s_multi) * trans_view;
     }

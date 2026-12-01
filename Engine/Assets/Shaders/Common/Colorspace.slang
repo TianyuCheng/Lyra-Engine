@@ -1,6 +1,6 @@
 module Colorspace;
 
-static const float EPSILON = 1e-6;
+import Common.Constants;
 
 // =============================================================================
 // 1. Standard Reference Illuminants & White Points

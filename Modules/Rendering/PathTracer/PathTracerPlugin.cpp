@@ -9,6 +9,7 @@
 #include <Lyra/Graphics/RHIInits.h>
 #include <Lyra/Utilities/Logger.h>
 #include "PathTracerSettings.h"
+#include "PathTracerTypes.h"
 
 using namespace lyra;
 

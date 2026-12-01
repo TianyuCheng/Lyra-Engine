@@ -1,12 +1,8 @@
 module BSDF;
 
 // references: Cook-Torrance (1982), GGX (Walter 2007), Heitz (2014), Burley (2012), Filament PBR
+import Common.Constants;
 import Common.Sampling;
-
-static const float PI        = 3.14159265358979323846;
-static const float TWO_PI    = 6.28318530717958647692;
-static const float INV_PI    = 0.31830988618379067154;
-static const float EPSILON   = 1e-6;
 
 // -----------------------------------------------------------------------------
 // 1. Fresnel Formulations

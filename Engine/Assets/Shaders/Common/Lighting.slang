@@ -1,5 +1,7 @@
 module Lighting;
 
+import Common.Constants;
+
 public struct LightData
 {
     public float3 position;
@@ -96,9 +98,6 @@ public bool evaluate_analytical_light(LightData light, float3 world_pos, out Eva
     eval.radiance = light.color * light.intensity * atten;
     return true;
 }
-
-static const float PI = 3.14159265359;
-static const float HALF_PI = 1.57079632679;
 
 /**
  * @brief Evaluates an IES photometric light profile texture lookup.

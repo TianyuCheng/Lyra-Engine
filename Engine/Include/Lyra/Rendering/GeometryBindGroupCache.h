@@ -116,8 +116,8 @@ namespace lyra
             bind_groups.clear();
         }
 
-        bool               valid() const { return initialized && heap.valid() && layout.valid(); }
-        [[nodiscard]] auto get_layout() const -> GPUBindGroupLayoutHandle { return layout; }
+        bool valid() const { return initialized && heap.valid() && layout.valid(); }
+        auto get_layout() const -> GPUBindGroupLayoutHandle { return layout; }
 
     private:
         GPUDevice                    device;

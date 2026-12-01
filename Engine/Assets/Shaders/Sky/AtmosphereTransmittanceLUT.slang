@@ -56,17 +56,10 @@ float4 compute_transmittance(float2 uv)
         float t = (float(i) + 0.5) * step_size;
         float3 sample_p = p + sun_dir * t;
         float h = max(length(sample_p) - atmo.planet_radius, 0.0);
-
-        od.x += exp(-h / atmo.rayleigh_scale_height) * step_size;
-        od.y += exp(-h / atmo.mie_scale_height) * step_size;
-        od.z += max(0.0, 1.0 - abs(h - 25.0) / 15.0) * step_size;
+        od += sample_atmosphere_density(atmo, h, step_size);
     }
 
-    float3 tau = atmo.rayleigh_scattering * od.x +
-                 atmo.mie_extinction * od.y +
-                 atmo.ozone_absorption * od.z;
-
-    return float4(exp(-tau), 1.0);
+    return float4(compute_optical_transmittance(atmo, od), 1.0);
 }
 
 [shader("fragment")]

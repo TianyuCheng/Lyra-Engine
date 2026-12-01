@@ -2,7 +2,6 @@ module BuiltinShading;
 
 import Common.ShadingModel;
 import Common.BSDF;
-import Common.Tonemapping;
 
 public struct StandardShadingModel : IShadingModel
 {
@@ -28,9 +27,6 @@ public struct StandardShadingModel : IShadingModel
 
         float3 final_color = direct + ambient;
 
-        // ACES filmic tonemapping
-        final_color = tonemap_aces_film(final_color);
-
         return float4(final_color, surface.base_color.a);
     }
 };
@@ -54,7 +50,6 @@ public struct ClearcoatShadingModel : IShadingModel
         float3 direct = mat.evaluate(surface.view_dir, lighting.sun_dir, surface.normal) * light_radiance;
         float3 ambient = surface.base_color.rgb * max(lighting.sun_intensity * 0.03, 0.04);
         float3 final_color = direct + ambient;
-        final_color = tonemap_aces_film(final_color);
 
         return float4(final_color, surface.base_color.a);
     }
@@ -79,7 +74,6 @@ public struct SubsurfaceShadingModel : IShadingModel
         float3 direct = mat.evaluate(surface.view_dir, lighting.sun_dir, surface.normal) * light_radiance;
         float3 ambient = surface.base_color.rgb * max(lighting.sun_intensity * 0.05, 0.06);
         float3 final_color = direct + ambient;
-        final_color = tonemap_aces_film(final_color);
 
         return float4(final_color, surface.base_color.a);
     }

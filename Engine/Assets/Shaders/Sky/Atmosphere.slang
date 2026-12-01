@@ -1,10 +1,9 @@
 module Atmosphere;
 
 // references: Bruneton & Neyret 2008, Nishita et al. 1993, Hillaire 2020
+import Common.Constants;
 import Common.Colorspace;
 import Common.Sampling;
-
-public static const float PI = 3.14159265358979323846;
 
 public struct AtmosphereParameters
 {
@@ -73,6 +72,58 @@ public float mie_phase(float cos_theta, float g)
 // =============================================================================
 
 /**
+ * @brief Tests ray intersection with the planet ground sphere.
+ * Returns true if the ray hits the ground at positive distance out_t.
+ */
+public bool intersect_planet_ground(
+    float3    ro,
+    float3    rd,
+    float     planet_radius,
+    out float out_t)
+{
+    out_t = 0.0;
+    float b = dot(ro, rd);
+    float c = dot(ro, ro) - planet_radius * planet_radius;
+    float d = b * b - c;
+    if (d >= 0.0) {
+        float t = -b - sqrt(d);
+        if (t > 0.0) {
+            out_t = t;
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @brief Samples differential optical depth (Rayleigh, Mie, Ozone) at altitude h over step_size.
+ */
+public float3 sample_atmosphere_density(
+    AtmosphereParameters params,
+    float                h,
+    float                step_size)
+{
+    float d_r = exp(-h / params.rayleigh_scale_height) * step_size;
+    float d_m = exp(-h / params.mie_scale_height) * step_size;
+    // Chappuis ozone layer tent profile centered at 25km with 15km half-width
+    float d_o = max(0.0, 1.0 - abs(h - 25.0) / 15.0) * step_size;
+    return float3(d_r, d_m, d_o);
+}
+
+/**
+ * @brief Converts accumulated optical depth (Rayleigh, Mie, Ozone) to RGB transmittance.
+ */
+public float3 compute_optical_transmittance(
+    AtmosphereParameters params,
+    float3               optical_depth)
+{
+    float3 tau = params.rayleigh_scattering * optical_depth.x +
+                 params.mie_extinction * optical_depth.y +
+                 params.ozone_absorption * optical_depth.z;
+    return exp(-tau);
+}
+
+/**
  * @brief Computes ray intersection interval [t_min, t_max] with concentric spherical atmosphere shell.
  */
 public bool intersect_atmosphere(
@@ -104,13 +155,9 @@ public bool intersect_atmosphere(
     out_t_max = t1;
 
     // ground sphere occlusion
-    float c_ground = dot(ro, ro) - planet_radius * planet_radius;
-    float d_ground = b * b - c_ground;
-    if (d_ground >= 0.0) {
-        float t_ground = -b - sqrt(d_ground);
-        if (t_ground > 0.0) {
-            out_t_max = min(out_t_max, t_ground);
-        }
+    float t_ground;
+    if (intersect_planet_ground(ro, rd, planet_radius, t_ground)) {
+        out_t_max = min(out_t_max, t_ground);
     }
 
     return out_t_max > out_t_min;
@@ -131,14 +178,9 @@ public float3 integrate_optical_depth(
     int    step_count = 16)
 {
     // occluded by planet body
-    float b_ground = dot(p, sun_dir);
-    float c_ground = dot(p, p) - params.planet_radius * params.planet_radius;
-    float d_ground = b_ground * b_ground - c_ground;
-    if (d_ground >= 0.0) {
-        float t_ground = -b_ground - sqrt(d_ground);
-        if (t_ground > 0.0) {
-            return float3(1e9, 1e9, 1e9);
-        }
+    float t_ground;
+    if (intersect_planet_ground(p, sun_dir, params.planet_radius, t_ground)) {
+        return float3(1e9, 1e9, 1e9);
     }
 
     float t_min, t_max;
@@ -152,10 +194,7 @@ public float3 integrate_optical_depth(
     for (int i = 0; i < step_count; ++i) {
         float3 sample_p = p + sun_dir * ((float(i) + 0.5) * step_size);
         float h = max(length(sample_p) - params.planet_radius, 0.0);
-        optical_depth.x += exp(-h / params.rayleigh_scale_height) * step_size;
-        optical_depth.y += exp(-h / params.mie_scale_height) * step_size;
-        // Chappuis ozone layer tent profile centered at 25km with 15km half-width
-        optical_depth.z += max(0.0, 1.0 - abs(h - 25.0) / 15.0) * step_size;
+        optical_depth += sample_atmosphere_density(params, h, step_size);
     }
 
     return optical_depth;
@@ -361,28 +400,17 @@ public float3 evaluate_sky_radiance(
         float3 sample_p = ro + rd * t;
         float h = max(length(sample_p) - params.planet_radius, 0.0);
 
-        float d_r = exp(-h / params.rayleigh_scale_height) * step_size;
-        float d_m = exp(-h / params.mie_scale_height) * step_size;
-        float d_o = max(0.0, 1.0 - abs(h - 25.0) / 15.0) * step_size;
-
-        optical_depth_view += float3(d_r, d_m, d_o);
+        float3 d_od = sample_atmosphere_density(params, h, step_size);
+        optical_depth_view += d_od;
 
         float3 optical_depth_sun = integrate_optical_depth(params, sample_p, sun_dir, 6);
+        float3 trans_sun         = compute_optical_transmittance(params, optical_depth_sun);
+        float3 trans_view        = compute_optical_transmittance(params, optical_depth_view);
 
-        float3 tau_sun = params.rayleigh_scattering * optical_depth_sun.x +
-                         params.mie_extinction * optical_depth_sun.y +
-                         params.ozone_absorption * optical_depth_sun.z;
-        float3 trans_sun = exp(-tau_sun);
+        float3 s_single = (d_od.x * params.rayleigh_scattering * p_rayleigh +
+                           d_od.y * params.mie_scattering * p_mie) * (params.sun_intensity * trans_sun);
 
-        float3 tau_view = params.rayleigh_scattering * optical_depth_view.x +
-                          params.mie_extinction * optical_depth_view.y +
-                          params.ozone_absorption * optical_depth_view.z;
-        float3 trans_view = exp(-tau_view);
-
-        float3 s_single = (d_r * params.rayleigh_scattering * p_rayleigh +
-                           d_m * params.mie_scattering * p_mie) * (params.sun_intensity * trans_sun);
-
-        float3 s_multi = (d_r * params.rayleigh_scattering + d_m * params.mie_scattering) * psi_multi;
+        float3 s_multi = (d_od.x * params.rayleigh_scattering + d_od.y * params.mie_scattering) * psi_multi;
 
         acc_in_scatter += (s_single + s_multi) * trans_view;
     }

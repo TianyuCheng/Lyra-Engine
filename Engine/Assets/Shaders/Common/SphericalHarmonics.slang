@@ -1,6 +1,6 @@
 module SphericalHarmonics;
 
-static const float PI = 3.14159265358979323846;
+import Common.Constants;
 
 // =============================================================================
 // 1. Spherical Harmonics Data Structures (Order-3 / Band 0, 1, 2 = 9 Coefficients)

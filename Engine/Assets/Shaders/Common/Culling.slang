@@ -1,6 +1,6 @@
 module Culling;
 
-static const float EPSILON = 1e-6;
+import Common.Constants;
 
 // =============================================================================
 // 1. Geometric Primitive Bounds

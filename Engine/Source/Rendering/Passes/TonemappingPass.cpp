@@ -10,9 +10,9 @@ namespace
     struct TonemapPushConstants
     {
         float exposure          = 1.0f;
-        uint  operator_type     = 0; // 0 = ACES, 1 = Reinhard, 2 = AgX, 3 = Uncharted2
         float bloom_intensity   = 1.0f;
         uint  use_auto_exposure = 0;
+        uint  _pad              = 0;
     };
 
     static_assert(sizeof(TonemapPushConstants) == 16, "TonemapPushConstants must be 16 bytes");
@@ -32,23 +32,28 @@ bool TonemappingPass::init(
 
     device               = dev;
     cached_output_format = output_format;
-    // 1. build tonemapping pipeline via standalone builder
-    PipelineShaderDescriptor shader_desc{};
-    shader_desc.module         = "sys://Shaders/PostProcess/Tonemap.slang";
-    shader_desc.vertex_entry   = "vsmain";
-    shader_desc.fragment_entry = "fsmain";
+    // 1. build specialized tonemapping pipelines (compile-time operator dispatch)
+    static constexpr const char* ENTRY_POINTS[4] = {"fs_aces", "fs_reinhard", "fs_agx", "fs_uncharted2"};
+    static constexpr const char* LABELS[4]       = {"tonemap_aces_pipeline", "tonemap_reinhard_pipeline", "tonemap_agx_pipeline", "tonemap_uncharted2_pipeline"};
 
-    pipeline = RenderPipelineBuilder(device, compiler)
-                   .with_shader(shader_desc)
-                   .with_cull_mode(GPUCullMode::NONE)
-                   .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
-                   .with_front_face(GPUFrontFace::CCW)
-                   .without_depth_stencil()
-                   .with_target(cached_output_format)
-                   .with_label("tonemap_pipeline")
-                   .build();
-    if (!pipeline.valid()) {
-        return false;
+    for (usize i = 0; i < 4; ++i) {
+        PipelineShaderDescriptor shader_desc{};
+        shader_desc.module         = "sys://Shaders/PostProcess/Tonemap.slang";
+        shader_desc.vertex_entry   = "vsmain";
+        shader_desc.fragment_entry = ENTRY_POINTS[i];
+
+        pipelines[i] = RenderPipelineBuilder(device, compiler)
+                           .with_shader(shader_desc)
+                           .with_cull_mode(GPUCullMode::NONE)
+                           .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
+                           .with_front_face(GPUFrontFace::CCW)
+                           .without_depth_stencil()
+                           .with_target(cached_output_format)
+                           .with_label(LABELS[i])
+                           .build();
+        if (!pipelines[i].valid()) {
+            return false;
+        }
     }
 
     sampler = execute([&]() {
@@ -100,7 +105,7 @@ bool TonemappingPass::init(
         device.wait();
     });
 
-    initialized = pipeline.valid();
+    initialized = pipelines[0].valid();
     return initialized;
 }
 
@@ -117,7 +122,9 @@ void TonemappingPass::destroy()
     default_bloom_view.destroy();
     default_bloom_tex.destroy();
     sampler.destroy();
-    pipeline.destroy();
+    for (auto& p : pipelines) {
+        p.destroy();
+    }
 
     initialized = false;
 }
@@ -159,7 +166,9 @@ TonemappingData TonemappingPass::add(
             }
         },
         [this, extent, settings](const TonemappingData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
-            if (!ctx || !ctx->cmdlist.handle.valid() || !pipeline.valid()) {
+            uint        op_idx          = settings.operator_type < 4 ? settings.operator_type : 0u;
+            const auto& active_pipeline = pipelines[op_idx];
+            if (!ctx || !ctx->cmdlist.handle.valid() || !active_pipeline.valid()) {
                 return;
             }
 
@@ -201,7 +210,7 @@ TonemappingData TonemappingPass::add(
             entries[3].texture = exposure_v;
 
             auto bg_desc    = GPUBindGroupDescriptor{};
-            bg_desc.layout  = pipeline.layout.get_bind_group_layout(0);
+            bg_desc.layout  = active_pipeline.layout.get_bind_group_layout(0);
             bg_desc.entries = entries;
             auto bg         = ctx->allocate(bg_desc);
 
@@ -216,7 +225,6 @@ TonemappingData TonemappingPass::add(
 
             TonemapPushConstants push{};
             push.exposure          = settings.exposure;
-            push.operator_type     = settings.operator_type;
             push.bloom_intensity   = settings.bloom_intensity;
             push.use_auto_exposure = settings.use_auto_exposure ? 1 : 0;
 
@@ -224,7 +232,7 @@ TonemappingData TonemappingPass::add(
             command.begin_render_pass(desc);
             command.set_viewport(0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height));
             command.set_scissor_rect(0, 0, extent.width, extent.height);
-            command.set_pipeline(pipeline);
+            command.set_pipeline(active_pipeline);
             command.set_bind_group(0, bg);
             command.set_immediates(0, push);
             command.draw(6, 1, 0, 0);

@@ -1,7 +1,7 @@
 module ScreenSpace;
 
 // references: McGuire & Mara 2014 (screen-space ray tracing), Jimenez et al. 2016 (GTAO)
-static const float PI = 3.14159265358979323846;
+import Common.Constants;
 
 // -----------------------------------------------------------------------------
 // 1. View-Space Position Reconstruction & Screen Helpers
