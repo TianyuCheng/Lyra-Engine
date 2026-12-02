@@ -29,6 +29,7 @@ namespace lyra
         // consolidated geometry views for ray tracing / path tracing
         BufferSlice scene_vbuffer{};
         BufferSlice scene_ibuffer{};
+        BufferSlice scene_materials{};
         BufferSlice emissive_triangles{};
         uint        emissive_triangle_count = 0;
 
@@ -55,6 +56,7 @@ namespace lyra
             scene_tlas              = {};
             scene_vbuffer           = {};
             scene_ibuffer           = {};
+            scene_materials         = {};
             emissive_triangles      = {};
             emissive_triangle_count = 0;
             environment_map         = {};

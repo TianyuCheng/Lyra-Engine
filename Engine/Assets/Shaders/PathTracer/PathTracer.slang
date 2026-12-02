@@ -3,6 +3,7 @@ import Common.BSDF;
 import Common.Noise;
 import Common.Camera;
 import Common.Lighting;
+import Common.Material;
 import Common.Sampling;
 import Common.RayTracing;
 import Common.Tonemapping;
@@ -12,10 +13,16 @@ import Common.Tonemapping;
 
 public struct PathTracerVertex
 {
-    public float3 position;
-    public float3 normal;
-    public float3 color;
-    public float3 emission;
+    public float4 position_mat;
+    public float4 normal_pad;
+    public float4 color_pad;
+    public float4 emission_pad;
+
+    public property float3 position    { get { return position_mat.xyz; } }
+    public property uint   material_id { get { return asuint(position_mat.w); } }
+    public property float3 normal      { get { return normal_pad.xyz; } }
+    public property float3 color       { get { return color_pad.xyz; } }
+    public property float3 emission    { get { return emission_pad.xyz; } }
 };
 
 public struct EmissiveTriangle
@@ -67,6 +74,12 @@ StructuredBuffer<uint> scene_indices;
 
 [[lyra::binding(6, 0)]]
 StructuredBuffer<EmissiveTriangle> emissive_triangles;
+
+[[lyra::binding(7, 0)]]
+Texture2D<float4> restir_direct_lighting;
+
+[[lyra::binding(8, 0)]]
+StructuredBuffer<MaterialParams> scene_materials;
 
 static const float3 SUN_DIRECTION      = normalize(float3(0.4, 0.8, 0.3));
 static const float3 SUN_EMISSION       = float3(12.0, 11.5, 10.0);
@@ -247,6 +260,52 @@ float3 heatmap_color(float t)
     return lerp(c3, c4, t - 3.0);
 }
 
+float3 trace_shadow_transmittance(float3 origin, float3 normal, float3 dir, float max_dist, bool has_materials)
+{
+    float3 transmittance = float3(1.0);
+    float  t_min         = 0.01;
+    float3 ray_origin    = offset_ray_origin(origin, normal, dir);
+
+    for (uint step = 0u; step < 6u; ++step) {
+        if (t_min >= max_dist) break;
+
+        RayQuery<RAY_FLAG_NONE> sq;
+        RayDesc sray;
+        sray.Origin    = ray_origin;
+        sray.Direction = dir;
+        sray.TMin      = t_min;
+        sray.TMax      = max_dist;
+        sq.TraceRayInline(scene_tlas, RAY_FLAG_NONE, 0xFF, sray);
+        sq.Proceed();
+
+        if (sq.CommittedStatus() != COMMITTED_TRIANGLE_HIT) {
+            return transmittance;
+        }
+
+        if (!has_materials) {
+            return float3(0.0);
+        }
+
+        uint             prim_id = sq.CommittedPrimitiveIndex();
+        uint             i0      = scene_indices[prim_id * 3 + 0];
+        PathTracerVertex v0      = scene_vertices[i0];
+        MaterialParams   mp      = scene_materials[v0.material_id];
+        bool             is_trans = ((mp.flags & 32u) != 0u) && (mp.custom_data.x > 0.0);
+        if (!is_trans) {
+            return float3(0.0);
+        }
+
+        transmittance *= mp.base_color.rgb * clamp(mp.custom_data.x, 0.0, 1.0);
+        if (dot(transmittance, transmittance) <= 1e-6) {
+            return float3(0.0);
+        }
+
+        t_min = sq.CommittedRayT() + 0.02;
+    }
+
+    return transmittance;
+}
+
 float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_normal, out float3 out_primary_albedo, out uint out_bounces)
 {
     out_primary_normal = float3(0.0);
@@ -263,7 +322,10 @@ float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_norm
     float3 accumulated_radiance = float3(0.0);
     float3 throughput           = float3(1.0);
     float  prev_bsdf_pdf        = 0.0;
+    bool   prev_is_delta        = false;
     bool   mis_enabled          = (push.flags & 2u) != 0u;
+    bool   restir_di_enabled    = (push.flags & 4u) != 0u;
+    bool   has_materials        = (push.flags & 8u) != 0u;
 
     for (uint bounce = 0; bounce < push.max_bounces; ++bounce) {
         RayQuery<RAY_FLAG_NONE> q;
@@ -299,22 +361,44 @@ float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_norm
         PathTracerVertex v1 = scene_vertices[i1];
         PathTracerVertex v2 = scene_vertices[i2];
 
-        float2 bary = q.CommittedTriangleBarycentrics();
-        float3 w    = float3(1.0 - bary.x - bary.y, bary.x, bary.y);
-        float3 N    = normalize(v0.normal * w.x + v1.normal * w.y + v2.normal * w.z);
-        if (dot(N, V) < 0.0) N = -N;
+        float2 bary       = q.CommittedTriangleBarycentrics();
+        float3 w          = float3(1.0 - bary.x - bary.y, bary.x, bary.y);
+        float3 raw_N      = normalize(v0.normal * w.x + v1.normal * w.y + v2.normal * w.z);
+        bool   front_face = dot(raw_N, V) >= 0.0;
+        float3 N          = front_face ? raw_N : -raw_N;
 
         float3 albedo   = v0.color * w.x + v1.color * w.y + v2.color * w.z;
         float3 emission = v0.emission * w.x + v1.emission * w.y + v2.emission * w.z;
+
+        float metallic       = 0.0;
+        float roughness      = 0.5;
+        float clear_coat     = 0.0;
+        float cc_roughness   = 0.04;
+        float transmission   = 0.0;
+        float ior            = 1.5;
+
+        if (has_materials) {
+            MaterialParams mp = scene_materials[v0.material_id];
+            albedo           *= mp.base_color.rgb;
+            emission          = max(emission, mp.emissive.rgb * max(mp.emissive.w, 1.0));
+            metallic          = clamp(mp.metallic, 0.0, 1.0);
+            roughness         = clamp(mp.roughness, 0.04, 1.0);
+            clear_coat        = clamp(mp.clear_coat, 0.0, 1.0);
+            cc_roughness      = clamp(mp.clear_coat_roughness, 0.04, 1.0);
+            if ((mp.flags & 32u) != 0u) {
+                transmission = clamp(mp.custom_data.x, 0.0, 1.0);
+                ior          = mp.custom_data.y > 1.0 ? mp.custom_data.y : 1.5;
+            }
+        }
 
         if (bounce == 0) {
             out_primary_normal = N * 0.5 + 0.5;
             out_primary_albedo = albedo;
         }
 
-        // Direct or MIS-weighted indirect hit on an emissive surface
+        // Direct, delta-bounced, or MIS-weighted indirect hit on an emissive surface
         if (any(emission > 0.0)) {
-            if (bounce == 0) {
+            if (bounce == 0 || prev_is_delta) {
                 accumulated_radiance += throughput * emission;
             } else if (mis_enabled && push.num_emissive_triangles > 0 && prev_bsdf_pdf > 0.0) {
                 float3 e1        = v1.position - v0.position;
@@ -332,20 +416,53 @@ float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_norm
             break;
         }
 
+        // =====================================================================
+        // Dielectric Transmission / Refraction (Glass)
+        // =====================================================================
+        if (transmission > 0.0 && rand_f(rng_state) < transmission) {
+            float  eta_i = front_face ? 1.0 : ior;
+            float  eta_t = front_face ? ior : 1.0;
+            float  eta   = eta_i / eta_t;
+            float  cos_i = clamp(dot(N, V), 0.0, 1.0);
+            float  F     = fresnel_dielectric(cos_i, eta_i, eta_t);
+
+            float3 refracted_dir = refract(-V, N, eta);
+            bool   tir           = dot(refracted_dir, refracted_dir) <= 1e-6;
+
+            float3 next_dir;
+            float3 next_origin;
+            if (tir || rand_f(rng_state) < F) {
+                next_dir    = reflect(-V, N);
+                next_origin = offset_ray_origin(hit_pos, N, next_dir);
+            } else {
+                next_dir    = normalize(refracted_dir);
+                next_origin = offset_ray_origin(hit_pos, -N, next_dir);
+                throughput *= albedo;
+            }
+
+            prev_bsdf_pdf = 0.0;
+            prev_is_delta = true;
+            ray.origin    = next_origin;
+            ray.direction = next_dir;
+            continue;
+        }
+
         PBRMaterial mat;
         mat.base_color           = albedo;
-        mat.metallic             = 0.0;
-        mat.roughness            = 0.5;
+        mat.metallic             = metallic;
+        mat.roughness            = roughness;
         mat.reflectance          = 0.5;
-        mat.clear_coat.factor    = 0.0;
-        mat.clear_coat.roughness = 0.04;
+        mat.clear_coat.factor    = clear_coat;
+        mat.clear_coat.roughness = cc_roughness;
         mat.clear_coat.tint      = float3(0.0);
         mat.clear_coat.thickness = 0.0;
 
         // =====================================================================
-        // Next-Event Estimation (NEE)
+        // Next-Event Estimation (NEE) - replaced by ReSTIR DI on bounce 0 if enabled
         // =====================================================================
-        if (push.num_emissive_triangles > 0) {
+        if (restir_di_enabled && bounce == 0u) {
+            accumulated_radiance += restir_direct_lighting[pixel].rgb;
+        } else if (push.num_emissive_triangles > 0) {
             float u_pick = rand_f(rng_state);
             uint tri_idx = min(uint(u_pick * float(push.num_emissive_triangles)), push.num_emissive_triangles - 1);
             EmissiveTriangle tri = emissive_triangles[tri_idx];
@@ -363,20 +480,12 @@ float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_norm
             float cos_light = max(dot(tri.normal, -L), 0.0);
 
             if (NoL > 0.0 && cos_light > 0.0) {
-                RayQuery<RAY_FLAG_NONE> shadow_q;
-                RayDesc                 shadow_ray;
-                shadow_ray.Origin    = offset_ray_origin(hit_pos, N, L);
-                shadow_ray.Direction = L;
-                shadow_ray.TMin      = 0.01;
-                shadow_ray.TMax      = max(dist - 0.05, 0.01);
-                shadow_q.TraceRayInline(scene_tlas, RAY_FLAG_NONE, 0xFF, shadow_ray);
-                shadow_q.Proceed();
-
-                if (shadow_q.CommittedStatus() != COMMITTED_TRIANGLE_HIT) {
+                float3 shadow_T = trace_shadow_transmittance(hit_pos, N, L, max(dist - 0.05, 0.01), has_materials);
+                if (any(shadow_T > 0.0)) {
                     float  light_pdf = (dist_sq / (tri.area * cos_light)) * (1.0 / float(push.num_emissive_triangles));
                     float3 f         = mat.evaluate(V, L, N);
                     float  mis_w     = mis_enabled ? power_heuristic(light_pdf, mat.pdf(V, L, N)) : 1.0;
-                    accumulated_radiance += throughput * f * (tri.emission * mis_w / light_pdf);
+                    accumulated_radiance += throughput * shadow_T * f * (tri.emission * mis_w / light_pdf);
                 }
             }
         } else {
@@ -384,19 +493,11 @@ float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_norm
             LightSample ls = sample_directional_sun(SUN_DIRECTION, SUN_ANGULAR_RADIUS, SUN_EMISSION, u_light);
             float NoL      = dot(N, ls.direction);
             if (NoL > 0.0 && ls.pdf > 0.0) {
-                RayQuery<RAY_FLAG_NONE> shadow_q;
-                RayDesc                 shadow_ray;
-                shadow_ray.Origin    = offset_ray_origin(hit_pos, N, ls.direction);
-                shadow_ray.Direction = ls.direction;
-                shadow_ray.TMin      = 0.01;
-                shadow_ray.TMax      = 10000.0;
-                shadow_q.TraceRayInline(scene_tlas, RAY_FLAG_NONE, 0xFF, shadow_ray);
-                shadow_q.Proceed();
-
-                if (shadow_q.CommittedStatus() != COMMITTED_TRIANGLE_HIT) {
+                float3 shadow_T = trace_shadow_transmittance(hit_pos, N, ls.direction, 10000.0, has_materials);
+                if (any(shadow_T > 0.0)) {
                     float3 f     = mat.evaluate(V, ls.direction, N);
                     float  mis_w = mis_enabled ? power_heuristic(ls.pdf, mat.pdf(V, ls.direction, N)) : 1.0;
-                    accumulated_radiance += throughput * f * (ls.radiance * mis_w / ls.pdf);
+                    accumulated_radiance += throughput * shadow_T * f * (ls.radiance * mis_w / ls.pdf);
                 }
             }
         }
@@ -414,6 +515,7 @@ float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_norm
         }
 
         prev_bsdf_pdf = bsdf_pdf;
+        prev_is_delta = false;
         throughput   *= bsdf_val / bsdf_pdf;
         cone          = cone.reflect(mat.roughness);
 

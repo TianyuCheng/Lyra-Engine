@@ -1,0 +1,160 @@
+#pragma once
+
+#ifndef LYRA_MODULES_RENDERING_PATHTRACER_PATHTRACER_RENDERER_H
+#define LYRA_MODULES_RENDERING_PATHTRACER_PATHTRACER_RENDERER_H
+
+#include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/Collections.h>
+#include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Rendering/RendererTypes.h>
+#include <Lyra/Rendering/FrameGraph.h>
+#include "PathTracerSettings.h"
+
+namespace lyra
+{
+    struct RenderFrameContext;
+}
+
+using namespace lyra;
+
+struct alignas(16) PathTracerPushConstants
+{
+    uint  width                  = 0;
+    uint  height                 = 0;
+    uint  sample_index           = 0;
+    uint  max_bounces            = 4;
+    uint  frame_seed             = 0;
+    float exposure               = 1.0f;
+    uint  debug_mode             = 0;
+    uint  num_emissive_triangles = 0;
+    uint  samples_per_pixel      = 1;
+    uint  rr_min_depth           = 3;
+    float rr_threshold           = 0.1f;
+    uint  flags                  = 0; // bit 0: vndf, bit 1: mis, bit 2: restir_di, bit 3: has_materials
+};
+static_assert(sizeof(PathTracerPushConstants) == 48, "PathTracerPushConstants must be 48 bytes");
+
+struct alignas(16) AtrousPushConstants
+{
+    uint  width     = 0;
+    uint  height    = 0;
+    int   step_size = 1;
+    float sigma_l   = 4.0f;
+    float sigma_n   = 32.0f;
+    float sigma_z   = 1.0f;
+    uint  iteration = 0;
+    uint  reserved  = 0;
+};
+static_assert(sizeof(AtrousPushConstants) == 32, "AtrousPushConstants must be 32 bytes");
+
+struct alignas(16) ReSTIRDIPushConstants
+{
+    uint  width                  = 0;
+    uint  height                 = 0;
+    uint  frame_seed             = 0;
+    uint  num_emissive_triangles = 0;
+    uint  initial_candidates     = 8;
+    uint  temporal_max_m         = 20;
+    uint  spatial_neighbors      = 4;
+    float spatial_radius         = 16.0f;
+    uint  has_history            = 0;
+    uint  reserved0              = 0;
+    uint  reserved1              = 0;
+    uint  reserved2              = 0;
+};
+static_assert(sizeof(ReSTIRDIPushConstants) == 48, "ReSTIRDIPushConstants must be 48 bytes");
+
+// gpu-side byte sizes matching Common/ReSTIR.slang
+constexpr GPUSize64 RESTIR_SURFACE_SAMPLE_SIZE = 48;
+constexpr GPUSize64 RESTIR_DI_RESERVOIR_SIZE   = 32;
+
+struct PathTracerRenderer
+{
+    RendererDescriptor descriptor;
+    PathTracerSettings settings;
+    RendererStats      stats;
+    uint               rays_traced = 0;
+
+    // device, compiler & pipelines
+    GPUDevice                        device;
+    Compiler                         compiler;
+    GPURayTracingPipeline            rt_pipeline;
+    GPUPipelineLayout                rt_layout;
+    GPUComputePipeline               path_trace_pipeline;
+    Vector<GPUBindGroupLayoutHandle> blayouts;
+
+    // atrous denoising pipeline
+    GPUComputePipeline               atrous_pipeline;
+    GPUPipelineLayout                atrous_layout;
+    Vector<GPUBindGroupLayoutHandle> atrous_blayouts;
+
+    // restir di pipelines & ping-pong resources
+    GPUComputePipeline               restir_initial_pipeline;
+    GPUComputePipeline               restir_temporal_pipeline;
+    GPUComputePipeline               restir_spatial_pipeline;
+    GPUPipelineLayout                restir_layout;
+    Vector<GPUBindGroupLayoutHandle> restir_blayouts;
+    GPUBuffer                        restir_surface_buffers[2];
+    GPUBuffer                        restir_reservoir_buffers[2];
+    GPUBuffer                        restir_temp_reservoir_buffer;
+    GPUTexture                       restir_direct_tex;
+    GPUTextureView                   restir_direct_view;
+    GPUExtent2D                      restir_extent{0, 0};
+    uint                             restir_history_index = 0;
+    bool                             restir_history_valid = false;
+    bool                             restir_direct_init   = false;
+
+    // shader binding table & accumulation buffers
+    GPUBuffer      sbt_buffer;
+    GPUTexture     accumulation_tex;
+    GPUTextureView accumulation_view;
+    GPUExtent2D    accumulation_extent{0, 0};
+
+    // fallback acceleration structure if scene lacks tlas
+    GPUTlas   fallback_tlas;
+    GPUBlas   fallback_blas;
+    GPUBuffer fallback_scratch;
+    GPUBuffer fallback_vbuffer;
+    GPUBuffer fallback_ibuffer;
+    GPUBuffer fallback_ebuffer;
+    GPUBuffer fallback_mbuffer;
+
+    // temporal accumulation state
+    uint      accumulated_frames       = 0;
+    bool      accumulation_initialized = false;
+    Matrix4x4 prev_view_proj{0.0f};
+
+    auto init(GPUDevice dev, Compiler comp) -> bool;
+    auto init_path_tracer_pipelines() -> bool;
+    auto init_atrous_pipeline() -> bool;
+    auto init_restir_pipelines() -> bool;
+    auto setup_sbt(GPUDevice dev) -> void;
+    auto setup_fallback_as(GPUDevice dev) -> void;
+    auto ensure_accumulation_texture(GPUExtent2D extent) -> void;
+    auto ensure_restir_resources(GPUExtent2D extent, bool full_buffers) -> void;
+    auto destroy_restir_resources() -> void;
+    auto cleanup() -> void;
+
+    auto add_restir_di_pass(
+        const RenderFrameContext& ctx,
+        GPUExtent2D               extent,
+        GPUTlasHandle             active_tlas) -> void;
+
+    auto add_path_tracer_pass(
+        const RenderFrameContext&   ctx,
+        GPUExtent2D                 extent,
+        GPUTlasHandle               active_tlas,
+        bool                        use_denoiser,
+        bool                        use_restir_di,
+        const GPUTextureDescriptor& raw_desc) -> FrameGraphHandle<FrameGraphTexture>;
+
+    auto add_atrous_denoise_passes(
+        const RenderFrameContext&           ctx,
+        GPUExtent2D                         extent,
+        const GPUTextureDescriptor&         raw_desc,
+        FrameGraphHandle<FrameGraphTexture> input) -> FrameGraphHandle<FrameGraphTexture>;
+};
+
+#endif // LYRA_MODULES_RENDERING_PATHTRACER_PATHTRACER_RENDERER_H

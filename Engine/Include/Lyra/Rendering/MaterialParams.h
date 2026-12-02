@@ -21,6 +21,7 @@ namespace lyra
         UNLIT            = 1u << 2,
         HAS_NORMAL_MAP   = 1u << 3,
         HAS_EMISSIVE_MAP = 1u << 4,
+        TRANSMISSIVE     = 1u << 5,
     };
 } // namespace lyra
 
