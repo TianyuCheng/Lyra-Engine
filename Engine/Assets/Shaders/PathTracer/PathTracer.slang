@@ -38,6 +38,10 @@ public struct PathTracerPushConstants
     public float exposure;
     public uint  debug_mode;
     public uint  num_emissive_triangles;
+    public uint  samples_per_pixel;
+    public uint  rr_min_depth;
+    public float rr_threshold;
+    public uint  flags; // bit 0: enable_vndf_sampling, bit 1: enable_mis
 };
 
 [[lyra::immediates]]
@@ -229,17 +233,37 @@ void closesthit_main(inout RayPayload payload, in BuiltInTriangleIntersectionAtt
 
 #endif
 
-float4 trace_path(uint2 pixel, inout uint rng_state)
+float3 heatmap_color(float t)
 {
+    float3 c0 = float3(0.0, 0.0, 1.0);
+    float3 c1 = float3(0.0, 1.0, 1.0);
+    float3 c2 = float3(0.0, 1.0, 0.0);
+    float3 c3 = float3(1.0, 1.0, 0.0);
+    float3 c4 = float3(1.0, 0.0, 0.0);
+    t = clamp(t, 0.0, 1.0) * 4.0;
+    if (t < 1.0) return lerp(c0, c1, t);
+    if (t < 2.0) return lerp(c1, c2, t - 1.0);
+    if (t < 3.0) return lerp(c2, c3, t - 2.0);
+    return lerp(c3, c4, t - 3.0);
+}
+
+float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_normal, out float3 out_primary_albedo, out uint out_bounces)
+{
+    out_primary_normal = float3(0.0);
+    out_primary_albedo = float3(0.0);
+    out_bounces        = 0;
+
     float2 jitter      = rand_f2(rng_state) - 0.5;
     float2 pixel_coord = float2(pixel) + 0.5 + jitter;
     float2 uv          = pixel_coord / float2(push.width, push.height);
 
-    Ray ray   = generate_camera_ray(uv, camera.inv_view, camera.inv_proj);
+    Ray     ray  = generate_camera_ray(uv, camera.inv_view, camera.inv_proj);
     RayCone cone = RayCone::from_camera(camera.fov * (3.14159265 / 180.0), float(push.height));
 
     float3 accumulated_radiance = float3(0.0);
     float3 throughput           = float3(1.0);
+    float  prev_bsdf_pdf        = 0.0;
+    bool   mis_enabled          = (push.flags & 2u) != 0u;
 
     for (uint bounce = 0; bounce < push.max_bounces; ++bounce) {
         RayQuery<RAY_FLAG_NONE> q;
@@ -252,14 +276,16 @@ float4 trace_path(uint2 pixel, inout uint rng_state)
         q.Proceed();
 
         if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT) {
-            if (bounce == 0 && push.num_emissive_triangles == 0) {
+            if (push.num_emissive_triangles == 0) {
                 accumulated_radiance += throughput * evaluate_sky(ray.direction);
             }
             break;
         }
 
-        float hit_t    = q.CommittedRayT();
-        uint  prim_id  = q.CommittedPrimitiveIndex();
+        out_bounces = bounce + 1;
+
+        float  hit_t   = q.CommittedRayT();
+        uint   prim_id = q.CommittedPrimitiveIndex();
         float3 hit_pos = ray.origin + ray.direction * hit_t;
         float3 V       = -ray.direction;
 
@@ -281,10 +307,27 @@ float4 trace_path(uint2 pixel, inout uint rng_state)
         float3 albedo   = v0.color * w.x + v1.color * w.y + v2.color * w.z;
         float3 emission = v0.emission * w.x + v1.emission * w.y + v2.emission * w.z;
 
-        // Direct hit on an emissive surface
+        if (bounce == 0) {
+            out_primary_normal = N * 0.5 + 0.5;
+            out_primary_albedo = albedo;
+        }
+
+        // Direct or MIS-weighted indirect hit on an emissive surface
         if (any(emission > 0.0)) {
             if (bounce == 0) {
                 accumulated_radiance += throughput * emission;
+            } else if (mis_enabled && push.num_emissive_triangles > 0 && prev_bsdf_pdf > 0.0) {
+                float3 e1        = v1.position - v0.position;
+                float3 e2        = v2.position - v0.position;
+                float3 cross_e   = cross(e1, e2);
+                float  tri_area  = 0.5 * length(cross_e);
+                float3 tri_n     = tri_area > 1e-6 ? normalize(cross_e) : N;
+                float  cos_light = abs(dot(tri_n, -ray.direction));
+                if (tri_area > 1e-6 && cos_light > 1e-6) {
+                    float light_pdf = (hit_t * hit_t) / (tri_area * cos_light * float(push.num_emissive_triangles));
+                    float mis_w     = power_heuristic(prev_bsdf_pdf, light_pdf);
+                    accumulated_radiance += throughput * emission * mis_w;
+                }
             }
             break;
         }
@@ -307,9 +350,9 @@ float4 trace_path(uint2 pixel, inout uint rng_state)
             uint tri_idx = min(uint(u_pick * float(push.num_emissive_triangles)), push.num_emissive_triangles - 1);
             EmissiveTriangle tri = emissive_triangles[tri_idx];
 
-            float2 u_tri = rand_f2(rng_state);
+            float2 u_tri      = rand_f2(rng_state);
             float3 bary_light = sample_triangle_uniform(u_tri);
-            float3 light_pos = tri.p0 * bary_light.x + tri.p1 * bary_light.y + tri.p2 * bary_light.z;
+            float3 light_pos  = tri.p0 * bary_light.x + tri.p1 * bary_light.y + tri.p2 * bary_light.z;
 
             float3 light_dir = light_pos - hit_pos;
             float  dist_sq   = dot(light_dir, light_dir);
@@ -330,15 +373,16 @@ float4 trace_path(uint2 pixel, inout uint rng_state)
                 shadow_q.Proceed();
 
                 if (shadow_q.CommittedStatus() != COMMITTED_TRIANGLE_HIT) {
-                    float  pdf = (dist_sq / (tri.area * cos_light)) * (1.0 / float(push.num_emissive_triangles));
-                    float3 f   = mat.evaluate(V, L, N);
-                    accumulated_radiance += throughput * f * (tri.emission / pdf);
+                    float  light_pdf = (dist_sq / (tri.area * cos_light)) * (1.0 / float(push.num_emissive_triangles));
+                    float3 f         = mat.evaluate(V, L, N);
+                    float  mis_w     = mis_enabled ? power_heuristic(light_pdf, mat.pdf(V, L, N)) : 1.0;
+                    accumulated_radiance += throughput * f * (tri.emission * mis_w / light_pdf);
                 }
             }
         } else {
             float2 u_light = rand_f2(rng_state);
             LightSample ls = sample_directional_sun(SUN_DIRECTION, SUN_ANGULAR_RADIUS, SUN_EMISSION, u_light);
-            float NoL = dot(N, ls.direction);
+            float NoL      = dot(N, ls.direction);
             if (NoL > 0.0 && ls.pdf > 0.0) {
                 RayQuery<RAY_FLAG_NONE> shadow_q;
                 RayDesc                 shadow_ray;
@@ -350,8 +394,9 @@ float4 trace_path(uint2 pixel, inout uint rng_state)
                 shadow_q.Proceed();
 
                 if (shadow_q.CommittedStatus() != COMMITTED_TRIANGLE_HIT) {
-                    float3 f = mat.evaluate(V, ls.direction, N);
-                    accumulated_radiance += throughput * f * (ls.radiance / ls.pdf);
+                    float3 f     = mat.evaluate(V, ls.direction, N);
+                    float  mis_w = mis_enabled ? power_heuristic(ls.pdf, mat.pdf(V, ls.direction, N)) : 1.0;
+                    accumulated_radiance += throughput * f * (ls.radiance * mis_w / ls.pdf);
                 }
             }
         }
@@ -368,16 +413,20 @@ float4 trace_path(uint2 pixel, inout uint rng_state)
             break;
         }
 
-        throughput *= bsdf_val / bsdf_pdf;
-        cone = cone.reflect(mat.roughness);
+        prev_bsdf_pdf = bsdf_pdf;
+        throughput   *= bsdf_val / bsdf_pdf;
+        cone          = cone.reflect(mat.roughness);
 
         // =====================================================================
         // Russian Roulette
         // =====================================================================
-        if (bounce >= 2) {
-            float u_rr = rand_f(rng_state);
-            if (!evaluate_russian_roulette(throughput, u_rr, bounce, 3)) {
-                break;
+        if (bounce >= push.rr_min_depth) {
+            float lum = dot(throughput, float3(0.2126, 0.7152, 0.0722));
+            if (lum <= 1.0 - push.rr_threshold) {
+                float u_rr = rand_f(rng_state);
+                if (!evaluate_russian_roulette(throughput, u_rr, bounce, push.rr_min_depth)) {
+                    break;
+                }
             }
         }
 
@@ -395,25 +444,41 @@ void csmain(uint3 dispatch_id : SV_DispatchThreadID)
     uint2 pixel = dispatch_id.xy;
     if (pixel.x >= push.width || pixel.y >= push.height) return;
 
-    uint rng_state = pcg_hash(pixel.y * push.width + pixel.x + push.frame_seed * 1999u + push.sample_index);
+    uint   spp           = max(push.samples_per_pixel, 1u);
+    float3 spp_sum       = float3(0.0);
+    float3 primary_n     = float3(0.0);
+    float3 primary_alb   = float3(0.0);
+    uint   total_bounces = 0;
 
-    float4 color = trace_path(pixel, rng_state);
+    uint active_spp = (push.debug_mode == 1 || push.debug_mode == 2) ? 1u : spp;
+    for (uint s = 0; s < active_spp; ++s) {
+        uint rng_state = pcg_hash((pixel.y * push.width + pixel.x) ^ (push.frame_seed * 1999u + s * 7919u + push.sample_index * 104729u));
+        float3 n_hit, alb_hit;
+        uint   bounces;
+        spp_sum += trace_path(pixel, rng_state, n_hit, alb_hit, bounces).rgb;
+        if (s == 0) {
+            primary_n   = n_hit;
+            primary_alb = alb_hit;
+        }
+        total_bounces += bounces;
+    }
 
     if (push.debug_mode == 1) {
-        Ray ray = generate_camera_ray((float2(pixel) + 0.5) / float2(push.width, push.height), camera.inv_view, camera.inv_proj);
-        RayQuery<RAY_FLAG_NONE> q;
-        RayDesc ray_desc;
-        ray_desc.Origin    = ray.origin;
-        ray_desc.Direction = ray.direction;
-        ray_desc.TMin      = 0.001;
-        ray_desc.TMax      = 10000.0;
-        q.TraceRayInline(scene_tlas, RAY_FLAG_NONE, 0xFF, ray_desc);
-        q.Proceed();
-        if (q.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
-            float2 bary = q.CommittedTriangleBarycentrics();
-            color       = float4(1.0 - bary.x - bary.y, bary.x, bary.y, 1.0);
-        }
+        output_target[pixel] = float4(primary_n, 1.0);
+        return;
     }
+    if (push.debug_mode == 2) {
+        output_target[pixel] = float4(primary_alb, 1.0);
+        return;
+    }
+    if (push.debug_mode == 3) {
+        float avg_bounces    = float(total_bounces) / float(active_spp);
+        float norm_bounces   = avg_bounces / float(max(push.max_bounces, 1u));
+        output_target[pixel] = float4(heatmap_color(norm_bounces), 1.0);
+        return;
+    }
+
+    float4 color = float4(spp_sum / float(active_spp), 1.0);
 
     if (push.sample_index == 0) {
         accumulation_buffer[pixel] = color;

@@ -23,6 +23,7 @@ struct PathTracerSettings
     uint  rr_min_depth         = 3;
     float rr_threshold         = 0.1f;
     bool  enable_vndf_sampling = true;
+    bool  enable_mis           = true;
 
     // À-Trous Wavelet Denoiser
     bool  enable_denoiser       = false;
@@ -44,6 +45,7 @@ struct PathTracerSettings
                 ui::integer("Russian Roulette Min Depth", (int&)rr_min_depth, 1, 1, 16);
                 ui::number("Russian Roulette Threshold", rr_threshold, {.speed = 0.01f, .min = 0.01f, .max = 1.0f});
                 ui::toggle("VNDF Importance Sampling", enable_vndf_sampling);
+                ui::toggle("Multiple Importance Sampling (MIS)", enable_mis);
             });
         });
 
@@ -60,6 +62,7 @@ struct PathTracerSettings
         ui::section("Display", LYRA_ICON_CAMERA, [&]() {
             ui::properties([&]() {
                 ui::number("Exposure", exposure, {.speed = 0.05f, .min = 0.01f, .max = 10.0f});
+                ui::integer("Debug Mode (0=Lit,1=N,2=Alb,3=Heat)", (int&)debug_mode, 1, 0, 3);
             });
         });
     }
@@ -72,6 +75,7 @@ struct PathTracerSettings
         tbl.insert("rr_min_depth", static_cast<int64_t>(rr_min_depth));
         tbl.insert("rr_threshold", static_cast<double>(rr_threshold));
         tbl.insert("enable_vndf_sampling", enable_vndf_sampling);
+        tbl.insert("enable_mis", enable_mis);
         tbl.insert("enable_denoiser", enable_denoiser);
         tbl.insert("denoiser_iterations", static_cast<int64_t>(denoiser_iterations));
         tbl.insert("denoiser_sigma_luma", static_cast<double>(denoiser_sigma_luma));
@@ -96,6 +100,7 @@ struct PathTracerSettings
         if (auto val = tbl["rr_min_depth"].value<int64_t>()) rr_min_depth = static_cast<uint>(*val);
         if (auto val = tbl["rr_threshold"].value<double>()) rr_threshold = static_cast<float>(*val);
         if (auto val = tbl["enable_vndf_sampling"].value<bool>()) enable_vndf_sampling = *val;
+        if (auto val = tbl["enable_mis"].value<bool>()) enable_mis = *val;
         if (auto val = tbl["enable_denoiser"].value<bool>()) enable_denoiser = *val;
         if (auto val = tbl["denoiser_iterations"].value<int64_t>()) denoiser_iterations = static_cast<uint>(*val);
         if (auto val = tbl["denoiser_sigma_luma"].value<double>()) denoiser_sigma_luma = static_cast<float>(*val);
