@@ -79,15 +79,20 @@ void SimplePipeline::init_depth_stencil_state(GPUTextureFormat format)
     state.stencil_back                = state.stencil_front;
 }
 
+static GPUShaderModule create_shader_from_blob(GPUDevice& device, CString label, const ShaderBlob& code)
+{
+    auto desc  = GPUShaderModuleDescriptor{};
+    desc.label = label;
+    desc.data  = code.data;
+    desc.size  = code.size;
+    return device.create_shader_module(desc);
+}
+
 void SimplePipeline::init_vshader(GPUDevice& device, ShaderModule* module, CString entry)
 {
     auto code = module->get_shader_blob(entry);
     if (!code) return;
-    auto desc     = GPUShaderModuleDescriptor{};
-    desc.label    = "vertex_shader";
-    desc.data     = code->data;
-    desc.size     = code->size;
-    vshader       = device.create_shader_module(desc);
+    vshader       = create_shader_from_blob(device, "vertex_shader", *code);
     vshader_entry = entry;
 }
 
@@ -95,11 +100,7 @@ void SimplePipeline::init_fshader(GPUDevice& device, ShaderModule* module, CStri
 {
     auto code = module->get_shader_blob(entry);
     if (!code) return;
-    auto desc     = GPUShaderModuleDescriptor{};
-    desc.label    = "fragment_shader";
-    desc.data     = code->data;
-    desc.size     = code->size;
-    fshader       = device.create_shader_module(desc);
+    fshader       = create_shader_from_blob(device, "fragment_shader", *code);
     fshader_entry = entry;
 }
 
@@ -107,11 +108,31 @@ void SimplePipeline::init_cshader(GPUDevice& device, ShaderModule* module, CStri
 {
     auto code = module->get_shader_blob(entry);
     if (!code) return;
-    auto desc     = GPUShaderModuleDescriptor{};
-    desc.label    = "compute_shader";
-    desc.data     = code->data;
-    desc.size     = code->size;
-    cshader       = device.create_shader_module(desc);
+    cshader       = create_shader_from_blob(device, "compute_shader", *code);
+    cshader_entry = entry;
+}
+
+void SimplePipeline::init_vshader(GPUDevice& device, const ShaderAsset& asset, CString entry)
+{
+    auto code = asset.find_blob(entry);
+    if (!code) return;
+    vshader       = create_shader_from_blob(device, "vertex_shader", *code);
+    vshader_entry = entry;
+}
+
+void SimplePipeline::init_fshader(GPUDevice& device, const ShaderAsset& asset, CString entry)
+{
+    auto code = asset.find_blob(entry);
+    if (!code) return;
+    fshader       = create_shader_from_blob(device, "fragment_shader", *code);
+    fshader_entry = entry;
+}
+
+void SimplePipeline::init_cshader(GPUDevice& device, const ShaderAsset& asset, CString entry)
+{
+    auto code = asset.find_blob(entry);
+    if (!code) return;
+    cshader       = create_shader_from_blob(device, "compute_shader", *code);
     cshader_entry = entry;
 }
 
@@ -127,6 +148,23 @@ void SimplePipeline::init_playout(GPUDevice& device, ShaderReflection* reflectio
     auto desc               = GPUPipelineLayoutDescriptor{};
     desc.bind_group_layouts = blayouts;
     desc.immediate_size     = reflection->get_immediate_size().value_or(0);
+    playout                 = device.create_pipeline_layout(desc);
+}
+
+void SimplePipeline::init_playout(GPUDevice& device, const ShaderAsset& asset)
+{
+    for (const auto& info : asset.bind_group_layouts) {
+        auto desc    = GPUBindGroupLayoutDescriptor{};
+        desc.label   = info.label.empty() ? nullptr : info.label.c_str();
+        desc.entries = Span<GPUBindGroupLayoutEntry>(
+            const_cast<GPUBindGroupLayoutEntry*>(info.entries.data()),
+            info.entries.size());
+        blayouts.push_back(device.create_bind_group_layout(desc));
+    }
+
+    auto desc               = GPUPipelineLayoutDescriptor{};
+    desc.bind_group_layouts = blayouts;
+    desc.immediate_size     = asset.immediate_size;
     playout                 = device.create_pipeline_layout(desc);
 }
 

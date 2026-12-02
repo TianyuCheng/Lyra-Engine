@@ -30,6 +30,11 @@ struct SimplePipeline
     void init_fshader(GPUDevice& device, ShaderModule* module, CString entry);
     void init_cshader(GPUDevice& device, ShaderModule* module, CString entry);
     void init_playout(GPUDevice& device, ShaderReflection* reflection);
+
+    void init_vshader(GPUDevice& device, const ShaderAsset& asset, CString entry);
+    void init_fshader(GPUDevice& device, const ShaderAsset& asset, CString entry);
+    void init_cshader(GPUDevice& device, const ShaderAsset& asset, CString entry);
+    void init_playout(GPUDevice& device, const ShaderAsset& asset);
 };
 
 struct SimpleComputePipeline : public SimplePipeline

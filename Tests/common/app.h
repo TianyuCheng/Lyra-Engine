@@ -44,6 +44,7 @@ struct TestApp
     GPUAdapter              adapter;
     GPUDevice               device;
     OwnedResource<Compiler> compiler;
+    Own<ShaderCache>        cache;
     RenderTarget            render_target;
     GPUBindGroupHeap        bheap;
     FileLoader*             loader = nullptr;

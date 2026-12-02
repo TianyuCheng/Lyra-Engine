@@ -12,6 +12,7 @@
 #include <Lyra/Runtime/AppTypes.h>
 #include <Lyra/Windowing/WSITypes.h>
 #include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Compiler/ShaderCache.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/FileSystem/VFSTypes.h>
 
@@ -108,6 +109,8 @@ namespace lyra
         auto& get_filesystem_descriptor() const { return descriptor.vfs; }
         FileLoader* get_file_loader() { return loader ? loader.get() : descriptor.slc.fs_loader; }
         const FileLoader* get_file_loader() const { return loader ? loader.get() : descriptor.slc.fs_loader; }
+        ShaderCache* get_shader_cache() { return cache.get(); }
+        const ShaderCache* get_shader_cache() const { return cache.get(); }
         uint get_max_workers() const { return descriptor.jobs.max_workers; }
         uint get_max_background_workers() const { return descriptor.jobs.max_background_workers; }
 
@@ -143,6 +146,7 @@ namespace lyra
         OwnedResource<Window>   wsi;
         OwnedResource<RHI>      rhi;
         OwnedResource<Compiler> slc;
+        Own<ShaderCache>        cache;
         Own<FileLoader>         loader;
         GPUDevice               device;
         GPUAdapter              adapter;

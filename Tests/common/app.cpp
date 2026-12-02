@@ -121,6 +121,11 @@ TestApp::TestApp(const TestAppDescriptor& app_desc) : desc(app_desc)
         return Compiler::init(cdesc);
     });
 
+    cache = make_own<ShaderCache>(ShaderCacheDescriptor{
+        .search_dirs   = {engine_shaders_str},
+        .compile_flags = app_desc.compile_flags,
+    });
+
     // initialize bind group heap
     bheap = execute([&]() {
         auto bdesc      = GPUBindGroupHeapDescriptor{};

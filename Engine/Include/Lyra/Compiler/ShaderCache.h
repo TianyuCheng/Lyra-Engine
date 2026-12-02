@@ -3,11 +3,11 @@
 #ifndef LYRA_ENGINE_COMPILER_SHADERCACHE_H
 #define LYRA_ENGINE_COMPILER_SHADERCACHE_H
 
+#include <Lyra/Utilities/Path.h>
+#include <Lyra/Utilities/Sync.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/Result.h>
-#include <Lyra/Utilities/Sync.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Compiler/SLCEnums.h>
 #include <Lyra/Compiler/SLCTypes.h>
@@ -21,9 +21,12 @@ namespace lyra
      */
     struct ShaderCacheDescriptor
     {
-        Path cache_dir = {};
-        bool read_only = false;
-        bool enabled   = true;
+        Path           cache_dir     = {};
+        Vector<String> search_dirs   = {"sys://Shaders", "app://Shaders"};
+        String         compiler_tag  = "Slang";
+        CompileFlags   compile_flags = CompileFlag::NONE;
+        bool           read_only     = false;
+        bool           enabled       = true;
     };
 
     /**
@@ -47,9 +50,9 @@ namespace lyra
          */
         static auto target_subdir(CompileTarget target) -> StringView;
 
-        auto is_enabled() const -> bool { return enabled; }
-        auto is_read_only() const -> bool { return read_only; }
-        auto cache_dir() const -> const Path& { return root_dir; }
+        bool is_enabled() const { return enabled; }
+        bool is_read_only() const { return read_only; }
+        const Path& cache_dir() const { return root_dir; }
 
         /**
          * @brief Compute a deterministic 128-bit hex key from source, transitive includes, defines, target, and entry points.
@@ -72,6 +75,11 @@ namespace lyra
         auto store(CompileTarget target, StringView key, const ShaderAsset& asset) const -> Result<void>;
 
         /**
+         * @brief Remove all cached .shader files from the cache directory.
+         */
+        auto clear() const -> Result<void>;
+
+        /**
          * @brief Return a cached ShaderAsset on hit, or compile + reflect + cache it on miss.
          */
         auto get_or_compile(
@@ -83,10 +91,13 @@ namespace lyra
             View<StringView>   entry_points) -> Result<ShaderAsset>;
 
     private:
-        Path          root_dir;
-        bool          read_only = false;
-        bool          enabled   = true;
-        mutable Mutex mutex;
+        Path           root_dir;
+        Vector<String> search_dirs;
+        String         compiler_tag  = "Slang";
+        CompileFlags   compile_flags = CompileFlag::NONE;
+        bool           read_only     = false;
+        bool           enabled       = true;
+        mutable Mutex  mutex;
     };
 
 } // namespace lyra

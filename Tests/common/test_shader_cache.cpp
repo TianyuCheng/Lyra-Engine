@@ -52,28 +52,28 @@ TEST_CASE("ShaderAsset binary serialization round-trip")
     ShaderBindGroupLayoutInfo bg0{};
     bg0.label = "SceneBindings";
     GPUBindGroupLayoutEntry e0{};
-    e0.type                     = GPUResourceType::BUFFER;
-    e0.binding.index            = 0;
-    e0.visibility               = GPUShaderStage::VERTEX | GPUShaderStage::FRAGMENT;
-    e0.count                    = 1;
-    e0.buffer.type              = GPUBufferBindingType::UNIFORM;
-    e0.buffer.min_binding_size  = 128;
+    e0.type                    = GPUResourceType::BUFFER;
+    e0.binding.index           = 0;
+    e0.visibility              = GPUShaderStage::VERTEX | GPUShaderStage::FRAGMENT;
+    e0.count                   = 1;
+    e0.buffer.type             = GPUBufferBindingType::UNIFORM;
+    e0.buffer.min_binding_size = 128;
     bg0.entries.push_back(e0);
 
     GPUBindGroupLayoutEntry e1{};
-    e1.type                     = GPUResourceType::TEXTURE;
-    e1.binding.index            = 1;
-    e1.visibility               = GPUShaderStage::FRAGMENT;
-    e1.count                    = 1;
-    e1.texture.sample_type      = GPUTextureSampleType::FLOAT;
-    e1.texture.view_dimension   = GPUTextureViewDimension::x2D;
-    e1.texture.multisampled     = false;
+    e1.type                   = GPUResourceType::TEXTURE;
+    e1.binding.index          = 1;
+    e1.visibility             = GPUShaderStage::FRAGMENT;
+    e1.count                  = 1;
+    e1.texture.sample_type    = GPUTextureSampleType::FLOAT;
+    e1.texture.view_dimension = GPUTextureViewDimension::x2D;
+    e1.texture.multisampled   = false;
     bg0.entries.push_back(e1);
     original.bind_group_layouts.push_back(std::move(bg0));
 
     REQUIRE(original.valid());
 
-    auto bytes = original.serialize_binary();
+    auto bytes  = original.serialize_binary();
     auto parsed = ShaderAsset::deserialize_binary(bytes.data(), bytes.size());
     REQUIRE(parsed.has_value());
 
@@ -122,7 +122,7 @@ TEST_CASE("ShaderCache key determinism, include invalidation, and disk store/loo
 
     CHECK_FALSE(ShaderCache::default_cache_dir().empty());
 
-    StringView entries[] = {"vsmain", "fsmain"};
+    StringView           entries[] = {"vsmain", "fsmain"};
     Vector<ShaderDefine> defs_a{
         ShaderDefine{"USE_FOG", "1"},
         ShaderDefine{"USE_BLOOM", "0"},
@@ -171,4 +171,80 @@ TEST_CASE("ShaderCache key determinism, include invalidation, and disk store/loo
     });
     REQUIRE(ro_cache.store(CompileTarget::SPIRV, *k4, asset).has_value());
     CHECK_FALSE(ro_cache.lookup(CompileTarget::SPIRV, *k4).has_value());
+
+    // compile_flags change invalidates key
+    ShaderCache debug_cache(ShaderCacheDescriptor{
+        .cache_dir     = cache_dir,
+        .compile_flags = CompileFlag::DEBUG,
+        .enabled       = true,
+    });
+    auto        k_debug = debug_cache.compute_key(nullptr, CompileTarget::SPIRV, entry_path.string(), defs_a, entries);
+    REQUIRE(k_debug.has_value());
+    CHECK(*k_debug != *k4);
+
+    // clear() removes cached entries
+    REQUIRE(cache.clear().has_value());
+    CHECK_FALSE(cache.lookup(CompileTarget::SPIRV, *k4).has_value());
+}
+
+TEST_CASE("ShaderCache::get_or_compile compiles, caches, and hits")
+{
+    TempDirGuard tmp("lyra_shader_cache_e2e");
+    auto         shader_dir = tmp.dir / "shaders";
+    auto         cache_dir  = tmp.dir / "cache";
+    fs::create_directories(shader_dir);
+
+    auto shader_path = shader_dir / "tri.slang";
+    write_text_file(shader_path, R"(
+struct Params { float4 color; };
+ParameterBlock<Params> params;
+
+[shader("vertex")]
+float4 vsmain(uint vid : SV_VertexID) : SV_Position
+{
+    float2 pos[3] = { float2(-1, -1), float2(3, -1), float2(-1, 3) };
+    return float4(pos[vid], 0.0, 1.0);
+}
+
+[shader("fragment")]
+float4 fsmain() : SV_Target
+{
+    return params.color;
+}
+)");
+
+    auto cdesc   = CompilerDescriptor{};
+    cdesc.target = CompileTarget::SPIRV;
+    cdesc.flags  = CompileFlag::REFLECT;
+    auto comp    = Compiler::init(cdesc);
+    REQUIRE(comp.get() != nullptr);
+
+    ShaderCache cache(ShaderCacheDescriptor{
+        .cache_dir     = cache_dir,
+        .compile_flags = cdesc.flags,
+        .enabled       = true,
+    });
+
+    StringView entries[] = {"vsmain", "fsmain"};
+    auto       key       = cache.compute_key(nullptr, CompileTarget::SPIRV, shader_path.string(), {}, entries);
+    REQUIRE(key.has_value());
+
+    // 1. miss -> compile + reflect + write to disk
+    auto first = cache.get_or_compile(*comp, nullptr, CompileTarget::SPIRV, shader_path.string(), {}, entries);
+    REQUIRE(first.has_value());
+    CHECK(first->valid());
+    CHECK(first->find_blob("vsmain").has_value());
+    CHECK(first->find_blob("fsmain").has_value());
+    CHECK_FALSE(first->bind_group_layouts.empty());
+
+    auto expected_file = cache_dir / "spirv" / (*key + ".shader");
+    CHECK(fs::exists(expected_file));
+
+    // 2. hit -> deserializes identical ShaderAsset from disk
+    auto second = cache.get_or_compile(*comp, nullptr, CompileTarget::SPIRV, shader_path.string(), {}, entries);
+    REQUIRE(second.has_value());
+    CHECK(second->entries.size() == first->entries.size());
+    CHECK(second->entries[0].bytecode == first->entries[0].bytecode);
+    CHECK(second->entries[1].bytecode == first->entries[1].bytecode);
+    CHECK(second->bind_group_layouts.size() == first->bind_group_layouts.size());
 }

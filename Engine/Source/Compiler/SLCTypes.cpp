@@ -1,4 +1,5 @@
 #include <fstream>
+#include <Lyra/Utilities/Assert.h>
 #include <Lyra/Utilities/Plugin.h>
 #include <Lyra/FileSystem/VFSPath.h>
 #include <Lyra/Compiler/SLCAPI.h>
@@ -13,6 +14,7 @@ static Own<ShaderPlugin> SHADER_PLUGIN;
 #pragma region Compiler
 ShaderAPI* Compiler::api()
 {
+    DEBUG_ASSERT(SHADER_PLUGIN != nullptr, "Compiler::api() called before Compiler::init()");
     return SHADER_PLUGIN->get_api();
 }
 

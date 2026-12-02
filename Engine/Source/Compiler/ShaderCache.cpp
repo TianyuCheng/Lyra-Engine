@@ -6,144 +6,146 @@
 #include <Lyra/Utilities/AppPaths.h>
 #include <Lyra/Utilities/Hash.h>
 #include <Lyra/Utilities/Logger.h>
+#include <Lyra/FileSystem/VFSPath.h>
+#include <Lyra/Compiler/SLCAPI.h>
 #include <Lyra/Compiler/ShaderCache.h>
 
 using namespace lyra;
 
-namespace
+static Optional<String> read_shader_source(FileLoader* loader, const String& path)
 {
-    auto read_shader_source(FileLoader* loader, const String& path) -> Optional<String>
-    {
-        if (loader) {
-            auto data = loader->read<char>(path.c_str());
-            if (data && !data->empty()) {
-                usize len = data->size();
-                if (data->back() == '\0') {
-                    len--;
-                }
-                return String(data->data(), len);
+    if (loader) {
+        auto data = loader->read<char>(path.c_str());
+        if (data && !data->empty()) {
+            usize len = data->size();
+            if (data->back() == '\0') {
+                len--;
             }
+            return String(data->data(), len);
         }
-
-        std::error_code ec;
-        if (fs::exists(path, ec)) {
-            std::ifstream file(path, std::ios::binary);
-            if (file.is_open()) {
-                std::ostringstream ss;
-                ss << file.rdbuf();
-                return ss.str();
-            }
-        }
-
-        return std::nullopt;
     }
 
-    auto parent_dir_of(StringView path) -> String
-    {
-        auto pos = path.find_last_of('/');
-        if (pos == StringView::npos) {
-            return "";
+    std::error_code ec;
+    if (fs::exists(path, ec)) {
+        std::ifstream file(path, std::ios::binary);
+        if (file.is_open()) {
+            std::ostringstream ss;
+            ss << file.rdbuf();
+            return ss.str();
         }
-        return String(path.substr(0, pos));
     }
 
-    auto join_shader_path(StringView base_dir, StringView rel) -> String
-    {
-        if (base_dir.empty()) {
-            return String(rel);
-        }
-        if (rel.find("://") != StringView::npos || rel.starts_with("/")) {
-            return String(rel);
-        }
-        return String(base_dir) + "/" + String(rel);
+    return std::nullopt;
+}
+
+static String parent_dir_of(StringView path)
+{
+    auto pos = path.find_last_of('/');
+    if (pos == StringView::npos) {
+        return "";
     }
+    return String(path.substr(0, pos));
+}
 
-    auto extract_dependencies(StringView source) -> Vector<String>
-    {
-        Vector<String> deps;
-        usize          pos = 0;
-        while (pos < source.size()) {
-            auto line_end = source.find('\n', pos);
-            if (line_end == StringView::npos) {
-                line_end = source.size();
+static String join_shader_path(StringView base_dir, StringView rel)
+{
+    if (base_dir.empty() || VFSPath::has_protocol(rel) || rel.starts_with("/")) {
+        return String(rel);
+    }
+    return String(base_dir) + "/" + String(rel);
+}
+
+static Optional<StringView> extract_delimited(StringView text, char open, char close)
+{
+    auto p1 = text.find(open);
+    auto p2 = (p1 != StringView::npos) ? text.find(close, p1 + 1) : StringView::npos;
+    if (p1 != StringView::npos && p2 != StringView::npos && p2 > p1 + 1) {
+        return text.substr(p1 + 1, p2 - p1 - 1);
+    }
+    return std::nullopt;
+}
+
+static Vector<String> extract_dependencies(StringView source)
+{
+    Vector<String> deps;
+
+    usize pos = 0;
+    while (pos < source.size()) {
+        auto line_end = source.find('\n', pos);
+        if (line_end == StringView::npos) {
+            line_end = source.size();
+        }
+        auto line = trim_whitespace(source.substr(pos, line_end - pos));
+        pos       = line_end + 1;
+
+        if (line.empty()) continue;
+
+        // match #include "..." or #include <...>
+        if (line.starts_with("#include")) {
+            if (auto inc = extract_delimited(line, '"', '"')) {
+                deps.push_back(String(*inc));
+            } else if (auto sys_inc = extract_delimited(line, '<', '>')) {
+                deps.push_back(String(*sys_inc));
             }
-            auto line = source.substr(pos, line_end - pos);
-            pos       = line_end + 1;
+            continue;
+        }
 
-            // trim leading whitespace
-            usize first = line.find_first_not_of(" \t\r");
-            if (first == StringView::npos) continue;
-            line = line.substr(first);
-
-            // match #include "..." or #include <...>
-            if (line.starts_with("#include")) {
-                auto q1 = line.find('"');
-                auto q2 = (q1 != StringView::npos) ? line.find('"', q1 + 1) : StringView::npos;
-                if (q1 != StringView::npos && q2 != StringView::npos && q2 > q1 + 1) {
-                    deps.push_back(String(line.substr(q1 + 1, q2 - q1 - 1)));
-                    continue;
-                }
-                auto a1 = line.find('<');
-                auto a2 = (a1 != StringView::npos) ? line.find('>', a1 + 1) : StringView::npos;
-                if (a1 != StringView::npos && a2 != StringView::npos && a2 > a1 + 1) {
-                    deps.push_back(String(line.substr(a1 + 1, a2 - a1 - 1)));
-                    continue;
-                }
-            }
-
-            // match slang `import Foo.Bar;` -> `Foo/Bar.slang`
-            if (line.starts_with("import ")) {
-                auto rest = line.substr(7);
-                auto semi = rest.find(';');
-                if (semi != StringView::npos) {
-                    auto mod = rest.substr(0, semi);
-                    auto s1  = mod.find_first_not_of(" \t");
-                    auto s2  = mod.find_last_not_of(" \t");
-                    if (s1 != StringView::npos && s2 != StringView::npos) {
-                        String rel(mod.substr(s1, s2 - s1 + 1));
-                        std::replace(rel.begin(), rel.end(), '.', '/');
-                        rel += ".slang";
-                        deps.push_back(std::move(rel));
-                    }
+        // match slang `import Foo.Bar;` -> `Foo/Bar.slang`
+        if (line.starts_with("import ")) {
+            auto rest = line.substr(7);
+            auto semi = rest.find(';');
+            if (semi != StringView::npos) {
+                auto mod = trim_whitespace(rest.substr(0, semi));
+                if (!mod.empty()) {
+                    String rel(mod);
+                    std::replace(rel.begin(), rel.end(), '.', '/');
+                    rel += ".slang";
+                    deps.push_back(std::move(rel));
                 }
             }
         }
-        return deps;
     }
+    return deps;
+}
 
-    void collect_shader_sources(
-        FileLoader*                        loader,
-        const String&                      path,
-        HashSet<String>&                   visited,
-        Vector<std::pair<String, String>>& out_sources)
-    {
-        if (visited.contains(path)) return;
-        visited.insert(path);
+static void collect_shader_sources(
+    FileLoader*                        loader,
+    const String&                      path,
+    const Vector<String>&              search_dirs,
+    HashSet<String>&                   visited,
+    Vector<std::pair<String, String>>& out_sources)
+{
+    if (visited.contains(path)) return;
+    visited.insert(path);
 
-        auto src = read_shader_source(loader, path);
-        if (!src) return;
+    auto src = read_shader_source(loader, path);
+    if (!src) return;
 
-        auto deps = extract_dependencies(*src);
-        auto dir  = parent_dir_of(path);
-        out_sources.push_back({path, *src});
+    auto deps = extract_dependencies(*src);
+    auto dir  = parent_dir_of(path);
+    out_sources.push_back({path, *src});
 
-        for (const auto& dep : deps) {
-            auto candidate = join_shader_path(dir, dep);
-            if (!visited.contains(candidate) && read_shader_source(loader, candidate).has_value()) {
-                collect_shader_sources(loader, candidate, visited, out_sources);
-                continue;
-            }
-            // fallback to common shader root search paths
-            auto sys_candidate = String("sys://Shaders/") + dep;
-            if (!visited.contains(sys_candidate) && read_shader_source(loader, sys_candidate).has_value()) {
-                collect_shader_sources(loader, sys_candidate, visited, out_sources);
+    for (const auto& dep : deps) {
+        auto candidate = join_shader_path(dir, dep);
+        if (!visited.contains(candidate) && read_shader_source(loader, candidate).has_value()) {
+            collect_shader_sources(loader, candidate, search_dirs, visited, out_sources);
+            continue;
+        }
+        for (const auto& search_dir : search_dirs) {
+            auto search_candidate = join_shader_path(search_dir, dep);
+            if (!visited.contains(search_candidate) && read_shader_source(loader, search_candidate).has_value()) {
+                collect_shader_sources(loader, search_candidate, search_dirs, visited, out_sources);
+                break;
             }
         }
     }
-} // namespace
+}
 
 ShaderCache::ShaderCache(const ShaderCacheDescriptor& descriptor)
     : root_dir(descriptor.cache_dir.empty() ? default_cache_dir() : descriptor.cache_dir),
+      search_dirs(descriptor.search_dirs),
+      compiler_tag(descriptor.compiler_tag),
+      compile_flags(descriptor.compile_flags),
       read_only(descriptor.read_only),
       enabled(descriptor.enabled)
 {
@@ -176,7 +178,7 @@ Result<String> ShaderCache::compute_key(
 {
     HashSet<String>                   visited;
     Vector<std::pair<String, String>> sources;
-    collect_shader_sources(loader, String(module_path), visited, sources);
+    collect_shader_sources(loader, String(module_path), search_dirs, visited, sources);
 
     if (sources.empty()) {
         return tl::make_unexpected("ShaderCache: unable to read shader source '" + String(module_path) + "'");
@@ -196,6 +198,8 @@ Result<String> ShaderCache::compute_key(
 
     Hash128 hasher;
     hasher.mix_u32(ShaderAsset::VERSION);
+    hasher.mix_str(compiler_tag);
+    hasher.mix_u32(compile_flags.value);
     hasher.mix_u32(static_cast<uint32_t>(target));
 
     hasher.mix_u32(static_cast<uint32_t>(entry_points.size()));
@@ -293,6 +297,24 @@ Result<void> ShaderCache::store(CompileTarget target, StringView key, const Shad
         return tl::make_unexpected("ShaderCache: failed renaming temp cache file: " + ec.message());
     }
 
+    return {};
+}
+
+Result<void> ShaderCache::clear() const
+{
+    if (read_only) {
+        return {};
+    }
+
+    LockGuard<Mutex> lock(mutex);
+
+    std::error_code ec;
+    if (fs::exists(root_dir, ec)) {
+        fs::remove_all(root_dir, ec);
+        if (ec) {
+            return tl::make_unexpected("ShaderCache: failed clearing cache dir: " + ec.message());
+        }
+    }
     return {};
 }
 

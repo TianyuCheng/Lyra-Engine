@@ -322,6 +322,7 @@ static bool save_shader_asset(const void* raw_asset, OSPath path)
     if (!asset) return false;
 
     auto bytes = asset->serialize_binary();
+
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
     if (!file.is_open()) return false;
 

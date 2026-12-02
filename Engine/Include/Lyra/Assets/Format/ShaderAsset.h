@@ -46,10 +46,10 @@ namespace lyra
         static auto saver() -> AssetSaverAPI;
         static auto cooker() -> AssetCookerAPI;
 
-        CompileTarget                   target             = CompileTarget::SPIRV;
-        Vector<ShaderEntryBlob>         entries            = {};
+        CompileTarget                     target             = CompileTarget::SPIRV;
+        Vector<ShaderEntryBlob>           entries            = {};
         Vector<ShaderBindGroupLayoutInfo> bind_group_layouts = {};
-        uint                            immediate_size     = 0;
+        uint                              immediate_size     = 0;
 
         /**
          * @brief Returns true if the asset contains at least one non-empty entry point blob.

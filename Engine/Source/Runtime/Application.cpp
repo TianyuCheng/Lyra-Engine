@@ -113,6 +113,7 @@ Application::Application(const AppDescriptor& descriptor)
     }
     context.services.add<Window*>(wsi.get());
     context.services.add<Compiler*>(slc.get());
+    context.services.add<ShaderCache*>(cache.get());
     context.services.add<GPUAdapter*>(&adapter);
     context.services.add<GPUDevice*>(&device);
     context.services.add<GPUSurface*>(&surface);
@@ -258,6 +259,17 @@ void Application::init_compiler()
             }
         }
         desc.includes = includes;
+
+        Vector<String> cache_dirs;
+        cache_dirs.reserve(includes.size());
+        for (auto inc : includes) {
+            if (inc) cache_dirs.emplace_back(inc);
+        }
+        cache = make_own<ShaderCache>(ShaderCacheDescriptor{
+            .search_dirs   = std::move(cache_dirs),
+            .compile_flags = desc.flags,
+        });
+
         return Compiler::init(desc);
     });
 }
