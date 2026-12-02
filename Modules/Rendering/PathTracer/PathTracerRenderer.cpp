@@ -255,6 +255,34 @@ bool PathTracerRenderer::init_restir_pipelines()
     return true;
 }
 
+bool PathTracerRenderer::init_restir_gi_pipelines()
+{
+    auto restir_module = execute([&]() {
+        CompileDescriptor desc{};
+        desc.module = "restir_gi";
+        desc.path   = "sys://Shaders/PathTracer/ReSTIRGI.slang";
+        desc.source = nullptr;
+        return compiler.compile(desc);
+    });
+    if (!restir_module) {
+        get_logger()->warn("failed to compile ReSTIRGI shader: sys://Shaders/PathTracer/ReSTIRGI.slang");
+        return false;
+    }
+
+    auto restir_reflection = compiler.reflect({
+        {*restir_module, "cs_restir_gi_initial"},
+        {*restir_module, "cs_restir_gi_temporal"},
+        {*restir_module, "cs_restir_gi_spatial"},
+    });
+    if (!restir_reflection) return false;
+
+    restir_gi_layout            = create_layout_from_reflection(device, *restir_reflection, "restir_gi_playout", restir_gi_blayouts);
+    restir_gi_initial_pipeline  = create_compute_pipeline_from_module(device, *restir_module, "cs_restir_gi_initial", "restir_gi_initial_pipeline", "restir_gi_initial_pipeline", restir_gi_layout);
+    restir_gi_temporal_pipeline = create_compute_pipeline_from_module(device, *restir_module, "cs_restir_gi_temporal", "restir_gi_temporal_pipeline", "restir_gi_temporal_pipeline", restir_gi_layout);
+    restir_gi_spatial_pipeline  = create_compute_pipeline_from_module(device, *restir_module, "cs_restir_gi_spatial", "restir_gi_spatial_pipeline", "restir_gi_spatial_pipeline", restir_gi_layout);
+    return true;
+}
+
 bool PathTracerRenderer::init(GPUDevice dev, Compiler comp)
 {
     if (!dev.valid() || !comp.handle.valid()) return false;
@@ -264,6 +292,7 @@ bool PathTracerRenderer::init(GPUDevice dev, Compiler comp)
     if (!init_path_tracer_pipelines()) return false;
     init_atrous_pipeline();
     init_restir_pipelines();
+    init_restir_gi_pipelines();
     return true;
 }
 
@@ -272,48 +301,65 @@ void PathTracerRenderer::destroy_restir_resources()
     for (int i = 0; i < 2; ++i) {
         if (restir_surface_buffers[i].valid()) restir_surface_buffers[i].destroy();
         if (restir_reservoir_buffers[i].valid()) restir_reservoir_buffers[i].destroy();
+        if (restir_gi_reservoir_buffers[i].valid()) restir_gi_reservoir_buffers[i].destroy();
     }
     if (restir_temp_reservoir_buffer.valid()) restir_temp_reservoir_buffer.destroy();
+    if (restir_gi_temp_reservoir_buffer.valid()) restir_gi_temp_reservoir_buffer.destroy();
     if (restir_direct_view.valid()) restir_direct_view.destroy();
     if (restir_direct_tex.valid()) restir_direct_tex.destroy();
+    if (restir_gi_view.valid()) restir_gi_view.destroy();
+    if (restir_gi_tex.valid()) restir_gi_tex.destroy();
     restir_extent        = {0, 0};
     restir_history_valid = false;
     restir_direct_init   = false;
+    restir_gi_init       = false;
 }
 
-void PathTracerRenderer::ensure_restir_resources(GPUExtent2D extent, bool full_buffers)
+void PathTracerRenderer::ensure_restir_resources(GPUExtent2D extent, bool need_di, bool need_gi)
 {
-    GPUExtent2D target_extent = full_buffers ? extent : GPUExtent2D{1, 1};
+    bool        need_surfaces = need_di || need_gi;
+    GPUExtent2D target_extent = need_surfaces ? extent : GPUExtent2D{1, 1};
     bool        need_resize   = !restir_direct_tex.valid() ||
+                                !restir_gi_tex.valid() ||
                                 restir_extent.width != target_extent.width ||
                                 restir_extent.height != target_extent.height;
 
-    if (full_buffers && !restir_surface_buffers[0].valid()) {
-        need_resize = true;
-    }
+    if (need_surfaces && !restir_surface_buffers[0].valid()) need_resize = true;
+    if (need_di && !restir_reservoir_buffers[0].valid()) need_resize = true;
+    if (need_gi && !restir_gi_reservoir_buffers[0].valid()) need_resize = true;
 
     if (!need_resize) return;
 
     destroy_restir_resources();
 
-    GPUTextureDescriptor ddesc{};
-    ddesc.label        = "restir_direct_lighting";
-    ddesc.dimension    = GPUTextureDimension::x2D;
-    ddesc.size         = GPUExtent3D{target_extent.width, target_extent.height, 1};
-    ddesc.format       = GPUTextureFormat::RGBA32FLOAT;
-    ddesc.usage        = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
-    restir_direct_tex  = device.create_texture(ddesc);
-    restir_direct_view = restir_direct_tex.create_view();
+    auto create_output_tex = [&](CString label, GPUTexture& out_tex, GPUTextureView& out_view) {
+        GPUTextureDescriptor ddesc{};
+        ddesc.label     = label;
+        ddesc.dimension = GPUTextureDimension::x2D;
+        ddesc.size      = GPUExtent3D{target_extent.width, target_extent.height, 1};
+        ddesc.format    = GPUTextureFormat::RGBA32FLOAT;
+        ddesc.usage     = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
+        out_tex         = device.create_texture(ddesc);
+        out_view        = out_tex.create_view();
+    };
 
-    if (full_buffers) {
-        GPUSize64 pixel_count = static_cast<GPUSize64>(target_extent.width) * static_cast<GPUSize64>(target_extent.height);
+    create_output_tex("restir_direct_lighting", restir_direct_tex, restir_direct_view);
+    create_output_tex("restir_gi_lighting", restir_gi_tex, restir_gi_view);
+
+    GPUSize64 pixel_count = static_cast<GPUSize64>(target_extent.width) * static_cast<GPUSize64>(target_extent.height);
+
+    if (need_surfaces) {
         for (int i = 0; i < 2; ++i) {
             GPUBufferDescriptor sdesc{};
             sdesc.label               = i == 0 ? "restir_surfaces_0" : "restir_surfaces_1";
             sdesc.size                = pixel_count * RESTIR_SURFACE_SAMPLE_SIZE;
             sdesc.usage               = GPUBufferUsage::STORAGE;
             restir_surface_buffers[i] = device.create_buffer(sdesc);
+        }
+    }
 
+    if (need_di) {
+        for (int i = 0; i < 2; ++i) {
             GPUBufferDescriptor rdesc{};
             rdesc.label                 = i == 0 ? "restir_reservoirs_0" : "restir_reservoirs_1";
             rdesc.size                  = pixel_count * RESTIR_DI_RESERVOIR_SIZE;
@@ -328,9 +374,26 @@ void PathTracerRenderer::ensure_restir_resources(GPUExtent2D extent, bool full_b
         restir_temp_reservoir_buffer = device.create_buffer(tdesc);
     }
 
+    if (need_gi) {
+        for (int i = 0; i < 2; ++i) {
+            GPUBufferDescriptor rdesc{};
+            rdesc.label                    = i == 0 ? "restir_gi_reservoirs_0" : "restir_gi_reservoirs_1";
+            rdesc.size                     = pixel_count * RESTIR_GI_RESERVOIR_SIZE;
+            rdesc.usage                    = GPUBufferUsage::STORAGE;
+            restir_gi_reservoir_buffers[i] = device.create_buffer(rdesc);
+        }
+
+        GPUBufferDescriptor tdesc{};
+        tdesc.label                     = "restir_gi_temp_reservoirs";
+        tdesc.size                      = pixel_count * RESTIR_GI_RESERVOIR_SIZE;
+        tdesc.usage                     = GPUBufferUsage::STORAGE;
+        restir_gi_temp_reservoir_buffer = device.create_buffer(tdesc);
+    }
+
     restir_extent        = target_extent;
     restir_history_valid = false;
     restir_direct_init   = false;
+    restir_gi_init       = false;
 }
 
 void PathTracerRenderer::cleanup()
@@ -339,6 +402,14 @@ void PathTracerRenderer::cleanup()
 
     device.wait();
     destroy_restir_resources();
+    if (restir_gi_initial_pipeline.valid()) restir_gi_initial_pipeline.destroy();
+    if (restir_gi_temporal_pipeline.valid()) restir_gi_temporal_pipeline.destroy();
+    if (restir_gi_spatial_pipeline.valid()) restir_gi_spatial_pipeline.destroy();
+    for (auto& layout : restir_gi_blayouts) {
+        if (layout.valid()) GPUBindGroupLayout(layout).destroy();
+    }
+    restir_gi_blayouts.clear();
+    if (restir_gi_layout.valid()) restir_gi_layout.destroy();
     if (restir_initial_pipeline.valid()) restir_initial_pipeline.destroy();
     if (restir_temporal_pipeline.valid()) restir_temporal_pipeline.destroy();
     if (restir_spatial_pipeline.valid()) restir_spatial_pipeline.destroy();
@@ -555,12 +626,177 @@ void PathTracerRenderer::add_restir_di_pass(
         });
 }
 
+void PathTracerRenderer::add_restir_gi_pass(
+    const RenderFrameContext& ctx,
+    GPUExtent2D               extent,
+    GPUTlasHandle             active_tlas,
+    bool                      has_surfaces)
+{
+    struct ReSTIRGIPassData
+    {
+        uint dummy = 0;
+    };
+
+    ctx.builder.add_pass<ReSTIRGIPassData>(
+        "ReSTIRGIPass",
+        [&](ReSTIRGIPassData& data, FrameGraphPassBuilder& pass_builder) {
+            (void)data;
+            pass_builder.preserve();
+        },
+        [this, extent, &view = ctx.view, &scene = ctx.scene, active_tlas, has_surfaces](const ReSTIRGIPassData& data, FrameGraphResources& resources, FrameGraphContext* fg_ctx) {
+            (void)data;
+            (void)resources;
+            if (!fg_ctx || !fg_ctx->cmdlist.handle.valid()) return;
+
+            setup_fallback_as(device);
+
+            uint cur_idx  = restir_history_index;
+            uint prev_idx = 1u - cur_idx;
+
+            ReSTIRGIPushConstants gpush{};
+            gpush.width                  = extent.width;
+            gpush.height                 = extent.height;
+            gpush.frame_seed             = accumulated_frames * 1999u + 1u;
+            gpush.max_bounces            = settings.max_bounces;
+            gpush.num_emissive_triangles = scene.emissive_triangle_count;
+            gpush.temporal_max_m         = std::max(settings.restir_gi_temporal_max_m, 1u);
+            gpush.spatial_neighbors      = settings.restir_gi_spatial_neighbors;
+            gpush.spatial_radius         = std::max(settings.restir_gi_spatial_radius, 1.0f);
+            gpush.has_history            = restir_history_valid ? 1u : 0u;
+            gpush.has_surfaces           = has_surfaces ? 1u : 0u;
+            gpush.has_materials          = scene.scene_materials.valid() ? 1u : 0u;
+
+            auto cam_uniforms = CameraUniforms::from_view(view);
+            auto cam_slice    = fg_ctx->create_uniform(cam_uniforms, 256);
+
+            BufferSlice vbuf = scene.scene_vbuffer.valid() ? scene.scene_vbuffer : BufferSlice{fallback_vbuffer, 0, sizeof(PathTracerVertex) * 3};
+            BufferSlice ibuf = scene.scene_ibuffer.valid() ? scene.scene_ibuffer : BufferSlice{fallback_ibuffer, 0, sizeof(uint) * 3};
+            BufferSlice ebuf = scene.emissive_triangles.valid() ? scene.emissive_triangles : BufferSlice{fallback_ebuffer, 0, sizeof(EmissiveTriangle)};
+            BufferSlice mbuf = scene.scene_materials.valid() ? scene.scene_materials : BufferSlice{fallback_mbuffer, 0, sizeof(MaterialParams)};
+
+            GPUSize64 surf_size = static_cast<GPUSize64>(extent.width) * static_cast<GPUSize64>(extent.height) * RESTIR_SURFACE_SAMPLE_SIZE;
+            GPUSize64 res_size  = static_cast<GPUSize64>(extent.width) * static_cast<GPUSize64>(extent.height) * RESTIR_GI_RESERVOIR_SIZE;
+
+            Array<GPUBindGroupEntry, 12> entries{};
+            entries[0].type          = GPUResourceType::BUFFER;
+            entries[0].binding       = 0;
+            entries[0].buffer.buffer = cam_slice.buffer;
+            entries[0].buffer.offset = cam_slice.offset;
+            entries[0].buffer.size   = sizeof(CameraUniforms);
+
+            entries[1].type    = GPUResourceType::ACCELERATION_STRUCTURE;
+            entries[1].binding = 1;
+            entries[1].tlas    = active_tlas;
+
+            entries[2].type          = GPUResourceType::BUFFER;
+            entries[2].binding       = 2;
+            entries[2].buffer.buffer = vbuf.buffer;
+            entries[2].buffer.offset = vbuf.offset;
+            entries[2].buffer.size   = vbuf.size;
+
+            entries[3].type          = GPUResourceType::BUFFER;
+            entries[3].binding       = 3;
+            entries[3].buffer.buffer = ibuf.buffer;
+            entries[3].buffer.offset = ibuf.offset;
+            entries[3].buffer.size   = ibuf.size;
+
+            entries[4].type          = GPUResourceType::BUFFER;
+            entries[4].binding       = 4;
+            entries[4].buffer.buffer = ebuf.buffer;
+            entries[4].buffer.offset = ebuf.offset;
+            entries[4].buffer.size   = ebuf.size;
+
+            entries[5].type          = GPUResourceType::BUFFER;
+            entries[5].binding       = 5;
+            entries[5].buffer.buffer = restir_surface_buffers[cur_idx];
+            entries[5].buffer.offset = 0;
+            entries[5].buffer.size   = surf_size;
+
+            entries[6].type          = GPUResourceType::BUFFER;
+            entries[6].binding       = 6;
+            entries[6].buffer.buffer = restir_surface_buffers[prev_idx];
+            entries[6].buffer.offset = 0;
+            entries[6].buffer.size   = surf_size;
+
+            entries[7].type          = GPUResourceType::BUFFER;
+            entries[7].binding       = 7;
+            entries[7].buffer.buffer = restir_gi_reservoir_buffers[cur_idx];
+            entries[7].buffer.offset = 0;
+            entries[7].buffer.size   = res_size;
+
+            entries[8].type          = GPUResourceType::BUFFER;
+            entries[8].binding       = 8;
+            entries[8].buffer.buffer = restir_gi_reservoir_buffers[prev_idx];
+            entries[8].buffer.offset = 0;
+            entries[8].buffer.size   = res_size;
+
+            entries[9].type          = GPUResourceType::BUFFER;
+            entries[9].binding       = 9;
+            entries[9].buffer.buffer = restir_gi_temp_reservoir_buffer;
+            entries[9].buffer.offset = 0;
+            entries[9].buffer.size   = res_size;
+
+            entries[10].type    = GPUResourceType::STORAGE_TEXTURE;
+            entries[10].binding = 10;
+            entries[10].texture = restir_gi_view;
+
+            entries[11].type          = GPUResourceType::BUFFER;
+            entries[11].binding       = 11;
+            entries[11].buffer.buffer = mbuf.buffer;
+            entries[11].buffer.offset = mbuf.offset;
+            entries[11].buffer.size   = mbuf.size;
+
+            GPUBindGroupDescriptor bg_desc{};
+            bg_desc.layout  = restir_gi_blayouts[0];
+            bg_desc.entries = entries;
+            auto bg         = fg_ctx->allocate(bg_desc);
+
+            auto command = fg_ctx->cmdlist;
+            if (!restir_gi_init) {
+                command.resource_barrier(state_transition(restir_gi_tex, undefined_texture_state(), unordered_access_texture_state(GPUBarrierSync::COMPUTE)));
+                restir_gi_init = true;
+            } else {
+                command.resource_barrier(state_transition(restir_gi_tex, shader_resource_texture_state(GPUBarrierSync::COMPUTE), unordered_access_texture_state(GPUBarrierSync::COMPUTE)));
+            }
+
+            uint gx = (extent.width + 7) / 8;
+            uint gy = (extent.height + 7) / 8;
+
+            command.set_pipeline(restir_gi_initial_pipeline);
+            command.set_bind_group(0, bg);
+            command.set_immediates(0, gpush);
+            command.dispatch_workgroups(gx, gy, 1);
+
+            if (!has_surfaces) {
+                command.resource_barrier(state_transition(restir_surface_buffers[cur_idx], unordered_access_buffer_state(GPUBarrierSync::COMPUTE), unordered_access_buffer_state(GPUBarrierSync::COMPUTE)));
+            }
+            command.resource_barrier(state_transition(restir_gi_reservoir_buffers[cur_idx], unordered_access_buffer_state(GPUBarrierSync::COMPUTE), unordered_access_buffer_state(GPUBarrierSync::COMPUTE)));
+
+            command.set_pipeline(restir_gi_temporal_pipeline);
+            command.set_bind_group(0, bg);
+            command.set_immediates(0, gpush);
+            command.dispatch_workgroups(gx, gy, 1);
+
+            command.resource_barrier(state_transition(restir_gi_temp_reservoir_buffer, unordered_access_buffer_state(GPUBarrierSync::COMPUTE), unordered_access_buffer_state(GPUBarrierSync::COMPUTE)));
+
+            command.set_pipeline(restir_gi_spatial_pipeline);
+            command.set_bind_group(0, bg);
+            command.set_immediates(0, gpush);
+            command.dispatch_workgroups(gx, gy, 1);
+
+            command.resource_barrier(state_transition(restir_gi_tex, unordered_access_texture_state(GPUBarrierSync::COMPUTE), shader_resource_texture_state(GPUBarrierSync::COMPUTE)));
+
+            stats.dispatch_calls += 3;
+        });
+}
+
 FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
     const RenderFrameContext&   ctx,
     GPUExtent2D                 extent,
     GPUTlasHandle               active_tlas,
     bool                        use_denoiser,
     bool                        use_restir_di,
+    bool                        use_restir_gi,
     const GPUTextureDescriptor& raw_desc)
 {
     struct PathTracerPassData
@@ -579,7 +815,7 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
                 pass_builder.preserve();
             }
         },
-        [this, extent, &view = ctx.view, &scene = ctx.scene, active_tlas, use_restir_di](const PathTracerPassData& data, FrameGraphResources& resources, FrameGraphContext* fg_ctx) {
+        [this, extent, &view = ctx.view, &scene = ctx.scene, active_tlas, use_restir_di, use_restir_gi](const PathTracerPassData& data, FrameGraphResources& resources, FrameGraphContext* fg_ctx) {
             if (!fg_ctx || !fg_ctx->cmdlist.handle.valid()) return;
             if (!path_trace_pipeline.valid()) return;
 
@@ -593,6 +829,7 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
             if (settings.enable_mis) flags |= 2u;
             if (use_restir_di) flags |= 4u;
             if (scene.scene_materials.valid()) flags |= 8u;
+            if (use_restir_gi) flags |= 16u;
 
             PathTracerPushConstants push{};
             push.width                  = extent.width;
@@ -616,7 +853,7 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
             BufferSlice ebuf = scene.emissive_triangles.valid() ? scene.emissive_triangles : BufferSlice{fallback_ebuffer, 0, sizeof(EmissiveTriangle)};
             BufferSlice mbuf = scene.scene_materials.valid() ? scene.scene_materials : BufferSlice{fallback_mbuffer, 0, sizeof(MaterialParams)};
 
-            Array<GPUBindGroupEntry, 9> entries{};
+            Array<GPUBindGroupEntry, 10> entries{};
             entries[0].type          = GPUResourceType::BUFFER;
             entries[0].binding       = 0;
             entries[0].buffer.buffer = cam_slice.buffer;
@@ -663,6 +900,10 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
             entries[8].buffer.offset = mbuf.offset;
             entries[8].buffer.size   = mbuf.size;
 
+            entries[9].type    = GPUResourceType::TEXTURE;
+            entries[9].binding = 9;
+            entries[9].texture = restir_gi_view;
+
             GPUBindGroupDescriptor bg_desc{};
             bg_desc.layout  = blayouts.empty() ? GPUBindGroupLayoutHandle{} : blayouts[0];
             bg_desc.entries = entries;
@@ -676,6 +917,10 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
             if (!use_restir_di && !restir_direct_init) {
                 command.resource_barrier(state_transition(restir_direct_tex, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::COMPUTE)));
                 restir_direct_init = true;
+            }
+            if (!use_restir_gi && !restir_gi_init) {
+                command.resource_barrier(state_transition(restir_gi_tex, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::COMPUTE)));
+                restir_gi_init = true;
             }
             command.set_pipeline(path_trace_pipeline);
             command.set_bind_group(0, bg);

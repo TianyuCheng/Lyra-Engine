@@ -100,3 +100,95 @@ public bool is_surface_similar(in SurfaceSample a, in SurfaceSample b, float nor
     if (max_d > 1e-4 && abs(a.depth - b.depth) / max_d > rel_depth_threshold) return false;
     return true;
 }
+
+// =============================================================================
+// ReSTIR GI (1-Bounce / Multi-Bounce Indirect Illumination Reservoir, 64 bytes)
+// =============================================================================
+
+public struct GIReservoir
+{
+    public float4 pos_weight;    // xyz = secondary hit sample_pos (x_s), w = weight_sum
+    public float4 normal_m;      // xyz = sample_normal (n_s), w = asfloat(M)
+    public float4 radiance_w;    // xyz = outgoing indirect radiance L_o, w = W
+    public float4 owner_pos_pdf; // xyz = owner primary hit pos (x_v), w = target_pdf
+
+    public property float3 sample_pos    { get { return pos_weight.xyz; } set { pos_weight.xyz = newValue; } }
+    public property float  weight_sum    { get { return pos_weight.w; }   set { pos_weight.w = newValue; } }
+    public property float3 sample_normal { get { return normal_m.xyz; }   set { normal_m.xyz = newValue; } }
+    public property uint   M             { get { return asuint(normal_m.w); } set { normal_m.w = asfloat(newValue); } }
+    public property float3 radiance      { get { return radiance_w.xyz; } set { radiance_w.xyz = newValue; } }
+    public property float  W             { get { return radiance_w.w; }   set { radiance_w.w = newValue; } }
+    public property float3 owner_pos     { get { return owner_pos_pdf.xyz; } set { owner_pos_pdf.xyz = newValue; } }
+    public property float  target_pdf    { get { return owner_pos_pdf.w; }   set { owner_pos_pdf.w = newValue; } }
+
+    public static GIReservoir create_empty()
+    {
+        GIReservoir r;
+        r.pos_weight    = float4(0.0);
+        r.normal_m      = float4(0.0, 1.0, 0.0, asfloat(0u));
+        r.radiance_w    = float4(0.0);
+        r.owner_pos_pdf = float4(0.0);
+        return r;
+    }
+
+    public bool is_valid()
+    {
+        return M > 0u && W > 0.0 && any(radiance > 0.0);
+    }
+
+    [mutating]
+    public void finalize()
+    {
+        if (M == 0u || target_pdf <= 0.0 || weight_sum <= 0.0) {
+            W = 0.0;
+        } else {
+            W = weight_sum / (target_pdf * float(M));
+        }
+    }
+};
+
+/**
+ * @brief Computes the geometry shift Jacobian |J| when reconnecting neighbor sample x_s
+ *        from old_pos (x_q) to new_pos (x_v).
+ */
+public float compute_gi_jacobian(float3 new_pos, float3 old_pos, float3 sample_pos, float3 sample_normal)
+{
+    float3 d_new = new_pos - sample_pos;
+    float3 d_old = old_pos - sample_pos;
+
+    float dist_new_sq = dot(d_new, d_new);
+    float dist_old_sq = dot(d_old, d_old);
+    if (dist_new_sq <= 1e-6 || dist_old_sq <= 1e-6) return 0.0;
+
+    float3 dir_new = d_new / sqrt(dist_new_sq);
+    float3 dir_old = d_old / sqrt(dist_old_sq);
+
+    float cos_new = abs(dot(sample_normal, dir_new));
+    float cos_old = abs(dot(sample_normal, dir_old));
+    if (cos_old <= 1e-4) return 0.0;
+
+    float jacobian = (cos_new / cos_old) * (dist_old_sq / dist_new_sq);
+    return clamp(jacobian, 0.0, 10.0);
+}
+
+/**
+ * @brief Combines a neighbor/history GI reservoir into dst using the shift Jacobian.
+ */
+public bool combine_gi_reservoir(inout GIReservoir dst, in GIReservoir src, float target_pdf_at_dst, float jacobian, float rand_u)
+{
+    if (src.M == 0u || jacobian <= 0.0) return false;
+
+    float effective_pdf = target_pdf_at_dst * jacobian;
+    float ris_weight    = effective_pdf * src.W * float(src.M);
+    dst.weight_sum     += ris_weight;
+    dst.M              += src.M;
+
+    if (ris_weight > 0.0 && rand_u * dst.weight_sum < ris_weight) {
+        dst.sample_pos    = src.sample_pos;
+        dst.sample_normal = src.sample_normal;
+        dst.radiance      = src.radiance;
+        dst.target_pdf    = target_pdf_at_dst;
+        return true;
+    }
+    return false;
+}

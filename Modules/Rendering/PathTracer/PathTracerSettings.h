@@ -29,6 +29,12 @@ struct PathTracerSettings
     uint  restir_spatial_neighbors  = 4;
     float restir_spatial_radius     = 16.0f;
 
+    // ReSTIR GI (Global Illumination)
+    bool  enable_restir_gi            = false;
+    uint  restir_gi_temporal_max_m    = 16;
+    uint  restir_gi_spatial_neighbors = 4;
+    float restir_gi_spatial_radius    = 16.0f;
+
     // À-Trous Wavelet Denoiser
     bool  enable_denoiser       = false;
     uint  denoiser_iterations   = 4;

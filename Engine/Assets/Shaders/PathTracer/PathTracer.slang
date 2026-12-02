@@ -81,6 +81,9 @@ Texture2D<float4> restir_direct_lighting;
 [[lyra::binding(8, 0)]]
 StructuredBuffer<MaterialParams> scene_materials;
 
+[[lyra::binding(9, 0)]]
+Texture2D<float4> restir_gi_lighting;
+
 static const float3 SUN_DIRECTION      = normalize(float3(0.4, 0.8, 0.3));
 static const float3 SUN_EMISSION       = float3(12.0, 11.5, 10.0);
 static const float  SUN_ANGULAR_RADIUS = 0.00925; // ~0.53 degrees
@@ -326,6 +329,7 @@ float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_norm
     bool   mis_enabled          = (push.flags & 2u) != 0u;
     bool   restir_di_enabled    = (push.flags & 4u) != 0u;
     bool   has_materials        = (push.flags & 8u) != 0u;
+    bool   restir_gi_enabled    = (push.flags & 16u) != 0u;
 
     for (uint bounce = 0; bounce < push.max_bounces; ++bounce) {
         RayQuery<RAY_FLAG_NONE> q;
@@ -500,6 +504,14 @@ float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_norm
                     accumulated_radiance += throughput * shadow_T * f * (ls.radiance * mis_w / ls.pdf);
                 }
             }
+        }
+
+        // =====================================================================
+        // ReSTIR GI (replaces bounces >= 1 when enabled)
+        // =====================================================================
+        if (restir_gi_enabled && bounce == 0u) {
+            accumulated_radiance += restir_gi_lighting[pixel].rgb;
+            break;
         }
 
         // =====================================================================

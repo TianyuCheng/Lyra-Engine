@@ -152,10 +152,19 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
                          renderer->restir_spatial_pipeline.valid() &&
                          !renderer->restir_blayouts.empty();
 
-    renderer->ensure_restir_resources(extent, use_restir_di);
+    bool use_restir_gi = renderer->settings.enable_restir_gi &&
+                         renderer->restir_gi_initial_pipeline.valid() &&
+                         renderer->restir_gi_temporal_pipeline.valid() &&
+                         renderer->restir_gi_spatial_pipeline.valid() &&
+                         !renderer->restir_gi_blayouts.empty();
+
+    renderer->ensure_restir_resources(extent, use_restir_di, use_restir_gi);
 
     if (use_restir_di) {
         renderer->add_restir_di_pass(ctx, extent, active_tlas);
+    }
+    if (use_restir_gi) {
+        renderer->add_restir_gi_pass(ctx, extent, active_tlas, use_restir_di);
     }
 
     GPUTextureDescriptor raw_desc{};
@@ -166,7 +175,7 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
     raw_desc.usage           = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
     raw_desc.mip_level_count = 1;
 
-    FrameGraphHandle<FrameGraphTexture> final_output = renderer->add_path_tracer_pass(ctx, extent, active_tlas, use_denoiser, use_restir_di, raw_desc);
+    FrameGraphHandle<FrameGraphTexture> final_output = renderer->add_path_tracer_pass(ctx, extent, active_tlas, use_denoiser, use_restir_di, use_restir_gi, raw_desc);
     if (use_denoiser) {
         final_output = renderer->add_atrous_denoise_passes(ctx, extent, raw_desc, final_output);
     }
@@ -177,7 +186,7 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
     }
 
     renderer->accumulated_frames++;
-    if (use_restir_di) {
+    if (use_restir_di || use_restir_gi) {
         renderer->restir_history_index = 1u - renderer->restir_history_index;
         renderer->restir_history_valid = true;
     }

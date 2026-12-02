@@ -66,9 +66,27 @@ struct alignas(16) ReSTIRDIPushConstants
 };
 static_assert(sizeof(ReSTIRDIPushConstants) == 48, "ReSTIRDIPushConstants must be 48 bytes");
 
+struct alignas(16) ReSTIRGIPushConstants
+{
+    uint  width                  = 0;
+    uint  height                 = 0;
+    uint  frame_seed             = 0;
+    uint  max_bounces            = 4;
+    uint  num_emissive_triangles = 0;
+    uint  temporal_max_m         = 16;
+    uint  spatial_neighbors      = 4;
+    float spatial_radius         = 16.0f;
+    uint  has_history            = 0;
+    uint  has_surfaces           = 0;
+    uint  has_materials          = 0;
+    uint  reserved               = 0;
+};
+static_assert(sizeof(ReSTIRGIPushConstants) == 48, "ReSTIRGIPushConstants must be 48 bytes");
+
 // gpu-side byte sizes matching Common/ReSTIR.slang
 constexpr GPUSize64 RESTIR_SURFACE_SAMPLE_SIZE = 48;
 constexpr GPUSize64 RESTIR_DI_RESERVOIR_SIZE   = 32;
+constexpr GPUSize64 RESTIR_GI_RESERVOIR_SIZE   = 64;
 
 struct PathTracerRenderer
 {
@@ -106,6 +124,18 @@ struct PathTracerRenderer
     bool                             restir_history_valid = false;
     bool                             restir_direct_init   = false;
 
+    // restir gi pipelines & ping-pong resources
+    GPUComputePipeline               restir_gi_initial_pipeline;
+    GPUComputePipeline               restir_gi_temporal_pipeline;
+    GPUComputePipeline               restir_gi_spatial_pipeline;
+    GPUPipelineLayout                restir_gi_layout;
+    Vector<GPUBindGroupLayoutHandle> restir_gi_blayouts;
+    GPUBuffer                        restir_gi_reservoir_buffers[2];
+    GPUBuffer                        restir_gi_temp_reservoir_buffer;
+    GPUTexture                       restir_gi_tex;
+    GPUTextureView                   restir_gi_view;
+    bool                             restir_gi_init = false;
+
     // shader binding table & accumulation buffers
     GPUBuffer      sbt_buffer;
     GPUTexture     accumulation_tex;
@@ -130,10 +160,11 @@ struct PathTracerRenderer
     auto init_path_tracer_pipelines() -> bool;
     auto init_atrous_pipeline() -> bool;
     auto init_restir_pipelines() -> bool;
+    auto init_restir_gi_pipelines() -> bool;
     auto setup_sbt(GPUDevice dev) -> void;
     auto setup_fallback_as(GPUDevice dev) -> void;
     auto ensure_accumulation_texture(GPUExtent2D extent) -> void;
-    auto ensure_restir_resources(GPUExtent2D extent, bool full_buffers) -> void;
+    auto ensure_restir_resources(GPUExtent2D extent, bool need_di, bool need_gi) -> void;
     auto destroy_restir_resources() -> void;
     auto cleanup() -> void;
 
@@ -142,12 +173,19 @@ struct PathTracerRenderer
         GPUExtent2D               extent,
         GPUTlasHandle             active_tlas) -> void;
 
+    auto add_restir_gi_pass(
+        const RenderFrameContext& ctx,
+        GPUExtent2D               extent,
+        GPUTlasHandle             active_tlas,
+        bool                      has_surfaces) -> void;
+
     auto add_path_tracer_pass(
         const RenderFrameContext&   ctx,
         GPUExtent2D                 extent,
         GPUTlasHandle               active_tlas,
         bool                        use_denoiser,
         bool                        use_restir_di,
+        bool                        use_restir_gi,
         const GPUTextureDescriptor& raw_desc) -> FrameGraphHandle<FrameGraphTexture>;
 
     auto add_atrous_denoise_passes(

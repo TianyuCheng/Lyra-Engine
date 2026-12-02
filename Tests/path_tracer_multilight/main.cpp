@@ -123,13 +123,13 @@ struct PathTracerMultiLightApp : public TestApp
         // Hanging ceiling light boxes across bays (4x6 grid, varying intensities for high importance contrast)
         for (int gz = 0; gz < 6; ++gz) {
             for (int gx = 0; gx < 4; ++gx) {
-                float cx = -270.0f + float(gx) * 180.0f;
-                float cz = -20.0f + float(gz) * 165.0f;
-                bool  hero = ((gx + gz * 2) % 5 == 0);
-                float power = hero ? 28.0f : 4.5f;
-                Vector3 emit = ((gx + gz) % 2 == 0)
-                                   ? Vector3(1.0f, 0.88f, 0.72f) * power
-                                   : Vector3(0.72f, 0.86f, 1.0f) * power;
+                float   cx    = -270.0f + float(gx) * 180.0f;
+                float   cz    = -20.0f + float(gz) * 165.0f;
+                bool    hero  = ((gx + gz * 2) % 5 == 0);
+                float   power = hero ? 28.0f : 4.5f;
+                Vector3 emit  = ((gx + gz) % 2 == 0)
+                                    ? Vector3(1.0f, 0.88f, 0.72f) * power
+                                    : Vector3(0.72f, 0.86f, 1.0f) * power;
                 add_box({cx - 10.0f, 275.0f, cz - 10.0f}, {cx + 10.0f, 288.0f, cz + 10.0f}, {1.0f, 1.0f, 1.0f}, emit);
             }
         }
@@ -313,6 +313,10 @@ struct PathTracerMultiLightApp : public TestApp
             "restir_temporal_max_m = 20\n"
             "restir_spatial_neighbors = 4\n"
             "restir_spatial_radius = 16.0\n"
+            "enable_restir_gi = true\n"
+            "restir_gi_temporal_max_m = 16\n"
+            "restir_gi_spatial_neighbors = 4\n"
+            "restir_gi_spatial_radius = 16.0\n"
             "enable_denoiser = true\n"
             "denoiser_iterations = 4\n");
 
