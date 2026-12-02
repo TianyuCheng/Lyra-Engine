@@ -86,7 +86,7 @@ namespace lyra::passes
         static_assert(offsetof(InstanceData, position_offset) == 64);
 
         GPUDevice                   device;
-        PipelineBundle              pipeline;
+        RenderPipelineBundle        pipeline;
         Ref<GeometryBindGroupCache> geometry_cache;
         GPUTextureFormat            cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
         Matrix4x4                   light_vp{1.0f};

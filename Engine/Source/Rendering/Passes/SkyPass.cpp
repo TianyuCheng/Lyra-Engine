@@ -96,7 +96,7 @@ bool SkyPass::init(
 
     auto make_bundle = [&](CString module_path, CString label,
                            GPUTextureFormat color_fmt,
-                           bool             depth_test = false) -> PipelineBundle {
+                           bool             depth_test = false) -> RenderPipelineBundle {
         PipelineShaderDescriptor shader_desc{};
         shader_desc.module         = module_path;
         shader_desc.vertex_entry   = "vsmain";

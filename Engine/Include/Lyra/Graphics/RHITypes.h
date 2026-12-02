@@ -5,6 +5,7 @@
 
 // reference: https://gpuweb.github.io/gpuweb/#
 
+#include <cstring>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/TypeTraits.h>
@@ -436,6 +437,31 @@ namespace lyra
 
         auto create_fence() const -> GPUFence;
         auto create_buffer(const GPUBufferDescriptor& descriptor) const -> GPUBuffer;
+
+        template <typename T>
+        FORCE_INLINE GPUBuffer create_mapped_buffer(CString label, GPUBufferUsageFlags usage, const T* data, usize count) const
+        {
+            GPUBufferDescriptor desc{};
+            desc.label              = label;
+            desc.size               = sizeof(T) * count;
+            desc.usage              = usage | GPUBufferUsage::MAP_WRITE;
+            desc.mapped_at_creation = true;
+            GPUBuffer buf           = create_buffer(desc);
+            if (buf.valid() && data && count > 0) {
+                auto mapped = buf.get_mapped_range<T>();
+                if (mapped.data) {
+                    std::memcpy(mapped.data, data, desc.size);
+                }
+                buf.unmap();
+            }
+            return buf;
+        }
+
+        template <typename T>
+        FORCE_INLINE GPUBuffer create_mapped_buffer(CString label, GPUBufferUsageFlags usage, Span<const T> data) const
+        {
+            return create_mapped_buffer(label, usage, data.data(), data.size());
+        }
         auto create_texture(const GPUTextureDescriptor& descriptor) const -> GPUTexture;
         auto create_sampler(const GPUSamplerDescriptor& descriptor) const -> GPUSampler;
         auto create_shader_module(const GPUShaderModuleDescriptor& descriptor) const -> GPUShaderModule;

@@ -35,6 +35,14 @@ struct PathTracerSettings
     uint  restir_gi_spatial_neighbors = 4;
     float restir_gi_spatial_radius    = 16.0f;
 
+    // World-Space Radiance Cache
+    bool  enable_radiance_cache      = false;
+    float radiance_cache_cell_size   = 0.25f;
+    uint  radiance_cache_capacity    = 65536;
+    uint  radiance_cache_min_samples = 4;
+    uint  radiance_cache_max_samples = 64;
+    uint  radiance_cache_max_age     = 120;
+
     // À-Trous Wavelet Denoiser
     bool  enable_denoiser       = false;
     uint  denoiser_iterations   = 4;

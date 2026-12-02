@@ -85,11 +85,18 @@ TEST_SUITE("rendering::renderer_config")
         CHECK_EQ(settings.max_bounces, 4);
         CHECK_EQ(settings.samples_per_pixel, 1);
         CHECK_FALSE(settings.enable_denoiser);
+        CHECK_FALSE(settings.enable_radiance_cache);
 
-        settings.max_bounces         = 16;
-        settings.samples_per_pixel   = 8;
-        settings.enable_denoiser     = true;
-        settings.denoiser_iterations = 5;
+        settings.max_bounces                = 16;
+        settings.samples_per_pixel          = 8;
+        settings.enable_denoiser            = true;
+        settings.denoiser_iterations        = 5;
+        settings.enable_radiance_cache      = true;
+        settings.radiance_cache_cell_size   = 0.5f;
+        settings.radiance_cache_capacity    = 32768;
+        settings.radiance_cache_min_samples = 2;
+        settings.radiance_cache_max_samples = 32;
+        settings.radiance_cache_max_age     = 60;
 
         String toml_str = settings.serialize_toml();
         auto   restored = PathTracerSettings::deserialize_toml(toml_str);
@@ -97,6 +104,12 @@ TEST_SUITE("rendering::renderer_config")
         CHECK_EQ(restored.samples_per_pixel, 8);
         CHECK(restored.enable_denoiser);
         CHECK_EQ(restored.denoiser_iterations, 5);
+        CHECK(restored.enable_radiance_cache);
+        CHECK_EQ(restored.radiance_cache_cell_size, doctest::Approx(0.5f));
+        CHECK_EQ(restored.radiance_cache_capacity, 32768);
+        CHECK_EQ(restored.radiance_cache_min_samples, 2);
+        CHECK_EQ(restored.radiance_cache_max_samples, 32);
+        CHECK_EQ(restored.radiance_cache_max_age, 60);
     }
 
     TEST_CASE("RendererManager agnostic TOML configuration lifecycle")

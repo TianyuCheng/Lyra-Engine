@@ -293,9 +293,9 @@ GPURenderPipeline ForwardPass::get_or_create_pipeline(ShadingModelID shading_mod
         return {};
     }
 
-    PipelineBundle bundle{};
-    bundle.shader_modules.push_back(vshader);
-    bundle.shader_modules.push_back(fshader);
+    RenderPipelineBundle bundle{};
+    bundle.shaders.push_back(vshader);
+    bundle.shaders.push_back(fshader);
 
     bundle.pipeline = execute([&]() {
         Vector<GPUColorTargetState> targets;

@@ -12,66 +12,6 @@ static Logger get_logger()
     return logger;
 }
 
-template <typename T>
-static GPUBuffer create_mapped_buffer(GPUDevice dev, CString label, GPUBufferUsageFlags usage, const T* data, usize count)
-{
-    GPUBufferDescriptor desc{};
-    desc.label              = label;
-    desc.size               = sizeof(T) * count;
-    desc.usage              = usage | GPUBufferUsage::MAP_WRITE;
-    desc.mapped_at_creation = true;
-    GPUBuffer buf           = dev.create_buffer(desc);
-    auto      mapped        = buf.get_mapped_range<T>();
-    std::memcpy(mapped.data, data, desc.size);
-    buf.unmap();
-    return buf;
-}
-
-static GPUComputePipeline create_compute_pipeline_from_module(
-    GPUDevice         dev,
-    ShaderModule      module,
-    CString           entry_point,
-    CString           module_label,
-    CString           pipeline_label,
-    GPUPipelineLayout layout)
-{
-    auto code = module->get_shader_blob(entry_point);
-    if (!code) return {};
-
-    GPUShaderModuleDescriptor sm_desc{};
-    sm_desc.label = module_label;
-    sm_desc.data  = code->data;
-    sm_desc.size  = code->size;
-    auto sm       = dev.create_shader_module(sm_desc);
-
-    GPUComputePipelineDescriptor cp_desc{};
-    cp_desc.label               = pipeline_label;
-    cp_desc.layout              = layout;
-    cp_desc.compute.module      = sm;
-    cp_desc.compute.entry_point = entry_point;
-    return dev.create_compute_pipeline(cp_desc);
-}
-
-static GPUPipelineLayout create_layout_from_reflection(
-    GPUDevice                         dev,
-    Reflection                        reflection,
-    CString                           label,
-    Vector<GPUBindGroupLayoutHandle>& out_blayouts)
-{
-    out_blayouts.clear();
-    if (auto blayout_descs = reflection->get_bind_group_layouts()) {
-        for (const auto& bg_desc : *blayout_descs) {
-            out_blayouts.push_back(dev.create_bind_group_layout(bg_desc));
-        }
-    }
-
-    GPUPipelineLayoutDescriptor playout_desc{};
-    playout_desc.label              = label;
-    playout_desc.bind_group_layouts = out_blayouts;
-    playout_desc.immediate_size     = reflection->get_immediate_size().value_or(0);
-    return dev.create_pipeline_layout(playout_desc);
-}
-
 void PathTracerRenderer::setup_sbt(GPUDevice dev)
 {
     if (sbt_buffer.handle.valid()) {
@@ -102,10 +42,10 @@ void PathTracerRenderer::setup_fallback_as(GPUDevice dev)
     default_mat.roughness   = 0.5f;
     default_mat.custom_data = Vector4(0.0f, 1.5f, 0.0f, 0.0f);
 
-    fallback_vbuffer = create_mapped_buffer(dev, "path_tracer_fallback_vbuffer", GPUBufferUsage::STORAGE | GPUBufferUsage::BLAS_INPUT, vertices, 3);
-    fallback_ibuffer = create_mapped_buffer(dev, "path_tracer_fallback_ibuffer", GPUBufferUsage::STORAGE | GPUBufferUsage::BLAS_INPUT, indices, 3);
-    fallback_ebuffer = create_mapped_buffer(dev, "path_tracer_fallback_ebuffer", GPUBufferUsage::STORAGE, &dummy_emissive, 1);
-    fallback_mbuffer = create_mapped_buffer(dev, "path_tracer_fallback_mbuffer", GPUBufferUsage::STORAGE, &default_mat, 1);
+    fallback_vbuffer = dev.create_mapped_buffer("path_tracer_fallback_vbuffer", GPUBufferUsage::STORAGE | GPUBufferUsage::BLAS_INPUT, vertices, 3);
+    fallback_ibuffer = dev.create_mapped_buffer("path_tracer_fallback_ibuffer", GPUBufferUsage::STORAGE | GPUBufferUsage::BLAS_INPUT, indices, 3);
+    fallback_ebuffer = dev.create_mapped_buffer("path_tracer_fallback_ebuffer", GPUBufferUsage::STORAGE, &dummy_emissive, 1);
+    fallback_mbuffer = dev.create_mapped_buffer("path_tracer_fallback_mbuffer", GPUBufferUsage::STORAGE, &default_mat, 1);
 
     GPUBlasDescriptor bdesc{};
     bdesc.label = "path_tracer_fallback_blas";
@@ -173,32 +113,19 @@ void PathTracerRenderer::setup_fallback_as(GPUDevice dev)
 
 bool PathTracerRenderer::init_path_tracer_pipelines()
 {
-    auto module = execute([&]() {
-        CompileDescriptor desc{};
-        desc.module = "path_tracer";
-        desc.path   = "sys://Shaders/PathTracer/PathTracer.slang";
-        desc.source = nullptr;
-        return compiler.compile(desc);
-    });
-    if (!module) {
-        get_logger()->error("failed to compile PathTracer shader: sys://Shaders/PathTracer/PathTracer.slang");
+    path_trace_pipeline = ComputePipelineBuilder(device, compiler)
+                              .with_shader_module("sys://Shaders/PathTracer/PathTracer.slang")
+                              .with_compute_entry("csmain")
+                              .with_label("path_tracer_compute_pipeline")
+                              .build();
+    if (!path_trace_pipeline.valid()) {
+        get_logger()->error("failed to build PathTracer compute pipeline");
         return false;
     }
-
-    auto reflection = compiler.reflect({
-        {*module, "csmain"},
-    });
-    if (!reflection) {
-        get_logger()->error("failed to reflect csmain in PathTracer.slang");
-        return false;
-    }
-
-    rt_layout           = create_layout_from_reflection(device, *reflection, "path_tracer_playout", blayouts);
-    path_trace_pipeline = create_compute_pipeline_from_module(device, *module, "csmain", "path_tracer_cs_module", "path_tracer_compute_pipeline", rt_layout);
 
     GPURayTracingPipelineDescriptor rt_desc{};
     rt_desc.label               = "path_tracer_rt_pipeline";
-    rt_desc.layout              = rt_layout;
+    rt_desc.layout              = path_trace_pipeline.layout.layout;
     rt_desc.max_recursion_depth = settings.max_bounces;
     rt_pipeline                 = device.create_raytracing_pipeline(rt_desc);
 
@@ -208,79 +135,62 @@ bool PathTracerRenderer::init_path_tracer_pipelines()
 
 bool PathTracerRenderer::init_atrous_pipeline()
 {
-    auto atrous_module = execute([&]() {
-        CompileDescriptor desc{};
-        desc.module = "atrous_denoise";
-        desc.path   = "sys://Shaders/PathTracer/AtrousDenoise.slang";
-        desc.source = nullptr;
-        return compiler.compile(desc);
-    });
-    if (!atrous_module) return false;
-
-    auto atrous_reflection = compiler.reflect({
-        {*atrous_module, "cs_atrous"},
-    });
-    if (!atrous_reflection) return false;
-
-    atrous_layout   = create_layout_from_reflection(device, *atrous_reflection, "atrous_playout", atrous_blayouts);
-    atrous_pipeline = create_compute_pipeline_from_module(device, *atrous_module, "cs_atrous", "atrous_cs_module", "atrous_compute_pipeline", atrous_layout);
-    return true;
+    atrous_pipeline = ComputePipelineBuilder(device, compiler)
+                          .with_shader_module("sys://Shaders/PathTracer/AtrousDenoise.slang")
+                          .with_compute_entry("cs_atrous")
+                          .with_label("atrous_compute_pipeline")
+                          .build();
+    return atrous_pipeline.valid();
 }
 
 bool PathTracerRenderer::init_restir_pipelines()
 {
-    auto restir_module = execute([&]() {
-        CompileDescriptor desc{};
-        desc.module = "restir_di";
-        desc.path   = "sys://Shaders/PathTracer/ReSTIRDI.slang";
-        desc.source = nullptr;
-        return compiler.compile(desc);
-    });
-    if (!restir_module) {
-        get_logger()->warn("failed to compile ReSTIRDI shader: sys://Shaders/PathTracer/ReSTIRDI.slang");
-        return false;
-    }
-
-    auto restir_reflection = compiler.reflect({
-        {*restir_module, "cs_restir_initial"},
-        {*restir_module, "cs_restir_temporal"},
-        {*restir_module, "cs_restir_spatial"},
-    });
-    if (!restir_reflection) return false;
-
-    restir_layout            = create_layout_from_reflection(device, *restir_reflection, "restir_di_playout", restir_blayouts);
-    restir_initial_pipeline  = create_compute_pipeline_from_module(device, *restir_module, "cs_restir_initial", "restir_di_initial_pipeline", "restir_di_initial_pipeline", restir_layout);
-    restir_temporal_pipeline = create_compute_pipeline_from_module(device, *restir_module, "cs_restir_temporal", "restir_di_temporal_pipeline", "restir_di_temporal_pipeline", restir_layout);
-    restir_spatial_pipeline  = create_compute_pipeline_from_module(device, *restir_module, "cs_restir_spatial", "restir_di_spatial_pipeline", "restir_di_spatial_pipeline", restir_layout);
-    return true;
+    restir_initial_pipeline  = ComputePipelineBuilder(device, compiler)
+                                   .with_shader_module("sys://Shaders/PathTracer/ReSTIRDI.slang")
+                                   .with_compute_entry("cs_restir_initial")
+                                   .with_label("restir_di_initial_pipeline")
+                                   .build();
+    restir_temporal_pipeline = ComputePipelineBuilder(device, compiler)
+                                   .with_shader_module("sys://Shaders/PathTracer/ReSTIRDI.slang")
+                                   .with_compute_entry("cs_restir_temporal")
+                                   .with_label("restir_di_temporal_pipeline")
+                                   .build();
+    restir_spatial_pipeline  = ComputePipelineBuilder(device, compiler)
+                                   .with_shader_module("sys://Shaders/PathTracer/ReSTIRDI.slang")
+                                   .with_compute_entry("cs_restir_spatial")
+                                   .with_label("restir_di_spatial_pipeline")
+                                   .build();
+    return restir_initial_pipeline.valid() && restir_temporal_pipeline.valid() && restir_spatial_pipeline.valid();
 }
 
 bool PathTracerRenderer::init_restir_gi_pipelines()
 {
-    auto restir_module = execute([&]() {
-        CompileDescriptor desc{};
-        desc.module = "restir_gi";
-        desc.path   = "sys://Shaders/PathTracer/ReSTIRGI.slang";
-        desc.source = nullptr;
-        return compiler.compile(desc);
-    });
-    if (!restir_module) {
-        get_logger()->warn("failed to compile ReSTIRGI shader: sys://Shaders/PathTracer/ReSTIRGI.slang");
-        return false;
-    }
+    restir_gi_initial_pipeline  = ComputePipelineBuilder(device, compiler)
+                                      .with_shader_module("sys://Shaders/PathTracer/ReSTIRGI.slang")
+                                      .with_compute_entry("cs_restir_gi_initial")
+                                      .with_label("restir_gi_initial_pipeline")
+                                      .build();
+    restir_gi_temporal_pipeline = ComputePipelineBuilder(device, compiler)
+                                      .with_shader_module("sys://Shaders/PathTracer/ReSTIRGI.slang")
+                                      .with_compute_entry("cs_restir_gi_temporal")
+                                      .with_label("restir_gi_temporal_pipeline")
+                                      .build();
+    restir_gi_spatial_pipeline  = ComputePipelineBuilder(device, compiler)
+                                      .with_shader_module("sys://Shaders/PathTracer/ReSTIRGI.slang")
+                                      .with_compute_entry("cs_restir_gi_spatial")
+                                      .with_label("restir_gi_spatial_pipeline")
+                                      .build();
+    return restir_gi_initial_pipeline.valid() && restir_gi_temporal_pipeline.valid() && restir_gi_spatial_pipeline.valid();
+}
 
-    auto restir_reflection = compiler.reflect({
-        {*restir_module, "cs_restir_gi_initial"},
-        {*restir_module, "cs_restir_gi_temporal"},
-        {*restir_module, "cs_restir_gi_spatial"},
-    });
-    if (!restir_reflection) return false;
-
-    restir_gi_layout            = create_layout_from_reflection(device, *restir_reflection, "restir_gi_playout", restir_gi_blayouts);
-    restir_gi_initial_pipeline  = create_compute_pipeline_from_module(device, *restir_module, "cs_restir_gi_initial", "restir_gi_initial_pipeline", "restir_gi_initial_pipeline", restir_gi_layout);
-    restir_gi_temporal_pipeline = create_compute_pipeline_from_module(device, *restir_module, "cs_restir_gi_temporal", "restir_gi_temporal_pipeline", "restir_gi_temporal_pipeline", restir_gi_layout);
-    restir_gi_spatial_pipeline  = create_compute_pipeline_from_module(device, *restir_module, "cs_restir_gi_spatial", "restir_gi_spatial_pipeline", "restir_gi_spatial_pipeline", restir_gi_layout);
-    return true;
+bool PathTracerRenderer::init_radiance_cache_pipeline()
+{
+    radiance_cache_pipeline = ComputePipelineBuilder(device, compiler)
+                                  .with_shader_module("sys://Shaders/PathTracer/RadianceCache.slang")
+                                  .with_compute_entry("cs_radiance_cache_resolve")
+                                  .with_label("radiance_cache_pipeline")
+                                  .build();
+    return radiance_cache_pipeline.valid();
 }
 
 bool PathTracerRenderer::init(GPUDevice dev, Compiler comp)
@@ -293,6 +203,7 @@ bool PathTracerRenderer::init(GPUDevice dev, Compiler comp)
     init_atrous_pipeline();
     init_restir_pipelines();
     init_restir_gi_pipelines();
+    init_radiance_cache_pipeline();
     return true;
 }
 
@@ -313,6 +224,49 @@ void PathTracerRenderer::destroy_restir_resources()
     restir_history_valid = false;
     restir_direct_init   = false;
     restir_gi_init       = false;
+}
+
+void PathTracerRenderer::destroy_radiance_cache_resources()
+{
+    if (radiance_cache_cells.valid()) radiance_cache_cells.destroy();
+    if (radiance_cache_accum.valid()) radiance_cache_accum.destroy();
+    radiance_cache_alloc_capacity = 0;
+    radiance_cache_needs_clear    = false;
+}
+
+void PathTracerRenderer::ensure_radiance_cache_resources(bool need_cache)
+{
+    uint target_capacity = need_cache ? std::max(settings.radiance_cache_capacity, 1024u) : 1u;
+    if (radiance_cache_cells.valid() &&
+        radiance_cache_accum.valid() &&
+        radiance_cache_alloc_capacity == target_capacity) {
+        return;
+    }
+
+    device.wait();
+    destroy_radiance_cache_resources();
+
+    auto make_storage_buf = [&](CString label, GPUSize64 size) {
+        GPUBufferDescriptor desc{};
+        desc.label              = label;
+        desc.size               = size;
+        desc.usage              = GPUBufferUsage::STORAGE | GPUBufferUsage::MAP_WRITE;
+        desc.mapped_at_creation = true;
+        GPUBuffer buf           = device.create_buffer(desc);
+        if (buf.valid()) {
+            auto mapped = buf.get_mapped_range();
+            if (mapped.data) {
+                std::memset(mapped.data, 0, size);
+            }
+            buf.unmap();
+        }
+        return buf;
+    };
+
+    radiance_cache_cells          = make_storage_buf("radiance_cache_cells", target_capacity * RADIANCE_CACHE_CELL_SIZE);
+    radiance_cache_accum          = make_storage_buf("radiance_cache_accum", target_capacity * RADIANCE_CACHE_ACCUM_SIZE);
+    radiance_cache_alloc_capacity = target_capacity;
+    radiance_cache_needs_clear    = false;
 }
 
 void PathTracerRenderer::ensure_restir_resources(GPUExtent2D extent, bool need_di, bool need_gi)
@@ -402,38 +356,20 @@ void PathTracerRenderer::cleanup()
 
     device.wait();
     destroy_restir_resources();
-    if (restir_gi_initial_pipeline.valid()) restir_gi_initial_pipeline.destroy();
-    if (restir_gi_temporal_pipeline.valid()) restir_gi_temporal_pipeline.destroy();
-    if (restir_gi_spatial_pipeline.valid()) restir_gi_spatial_pipeline.destroy();
-    for (auto& layout : restir_gi_blayouts) {
-        if (layout.valid()) GPUBindGroupLayout(layout).destroy();
-    }
-    restir_gi_blayouts.clear();
-    if (restir_gi_layout.valid()) restir_gi_layout.destroy();
-    if (restir_initial_pipeline.valid()) restir_initial_pipeline.destroy();
-    if (restir_temporal_pipeline.valid()) restir_temporal_pipeline.destroy();
-    if (restir_spatial_pipeline.valid()) restir_spatial_pipeline.destroy();
-    for (auto& layout : restir_blayouts) {
-        if (layout.valid()) GPUBindGroupLayout(layout).destroy();
-    }
-    restir_blayouts.clear();
-    if (restir_layout.valid()) restir_layout.destroy();
-    if (atrous_pipeline.valid()) atrous_pipeline.destroy();
-    for (auto& layout : atrous_blayouts) {
-        if (layout.valid()) GPUBindGroupLayout(layout).destroy();
-    }
-    atrous_blayouts.clear();
-    if (atrous_layout.valid()) atrous_layout.destroy();
+    destroy_radiance_cache_resources();
+    radiance_cache_pipeline.destroy();
+    restir_gi_initial_pipeline.destroy();
+    restir_gi_temporal_pipeline.destroy();
+    restir_gi_spatial_pipeline.destroy();
+    restir_initial_pipeline.destroy();
+    restir_temporal_pipeline.destroy();
+    restir_spatial_pipeline.destroy();
+    atrous_pipeline.destroy();
     if (accumulation_view.valid()) accumulation_view.destroy();
     if (accumulation_tex.valid()) accumulation_tex.destroy();
     if (sbt_buffer.valid()) sbt_buffer.destroy();
     if (rt_pipeline.valid()) rt_pipeline.destroy();
-    if (path_trace_pipeline.valid()) path_trace_pipeline.destroy();
-    for (auto& layout : blayouts) {
-        if (layout.valid()) GPUBindGroupLayout(layout).destroy();
-    }
-    blayouts.clear();
-    if (rt_layout.valid()) rt_layout.destroy();
+    path_trace_pipeline.destroy();
     if (fallback_tlas.valid()) fallback_tlas.destroy();
     if (fallback_blas.valid()) fallback_blas.destroy();
     if (fallback_scratch.valid()) fallback_scratch.destroy();
@@ -585,7 +521,7 @@ void PathTracerRenderer::add_restir_di_pass(
             entries[11].buffer.size   = mbuf.size;
 
             GPUBindGroupDescriptor bg_desc{};
-            bg_desc.layout  = restir_blayouts[0];
+            bg_desc.layout  = restir_initial_pipeline.layout.get_bind_group_layout(0);
             bg_desc.entries = entries;
             auto bg         = fg_ctx->allocate(bg_desc);
 
@@ -747,7 +683,7 @@ void PathTracerRenderer::add_restir_gi_pass(
             entries[11].buffer.size   = mbuf.size;
 
             GPUBindGroupDescriptor bg_desc{};
-            bg_desc.layout  = restir_gi_blayouts[0];
+            bg_desc.layout  = restir_gi_initial_pipeline.layout.get_bind_group_layout(0);
             bg_desc.entries = entries;
             auto bg         = fg_ctx->allocate(bg_desc);
 
@@ -797,6 +733,7 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
     bool                        use_denoiser,
     bool                        use_restir_di,
     bool                        use_restir_gi,
+    bool                        use_radiance_cache,
     const GPUTextureDescriptor& raw_desc)
 {
     struct PathTracerPassData
@@ -815,7 +752,7 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
                 pass_builder.preserve();
             }
         },
-        [this, extent, &view = ctx.view, &scene = ctx.scene, active_tlas, use_restir_di, use_restir_gi](const PathTracerPassData& data, FrameGraphResources& resources, FrameGraphContext* fg_ctx) {
+        [this, extent, &view = ctx.view, &scene = ctx.scene, active_tlas, use_restir_di, use_restir_gi, use_radiance_cache](const PathTracerPassData& data, FrameGraphResources& resources, FrameGraphContext* fg_ctx) {
             if (!fg_ctx || !fg_ctx->cmdlist.handle.valid()) return;
             if (!path_trace_pipeline.valid()) return;
 
@@ -830,20 +767,25 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
             if (use_restir_di) flags |= 4u;
             if (scene.scene_materials.valid()) flags |= 8u;
             if (use_restir_gi) flags |= 16u;
+            if (use_radiance_cache) flags |= 32u;
 
             PathTracerPushConstants push{};
-            push.width                  = extent.width;
-            push.height                 = extent.height;
-            push.sample_index           = accumulated_frames;
-            push.max_bounces            = settings.max_bounces;
-            push.frame_seed             = accumulated_frames * 1999u + 1u;
-            push.exposure               = settings.exposure > 0.0f ? settings.exposure : 1.0f;
-            push.debug_mode             = settings.debug_mode;
-            push.num_emissive_triangles = scene.emissive_triangle_count;
-            push.samples_per_pixel      = std::max(settings.samples_per_pixel, 1u);
-            push.rr_min_depth           = settings.rr_min_depth;
-            push.rr_threshold           = settings.rr_threshold;
-            push.flags                  = flags;
+            push.width                      = extent.width;
+            push.height                     = extent.height;
+            push.sample_index               = accumulated_frames;
+            push.max_bounces                = settings.max_bounces;
+            push.frame_seed                 = accumulated_frames * 1999u + 1u;
+            push.exposure                   = settings.exposure > 0.0f ? settings.exposure : 1.0f;
+            push.debug_mode                 = settings.debug_mode;
+            push.num_emissive_triangles     = scene.emissive_triangle_count;
+            push.samples_per_pixel          = std::max(settings.samples_per_pixel, 1u);
+            push.rr_min_depth               = settings.rr_min_depth;
+            push.rr_threshold               = settings.rr_threshold;
+            push.flags                      = flags;
+            push.radiance_cache_cell_size   = std::max(settings.radiance_cache_cell_size, 0.01f);
+            push.radiance_cache_capacity    = use_radiance_cache ? radiance_cache_alloc_capacity : 0u;
+            push.radiance_cache_min_samples = std::max(settings.radiance_cache_min_samples, 1u);
+            push.radiance_cache_pad         = 0u;
 
             auto cam_uniforms = CameraUniforms::from_view(view);
             auto cam_slice    = fg_ctx->create_uniform(cam_uniforms, 256);
@@ -853,7 +795,7 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
             BufferSlice ebuf = scene.emissive_triangles.valid() ? scene.emissive_triangles : BufferSlice{fallback_ebuffer, 0, sizeof(EmissiveTriangle)};
             BufferSlice mbuf = scene.scene_materials.valid() ? scene.scene_materials : BufferSlice{fallback_mbuffer, 0, sizeof(MaterialParams)};
 
-            Array<GPUBindGroupEntry, 10> entries{};
+            Array<GPUBindGroupEntry, 12> entries{};
             entries[0].type          = GPUResourceType::BUFFER;
             entries[0].binding       = 0;
             entries[0].buffer.buffer = cam_slice.buffer;
@@ -904,12 +846,59 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
             entries[9].binding = 9;
             entries[9].texture = restir_gi_view;
 
+            entries[10].type          = GPUResourceType::BUFFER;
+            entries[10].binding       = 10;
+            entries[10].buffer.buffer = radiance_cache_cells;
+            entries[10].buffer.offset = 0;
+            entries[10].buffer.size   = radiance_cache_alloc_capacity * RADIANCE_CACHE_CELL_SIZE;
+
+            entries[11].type          = GPUResourceType::BUFFER;
+            entries[11].binding       = 11;
+            entries[11].buffer.buffer = radiance_cache_accum;
+            entries[11].buffer.offset = 0;
+            entries[11].buffer.size   = radiance_cache_alloc_capacity * RADIANCE_CACHE_ACCUM_SIZE;
+
             GPUBindGroupDescriptor bg_desc{};
-            bg_desc.layout  = blayouts.empty() ? GPUBindGroupLayoutHandle{} : blayouts[0];
+            bg_desc.layout  = path_trace_pipeline.layout.get_bind_group_layout(0);
             bg_desc.entries = entries;
             auto bg         = fg_ctx->allocate(bg_desc);
 
             auto command = fg_ctx->cmdlist;
+            if (use_radiance_cache && radiance_cache_needs_clear && radiance_cache_pipeline.valid()) {
+                RadianceCachePushConstants rc_push{};
+                rc_push.capacity    = radiance_cache_alloc_capacity;
+                rc_push.frame_index = accumulated_frames;
+                rc_push.max_samples = std::max(settings.radiance_cache_max_samples, 1u);
+                rc_push.max_age     = std::max(settings.radiance_cache_max_age, 1u);
+                rc_push.cell_size   = std::max(settings.radiance_cache_cell_size, 0.01f);
+                rc_push.clear_only  = 1u;
+
+                Array<GPUBindGroupEntry, 2> rc_entries{};
+                rc_entries[0].type          = GPUResourceType::BUFFER;
+                rc_entries[0].binding       = 0;
+                rc_entries[0].buffer.buffer = radiance_cache_cells;
+                rc_entries[0].buffer.offset = 0;
+                rc_entries[0].buffer.size   = radiance_cache_alloc_capacity * RADIANCE_CACHE_CELL_SIZE;
+
+                rc_entries[1].type          = GPUResourceType::BUFFER;
+                rc_entries[1].binding       = 1;
+                rc_entries[1].buffer.buffer = radiance_cache_accum;
+                rc_entries[1].buffer.offset = 0;
+                rc_entries[1].buffer.size   = radiance_cache_alloc_capacity * RADIANCE_CACHE_ACCUM_SIZE;
+
+                GPUBindGroupDescriptor rc_bg_desc{};
+                rc_bg_desc.layout  = radiance_cache_pipeline.layout.get_bind_group_layout(0);
+                rc_bg_desc.entries = rc_entries;
+                auto rc_bg         = fg_ctx->allocate(rc_bg_desc);
+
+                command.set_pipeline(radiance_cache_pipeline);
+                command.set_bind_group(0, rc_bg);
+                command.set_immediates(0, rc_push);
+                command.dispatch_workgroups((radiance_cache_alloc_capacity + 63u) / 64u, 1, 1);
+                command.resource_barrier(state_transition(radiance_cache_cells, unordered_access_buffer_state(GPUBarrierSync::COMPUTE), shader_resource_buffer_state(GPUBarrierSync::COMPUTE)));
+                command.resource_barrier(state_transition(radiance_cache_accum, unordered_access_buffer_state(GPUBarrierSync::COMPUTE), unordered_access_buffer_state(GPUBarrierSync::COMPUTE)));
+                radiance_cache_needs_clear = false;
+            }
             if (!accumulation_initialized) {
                 command.resource_barrier(state_transition(accumulation_tex, undefined_texture_state(), unordered_access_texture_state(GPUBarrierSync::COMPUTE)));
                 accumulation_initialized = true;
@@ -929,6 +918,64 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
         });
 
     return pt_pass.output;
+}
+
+void PathTracerRenderer::add_radiance_cache_pass(
+    const RenderFrameContext&           ctx,
+    FrameGraphHandle<FrameGraphTexture> after_pass)
+{
+    struct RadianceCachePassData
+    {
+        FrameGraphHandle<FrameGraphTexture> dep;
+    };
+
+    ctx.builder.add_pass<RadianceCachePassData>(
+        "RadianceCacheResolvePass",
+        [&](RadianceCachePassData& data, FrameGraphPassBuilder& pass_builder) {
+            if (after_pass.valid()) {
+                data.dep = pass_builder.read(after_pass, FrameGraphReadOp::NOP);
+            }
+            pass_builder.preserve();
+        },
+        [this](const RadianceCachePassData&, FrameGraphResources&, FrameGraphContext* fg_ctx) {
+            if (!fg_ctx || !fg_ctx->cmdlist.handle.valid()) return;
+            if (!radiance_cache_pipeline.valid()) return;
+
+            RadianceCachePushConstants push{};
+            push.capacity    = radiance_cache_alloc_capacity;
+            push.frame_index = accumulated_frames;
+            push.max_samples = std::max(settings.radiance_cache_max_samples, 1u);
+            push.max_age     = std::max(settings.radiance_cache_max_age, 1u);
+            push.cell_size   = std::max(settings.radiance_cache_cell_size, 0.01f);
+            push.clear_only  = 0u;
+
+            Array<GPUBindGroupEntry, 2> entries{};
+            entries[0].type          = GPUResourceType::BUFFER;
+            entries[0].binding       = 0;
+            entries[0].buffer.buffer = radiance_cache_cells;
+            entries[0].buffer.offset = 0;
+            entries[0].buffer.size   = radiance_cache_alloc_capacity * RADIANCE_CACHE_CELL_SIZE;
+
+            entries[1].type          = GPUResourceType::BUFFER;
+            entries[1].binding       = 1;
+            entries[1].buffer.buffer = radiance_cache_accum;
+            entries[1].buffer.offset = 0;
+            entries[1].buffer.size   = radiance_cache_alloc_capacity * RADIANCE_CACHE_ACCUM_SIZE;
+
+            GPUBindGroupDescriptor bg_desc{};
+            bg_desc.layout  = radiance_cache_pipeline.layout.get_bind_group_layout(0);
+            bg_desc.entries = entries;
+            auto bg         = fg_ctx->allocate(bg_desc);
+
+            auto command = fg_ctx->cmdlist;
+            command.resource_barrier(state_transition(radiance_cache_cells, shader_resource_buffer_state(GPUBarrierSync::COMPUTE), unordered_access_buffer_state(GPUBarrierSync::COMPUTE)));
+            command.resource_barrier(state_transition(radiance_cache_accum, unordered_access_buffer_state(GPUBarrierSync::COMPUTE), unordered_access_buffer_state(GPUBarrierSync::COMPUTE)));
+            command.set_pipeline(radiance_cache_pipeline);
+            command.set_bind_group(0, bg);
+            command.set_immediates(0, push);
+            command.dispatch_workgroups((radiance_cache_alloc_capacity + 63u) / 64u, 1, 1);
+            command.resource_barrier(state_transition(radiance_cache_cells, unordered_access_buffer_state(GPUBarrierSync::COMPUTE), shader_resource_buffer_state(GPUBarrierSync::COMPUTE)));
+        });
 }
 
 FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_atrous_denoise_passes(
@@ -992,7 +1039,7 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_atrous_denoise_passe
                 entries[1].texture = out_tex->view;
 
                 GPUBindGroupDescriptor bg_desc{};
-                bg_desc.layout  = atrous_blayouts[0];
+                bg_desc.layout  = atrous_pipeline.layout.get_bind_group_layout(0);
                 bg_desc.entries = entries;
                 auto bg         = fg_ctx->allocate(bg_desc);
 

@@ -99,8 +99,8 @@ namespace lyra::passes
         bool valid() const { return initialized && pipeline.valid(); }
 
     private:
-        GPUDevice      device;
-        PipelineBundle pipeline;
+        GPUDevice            device;
+        RenderPipelineBundle pipeline;
 
         GPUBuffer grid_vbuffer;
         GPUBuffer grid_ibuffer;

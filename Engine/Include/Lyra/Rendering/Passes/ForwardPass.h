@@ -147,21 +147,21 @@ namespace lyra::passes
     private:
         GPURenderPipeline get_or_create_pipeline(ShadingModelID shading_model_id);
 
-        GPUDevice                               device;
-        Compiler                                compiler;
-        ReflectedPipelineLayout                 pipeline_layout;
-        MeshPass                                mesh_pass;
-        HashMap<ShadingModelID, PipelineBundle> variant_pipelines;
-        GPUBuffer                               default_cluster_grid_buffer;
-        GPUBuffer                               default_light_index_buffer;
-        GPUSampler                              shadow_sampler;
-        GPUTexture                              default_shadow_map;
-        GPUTextureView                          default_shadow_view;
-        GPUSampler                              environment_sampler;
-        GPUTexture                              default_env_map;
-        GPUTextureView                          default_env_view;
-        GPUTexture                              default_brdf_lut;
-        GPUTextureView                          default_brdf_lut_view;
+        GPUDevice                                     device;
+        Compiler                                      compiler;
+        ReflectedPipelineLayout                       pipeline_layout;
+        MeshPass                                      mesh_pass;
+        HashMap<ShadingModelID, RenderPipelineBundle> variant_pipelines;
+        GPUBuffer                                     default_cluster_grid_buffer;
+        GPUBuffer                                     default_light_index_buffer;
+        GPUSampler                                    shadow_sampler;
+        GPUTexture                                    default_shadow_map;
+        GPUTextureView                                default_shadow_view;
+        GPUSampler                                    environment_sampler;
+        GPUTexture                                    default_env_map;
+        GPUTextureView                                default_env_view;
+        GPUTexture                                    default_brdf_lut;
+        GPUTextureView                                default_brdf_lut_view;
 
         GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;
         GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;

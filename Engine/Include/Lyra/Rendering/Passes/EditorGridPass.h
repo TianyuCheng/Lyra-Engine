@@ -85,8 +85,8 @@ namespace lyra::passes
         bool valid() const { return initialized && pipeline.valid(); }
 
     private:
-        GPUDevice      device;
-        PipelineBundle pipeline;
+        GPUDevice            device;
+        RenderPipelineBundle pipeline;
 
         GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;
         GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;

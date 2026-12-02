@@ -7,6 +7,7 @@ import Common.Material;
 import Common.Sampling;
 import Common.RayTracing;
 import Common.Tonemapping;
+import Common.RadianceCache;
 
 // Hardware-accelerated Path Tracer (RayGen, ClosestHit, Miss, Compute)
 // Multi-bounce Monte Carlo global illumination with BSDF importance sampling and Next-Event Estimation
@@ -48,7 +49,11 @@ public struct PathTracerPushConstants
     public uint  samples_per_pixel;
     public uint  rr_min_depth;
     public float rr_threshold;
-    public uint  flags; // bit 0: enable_vndf_sampling, bit 1: enable_mis
+    public uint  flags; // bit 0: vndf, bit 1: mis, bit 2: restir_di, bit 3: has_materials, bit 4: restir_gi, bit 5: radiance_cache
+    public float radiance_cache_cell_size;
+    public uint  radiance_cache_capacity;
+    public uint  radiance_cache_min_samples;
+    public uint  radiance_cache_pad;
 };
 
 [[lyra::immediates]]
@@ -83,6 +88,12 @@ StructuredBuffer<MaterialParams> scene_materials;
 
 [[lyra::binding(9, 0)]]
 Texture2D<float4> restir_gi_lighting;
+
+[[lyra::binding(10, 0)]]
+StructuredBuffer<RadianceCacheCell> radiance_cache_cells;
+
+[[lyra::binding(11, 0)]]
+RWStructuredBuffer<RadianceCacheAccum> radiance_cache_accum;
 
 static const float3 SUN_DIRECTION      = normalize(float3(0.4, 0.8, 0.3));
 static const float3 SUN_EMISSION       = float3(12.0, 11.5, 10.0);
@@ -328,8 +339,15 @@ float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_norm
     bool   prev_is_delta        = false;
     bool   mis_enabled          = (push.flags & 2u) != 0u;
     bool   restir_di_enabled    = (push.flags & 4u) != 0u;
-    bool   has_materials        = (push.flags & 8u) != 0u;
-    bool   restir_gi_enabled    = (push.flags & 16u) != 0u;
+    bool   has_materials          = (push.flags & 8u) != 0u;
+    bool   restir_gi_enabled      = (push.flags & 16u) != 0u;
+    bool   radiance_cache_enabled = (push.flags & 32u) != 0u;
+
+    bool   rc_record_suffix = false;
+    float3 rc_record_pos    = float3(0.0);
+    float3 rc_record_normal = float3(0.0);
+    float3 rc_prefix_rad    = float3(0.0);
+    float3 rc_prefix_tp     = float3(1.0);
 
     for (uint bounce = 0; bounce < push.max_bounces; ++bounce) {
         RayQuery<RAY_FLAG_NONE> q;
@@ -462,6 +480,40 @@ float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_norm
         mat.clear_coat.thickness = 0.0;
 
         // =====================================================================
+        // World-Space Radiance Cache (Query & Suffix Recording on bounces >= 1)
+        // =====================================================================
+        if (radiance_cache_enabled && bounce >= 1u) {
+            if (bounce == 1u && !rc_record_suffix) {
+                rc_record_suffix = true;
+                rc_record_pos    = hit_pos;
+                rc_record_normal = N;
+                rc_prefix_rad    = accumulated_radiance;
+                rc_prefix_tp     = throughput;
+            }
+
+            if (mat.roughness > 0.35 && dot(emission, emission) <= 0.0) {
+                if (bounce >= 2u || rand_f(rng_state) < 0.75) {
+                    float3 cached_rad;
+                    if (radiance_cache_lookup(
+                            radiance_cache_cells,
+                            push.radiance_cache_capacity,
+                            hit_pos,
+                            N,
+                            camera.camera_pos,
+                            push.radiance_cache_cell_size,
+                            max(push.radiance_cache_min_samples, 1u),
+                            cached_rad)) {
+                        accumulated_radiance += throughput * cached_rad;
+                        if (bounce == 1u) {
+                            rc_record_suffix = false;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+
+        // =====================================================================
         // Next-Event Estimation (NEE) - replaced by ReSTIR DI on bounce 0 if enabled
         // =====================================================================
         if (restir_di_enabled && bounce == 0u) {
@@ -546,6 +598,19 @@ float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_norm
 
         ray.origin    = offset_ray_origin(hit_pos, N, next_L);
         ray.direction = next_L;
+    }
+
+    if (radiance_cache_enabled && rc_record_suffix) {
+        float3 suffix_rad = (accumulated_radiance - rc_prefix_rad) / max(rc_prefix_tp, float3(1e-4));
+        radiance_cache_insert(
+            radiance_cache_cells,
+            radiance_cache_accum,
+            push.radiance_cache_capacity,
+            rc_record_pos,
+            rc_record_normal,
+            camera.camera_pos,
+            push.radiance_cache_cell_size,
+            suffix_rad);
     }
 
     return float4(accumulated_radiance, 1.0);

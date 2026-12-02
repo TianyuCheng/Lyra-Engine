@@ -35,6 +35,16 @@ void PathTracerSettings::draw_inspector()
         });
     });
 
+    ui::section("World-Space Radiance Cache", LYRA_ICON_SETTINGS, [&]() {
+        ui::properties([&]() {
+            ui::toggle("Enable Radiance Cache", enable_radiance_cache);
+            ui::number("Cell Size", radiance_cache_cell_size, {.speed = 0.05f, .min = 0.05f, .max = 10.0f});
+            ui::integer("Min Samples", (int&)radiance_cache_min_samples, 1, 1, 32);
+            ui::integer("Max Samples", (int&)radiance_cache_max_samples, 1, 1, 256);
+            ui::integer("Max Age (Frames)", (int&)radiance_cache_max_age, 1, 10, 1000);
+        });
+    });
+
     ui::section("À-Trous Denoiser", LYRA_ICON_SETTINGS, [&]() {
         ui::properties([&]() {
             ui::toggle("Enable Denoiser", enable_denoiser);
@@ -71,6 +81,12 @@ TOML PathTracerSettings::to_toml() const
     tbl.insert("restir_gi_temporal_max_m", static_cast<int64_t>(restir_gi_temporal_max_m));
     tbl.insert("restir_gi_spatial_neighbors", static_cast<int64_t>(restir_gi_spatial_neighbors));
     tbl.insert("restir_gi_spatial_radius", static_cast<double>(restir_gi_spatial_radius));
+    tbl.insert("enable_radiance_cache", enable_radiance_cache);
+    tbl.insert("radiance_cache_cell_size", static_cast<double>(radiance_cache_cell_size));
+    tbl.insert("radiance_cache_capacity", static_cast<int64_t>(radiance_cache_capacity));
+    tbl.insert("radiance_cache_min_samples", static_cast<int64_t>(radiance_cache_min_samples));
+    tbl.insert("radiance_cache_max_samples", static_cast<int64_t>(radiance_cache_max_samples));
+    tbl.insert("radiance_cache_max_age", static_cast<int64_t>(radiance_cache_max_age));
     tbl.insert("enable_denoiser", enable_denoiser);
     tbl.insert("denoiser_iterations", static_cast<int64_t>(denoiser_iterations));
     tbl.insert("denoiser_sigma_luma", static_cast<double>(denoiser_sigma_luma));
@@ -105,6 +121,12 @@ void PathTracerSettings::from_toml(const TOML& tbl)
     if (auto val = tbl["restir_gi_temporal_max_m"].value<int64_t>()) restir_gi_temporal_max_m = static_cast<uint>(*val);
     if (auto val = tbl["restir_gi_spatial_neighbors"].value<int64_t>()) restir_gi_spatial_neighbors = static_cast<uint>(*val);
     if (auto val = tbl["restir_gi_spatial_radius"].value<double>()) restir_gi_spatial_radius = static_cast<float>(*val);
+    if (auto val = tbl["enable_radiance_cache"].value<bool>()) enable_radiance_cache = *val;
+    if (auto val = tbl["radiance_cache_cell_size"].value<double>()) radiance_cache_cell_size = static_cast<float>(*val);
+    if (auto val = tbl["radiance_cache_capacity"].value<int64_t>()) radiance_cache_capacity = static_cast<uint>(*val);
+    if (auto val = tbl["radiance_cache_min_samples"].value<int64_t>()) radiance_cache_min_samples = static_cast<uint>(*val);
+    if (auto val = tbl["radiance_cache_max_samples"].value<int64_t>()) radiance_cache_max_samples = static_cast<uint>(*val);
+    if (auto val = tbl["radiance_cache_max_age"].value<int64_t>()) radiance_cache_max_age = static_cast<uint>(*val);
     if (auto val = tbl["enable_denoiser"].value<bool>()) enable_denoiser = *val;
     if (auto val = tbl["denoiser_iterations"].value<int64_t>()) denoiser_iterations = static_cast<uint>(*val);
     if (auto val = tbl["denoiser_sigma_luma"].value<double>()) denoiser_sigma_luma = static_cast<float>(*val);

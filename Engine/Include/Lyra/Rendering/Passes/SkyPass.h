@@ -123,13 +123,13 @@ namespace lyra::passes
             GPUTextureViewHandle active_cubemap);
 
     private:
-        GPUDevice        device;
-        PipelineBundle   atmosphere_pipeline;
-        PipelineBundle   cubemap_pipeline;
-        PipelineBundle   transmittance_pipeline;
-        PipelineBundle   multiscatter_pipeline;
-        PipelineBundle   sky_view_pipeline;
-        GPUBindGroupHeap heap;
+        GPUDevice            device;
+        RenderPipelineBundle atmosphere_pipeline;
+        RenderPipelineBundle cubemap_pipeline;
+        RenderPipelineBundle transmittance_pipeline;
+        RenderPipelineBundle multiscatter_pipeline;
+        RenderPipelineBundle sky_view_pipeline;
+        GPUBindGroupHeap     heap;
 
         // 3-LUT Atmospheric Scattering Pipeline (Milestone 3, Task 3.1.1)
         // 1. Transmittance LUT (256x64)

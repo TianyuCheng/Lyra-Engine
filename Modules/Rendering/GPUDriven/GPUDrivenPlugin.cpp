@@ -91,7 +91,7 @@ struct GPUDrivenRendererInstance
     ComputePipelineBundle cull_meshlet_pipeline;
 
     // Fallback and meshlet render pipelines
-    PipelineBundle render_pipeline;
+    RenderPipelineBundle render_pipeline;
 
     // Composed Hi-Z pyramid generation pass
     passes::HiZPyramidPass hiz_pass;

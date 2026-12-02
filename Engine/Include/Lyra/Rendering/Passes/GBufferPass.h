@@ -69,8 +69,8 @@ namespace lyra::passes
         bool valid() const { return initialized && pipeline.valid(); }
 
     private:
-        GPUDevice      device;
-        PipelineBundle pipeline;
+        GPUDevice            device;
+        RenderPipelineBundle pipeline;
 
         GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
         bool             initialized         = false;

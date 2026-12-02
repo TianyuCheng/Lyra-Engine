@@ -85,9 +85,9 @@ namespace lyra::passes
         }
 
     private:
-        GPUDevice                device;
-        Array<PipelineBundle, 4> pipelines;
-        GPUSampler               sampler;
+        GPUDevice                      device;
+        Array<RenderPipelineBundle, 4> pipelines;
+        GPUSampler                     sampler;
 
         // fallback 1x1 textures when bloom or auto-exposure are not supplied
         GPUTexture     default_bloom_tex;

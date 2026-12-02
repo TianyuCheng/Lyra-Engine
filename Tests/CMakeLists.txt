@@ -114,6 +114,7 @@ add_subdirectory(deferred_renderer_multilight)
 add_subdirectory(path_tracer)
 add_subdirectory(path_tracer_glass)
 add_subdirectory(path_tracer_multilight)
+add_subdirectory(path_tracer_radiance_cache)
 
 # 11. Post Processing
 add_subdirectory(postprocess_bloom)

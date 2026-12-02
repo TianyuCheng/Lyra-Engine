@@ -149,16 +149,18 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
     bool use_restir_di = renderer->settings.enable_restir_di &&
                          renderer->restir_initial_pipeline.valid() &&
                          renderer->restir_temporal_pipeline.valid() &&
-                         renderer->restir_spatial_pipeline.valid() &&
-                         !renderer->restir_blayouts.empty();
+                         renderer->restir_spatial_pipeline.valid();
 
     bool use_restir_gi = renderer->settings.enable_restir_gi &&
                          renderer->restir_gi_initial_pipeline.valid() &&
                          renderer->restir_gi_temporal_pipeline.valid() &&
-                         renderer->restir_gi_spatial_pipeline.valid() &&
-                         !renderer->restir_gi_blayouts.empty();
+                         renderer->restir_gi_spatial_pipeline.valid();
+
+    bool use_radiance_cache = renderer->settings.enable_radiance_cache &&
+                              renderer->radiance_cache_pipeline.valid();
 
     renderer->ensure_restir_resources(extent, use_restir_di, use_restir_gi);
+    renderer->ensure_radiance_cache_resources(use_radiance_cache);
 
     if (use_restir_di) {
         renderer->add_restir_di_pass(ctx, extent, active_tlas);
@@ -175,7 +177,10 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
     raw_desc.usage           = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
     raw_desc.mip_level_count = 1;
 
-    FrameGraphHandle<FrameGraphTexture> final_output = renderer->add_path_tracer_pass(ctx, extent, active_tlas, use_denoiser, use_restir_di, use_restir_gi, raw_desc);
+    FrameGraphHandle<FrameGraphTexture> final_output = renderer->add_path_tracer_pass(ctx, extent, active_tlas, use_denoiser, use_restir_di, use_restir_gi, use_radiance_cache, raw_desc);
+    if (use_radiance_cache) {
+        renderer->add_radiance_cache_pass(ctx, final_output);
+    }
     if (use_denoiser) {
         final_output = renderer->add_atrous_denoise_passes(ctx, extent, raw_desc, final_output);
     }

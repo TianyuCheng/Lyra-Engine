@@ -91,7 +91,7 @@ namespace lyra::passes
 
     private:
         GPUDevice                   device;
-        PipelineBundle              pipeline;
+        RenderPipelineBundle        pipeline;
         Ref<GeometryBindGroupCache> geometry_cache;
 
         GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;

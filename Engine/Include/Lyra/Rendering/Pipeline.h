@@ -71,16 +71,17 @@ namespace lyra
     };
 
     /**
-     * @brief Complete GPU render pipeline package containing the pipeline and its reflected layout hierarchy.
+     * @brief Complete GPU pipeline package containing the pipeline and its reflected layout hierarchy.
      */
+    template <typename TPipeline>
     struct PipelineBundle
     {
-        GPURenderPipeline       pipeline;
+        TPipeline               pipeline;
         ReflectedPipelineLayout layout;
-        Vector<GPUShaderModule> shader_modules;
+        Vector<GPUShaderModule> shaders;
 
         bool valid() const { return pipeline.valid(); }
-        operator GPURenderPipeline() const { return pipeline; }
+        operator TPipeline() const { return pipeline; }
 
         void destroy()
         {
@@ -88,48 +89,20 @@ namespace lyra
                 pipeline.destroy();
                 pipeline = {};
             }
-            for (auto& sm : shader_modules) {
+            for (auto& sm : shaders) {
                 if (sm.valid()) {
                     sm.destroy();
                 }
             }
-            shader_modules.clear();
+            shaders.clear();
             layout.destroy();
         }
 
         void destroy(GPUDevice) { destroy(); }
     };
 
-    /**
-     * @brief Complete GPU compute pipeline package containing the compute pipeline and its reflected layout hierarchy.
-     */
-    struct ComputePipelineBundle
-    {
-        GPUComputePipeline      pipeline;
-        ReflectedPipelineLayout layout;
-        Vector<GPUShaderModule> shader_modules;
-
-        bool valid() const { return pipeline.valid(); }
-
-        operator GPUComputePipeline() const { return pipeline; }
-
-        void destroy()
-        {
-            if (pipeline.valid()) {
-                pipeline.destroy();
-                pipeline = {};
-            }
-            for (auto& sm : shader_modules) {
-                if (sm.valid()) {
-                    sm.destroy();
-                }
-            }
-            shader_modules.clear();
-            layout.destroy();
-        }
-
-        void destroy(GPUDevice) { destroy(); }
-    };
+    using RenderPipelineBundle  = PipelineBundle<GPURenderPipeline>;
+    using ComputePipelineBundle = PipelineBundle<GPUComputePipeline>;
 
     /**
      * @brief Stateless reflection and shader synthesis helpers.
@@ -203,10 +176,10 @@ namespace lyra
         auto with_shader_cache(ShaderCache* cache) -> RenderPipelineBuilder&;
 
         /**
-         * @brief Builds pipeline and reflected layout into a self-contained PipelineBundle.
+         * @brief Builds pipeline and reflected layout into a self-contained RenderPipelineBundle.
          * Logs errors directly via spdlog on failure and returns an invalid bundle.
          */
-        auto build() -> PipelineBundle;
+        auto build() -> RenderPipelineBundle;
 
     private:
         GPUDevice                     device;

@@ -458,7 +458,7 @@ RenderPipelineBuilder& RenderPipelineBuilder::with_shader_cache(ShaderCache* cac
     return *this;
 }
 
-PipelineBundle RenderPipelineBuilder::build()
+RenderPipelineBundle RenderPipelineBuilder::build()
 {
     if (error_message) {
         spdlog::error("RenderPipelineBuilder: {}", *error_message);
@@ -519,10 +519,10 @@ PipelineBundle RenderPipelineBuilder::build()
     sms.push_back(*vshader);
     sms.push_back(*fshader);
 
-    return PipelineBundle{
-        .pipeline       = pipeline,
-        .layout         = std::move(prepared->layout),
-        .shader_modules = std::move(sms),
+    return RenderPipelineBundle{
+        .pipeline = pipeline,
+        .layout   = std::move(prepared->layout),
+        .shaders  = std::move(sms),
     };
 }
 #pragma endregion RenderPipelineBuilder
@@ -654,9 +654,9 @@ ComputePipelineBundle ComputePipelineBuilder::build()
     sms.push_back(*cshader);
 
     return ComputePipelineBundle{
-        .pipeline       = pipeline,
-        .layout         = std::move(prepared->layout),
-        .shader_modules = std::move(sms),
+        .pipeline = pipeline,
+        .layout   = std::move(prepared->layout),
+        .shaders  = std::move(sms),
     };
 }
 

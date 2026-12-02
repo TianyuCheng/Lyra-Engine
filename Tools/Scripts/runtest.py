@@ -141,6 +141,7 @@ RHI_TEST_ORDER = [
     "pipeline_index_formats_offsets",
     "pipeline_instanced_drawing",
     "pipeline_indirect_drawing",
+    "pipeline_meshlets",
 
     # 2. Rasterizer & Fixed-Function State
     "raster_culling_winding",
@@ -161,6 +162,7 @@ RHI_TEST_ORDER = [
     "texture_perspective_correction",
     "texture_lod",
     "texture_anisotropic_filtering",
+    "binding_arrays",
 
     # 5. Render Targets & Framebuffer
     "render_target_mrt",
@@ -175,6 +177,7 @@ RHI_TEST_ORDER = [
     "ray_tracing",
     "ray_tracing_pipeline",
     "frame_graph",
+    "resource_table",
 
     # 8. Post-Processing Pipeline
     "postprocess_tonemapping",
@@ -193,6 +196,9 @@ RHI_TEST_ORDER = [
     "deferred_renderer",
     "deferred_renderer_multilight",
     "path_tracer",
+    "path_tracer_glass",
+    "path_tracer_multilight",
+    "path_tracer_radiance_cache",
 
     # 11. Specialized Surface Renderers
     "ocean",
@@ -212,6 +218,7 @@ RHI_TEST_ASPECTS = {
     "pipeline_index_formats_offsets": "Pipeline & Geometry",
     "pipeline_instanced_drawing": "Pipeline & Geometry",
     "pipeline_indirect_drawing": "Pipeline & Geometry",
+    "pipeline_meshlets": "Pipeline & Geometry",
 
     # 2. Rasterizer & Fixed-Function State
     "raster_culling_winding": "Rasterizer & State",
@@ -232,6 +239,7 @@ RHI_TEST_ASPECTS = {
     "texture_perspective_correction": "Textures & Samplers",
     "texture_lod": "Textures & Samplers",
     "texture_anisotropic_filtering": "Textures & Samplers",
+    "binding_arrays": "Textures & Samplers",
 
     # 5. Render Targets & Framebuffer
     "render_target_mrt": "Render Targets",
@@ -246,6 +254,7 @@ RHI_TEST_ASPECTS = {
     "ray_tracing": "Ray Tracing",
     "ray_tracing_pipeline": "Ray Tracing",
     "frame_graph": "Frame Graph",
+    "resource_table": "Resource Table",
 
     # 8. Post-Processing Pipeline
     "postprocess_tonemapping": "Post-Processing",
@@ -264,6 +273,9 @@ RHI_TEST_ASPECTS = {
     "deferred_renderer": "Scene Renderers",
     "deferred_renderer_multilight": "Scene Renderers",
     "path_tracer": "Scene Renderers",
+    "path_tracer_glass": "Scene Renderers",
+    "path_tracer_multilight": "Scene Renderers",
+    "path_tracer_radiance_cache": "Scene Renderers",
 
     # 11. Specialized Surface Renderers
     "ocean": "Specialized Renderers",
