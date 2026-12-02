@@ -718,8 +718,9 @@ void cmd::buffer_barrier(GPUCommandEncoderHandle cmdbuffer, GPUBufferBarriers ba
         b.dstAccessMask       = vkenum(barrier.dst_access);
         b.buffer              = fetch_resource(rhi->buffers, barrier.buffer).buffer;
         b.offset              = barrier.offset;
-        b.size                = barrier.size;
-        b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL;
+        b.size                = barrier.size == 0 ? VK_WHOLE_SIZE : barrier.size;
+        b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         bars.push_back(b);
     }
 

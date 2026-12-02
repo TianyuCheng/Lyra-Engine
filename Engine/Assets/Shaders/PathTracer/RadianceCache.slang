@@ -55,20 +55,7 @@ void cs_radiance_cache_resolve(uint3 dispatch_thread_id: SV_DispatchThreadID)
     }
 
     RadianceCacheAccum accum = cache_accum[idx];
-
-    // Reset accumulation slot for next frame
-    RadianceCacheAccum zero_accum;
-    zero_accum.key_hash = 0u;
-    zero_accum.r_fixed  = 0u;
-    zero_accum.g_fixed  = 0u;
-    zero_accum.b_fixed  = 0u;
-    zero_accum.count    = 0u;
-    zero_accum.pad0     = 0u;
-    zero_accum.pad1     = 0u;
-    zero_accum.pad2     = 0u;
-    cache_accum[idx]    = zero_accum;
-
-    RadianceCacheCell cell = cache_cells[idx];
+    RadianceCacheCell  cell  = cache_cells[idx];
 
     if (accum.count > 0u && accum.key_hash != 0u) {
         float3 new_rad = float3(accum.r_fixed, accum.g_fixed, accum.b_fixed) / (1024.0 * float(accum.count));
@@ -92,4 +79,16 @@ void cs_radiance_cache_resolve(uint3 dispatch_thread_id: SV_DispatchThreadID)
     }
 
     cache_cells[idx] = cell;
+
+    // Reset accumulation slot for next frame
+    RadianceCacheAccum zero_accum;
+    zero_accum.key_hash = 0u;
+    zero_accum.r_fixed  = 0u;
+    zero_accum.g_fixed  = 0u;
+    zero_accum.b_fixed  = 0u;
+    zero_accum.count    = 0u;
+    zero_accum.pad0     = 0u;
+    zero_accum.pad1     = 0u;
+    zero_accum.pad2     = 0u;
+    cache_accum[idx]    = zero_accum;
 }

@@ -504,9 +504,7 @@ float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_norm
                             max(push.radiance_cache_min_samples, 1u),
                             cached_rad)) {
                         accumulated_radiance += throughput * cached_rad;
-                        if (bounce == 1u) {
-                            rc_record_suffix = false;
-                        }
+                        rc_record_suffix = false;
                         break;
                     }
                 }

@@ -14,8 +14,8 @@ public struct SurfaceSample
 
 public struct DIReservoir
 {
+    public float2 light_uv;    // barycentric (u, v) on triangle or sun disk random sample (8-byte aligned)
     public int    light_id;    // >= 0: emissive triangle index, -1: directional sun, -2: invalid / emissive surface
-    public float2 light_uv;    // barycentric (u, v) on triangle or sun disk random sample
     public float  weight_sum;  // sum of RIS weights
     public uint   M;           // total candidate count
     public float  W;           // unbiased contribution weight: weight_sum / (target_pdf * M)

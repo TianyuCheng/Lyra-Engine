@@ -135,11 +135,8 @@ public void radiance_cache_insert(
             continue;
         }
         uint prev = 0u;
-        for (uint attempt = 0u; attempt < 16u; ++attempt) {
-            InterlockedCompareExchange(accum[slot].key_hash, 0u, checksum, prev);
-            if (prev != 0u) break;
-        }
-        if (prev == checksum) {
+        InterlockedCompareExchange(accum[slot].key_hash, 0u, checksum, prev);
+        if (prev == 0u || prev == checksum) {
             InterlockedAdd(accum[slot].r_fixed, q.x);
             InterlockedAdd(accum[slot].g_fixed, q.y);
             InterlockedAdd(accum[slot].b_fixed, q.z);

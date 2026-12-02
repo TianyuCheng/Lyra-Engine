@@ -943,7 +943,7 @@ void cmd::buffer_barrier(GPUCommandEncoderHandle cmdbuffer, GPUBufferBarriers ba
         d3d12_barrier.AccessAfter  = access_after;
         d3d12_barrier.pResource    = buf.buffer;
         d3d12_barrier.Offset       = barrier.offset;
-        d3d12_barrier.Size         = barrier.size;
+        d3d12_barrier.Size         = barrier.size == 0 ? UINT64_MAX : barrier.size;
     }
 
     D3D12_BARRIER_GROUP barrier_group = {};

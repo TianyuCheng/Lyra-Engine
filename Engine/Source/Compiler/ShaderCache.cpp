@@ -40,7 +40,7 @@ static Optional<String> read_shader_source(FileLoader* loader, const String& pat
 
 static String parent_dir_of(StringView path)
 {
-    auto pos = path.find_last_of('/');
+    auto pos = path.find_last_of("/\\");
     if (pos == StringView::npos) {
         return "";
     }
