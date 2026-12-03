@@ -126,7 +126,7 @@ namespace lyra
     struct ResourceRetire
     {
     public:
-        explicit ResourceRetire() = default;
+        ResourceRetire() = default;
 
         void init(uint frames_in_flight);
         void tick();

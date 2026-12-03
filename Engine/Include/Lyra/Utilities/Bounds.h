@@ -149,7 +149,7 @@ namespace lyra
                 std::max(max.z, b.max.z));
         }
 
-        inline Bounds3D transformed(const Matrix4x4& m) const
+        Bounds3D transformed(const Matrix4x4& m) const
         {
             Vector3 c          = center();
             Vector3 e          = extents();

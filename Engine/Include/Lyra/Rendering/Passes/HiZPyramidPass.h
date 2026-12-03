@@ -26,7 +26,7 @@ namespace lyra::passes
     struct HiZPyramidPass
     {
     public:
-        explicit HiZPyramidPass() = default;
+        HiZPyramidPass()          = default;
         virtual ~HiZPyramidPass() = default;
 
         HiZPyramidPass(const HiZPyramidPass&)            = delete;

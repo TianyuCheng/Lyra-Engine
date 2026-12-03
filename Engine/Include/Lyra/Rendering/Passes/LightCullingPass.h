@@ -34,7 +34,7 @@ namespace lyra::passes
     struct LightCullingPass
     {
     public:
-        explicit LightCullingPass() = default;
+        LightCullingPass()          = default;
         virtual ~LightCullingPass() = default;
 
         LightCullingPass(const LightCullingPass&)            = delete;

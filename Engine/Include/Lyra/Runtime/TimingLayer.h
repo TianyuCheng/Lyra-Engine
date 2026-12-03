@@ -31,7 +31,7 @@ namespace lyra
         /**
          * @brief Default constructor that initializes the high-resolution clock.
          */
-        explicit TimingLayer();
+        TimingLayer();
 
         /**
          * @brief Register the Clock to the services and bind its update event.

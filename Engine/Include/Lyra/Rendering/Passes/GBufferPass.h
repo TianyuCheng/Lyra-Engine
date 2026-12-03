@@ -35,7 +35,7 @@ namespace lyra::passes
     struct GBufferPass
     {
     public:
-        explicit GBufferPass() = default;
+        GBufferPass()          = default;
         virtual ~GBufferPass() = default;
 
         GBufferPass(const GBufferPass&)            = delete;

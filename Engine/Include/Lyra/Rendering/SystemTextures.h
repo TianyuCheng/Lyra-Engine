@@ -68,7 +68,7 @@ namespace lyra
         GPUTextureHandle get_checkerboard_texture() const { return checkerboard_texture; }
         GPUTextureViewHandle get_checkerboard_view() const { return checkerboard_view; }
 
-        // procedural rayleigh-scattering atmospheric skymap (pure sky gradient without sun disc or clouds)
+        // procedural Rayleigh-scattering atmospheric skymap (pure sky gradient without sun disc or clouds)
         GPUTextureHandle get_skymap_texture() const { return skymap_texture; }
         GPUTextureViewHandle get_skymap_view() const { return skymap_view; }
 

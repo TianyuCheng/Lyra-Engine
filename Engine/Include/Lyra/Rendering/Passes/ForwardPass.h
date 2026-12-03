@@ -65,8 +65,8 @@ namespace lyra::passes
     struct ForwardPass
     {
     public:
-        explicit ForwardPass() = default;
-        ~ForwardPass()         = default;
+        ForwardPass()  = default;
+        ~ForwardPass() = default;
 
         ForwardPass(const ForwardPass&)            = delete;
         ForwardPass& operator=(const ForwardPass&) = delete;

@@ -25,7 +25,7 @@ bool LightCullingPass::init(GPUDevice dev, Compiler compiler)
         return false;
     }
 
-    initialized = pipeline.valid();
+    initialized = true;
     return initialized;
 }
 

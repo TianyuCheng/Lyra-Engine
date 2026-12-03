@@ -38,8 +38,8 @@ namespace lyra::passes
     struct FXAAPass
     {
     public:
-        explicit FXAAPass() = default;
-        ~FXAAPass()         = default;
+        FXAAPass()  = default;
+        ~FXAAPass() = default;
 
         FXAAPass(const FXAAPass&)            = delete;
         FXAAPass& operator=(const FXAAPass&) = delete;

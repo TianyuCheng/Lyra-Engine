@@ -50,7 +50,7 @@ bool FXAAPass::init(GPUDevice dev, Compiler compiler, GPUTextureFormat output_fo
         return false;
     }
 
-    initialized = pipeline.valid();
+    initialized = true;
     return initialized;
 }
 

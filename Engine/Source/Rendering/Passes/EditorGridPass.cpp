@@ -42,7 +42,7 @@ bool EditorGridPass::init(
         return false;
     }
 
-    initialized = pipeline.valid();
+    initialized = true;
     return initialized;
 }
 

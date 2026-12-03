@@ -73,7 +73,7 @@ namespace lyra::passes
     struct OceanPass
     {
     public:
-        explicit OceanPass() = default;
+        OceanPass()          = default;
         virtual ~OceanPass() = default;
 
         OceanPass(const OceanPass&)            = delete;

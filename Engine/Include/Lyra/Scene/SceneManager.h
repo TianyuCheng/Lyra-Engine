@@ -141,7 +141,6 @@ namespace lyra
             const SceneAsset&  scene,
             const SpawnParams& params);
 
-    private:
         World&                                  world;
         SceneTree&                              hierarchy;
         AssetServer&                            ams;

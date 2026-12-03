@@ -8,6 +8,7 @@
 #include <Lyra/Scene/SceneManager.h>
 
 // local import
+#include <Lyra/Runtime/AppTypes.h>
 #include <Lyra/Runtime/Application.h>
 
 namespace lyra
@@ -21,7 +22,7 @@ namespace lyra
         /**
          * @brief Default constructor for SceneLayer.
          */
-        explicit SceneLayer();
+        SceneLayer();
 
         /**
          * @brief Register the World, SceneTree, and SceneManager to the services.

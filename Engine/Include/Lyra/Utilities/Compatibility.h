@@ -17,7 +17,7 @@
 
 #include <windows.h>
 #undef min          // conflicts with std::min
-#undef max          // conflicts with std:max
+#undef max          // conflicts with std::max
 #undef near         // commonly used words
 #undef far          // commonly used words
 #undef GENERIC_READ // conflicts with RHI enum

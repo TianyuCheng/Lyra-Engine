@@ -30,7 +30,6 @@ namespace lyra
         FORCE_INLINE SceneNode()              : entity(entt::null) {}
         FORCE_INLINE SceneNode(Entity entity) : entity(entity) {}
 
-        FORCE_INLINE operator Entity()          { return entity; }
         FORCE_INLINE operator Entity() const    { return entity; }
         // clang-format on
     };

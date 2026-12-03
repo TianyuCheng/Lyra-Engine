@@ -58,7 +58,7 @@ bool ShadowMapPass::init(
         geometry_cache->init(device, blayouts.size() > 1 ? blayouts[1].handle : GPUBindGroupLayoutHandle{});
     }
 
-    initialized = pipeline.valid() && geometry_cache && geometry_cache->valid();
+    initialized = geometry_cache && geometry_cache->valid();
     return initialized;
 }
 

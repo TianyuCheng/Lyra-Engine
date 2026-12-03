@@ -4,6 +4,7 @@
 #define LYRA_ENGINE_RUNTIME_UI_LAYER_H
 
 #include <imgui.h>
+#include <Lyra/Utilities/Pointer.h>
 #include <Lyra/UISystem/Renderer/GUITypes.h>
 
 // local import

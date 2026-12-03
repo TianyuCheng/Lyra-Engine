@@ -34,8 +34,8 @@ namespace lyra::passes
     struct TonemappingPass
     {
     public:
-        explicit TonemappingPass() = default;
-        ~TonemappingPass()         = default;
+        TonemappingPass()  = default;
+        ~TonemappingPass() = default;
 
         TonemappingPass(const TonemappingPass&)            = delete;
         TonemappingPass& operator=(const TonemappingPass&) = delete;

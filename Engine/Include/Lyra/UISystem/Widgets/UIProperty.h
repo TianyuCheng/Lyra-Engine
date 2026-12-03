@@ -87,7 +87,7 @@ namespace lyra::ui
     // dropdown selection
     void dropdown(CString label, CString current_item, const CString* items, usize count, ChangeRef<usize> on_select);
 
-    // templated enum dropdown using magic_enum
+    // templated enum dropdown using Lyra/Utilities/Enums.h
     template <typename E>
     requires std::is_enum_v<E>
     void enumeration(CString label, E& value)

@@ -94,8 +94,6 @@ namespace lyra::ui
     // 7. Geometry & Item Metrics
     // =========================================================================
 
-    using lyra::Rect;
-
     // cursor and layout positioning
     auto get_cursor_screen_pos() -> Vector2;
     void set_cursor_screen_pos(Vector2 pos);

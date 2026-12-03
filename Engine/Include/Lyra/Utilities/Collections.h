@@ -12,6 +12,7 @@
 #include <vector>
 #include <variant>
 #include <optional>
+#include <stdexcept>
 #include <forward_list>
 #include <initializer_list>
 #include <absl/container/btree_map.h>
