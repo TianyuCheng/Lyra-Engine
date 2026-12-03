@@ -390,9 +390,6 @@ namespace lyra
         // implicit conversion
         FORCE_INLINE GPUCommandBundle() : GPUCommandEncoder() {}
         FORCE_INLINE GPUCommandBundle(GPUCommandEncoderHandle handle) : GPUCommandEncoder(handle) {}
-        FORCE_INLINE operator GPUCommandEncoderHandle() const { return handle; }
-
-        FORCE_INLINE bool valid() const { return handle.valid(); }
     };
 
     struct GPUCommandBuffer : public GPUCommandEncoder
@@ -400,9 +397,6 @@ namespace lyra
         // implicit conversion
         FORCE_INLINE GPUCommandBuffer() : GPUCommandEncoder() {}
         FORCE_INLINE GPUCommandBuffer(GPUCommandEncoderHandle handle) : GPUCommandEncoder(handle) {}
-        FORCE_INLINE operator GPUCommandEncoderHandle() const { return handle; }
-
-        FORCE_INLINE bool valid() const { return handle.valid(); }
 
         void submit() const;
 

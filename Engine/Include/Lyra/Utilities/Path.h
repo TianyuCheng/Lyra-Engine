@@ -36,25 +36,23 @@ namespace lyra
     // find git root directory from current directory
     inline Result<Path> git_root()
     {
-        // start from the current working directory
-        Path current_path = std::filesystem::current_path();
+        try {
+            // start from the current working directory
+            Path current_path = std::filesystem::current_path();
 
-        // iterate upwards until we find a .git directory or hit the root
-        while (current_path.has_parent_path()) {
-            // check if current path contains .git directory
-            if (std::filesystem::exists(current_path / ".git"))
-                return current_path;
+            // iterate upwards until we find a .git directory or hit the root
+            while (true) {
+                if (std::filesystem::exists(current_path / ".git"))
+                    return current_path;
 
-            // we have reached the root of the filesystem and found nothing.
-            if (current_path == current_path.parent_path())
-                break;
+                if (!current_path.has_parent_path() || current_path == current_path.parent_path())
+                    break;
 
-            current_path = current_path.parent_path();
+                current_path = current_path.parent_path();
+            }
+        } catch (const std::filesystem::filesystem_error& e) {
+            return make_unexpected(e.what());
         }
-
-        // final check on the last path if we broke out of the loop
-        if (std::filesystem::exists(current_path / ".git"))
-            return current_path;
 
         return make_unexpected("Not under a git repository!");
     }

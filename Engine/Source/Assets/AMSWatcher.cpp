@@ -92,12 +92,13 @@ AssetWatcher& AssetWatcher::operator=(AssetWatcher&& other) noexcept
 
 bool AssetWatcher::start(WatchCallback cb)
 {
-    if (running.load()) return true;
+    if (running.exchange(true)) return true;
 
     callback = std::move(cb);
 
     if (!fs::exists(watch_root)) {
         spdlog::warn("AssetWatcher: root directory does not exist: {}", watch_root.string());
+        running.store(false);
         return false;
     }
 
@@ -110,13 +111,14 @@ bool AssetWatcher::start(WatchCallback cb)
         spdlog::error("AssetWatcher: efsw failed to add watch on {}", watch_root.string());
         file_watcher.reset();
         listener.reset();
+        watch_id = 0;
+        running.store(false);
         return false;
     }
 
     file_watcher->watch();
 
     stop_requested.store(false);
-    running.store(true);
     debounce_thread = std::thread(&AssetWatcher::run_debounce_worker, this);
 
     spdlog::info("AssetWatcher: watching started via efsw on {}", watch_root.string());

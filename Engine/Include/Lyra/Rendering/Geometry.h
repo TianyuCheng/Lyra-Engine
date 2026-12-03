@@ -147,7 +147,7 @@ namespace lyra
         Bounds3D            local_bounds;
         uint                ref_count       = 0;
         uint                last_used_frame = 0;
-        GeometryForms       loaded_forms    = GeometryForm::INDEXED;
+        GeometryForms       loaded_forms    = GeometryForms{};
     };
 
 } // namespace lyra

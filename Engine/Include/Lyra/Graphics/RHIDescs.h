@@ -88,7 +88,7 @@ namespace lyra
         friend bool operator==(const GPUBufferDescriptor& lhs, const GPUBufferDescriptor& rhs)
         {
             return lhs.size == rhs.size &&
-                   lhs.usage.value == rhs.usage &&
+                   lhs.usage == rhs.usage &&
                    lhs.virtual_address == rhs.virtual_address &&
                    lhs.memory_hint == rhs.memory_hint;
         }
@@ -130,7 +130,7 @@ namespace lyra
                    lhs.sample_count == rhs.sample_count &&
                    lhs.dimension == rhs.dimension &&
                    lhs.format == rhs.format &&
-                   lhs.usage.value == rhs.usage &&
+                   lhs.usage == rhs.usage &&
                    lhs.memory_hint == rhs.memory_hint;
         }
     };

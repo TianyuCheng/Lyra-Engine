@@ -117,7 +117,7 @@ namespace lyra
         {
             const float safe_n   = std::max(near_plane, 0.001f);
             const float safe_f   = std::max(far_plane, safe_n + 0.1f);
-            const float linear_z = std::clamp(std::abs(view_depth_z), safe_n, safe_f);
+            const float linear_z = std::clamp(view_depth_z, safe_n, safe_f);
 
             if (depth_distribution == FroxelDepthDistribution::LINEAR) {
                 return ((linear_z - safe_n) / (safe_f - safe_n)) * static_cast<float>(grid_z);
@@ -132,12 +132,12 @@ namespace lyra
             if (grid_x == 0 || grid_y == 0 || grid_z == 0) {
                 return 0;
             }
-            const uint  tx = static_cast<uint>(std::max(0.0f, screen_x) / static_cast<float>(std::max(1u, tile_size_x)));
-            const uint  ty = static_cast<uint>(std::max(0.0f, screen_y) / static_cast<float>(std::max(1u, tile_size_y)));
+            const float fx = std::clamp(screen_x / static_cast<float>(std::max(1u, tile_size_x)), 0.0f, static_cast<float>(grid_x - 1u));
+            const float fy = std::clamp(screen_y / static_cast<float>(std::max(1u, tile_size_y)), 0.0f, static_cast<float>(grid_y - 1u));
             const float sz = view_z_to_slice(view_depth_z);
 
-            const uint cx = std::min(tx, grid_x - 1u);
-            const uint cy = std::min(ty, grid_y - 1u);
+            const uint cx = static_cast<uint>(fx);
+            const uint cy = static_cast<uint>(fy);
             const uint cz = static_cast<uint>(std::clamp(sz, 0.0f, static_cast<float>(grid_z - 1u)));
             return froxel_index(cx, cy, cz);
         }
