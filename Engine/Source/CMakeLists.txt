@@ -137,6 +137,7 @@ target_sources(lyra-engine PRIVATE
   Rendering/GeometryCache.cpp
   Rendering/ResourceRetire.cpp
   Rendering/RendererManager.cpp
+  Rendering/RendererSettings.cpp
   Rendering/Pipeline.cpp
   Rendering/SystemTextures.cpp
   Rendering/ProceduralMesh.cpp

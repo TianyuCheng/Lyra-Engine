@@ -71,6 +71,7 @@ target_sources(lyra-headers INTERFACE
     Lyra/Rendering/GeometryCache.h
     Lyra/Rendering/ResourceRetire.h
     Lyra/Rendering/RendererTypes.h
+    Lyra/Rendering/RendererSettings.h
     Lyra/Rendering/RendererAPI.h
     Lyra/Rendering/RenderPrimitive.h
     Lyra/Rendering/RenderView.h
