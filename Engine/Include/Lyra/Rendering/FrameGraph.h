@@ -50,10 +50,6 @@ namespace lyra
         RENDER,
     };
 
-    using FGReadOp       = FrameGraphReadOp;
-    using FGWriteOp      = FrameGraphWriteOp;
-    using FGResourceType = FrameGraphResourceType;
-
     // -------------------------------------------------------------------------
     // type identification & traits
     // -------------------------------------------------------------------------

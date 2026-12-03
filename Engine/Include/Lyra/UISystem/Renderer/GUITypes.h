@@ -3,8 +3,6 @@
 #ifndef LYRA_ENGINE_UISYSTEM_RENDERER_GUITYPES_H
 #define LYRA_ENGINE_UISYSTEM_RENDERER_GUITYPES_H
 
-#include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/UISystem/Renderer/GUIAPI.h>
 

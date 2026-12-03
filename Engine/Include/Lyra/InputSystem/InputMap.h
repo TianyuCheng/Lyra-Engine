@@ -110,11 +110,6 @@ namespace lyra
     };
 
     /**
-     * @brief alias for developers preferring combo terminology.
-     */
-    using ButtonCombo = ButtonChord;
-
-    /**
      * @brief 1d axis constructed from digital button/chord pairs.
      */
     struct Axis1DComposite

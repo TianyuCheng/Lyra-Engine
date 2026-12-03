@@ -10,7 +10,6 @@
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

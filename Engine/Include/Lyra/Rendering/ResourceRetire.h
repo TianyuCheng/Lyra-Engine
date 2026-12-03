@@ -114,9 +114,6 @@ namespace lyra
         SmallVector<Vector<T>, 4> buckets;
     };
 
-    template <typename T>
-    using RetireQueue = ResourceRetireQueue<T>;
-
     /**
      * @brief Composite deferred GPU resource retirement system.
      *

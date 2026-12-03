@@ -77,8 +77,6 @@ namespace lyra
         OwnedResource<GUIRenderer> gui;        ///< The managed GUIRenderer resource.
     };
 
-    using EditorLayer = UILayer;
-
 } // namespace lyra
 
 #endif // LYRA_ENGINE_RUNTIME_UI_LAYER_H
