@@ -3,8 +3,6 @@
 // vendor headers
 #include <boxer/boxer.h>
 
-using namespace lyra;
-
 void lyra::show_error(const String& title, const String& message)
 {
     boxer::show(message.c_str(), title.c_str(), boxer::Style::Error);

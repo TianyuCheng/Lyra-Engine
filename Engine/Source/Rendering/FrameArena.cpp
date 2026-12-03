@@ -6,7 +6,6 @@ using namespace lyra;
 FrameArena::FrameArena(uint frames_in_flight, uint default_heap_page_size, uint default_uniform_page_size)
     : frames_in_flight(frames_in_flight), heap_page_size(default_heap_page_size), uniform_page_size(default_uniform_page_size)
 {
-    // nothing
 }
 
 FrameArena::~FrameArena()

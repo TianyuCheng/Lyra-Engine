@@ -20,7 +20,7 @@ namespace lyra
     struct InputManager
     {
     public:
-        explicit InputManager();
+        InputManager();
 
         // action queries
         bool is_action_down(InputAction action) const;

@@ -29,7 +29,7 @@ namespace lyra
         float density_scale = 0.55f; // volumetric extinction multiplier
 
         [[lyra::speed(0.01f), lyra::range(0.0f, 1.0f), lyra::label("Cloud Type")]]
-        float cloud_type = 0.7f; // 0=Stratus, 0.5=Stratocumulus, 1=Cumulus
+        float cloud_type = 0.7f; // blends from Stratus (0) through Stratocumulus (0.5) to Cumulus (1)
 
         [[lyra::speed(0.01f), lyra::range(0.01f, 5.0f), lyra::label("Shape Scale")]]
         float shape_scale = 0.35f; // base low-frequency noise frequency

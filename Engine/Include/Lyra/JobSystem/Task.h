@@ -377,9 +377,6 @@ namespace lyra
         usize count = static_cast<usize>(end - begin);
         if (batch_size == 0) {
             batch_size = (count + 15) / 16;
-            if (batch_size < 1) {
-                batch_size = 1;
-            }
         }
 
         usize num_batches = (count + batch_size - 1) / batch_size;

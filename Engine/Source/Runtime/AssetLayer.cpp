@@ -4,7 +4,6 @@ using namespace lyra;
 
 AssetLayer::AssetLayer(const AMSDescriptor& descriptor) : ams(descriptor)
 {
-    // do nothing
 }
 
 void AssetLayer::bind(Application& app)

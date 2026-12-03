@@ -1,3 +1,4 @@
+#include <memory>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Plugin.h>
 #include <Lyra/UISystem/Renderer/GUITypes.h>

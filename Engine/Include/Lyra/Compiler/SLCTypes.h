@@ -24,7 +24,6 @@ namespace lyra
 
         virtual ~ShaderModule();
 
-        operator ShaderModuleHandle() { return handle; }
         operator ShaderModuleHandle() const { return handle; }
 
         auto get_shader_blob(CString entry) const -> Result<ShaderBlob>;
@@ -48,7 +47,6 @@ namespace lyra
 
         virtual ~ShaderReflection();
 
-        operator ShaderReflectionHandle() { return handle; }
         operator ShaderReflectionHandle() const { return handle; }
 
         auto get_immediate_size() -> Result<uint>;
@@ -75,10 +73,9 @@ namespace lyra
         Compiler() : handle() {}
         Compiler(CompilerHandle handle) : handle(handle) {}
 
-        operator CompilerHandle() { return handle; }
         operator CompilerHandle() const { return handle; }
 
-        void destroy();
+        auto destroy() -> void;
 
         auto compile(const Path& path) -> Result<Own<ShaderModule>>;
         auto compile(const CompileDescriptor& descriptor) -> Result<Own<ShaderModule>>;

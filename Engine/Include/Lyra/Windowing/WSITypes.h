@@ -34,7 +34,6 @@ namespace lyra
         static auto api() -> WindowAPI*;
 
         // implicit conversion
-        operator WindowHandle() { return handle; }
         operator WindowHandle() const { return handle; }
 
         // NOTE: only a convenience method for launching window and run.
@@ -105,7 +104,6 @@ namespace lyra
     private:
         void dispatch(WindowEvent event);
 
-    private:
         WindowCallbacks callbacks;
         WindowInput     inputs;
         WindowHandle    handle;

@@ -86,8 +86,10 @@ FileLoader::FileLoader(FileLoaderAPI* api, FileLoaderHandle loader)
 
 void FileLoader::destroy()
 {
+    if (api_ == nullptr) return;
     api_->delete_loader(loader);
-    api_ = nullptr;
+    api_   = nullptr;
+    loader = {};
 }
 
 bool FileLoader::exists(FSPath vpath) const
@@ -167,8 +169,10 @@ FilePacker::FilePacker(FilePackerAPI* api, FilePackerHandle packer)
 
 void FilePacker::destroy()
 {
+    if (api_ == nullptr) return;
     api_->delete_packer(packer);
-    api_ = nullptr;
+    api_   = nullptr;
+    packer = {};
 }
 
 Result<void> FilePacker::write(FSPath vpath, void* buffer, usize size) const

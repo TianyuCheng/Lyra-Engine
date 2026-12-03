@@ -59,7 +59,7 @@ namespace lyra
     static_assert(sizeof(GPUMemoryHint) == sizeof(uint), "GPUMemoryHint must be exactly 4 bytes");
 
     // NOTE: Non-WebGPU standard API
-    // WebGPU does not need to directly operating with GPU surface,
+    // WebGPU does not need to directly operate with GPU surface,
     // it should directly work with <canvas> element in web context.
     // This API is inspired by wgpu.
     struct GPUSurfaceDescriptor : public GPUObjectDescriptorBase

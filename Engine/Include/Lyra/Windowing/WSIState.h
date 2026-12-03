@@ -81,7 +81,6 @@ namespace lyra
         const InputState& current_state() const { return states[state_index]; }
         const InputState& previous_state() const { return states[(state_index + 1) % 2]; }
 
-    private:
         InputState states[2];
         uint       state_index = 0;
         float      delta_time  = 0.0f; // in seconds

@@ -322,7 +322,7 @@ namespace lyra
         ALWAYS,
     };
 
-    enum GPUStencilOperation : uint
+    enum struct GPUStencilOperation : uint
     {
         KEEP,
         ZERO,

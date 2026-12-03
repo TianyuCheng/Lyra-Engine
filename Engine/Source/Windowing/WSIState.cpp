@@ -1,3 +1,4 @@
+#include <cmath>
 #include <Lyra/Windowing/WSIAPI.h>
 #include <Lyra/Windowing/WSIEvent.h>
 #include <Lyra/Windowing/WSIState.h>

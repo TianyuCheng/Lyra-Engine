@@ -60,7 +60,7 @@ namespace lyra
     {
         constexpr uint64_t PROBE_SALT = 0x9e3779b97f4a7c15ull;
 
-        uint64_t hash = current_guid ^ (PROBE_SALT * static_cast<uint64_t>(attempt + 1));
+        uint64_t hash = current_guid ^ (PROBE_SALT * (static_cast<uint64_t>(attempt) + 1));
         hash ^= hash >> 30;
         hash *= 0xbf58476d1ce4e5b9ull;
         hash ^= hash >> 27;

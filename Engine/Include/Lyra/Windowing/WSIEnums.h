@@ -25,7 +25,7 @@ namespace lyra
     {
         START,  // window opened
         CLOSE,  // window closed
-        TIMER,  // fixed update internal
+        TIMER,  // fixed update interval
         UPDATE, // regular update (same rate as render)
         RENDER, // render frame
         RESIZE, // window resized

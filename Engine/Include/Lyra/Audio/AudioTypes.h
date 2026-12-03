@@ -46,7 +46,6 @@ namespace lyra
         constexpr void reset() { value = 0; }
 
         constexpr bool operator==(const AudioHandle& other) const = default;
-        constexpr bool operator!=(const AudioHandle& other) const = default;
     };
 
     using AudioClipHandle = AudioHandle<AudioClipTag>;

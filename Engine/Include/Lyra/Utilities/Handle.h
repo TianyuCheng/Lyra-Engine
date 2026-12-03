@@ -9,7 +9,7 @@
 #include <Lyra/Utilities/Conversion.h>
 #include <Lyra/Utilities/Enums.h>
 
-// for conversion conversion betwen slot_map_handle and our handles
+// for conversion between slot_map_handle and our handles
 #include <apus/slot_map.hpp>
 
 namespace lyra

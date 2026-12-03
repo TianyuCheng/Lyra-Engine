@@ -190,14 +190,14 @@ namespace lyra
         using PrepareFn = void (*)();
         using CleanupFn = void (*)();
 
-        explicit BuiltinPlugin() = delete;
+        BuiltinPlugin() = delete;
         explicit BuiltinPlugin(CreateFn create, PrepareFn prepare = nullptr, CleanupFn cleanup = nullptr)
             : create(create), prepare(prepare), cleanup(cleanup)
         {
             if (prepare) prepare();
             api = create();
         }
-        explicit BuiltinPlugin(const BuiltinPlugin& other) = delete;
+        BuiltinPlugin(const BuiltinPlugin& other) = delete;
         explicit BuiltinPlugin(BuiltinPlugin&& other)
         {
             api     = other.api;

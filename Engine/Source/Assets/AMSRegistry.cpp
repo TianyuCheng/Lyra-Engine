@@ -151,7 +151,6 @@ bool AssetRegistry::load_binary(const OSPath& bin_path)
     if (ptr + sizeof(uint) > end) return false;
     uint version = *reinterpret_cast<const uint*>(ptr);
     ptr += sizeof(uint);
-    (void)version;
 
     // entries count
     if (ptr + sizeof(uint) > end) return false;

@@ -130,7 +130,7 @@ namespace lyra
     struct MeshLOD
     {
         Vector<MeshAttribute> attributes;                   ///< Vertex attribute streams for this LOD.
-        Vector<MeshSurface>   surfaces;                     ///< Mesh surface for this LOD.
+        Vector<MeshSurface>   surfaces;                     ///< Mesh surfaces for this LOD.
         MeshTopology          topology = IndexedTopology{}; ///< Pluggable inline topology variant.
 
         const IndexedTopology* get_indexed() const

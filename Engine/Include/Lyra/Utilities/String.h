@@ -3,6 +3,7 @@
 #ifndef LYRA_ENGINE_UTILITIES_STRING_H
 #define LYRA_ENGINE_UTILITIES_STRING_H
 
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -10,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <ostream>
+#include <type_traits>
 
 #if __has_include(<fmt/format.h>)
 #include <fmt/format.h>

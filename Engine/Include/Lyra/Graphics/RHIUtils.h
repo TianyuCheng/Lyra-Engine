@@ -258,7 +258,7 @@ namespace lyra
     struct GPUBindingIndex
     {
         // NOTE: common property shared among all RHI backends.
-        // for Vulkan: flattened binding index (unique across the bind groupgroupgroup)
+        // for Vulkan: flattened binding index (unique across the bind group)
         // for D3D12: space-based register index (different spaces might have same index binding)
         // for Metal: space-based binding index
         // While this become cumbersome for users to maintain across different platforms,
