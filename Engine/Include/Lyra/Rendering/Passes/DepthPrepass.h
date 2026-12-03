@@ -4,6 +4,7 @@
 #define LYRA_ENGINE_RENDERING_PASSES_DEPTH_PREPASS_H
 
 #include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Graphics/RHITypes.h>

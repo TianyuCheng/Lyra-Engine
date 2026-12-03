@@ -1,6 +1,9 @@
 // reference: https://www.gdcvault.com/play/1024612/FrameGraph-Extensible-Rendering-Architecture-in
 // reference: https://www.gdcvault.com/play/1024045/FrameGraph-Extensible-Rendering-Architecture-in
 
+#include <limits>
+#include <algorithm>
+#include <functional>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/FrameGraphMemory.h>
 

@@ -3,6 +3,8 @@
 #ifndef LYRA_ENGINE_UISYSTEM_RENDERER_GUIAPI_H
 #define LYRA_ENGINE_UISYSTEM_RENDERER_GUIAPI_H
 
+#include <Lyra/Utilities/Handle.h>
+#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/UISystem/Renderer/GUIEnums.h>

@@ -9,6 +9,7 @@
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/FileSystem/VFSAPI.h>
+#include <Lyra/FileSystem/VFSEnums.h>
 
 namespace lyra
 {

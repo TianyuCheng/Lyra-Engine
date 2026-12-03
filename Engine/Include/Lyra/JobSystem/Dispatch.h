@@ -3,8 +3,9 @@
 #ifndef LYRA_ENGINE_JOBSYSTEM_DISPATCH_H
 #define LYRA_ENGINE_JOBSYSTEM_DISPATCH_H
 
-#include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/TypeTraits.h>
+#include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/JobSystem/Task.h>
 #include <Lyra/JobSystem/JobScheduler.h>
 

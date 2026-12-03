@@ -3,7 +3,9 @@
 #ifndef LYRA_ENGINE_UTILITIES_ENUMS_H
 #define LYRA_ENGINE_UTILITIES_ENUMS_H
 
+#include <cctype>
 #include <cstddef>
+#include <type_traits>
 #include <magic_enum/magic_enum.hpp>
 
 #include <Lyra/Utilities/Macros.h>

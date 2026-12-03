@@ -3,10 +3,10 @@
 #ifndef LYRA_ENGINE_WINDOWING_WSIAPI_H
 #define LYRA_ENGINE_WINDOWING_WSIAPI_H
 
-#include <Lyra/Windowing/WSIEnums.h>
-#include <Lyra/Windowing/WSIUtils.h>
 #include <Lyra/Windowing/WSIDescs.h>
-#include <Lyra/Windowing/WSIState.h>
+#include <Lyra/Windowing/WSIEnums.h>
+#include <Lyra/Windowing/WSIEvent.h>
+#include <Lyra/Windowing/WSIUtils.h>
 
 namespace lyra
 {

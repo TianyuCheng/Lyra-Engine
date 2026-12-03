@@ -3,9 +3,10 @@
 #ifndef LYRA_ENGINE_FILESYSTEM_VFSAPI_H
 #define LYRA_ENGINE_FILESYSTEM_VFSAPI_H
 
-#include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/Handle.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/String.h>
 #include <Lyra/FileSystem/VFSUtils.h>
 
 namespace lyra

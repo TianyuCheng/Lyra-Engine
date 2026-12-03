@@ -3,6 +3,8 @@
 #ifndef LYRA_ENGINE_PHYSICS_PHYSICSAPI_H
 #define LYRA_ENGINE_PHYSICS_PHYSICSAPI_H
 
+#include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/JobSystem/JobScheduler.h>

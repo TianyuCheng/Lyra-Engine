@@ -3,8 +3,10 @@
 #ifndef LYRA_ENGINE_ASSETS_AMSPREVIEW_H
 #define LYRA_ENGINE_ASSETS_AMSPREVIEW_H
 
-#include <Lyra/Utilities/Path.h>
+#include <utility>
 #include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Path.h>
+#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Compiler/SLCUtils.h>
 #include <Lyra/Assets/AMSAPI.h>

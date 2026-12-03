@@ -3,6 +3,7 @@
 #ifndef LYRA_ENGINE_UTILITIES_FUNCTION_H
 #define LYRA_ENGINE_UTILITIES_FUNCTION_H
 
+#include <tuple>
 #include <utility>
 #include <etl/delegate.h>
 #include <absl/functional/function_ref.h>

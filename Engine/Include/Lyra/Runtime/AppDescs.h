@@ -10,6 +10,7 @@
 #include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Compiler/SLCDescs.h>
 #include <Lyra/FileSystem/VFSAPI.h>
+#include <Lyra/FileSystem/VFSEnums.h>
 #include <Lyra/JobSystem/JobScheduler.h>
 
 namespace lyra

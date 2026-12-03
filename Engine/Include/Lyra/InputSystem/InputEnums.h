@@ -3,9 +3,9 @@
 #ifndef LYRA_ENGINE_INPUT_SYSTEM_INPUT_ENUMS_H
 #define LYRA_ENGINE_INPUT_SYSTEM_INPUT_ENUMS_H
 
-#include <cstdint>
-#include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Enums.h>
+#include <Lyra/Utilities/Macros.h>
+#include <Lyra/Utilities/Stdint.h>
 
 namespace lyra
 {

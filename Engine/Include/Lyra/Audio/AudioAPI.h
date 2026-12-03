@@ -3,6 +3,8 @@
 #ifndef LYRA_ENGINE_AUDIO_AUDIOAPI_H
 #define LYRA_ENGINE_AUDIO_AUDIOAPI_H
 
+#include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Audio/AudioTypes.h>
 #include <Lyra/Audio/AudioDescs.h>

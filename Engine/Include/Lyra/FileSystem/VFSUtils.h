@@ -3,10 +3,7 @@
 #ifndef LYRA_ENGINE_FILESYSTEM_VFSUTILS_H
 #define LYRA_ENGINE_FILESYSTEM_VFSUTILS_H
 
-#include <Lyra/Utilities/Path.h>
-#include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Handle.h>
-#include <Lyra/FileSystem/VFSEnums.h>
 
 namespace lyra
 {
