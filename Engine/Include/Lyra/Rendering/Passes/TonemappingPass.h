@@ -51,7 +51,8 @@ namespace lyra::passes
         bool init(
             GPUDevice        device,
             Compiler         compiler,
-            GPUTextureFormat output_format = GPUTextureFormat::RGBA8UNORM);
+            GPUTextureFormat output_format = GPUTextureFormat::RGBA8UNORM,
+            TonemapOperator  op            = TonemapOperator::ACES);
 
         /**
          * @brief safely destroys GPU pipeline and sampler states.
@@ -71,15 +72,13 @@ namespace lyra::passes
             GPUTextureFormat                    output_format  = GPUTextureFormat::RGBA8UNORM,
             FrameGraphHandle<FrameGraphTexture> output_target  = {}) -> TonemappingData;
 
-        bool valid() const
-        {
-            return initialized && pipelines[0].valid() && pipelines[1].valid() && pipelines[2].valid() && pipelines[3].valid();
-        }
+        bool valid() const { return initialized && pipeline.valid(); }
 
     private:
-        GPUDevice                      device;
-        Array<RenderPipelineBundle, 4> pipelines;
-        GPUSampler                     sampler;
+        GPUDevice            device;
+        Compiler             compiler;
+        RenderPipelineBundle pipeline;
+        GPUSampler           sampler;
 
         // fallback 1x1 textures when bloom or auto-exposure are not supplied
         GPUTexture     default_bloom_tex;
@@ -88,6 +87,7 @@ namespace lyra::passes
         GPUTextureView default_exposure_view;
 
         GPUTextureFormat cached_output_format = GPUTextureFormat::RGBA8UNORM;
+        TonemapOperator  cached_operator      = TonemapOperator::ACES;
 
         bool initialized = false;
     };

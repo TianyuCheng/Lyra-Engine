@@ -293,7 +293,7 @@ struct PathTracerGlassApp : public TestApp
             toml::parse(
                 "max_bounces = 8\n"
                 "samples_per_pixel = 2\n"
-                "exposure = 2.2\n"
+                "exposure = 0.95\n"
                 "debug_mode = 0\n"
                 "enable_denoiser = true\n"
                 "denoiser_iterations = 3\n"));

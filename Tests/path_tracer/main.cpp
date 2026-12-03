@@ -262,7 +262,7 @@ struct PathTracerApp : public TestApp
         REQUIRE(api->create_renderer(renderer_handle, rdesc));
         REQUIRE(renderer_handle.valid());
 
-        api->configure(renderer_handle, toml::parse("max_bounces = 4\nsamples_per_pixel = 1\nexposure = 2.2\ndebug_mode = 0\nenable_denoiser = true\ndenoiser_iterations = 4\n"));
+        api->configure(renderer_handle, toml::parse("max_bounces = 4\nsamples_per_pixel = 1\nexposure = 0.95\ndebug_mode = 0\nenable_denoiser = true\ndenoiser_iterations = 4\n"));
 
         arena.init(current_device);
     }

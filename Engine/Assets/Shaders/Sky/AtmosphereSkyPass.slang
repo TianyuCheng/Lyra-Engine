@@ -1,6 +1,5 @@
 import lyra;
 import Sky.Atmosphere;
-import Common.Tonemapping;
 
 struct VertexOutput
 {
@@ -106,9 +105,6 @@ float4 fsmain(VertexOutput input) : SV_Target
     if (dir.y >= 0.0) {
         color += sun_radiance * skybox.sun_color;
     }
-
-    // ACES filmic tonemapping for rich HDR response
-    color = tonemap_aces_film(color);
 
     return float4(color, 1.0);
 }

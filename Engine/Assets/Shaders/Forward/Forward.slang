@@ -3,7 +3,6 @@ module Forward;
 import lyra;
 import Common.BSDF;
 import Common.Lighting;
-import Common.Tonemapping;
 import Common.ShadingModel;
 import Common.SphericalHarmonics;
 import Shading.BuiltinShading;
@@ -229,7 +228,7 @@ public float4 evaluate_forward_shading<TModel : IShadingModel>(VertexOutput inpu
         float3 kD = (1.0 - F_env) * (1.0 - surf.metallic);
         ambient = kD * surf.base_color.rgb * diffuse_irradiance + specular_ibl;
     }
-    float3 final_color = tonemap_aces_film(direct + ambient);
+    float3 final_color = direct + ambient;
 
     return float4(final_color, surf.base_color.a);
 }

@@ -3,6 +3,7 @@
 #include <Lyra/Rendering/Passes/GBufferPass.h>
 #include <Lyra/Rendering/Passes/ShadowMapPass.h>
 #include <Lyra/Rendering/Passes/SkyPass.h>
+#include <Lyra/Rendering/Passes/TonemappingPass.h>
 #include <Lyra/Rendering/Passes/LightCullingPass.h>
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Compiler/SLCTypes.h>
@@ -48,6 +49,7 @@ struct DeferredRendererInstance
     passes::GBufferPass         gbuffer_pass;
     passes::ShadowMapPass       shadow_pass;
     passes::SkyPass             skybox_pass;
+    passes::TonemappingPass     tonemap_pass;
     passes::LightCullingPass    light_culling_pass;
     Ref<GeometryBindGroupCache> geometry_bind_group_cache;
 
@@ -103,8 +105,9 @@ struct DeferredRendererInstance
         geometry_bind_group_cache = make_ref<GeometryBindGroupCache>();
         shadow_pass.init(device, compiler, cached_depth_format, "sys://Shaders", geometry_bind_group_cache);
 
-        // 3. Initialize skybox pass
-        skybox_pass.init(device, compiler, cached_color_format, cached_depth_format);
+        // 3. Initialize skybox pass (linear HDR) and tonemapping pass
+        skybox_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
+        tonemap_pass.init(device, compiler, cached_color_format);
 
         // 4. Initialize clustered light culling pass
         light_culling_pass.init(device, compiler);
@@ -167,7 +170,7 @@ struct DeferredRendererInstance
 
         lighting_pipeline = execute([&]() {
             Vector<GPUColorTargetState> rstates(1);
-            rstates[0].format       = cached_color_format;
+            rstates[0].format       = GPUTextureFormat::RGBA16FLOAT;
             rstates[0].blend_enable = false;
 
             auto pdesc                         = GPURenderPipelineDescriptor{};
@@ -277,6 +280,7 @@ struct DeferredRendererInstance
         gbuffer_pass.destroy();
         shadow_pass.destroy();
         skybox_pass.destroy();
+        tonemap_pass.destroy();
         light_culling_pass.destroy();
         if (geometry_bind_group_cache) {
             geometry_bind_group_cache->destroy();
@@ -508,7 +512,13 @@ static FrameGraph::TextureHandle render(
             }
             data.cluster_grid     = pass_builder.read(culling.cluster_grid_buffer);
             data.light_index_list = pass_builder.read(culling.light_index_list);
-            data.lit_output       = pass_builder.render(ctx.color_target);
+
+            auto hdr_desc   = GPUTextureDescriptor{};
+            hdr_desc.label  = "deferred_hdr_color";
+            hdr_desc.size   = {extent.width, extent.height, 1};
+            hdr_desc.format = GPUTextureFormat::RGBA16FLOAT;
+            hdr_desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING;
+            data.lit_output = pass_builder.render(pass_builder.create<FrameGraphTexture>(hdr_desc));
             data.environment_map  = ctx.scene.environment_map;
         },
         [renderer, extent, camera_uniforms, &scene = ctx.scene](const DeferredLightingPassData& data, FrameGraphResources& resources, FrameGraphContext* fg_ctx) {
@@ -621,7 +631,12 @@ static FrameGraph::TextureHandle render(
 
             auto color_attachment        = GPURenderPassColorAttachment{};
             color_attachment.view        = lit_tex->view;
-            color_attachment.clear_value = GPUColor{0.0f, 0.0f, 0.0f, 1.0f};
+            if (renderer->settings.background.mode == BackgroundMode::SOLID_COLOR) {
+                const auto& cc               = renderer->settings.background.clear_color;
+                color_attachment.clear_value = GPUColor{cc.x, cc.y, cc.z, cc.w};
+            } else {
+                color_attachment.clear_value = GPUColor{0.0f, 0.0f, 0.0f, 1.0f};
+            }
             color_attachment.load_op     = GPULoadOp::CLEAR;
             color_attachment.store_op    = GPUStoreOp::STORE;
 
@@ -638,17 +653,33 @@ static FrameGraph::TextureHandle render(
             cmd.end_render_pass();
         });
 
-    auto final_color = lighting_data.lit_output;
-    if (renderer->skybox_pass.valid()) {
-        auto sky_data = renderer->skybox_pass.add(
+    auto hdr_color = lighting_data.lit_output;
+    if (renderer->settings.background.mode != BackgroundMode::SOLID_COLOR && renderer->skybox_pass.valid()) {
+        passes::SkyPassParams sky_params{};
+        sky_params.color_target  = lighting_data.lit_output;
+        sky_params.depth_target  = gbuffer.depth_stencil;
+        sky_params.mode          = (renderer->settings.background.mode == BackgroundMode::CUBEMAP) ? passes::SkyMode::CUBEMAP : passes::SkyMode::ATMOSPHERE;
+        sky_params.exposure      = renderer->settings.background.sky_exposure;
+        sky_params.rotation      = renderer->settings.background.sky_rotation;
+        sky_params.depth_load_op = GPULoadOp::LOAD;
+        sky_params.color_load_op = GPULoadOp::LOAD;
+
+        auto sky_data = renderer->skybox_pass.add(ctx.builder, view, ctx.scene, sky_params);
+        hdr_color     = sky_data.color_output;
+    }
+
+    auto final_color = hdr_color;
+    if (renderer->tonemap_pass.valid()) {
+        auto tm_data = renderer->tonemap_pass.add(
             ctx.builder,
-            lighting_data.lit_output,
-            gbuffer.depth_stencil,
-            view,
-            ctx.scene,
-            GPULoadOp::LOAD,
-            GPULoadOp::LOAD);
-        final_color = sky_data.color_output;
+            hdr_color,
+            extent,
+            {},
+            {},
+            renderer->settings.tonemapping,
+            ctx.color_format,
+            ctx.color_target);
+        final_color = tm_data.ldr_output;
     }
 
     uint triangles = 0;

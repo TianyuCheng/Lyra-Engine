@@ -254,7 +254,7 @@ struct PathTracerRadianceCacheApp : public TestApp
             toml::parse(
                 "max_bounces = 4\n"
                 "samples_per_pixel = 2\n"
-                "exposure = 1.0\n"
+                "exposure = 0.45\n"
                 "debug_mode = 0\n"
                 "enable_radiance_cache = true\n"
                 "radiance_cache_cell_size = 15.0\n"

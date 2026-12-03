@@ -6,6 +6,7 @@
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Config.h>
+#include <Lyra/Rendering/RendererSettings.h>
 
 using namespace lyra;
 
@@ -50,9 +51,10 @@ struct PathTracerSettings
     float denoiser_sigma_normal = 32.0f;
     float denoiser_sigma_depth  = 1.0f;
 
-    // Display
-    float exposure   = 1.0f;
-    uint  debug_mode = 0; // 0 = lit, 1 = normal, 2 = albedo, 3 = heatmaps
+    // Background & Post-Processing
+    BackgroundSettings  background;
+    TonemappingSettings tonemapping;
+    uint                debug_mode = 0; // 0 = lit, 1 = normal, 2 = albedo, 3 = heatmaps
 
     void draw_inspector();
     TOML to_toml() const;

@@ -7,6 +7,7 @@
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Config.h>
+#include <Lyra/Rendering/RendererSettings.h>
 #include <Lyra/UISystem/Widgets/UIProperty.h>
 #include <Lyra/UISystem/Widgets/UIIcons.h>
 
@@ -30,9 +31,10 @@ struct GPUDrivenSettings
     uint max_draw_batches      = 65536;
     uint hiz_mip_levels        = 8;
 
-    // Rasterization / Wireframe
-    bool  enable_wireframe = false;
-    float exposure         = 1.0f;
+    // Background & Post-Processing
+    bool                enable_wireframe = false;
+    BackgroundSettings  background;
+    TonemappingSettings tonemapping;
 
     void draw_inspector()
     {
@@ -49,10 +51,12 @@ struct GPUDrivenSettings
             });
         });
 
+        background.inspect();
+        tonemapping.inspect();
+
         ui::section("Display", LYRA_ICON_CAMERA, [&]() {
             ui::properties([&]() {
                 ui::toggle("Wireframe Mode", enable_wireframe);
-                ui::number("Exposure", exposure, {.speed = 0.05f, .min = 0.01f, .max = 10.0f});
             });
         });
     }
@@ -70,7 +74,8 @@ struct GPUDrivenSettings
         tbl.insert("max_draw_batches", static_cast<int64_t>(max_draw_batches));
         tbl.insert("hiz_mip_levels", static_cast<int64_t>(hiz_mip_levels));
         tbl.insert("enable_wireframe", enable_wireframe);
-        tbl.insert("exposure", static_cast<double>(exposure));
+        tbl.insert("background", background.serialize());
+        tonemapping.serialize(tbl);
         return tbl;
     }
 
@@ -93,7 +98,8 @@ struct GPUDrivenSettings
         if (auto val = tbl["max_draw_batches"].value<int64_t>()) max_draw_batches = static_cast<uint>(*val);
         if (auto val = tbl["hiz_mip_levels"].value<int64_t>()) hiz_mip_levels = static_cast<uint>(*val);
         if (auto val = tbl["enable_wireframe"].value<bool>()) enable_wireframe = *val;
-        if (auto val = tbl["exposure"].value<double>()) exposure = static_cast<float>(*val);
+        background.deserialize(tbl);
+        tonemapping.deserialize(tbl);
     }
 
     static GPUDrivenSettings deserialize_toml(StringView toml_text)

@@ -1,5 +1,4 @@
 import lyra;
-import Common.Tonemapping;
 
 struct VertexOutput
 {
@@ -66,7 +65,6 @@ float4 fsmain(VertexOutput input) : SV_Target
     }
 
     float3 color = skybox_cubemap.SampleLevel(linear_sampler, dir, 0.0).rgb * cubemap_cb.exposure;
-    color        = tonemap_aces_film(color);
 
     return float4(color, 1.0);
 }

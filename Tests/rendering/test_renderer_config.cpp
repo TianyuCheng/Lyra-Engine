@@ -31,7 +31,7 @@ TEST_SUITE("rendering::renderer_config")
         settings.cluster_slices_z       = 32;
         settings.enable_shadows         = false;
         settings.shadow_map_resolution  = 4096;
-        settings.exposure               = 2.5f;
+        settings.tonemapping.exposure   = 2.5f;
 
         String modified_toml = settings.serialize_toml();
         CHECK(modified_toml.find("max_lights_per_cluster = 512") != String::npos);
@@ -42,7 +42,7 @@ TEST_SUITE("rendering::renderer_config")
         CHECK_EQ(restored.cluster_slices_z, 32);
         CHECK_FALSE(restored.enable_shadows);
         CHECK_EQ(restored.shadow_map_resolution, 4096);
-        CHECK_EQ(restored.exposure, 2.5f);
+        CHECK_EQ(restored.tonemapping.exposure, 2.5f);
     }
 
     TEST_CASE("DeferredSettings TOML round-trip and defaults")
@@ -110,6 +110,39 @@ TEST_SUITE("rendering::renderer_config")
         CHECK_EQ(restored.radiance_cache_min_samples, 2);
         CHECK_EQ(restored.radiance_cache_max_samples, 32);
         CHECK_EQ(restored.radiance_cache_max_age, 60);
+    }
+
+    TEST_CASE("BackgroundSettings and TonemappingSettings TOML round-trip")
+    {
+        BackgroundSettings bg{};
+        bg.mode         = BackgroundMode::CUBEMAP;
+        bg.clear_color  = Vector4(0.25f, 0.5f, 0.75f, 1.0f);
+        bg.sky_exposure = 2.0f;
+        bg.sky_rotation = 1.5f;
+
+        auto bg_tbl      = bg.serialize();
+        auto bg_restored = BackgroundSettings{};
+        bg_restored.deserialize(bg_tbl);
+        CHECK_EQ(bg_restored.mode, BackgroundMode::CUBEMAP);
+        CHECK_EQ(bg_restored.clear_color.x, doctest::Approx(0.25f));
+        CHECK_EQ(bg_restored.clear_color.y, doctest::Approx(0.5f));
+        CHECK_EQ(bg_restored.clear_color.z, doctest::Approx(0.75f));
+        CHECK_EQ(bg_restored.sky_exposure, doctest::Approx(2.0f));
+        CHECK_EQ(bg_restored.sky_rotation, doctest::Approx(1.5f));
+
+        TonemappingSettings tm{};
+        tm.set_operator(TonemapOperator::AGX);
+        tm.exposure          = 1.75f;
+        tm.bloom_intensity   = 0.5f;
+        tm.use_auto_exposure = true;
+
+        auto tm_tbl      = tm.serialize();
+        auto tm_restored = TonemappingSettings{};
+        tm_restored.deserialize(tm_tbl);
+        CHECK_EQ(tm_restored.get_operator(), TonemapOperator::AGX);
+        CHECK_EQ(tm_restored.exposure, doctest::Approx(1.75f));
+        CHECK_EQ(tm_restored.bloom_intensity, doctest::Approx(0.5f));
+        CHECK(tm_restored.use_auto_exposure);
     }
 
     TEST_CASE("RendererManager agnostic TOML configuration lifecycle")

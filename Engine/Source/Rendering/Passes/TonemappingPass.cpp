@@ -20,40 +20,42 @@ namespace
 
 bool TonemappingPass::init(
     GPUDevice        dev,
-    Compiler         compiler,
-    GPUTextureFormat output_format)
+    Compiler         comp,
+    GPUTextureFormat output_format,
+    TonemapOperator  op)
 {
     if (initialized) {
-        if (cached_output_format == output_format) {
+        if (cached_output_format == output_format && cached_operator == op) {
             return true;
         }
         destroy();
     }
 
     device               = dev;
+    compiler             = comp;
     cached_output_format = output_format;
-    // 1. build specialized tonemapping pipelines (compile-time operator dispatch)
-    static constexpr const char* ENTRY_POINTS[4] = {"fs_aces", "fs_reinhard", "fs_agx", "fs_uncharted2"};
-    static constexpr const char* LABELS[4]       = {"tonemap_aces_pipeline", "tonemap_reinhard_pipeline", "tonemap_agx_pipeline", "tonemap_uncharted2_pipeline"};
+    cached_operator      = op;
 
-    for (usize i = 0; i < 4; ++i) {
-        PipelineShaderDescriptor shader_desc{};
-        shader_desc.module         = "sys://Shaders/PostProcess/Tonemap.slang";
-        shader_desc.vertex_entry   = "vsmain";
-        shader_desc.fragment_entry = ENTRY_POINTS[i];
+    static constexpr const char* ENTRY_POINTS[5] = {"fs_aces", "fs_reinhard", "fs_agx", "fs_uncharted2", "fs_none"};
+    static constexpr const char* LABELS[5]       = {"tonemap_aces_pipeline", "tonemap_reinhard_pipeline", "tonemap_agx_pipeline", "tonemap_uncharted2_pipeline", "tonemap_none_pipeline"};
+    const uint                   op_idx          = static_cast<uint>(op) < 5u ? static_cast<uint>(op) : 0u;
 
-        pipelines[i] = RenderPipelineBuilder(device, compiler)
-                           .with_shader(shader_desc)
-                           .with_cull_mode(GPUCullMode::NONE)
-                           .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
-                           .with_front_face(GPUFrontFace::CCW)
-                           .without_depth_stencil()
-                           .with_target(cached_output_format)
-                           .with_label(LABELS[i])
-                           .build();
-        if (!pipelines[i].valid()) {
-            return false;
-        }
+    PipelineShaderDescriptor shader_desc{};
+    shader_desc.module         = "sys://Shaders/PostProcess/Tonemap.slang";
+    shader_desc.vertex_entry   = "vsmain";
+    shader_desc.fragment_entry = ENTRY_POINTS[op_idx];
+
+    pipeline = RenderPipelineBuilder(device, compiler)
+                   .with_shader(shader_desc)
+                   .with_cull_mode(GPUCullMode::NONE)
+                   .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
+                   .with_front_face(GPUFrontFace::CCW)
+                   .without_depth_stencil()
+                   .with_target(cached_output_format)
+                   .with_label(LABELS[op_idx])
+                   .build();
+    if (!pipeline.valid()) {
+        return false;
     }
 
     sampler = execute([&]() {
@@ -105,7 +107,7 @@ bool TonemappingPass::init(
         device.wait();
     });
 
-    initialized = pipelines[0].valid();
+    initialized = pipeline.valid();
     return initialized;
 }
 
@@ -122,9 +124,7 @@ void TonemappingPass::destroy()
     default_bloom_view.destroy();
     default_bloom_tex.destroy();
     sampler.destroy();
-    for (auto& p : pipelines) {
-        p.destroy();
-    }
+    pipeline.destroy();
 
     initialized = false;
 }
@@ -139,6 +139,14 @@ TonemappingData TonemappingPass::add(
     GPUTextureFormat                    output_format,
     FrameGraphHandle<FrameGraphTexture> output_target)
 {
+    const auto requested_op = settings.get_operator();
+    if (initialized && (cached_operator != requested_op || cached_output_format != output_format)) {
+        if (device.valid()) {
+            device.wait();
+        }
+        init(device, compiler, output_format, requested_op);
+    }
+
     return builder.add_pass<TonemappingData>(
         "TonemappingPass",
         [&](TonemappingData& data, FrameGraphPassBuilder& pass_builder) {
@@ -152,6 +160,7 @@ TonemappingData TonemappingPass::add(
 
             if (output_target.valid()) {
                 data.ldr_output = pass_builder.render(output_target);
+                pass_builder.preserve();
             } else {
                 auto ldr_desc        = GPUTextureDescriptor{};
                 ldr_desc.label       = "tonemapped_ldr_buffer";
@@ -166,9 +175,7 @@ TonemappingData TonemappingPass::add(
             }
         },
         [this, extent, settings](const TonemappingData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
-            uint        op_idx          = settings.operator_type < 4 ? settings.operator_type : 0u;
-            const auto& active_pipeline = pipelines[op_idx];
-            if (!ctx || !ctx->cmdlist.handle.valid() || !active_pipeline.valid()) {
+            if (!ctx || !ctx->cmdlist.handle.valid() || !pipeline.valid()) {
                 return;
             }
 
@@ -210,7 +217,7 @@ TonemappingData TonemappingPass::add(
             entries[3].texture = exposure_v;
 
             auto bg_desc    = GPUBindGroupDescriptor{};
-            bg_desc.layout  = active_pipeline.layout.get_bind_group_layout(0);
+            bg_desc.layout  = pipeline.layout.get_bind_group_layout(0);
             bg_desc.entries = entries;
             auto bg         = ctx->allocate(bg_desc);
 
@@ -232,7 +239,7 @@ TonemappingData TonemappingPass::add(
             command.begin_render_pass(desc);
             command.set_viewport(0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height));
             command.set_scissor_rect(0, 0, extent.width, extent.height);
-            command.set_pipeline(active_pipeline);
+            command.set_pipeline(pipeline);
             command.set_bind_group(0, bg);
             command.set_immediates(0, push);
             command.draw(6, 1, 0, 0);

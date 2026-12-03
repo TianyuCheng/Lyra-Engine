@@ -1,3 +1,4 @@
+#include <Lyra/Rendering/Passes/ClearPass.h>
 #include "PathTracerRenderer.h"
 
 #include <Lyra/Rendering.hpp>
@@ -125,13 +126,19 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
         renderer->prev_view_proj     = cur_view_proj;
     }
 
-    // lazy initialization if needed
-    if (!renderer->path_trace_pipeline.valid() && !renderer->rt_pipeline.valid()) {
+    // lazy initialization if needed (or if output color format changed)
+    if ((!renderer->path_trace_pipeline.valid() && !renderer->rt_pipeline.valid()) ||
+        renderer->cached_color_format != ctx.color_format) {
         auto comp = renderer->compiler.handle.valid()
                         ? renderer->compiler
                         : (ctx.services ? *ctx.services->try_get<Compiler*>() : Compiler{});
         if (comp.handle.valid()) {
-            renderer->init(renderer->device, comp);
+            renderer->cached_color_format = ctx.color_format;
+            if (!renderer->path_trace_pipeline.valid() && !renderer->rt_pipeline.valid()) {
+                renderer->init(renderer->device, comp);
+            } else {
+                renderer->tonemap_pass.init(renderer->device, comp, renderer->cached_color_format);
+            }
         }
     }
 
@@ -171,6 +178,60 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
         renderer->add_restir_gi_pass(ctx, extent, active_tlas, use_restir_di);
     }
 
+    // Render primary background via ClearPass or SkyPass into a reusable HDR texture
+    struct PathTracerBGAllocData
+    {
+        FrameGraphHandle<FrameGraphTexture> color;
+        FrameGraphHandle<FrameGraphTexture> depth;
+    };
+    auto bg_alloc = ctx.builder.add_pass<PathTracerBGAllocData>(
+        "PathTracerBGAllocPass",
+        [&](PathTracerBGAllocData& data, FrameGraphPassBuilder& pass_builder) {
+            auto bg_desc   = GPUTextureDescriptor{};
+            bg_desc.label  = "path_tracer_bg_hdr";
+            bg_desc.size   = {extent.width, extent.height, 1};
+            bg_desc.format = GPUTextureFormat::RGBA16FLOAT;
+            bg_desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING;
+            data.color     = pass_builder.create<FrameGraphTexture>(bg_desc);
+
+            if (!ctx.depth_target.valid()) {
+                auto depth_desc   = GPUTextureDescriptor{};
+                depth_desc.label  = "path_tracer_bg_depth";
+                depth_desc.size   = {extent.width, extent.height, 1};
+                depth_desc.format = ctx.depth_format;
+                depth_desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING;
+                data.depth        = pass_builder.create<FrameGraphTexture>(depth_desc);
+            }
+        },
+        [](const PathTracerBGAllocData&, FrameGraphResources&, FrameGraphContext*) {
+        });
+
+    auto bg_color = bg_alloc.color;
+    auto bg_depth = ctx.depth_target.valid() ? ctx.depth_target : bg_alloc.depth;
+    if (renderer->settings.background.mode == BackgroundMode::SOLID_COLOR || !renderer->skybox_pass.valid()) {
+        const auto& cc         = renderer->settings.background.clear_color;
+        auto        clear_data = passes::ClearPass::add(
+            ctx.builder,
+            bg_color,
+            bg_depth,
+            extent,
+            GPUColor{cc.x, cc.y, cc.z, cc.w},
+            1.0f);
+        bg_color = clear_data.color;
+    } else {
+        passes::SkyPassParams sky_params{};
+        sky_params.color_target  = bg_color;
+        sky_params.depth_target  = bg_depth;
+        sky_params.mode          = (renderer->settings.background.mode == BackgroundMode::CUBEMAP) ? passes::SkyMode::CUBEMAP : passes::SkyMode::ATMOSPHERE;
+        sky_params.exposure      = renderer->settings.background.sky_exposure;
+        sky_params.rotation      = renderer->settings.background.sky_rotation;
+        sky_params.depth_load_op = GPULoadOp::CLEAR;
+        sky_params.color_load_op = GPULoadOp::CLEAR;
+
+        auto sky_data = renderer->skybox_pass.add(ctx.builder, ctx.view, ctx.scene, sky_params);
+        bg_color      = sky_data.color_output;
+    }
+
     GPUTextureDescriptor raw_desc{};
     raw_desc.label           = "path_tracer_raw";
     raw_desc.dimension       = GPUTextureDimension::x2D;
@@ -179,12 +240,24 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
     raw_desc.usage           = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
     raw_desc.mip_level_count = 1;
 
-    FrameGraphHandle<FrameGraphTexture> final_output = renderer->add_path_tracer_pass(ctx, extent, active_tlas, use_denoiser, use_restir_di, use_restir_gi, use_radiance_cache, raw_desc);
+    FrameGraphHandle<FrameGraphTexture> final_output = renderer->add_path_tracer_pass(ctx, extent, active_tlas, use_denoiser, use_restir_di, use_restir_gi, use_radiance_cache, raw_desc, bg_color);
     if (use_radiance_cache) {
         renderer->add_radiance_cache_pass(ctx, final_output);
     }
     if (use_denoiser) {
         final_output = renderer->add_atrous_denoise_passes(ctx, extent, raw_desc, final_output);
+    }
+    if (renderer->tonemap_pass.valid()) {
+        auto tm_data = renderer->tonemap_pass.add(
+            ctx.builder,
+            final_output,
+            extent,
+            {},
+            {},
+            renderer->settings.tonemapping,
+            ctx.color_format,
+            ctx.color_target);
+        final_output = tm_data.ldr_output;
     }
 
     uint triangles = 0;

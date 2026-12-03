@@ -11,6 +11,8 @@
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/Pipeline.h>
+#include <Lyra/Rendering/Passes/SkyPass.h>
+#include <Lyra/Rendering/Passes/TonemappingPass.h>
 #include "PathTracerSettings.h"
 
 namespace lyra
@@ -36,10 +38,11 @@ struct alignas(16) PathTracerPushConstants
     uint  flags                      = 0; // bit 0: vndf, bit 1: mis, bit 2: restir_di, bit 3: has_materials, bit 4: restir_gi, bit 5: radiance_cache
     float radiance_cache_cell_size   = 0.25f;
     uint  radiance_cache_capacity    = 0;
-    uint  radiance_cache_min_samples = 4;
-    uint  radiance_cache_pad         = 0;
+    uint    radiance_cache_min_samples = 4;
+    uint    background_mode            = 1;
+    Vector4 clear_color                = Vector4(0.12f, 0.12f, 0.14f, 1.0f);
 };
-static_assert(sizeof(PathTracerPushConstants) == 64, "PathTracerPushConstants must be 64 bytes");
+static_assert(sizeof(PathTracerPushConstants) == 80, "PathTracerPushConstants must be 80 bytes");
 
 struct alignas(16) RadianceCachePushConstants
 {
@@ -121,8 +124,14 @@ struct PathTracerRenderer
     GPURayTracingPipeline rt_pipeline;
     ComputePipelineBundle path_trace_pipeline;
 
-    // atrous denoising pipeline
-    ComputePipelineBundle atrous_pipeline;
+    // atrous denoising, sky & tonemapping passes
+    ComputePipelineBundle   atrous_pipeline;
+    passes::SkyPass         skybox_pass;
+    passes::TonemappingPass tonemap_pass;
+    GPUTextureFormat        cached_color_format = GPUTextureFormat::RGBA8UNORM;
+    GPUTexture              fallback_env_tex;
+    GPUTextureView          fallback_env_view;
+    GPUSampler              env_sampler;
 
     // restir di pipelines & ping-pong resources
     ComputePipelineBundle restir_initial_pipeline;
@@ -202,14 +211,15 @@ struct PathTracerRenderer
         bool                      has_surfaces) -> void;
 
     auto add_path_tracer_pass(
-        const RenderFrameContext&   ctx,
-        GPUExtent2D                 extent,
-        GPUTlasHandle               active_tlas,
-        bool                        use_denoiser,
-        bool                        use_restir_di,
-        bool                        use_restir_gi,
-        bool                        use_radiance_cache,
-        const GPUTextureDescriptor& raw_desc) -> FrameGraphHandle<FrameGraphTexture>;
+        const RenderFrameContext&           ctx,
+        GPUExtent2D                         extent,
+        GPUTlasHandle                       active_tlas,
+        bool                                use_denoiser,
+        bool                                use_restir_di,
+        bool                                use_restir_gi,
+        bool                                use_radiance_cache,
+        const GPUTextureDescriptor&         raw_desc,
+        FrameGraphHandle<FrameGraphTexture> background_tex) -> FrameGraphHandle<FrameGraphTexture>;
 
     auto add_radiance_cache_pass(
         const RenderFrameContext&           ctx,

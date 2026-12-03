@@ -2,6 +2,9 @@
 #include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/Passes/HiZPyramidPass.h>
+#include <Lyra/Rendering/Passes/ClearPass.h>
+#include <Lyra/Rendering/Passes/SkyPass.h>
+#include <Lyra/Rendering/Passes/TonemappingPass.h>
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/Geometry.h>
 #include <Lyra/Rendering/ShadingBuffers.h>
@@ -117,6 +120,9 @@ struct GPUDrivenRendererInstance
     GPUTexture     default_hiz_texture;
     GPUTextureView default_hiz_view;
 
+    passes::SkyPass         skybox_pass;
+    passes::TonemappingPass tonemap_pass;
+
     GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;
     GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
     bool             initialized         = false;
@@ -228,6 +234,8 @@ struct GPUDrivenRendererInstance
 
         // 2. Initialize Hi-Z depth pyramid pass
         hiz_pass.init(device, compiler);
+        skybox_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
+        tonemap_pass.init(device, compiler, cached_color_format);
 
         // 3. Create point sampler for Hi-Z texture depth pyramid sampling
         auto smp_desc           = GPUSamplerDescriptor{};
@@ -310,6 +318,8 @@ struct GPUDrivenRendererInstance
         if (point_sampler.valid()) point_sampler.destroy();
 
         hiz_pass.destroy();
+        skybox_pass.destroy();
+        tonemap_pass.destroy();
         cull_instance_pipeline.destroy();
         cull_meshlet_pipeline.destroy();
         render_pipeline.destroy();
@@ -515,15 +525,58 @@ static FrameGraph::TextureHandle render(
         draw_cmds_p2.push_back(cmd);
     }
 
-    // 3. Phase 1: Early GPU Culling against previous frame's Hi-Z depth pyramid
+    auto& builder      = ctx.builder;
+    auto  color_target = ctx.color_target;
+    auto  depth_target = ctx.depth_target;
+
+    // 3. Allocate transient HDR target & run Background Pass
+    struct GPUDrivenHDRAllocData
+    {
+        FrameGraphHandle<FrameGraphTexture> color;
+    };
+    auto hdr_alloc = builder.add_pass<GPUDrivenHDRAllocData>(
+        "GPUDrivenHDRAllocPass",
+        [&](GPUDrivenHDRAllocData& data, FrameGraphPassBuilder& pass_builder) {
+            auto hdr_desc   = GPUTextureDescriptor{};
+            hdr_desc.label  = "gpudriven_hdr_color";
+            hdr_desc.size   = {extent.width, extent.height, 1};
+            hdr_desc.format = GPUTextureFormat::RGBA16FLOAT;
+            hdr_desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING;
+            data.color      = pass_builder.create<FrameGraphTexture>(hdr_desc);
+        },
+        [](const GPUDrivenHDRAllocData&, FrameGraphResources&, FrameGraphContext*) {
+        });
+
+    auto hdr_color = hdr_alloc.color;
+    if (renderer->settings.background.mode == BackgroundMode::SOLID_COLOR || !renderer->skybox_pass.valid()) {
+        const auto& cc         = renderer->settings.background.clear_color;
+        auto        clear_data = passes::ClearPass::add(
+            builder,
+            hdr_color,
+            depth_target,
+            extent,
+            GPUColor{cc.x, cc.y, cc.z, cc.w},
+            1.0f);
+        hdr_color = clear_data.color;
+    } else {
+        passes::SkyPassParams sky_params{};
+        sky_params.color_target  = hdr_color;
+        sky_params.depth_target  = depth_target;
+        sky_params.mode          = (renderer->settings.background.mode == BackgroundMode::CUBEMAP) ? passes::SkyMode::CUBEMAP : passes::SkyMode::ATMOSPHERE;
+        sky_params.exposure      = renderer->settings.background.sky_exposure;
+        sky_params.rotation      = renderer->settings.background.sky_rotation;
+        sky_params.depth_load_op = depth_target.valid() ? GPULoadOp::CLEAR : GPULoadOp::LOAD;
+        sky_params.color_load_op = GPULoadOp::CLEAR;
+
+        auto sky_data = renderer->skybox_pass.add(builder, ctx.view, ctx.scene, sky_params);
+        hdr_color     = sky_data.color_output;
+    }
+
+    // 3b. Phase 1: Early GPU Culling against previous frame's Hi-Z depth pyramid
     struct Phase1CullData
     {
         FrameGraphHandle<FrameGraphTexture> depth_history;
     };
-
-    auto& builder      = ctx.builder;
-    auto  color_target = ctx.color_target;
-    auto  depth_target = ctx.depth_target;
 
     builder.add_pass<Phase1CullData>(
         "GPUDriven_Cull_Phase1",
@@ -562,8 +615,8 @@ static FrameGraph::TextureHandle render(
 
     builder.add_pass<Phase1DrawData>(
         "GPUDriven_Draw_Phase1",
-        [&](Phase1DrawData& data, FrameGraphPassBuilder& pass_builder) {
-            data.color = pass_builder.render(color_target);
+        [&, hdr_color](Phase1DrawData& data, FrameGraphPassBuilder& pass_builder) {
+            data.color = pass_builder.render(hdr_color);
             if (depth_target.valid()) {
                 data.depth = pass_builder.render(depth_target);
             }
@@ -626,8 +679,8 @@ static FrameGraph::TextureHandle render(
 
             builder.add_pass<Phase2DrawData>(
                 "GPUDriven_Draw_Phase2",
-                [&](Phase2DrawData& data, FrameGraphPassBuilder& pass_builder) {
-                    data.color = pass_builder.render(color_target);
+                [&, hdr_color](Phase2DrawData& data, FrameGraphPassBuilder& pass_builder) {
+                    data.color = pass_builder.render(hdr_color);
                     if (depth_target.valid()) {
                         data.depth = pass_builder.render(depth_target);
                     }
@@ -645,11 +698,25 @@ static FrameGraph::TextureHandle render(
         }
     }
 
+    auto final_color = hdr_color;
+    if (renderer->tonemap_pass.valid()) {
+        auto tm_data = renderer->tonemap_pass.add(
+            builder,
+            hdr_color,
+            extent,
+            {},
+            {},
+            renderer->settings.tonemapping,
+            ctx.color_format,
+            ctx.color_target);
+        final_color = tm_data.ldr_output;
+    }
+
     if (ctx.outputs && ctx.depth_target.valid()) {
         ctx.outputs->depth = ctx.depth_target;
     }
 
-    return color_target;
+    return final_color;
 }
 
 LYRA_EXPORT void prepare()

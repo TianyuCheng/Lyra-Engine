@@ -1,6 +1,5 @@
 import lyra;
 import Water.Ocean;
-import Common.Tonemapping;
 
 public struct OceanPassUniform
 {
@@ -88,7 +87,6 @@ public float4 fsmain(VertexOutput input) : SV_Target
     float dist = length(ocean_cb.camera_pos_and_time.xyz - input.world_pos);
     float fog  = 1.0 - exp(-dist * 0.008);
     color      = lerp(color, OCEAN_HORIZON_SKY, fog);
-    color = tonemap_aces_film(color);
 
     return float4(color, 1.0);
 }

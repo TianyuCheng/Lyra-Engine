@@ -204,6 +204,44 @@ bool PathTracerRenderer::init(GPUDevice dev, Compiler comp)
     init_restir_pipelines();
     init_restir_gi_pipelines();
     init_radiance_cache_pipeline();
+    skybox_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT);
+    tonemap_pass.init(device, compiler, cached_color_format);
+
+    if (!fallback_env_tex.valid()) {
+        auto desc            = GPUTextureDescriptor{};
+        desc.label           = "path_tracer_fallback_env";
+        desc.size            = {1, 1, 1};
+        desc.dimension       = GPUTextureDimension::x2D;
+        desc.array_layers    = 6;
+        desc.format          = GPUTextureFormat::RGBA16FLOAT;
+        desc.usage           = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::COPY_DST;
+        desc.mip_level_count = 1;
+        fallback_env_tex     = device.create_texture(desc);
+        fallback_env_view    = fallback_env_tex.create_view(GPUTextureViewDescriptor{
+               .format            = GPUTextureFormat::RGBA16FLOAT,
+               .dimension         = GPUTextureViewDimension::CUBE,
+               .aspect            = GPUTextureAspect::COLOR,
+               .mip_level_count   = 1,
+               .array_layer_count = 6,
+        });
+
+        auto smp_desc           = GPUSamplerDescriptor{};
+        smp_desc.label          = "path_tracer_env_sampler";
+        smp_desc.min_filter     = GPUFilterMode::LINEAR;
+        smp_desc.mag_filter     = GPUFilterMode::LINEAR;
+        smp_desc.mipmap_filter  = GPUMipmapFilterMode::LINEAR;
+        smp_desc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
+        smp_desc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
+        smp_desc.address_mode_w = GPUAddressMode::CLAMP_TO_EDGE;
+        env_sampler             = device.create_sampler(smp_desc);
+
+        auto cmd_desc  = GPUCommandBufferDescriptor{};
+        cmd_desc.queue = GPUQueueType::DEFAULT;
+        auto cmd       = device.create_command_buffer(cmd_desc);
+        cmd.resource_barrier(state_transition(fallback_env_tex, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::COMPUTE)));
+        cmd.submit();
+        device.wait();
+    }
     return true;
 }
 
@@ -356,6 +394,11 @@ void PathTracerRenderer::cleanup()
     restir_temporal_pipeline.destroy();
     restir_spatial_pipeline.destroy();
     atrous_pipeline.destroy();
+    skybox_pass.destroy();
+    tonemap_pass.destroy();
+    if (env_sampler.valid()) env_sampler.destroy();
+    if (fallback_env_view.valid()) fallback_env_view.destroy();
+    if (fallback_env_tex.valid()) fallback_env_tex.destroy();
     if (accumulation_view.valid()) accumulation_view.destroy();
     if (accumulation_tex.valid()) accumulation_tex.destroy();
     if (sbt_buffer.valid()) sbt_buffer.destroy();
@@ -740,18 +783,20 @@ void PathTracerRenderer::add_restir_gi_pass(
 }
 
 FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
-    const RenderFrameContext&   ctx,
-    GPUExtent2D                 extent,
-    GPUTlasHandle               active_tlas,
-    bool                        use_denoiser,
-    bool                        use_restir_di,
-    bool                        use_restir_gi,
-    bool                        use_radiance_cache,
-    const GPUTextureDescriptor& raw_desc)
+    const RenderFrameContext&           ctx,
+    GPUExtent2D                         extent,
+    GPUTlasHandle                       active_tlas,
+    bool                                use_denoiser,
+    bool                                use_restir_di,
+    bool                                use_restir_gi,
+    bool                                use_radiance_cache,
+    const GPUTextureDescriptor&         raw_desc,
+    FrameGraphHandle<FrameGraphTexture> background_tex)
 {
     struct PathTracerPassData
     {
         FrameGraphHandle<FrameGraphTexture> output;
+        FrameGraphHandle<FrameGraphTexture> background;
         GPUExtent2D                         extent{};
         GPUTlasHandle                       active_tlas{};
         uint                                sample_index       = 0;
@@ -769,20 +814,17 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
             data.use_restir_di      = use_restir_di;
             data.use_restir_gi      = use_restir_gi;
             data.use_radiance_cache = use_radiance_cache;
-            if (use_denoiser) {
-                data.output = pass_builder.create<FrameGraphTexture>(raw_desc);
-                data.output = pass_builder.write(data.output);
-            } else {
-                data.output = pass_builder.write(ctx.color_target);
-                pass_builder.preserve();
-            }
+            data.background         = pass_builder.sample(background_tex);
+            data.output             = pass_builder.create<FrameGraphTexture>(raw_desc);
+            data.output             = pass_builder.write(data.output);
         },
         [this, &view = ctx.view, &scene = ctx.scene](const PathTracerPassData& data, FrameGraphResources& resources, FrameGraphContext* fg_ctx) {
             if (!fg_ctx || !fg_ctx->cmdlist.handle.valid()) return;
             if (!path_trace_pipeline.valid()) return;
 
             auto out_tex = resources.get<FrameGraphTexture>(data.output);
-            if (!out_tex) return;
+            auto bg_tex  = resources.get<FrameGraphTexture>(data.background);
+            if (!out_tex || !bg_tex) return;
 
             setup_fallback_as(device);
 
@@ -793,6 +835,7 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
             if (scene.scene_materials.valid()) flags |= 8u;
             if (data.use_restir_gi) flags |= 16u;
             if (data.use_radiance_cache) flags |= 32u;
+            if (scene.environment_map.valid()) flags |= 64u;
 
             PathTracerPushConstants push{};
             push.width                      = data.extent.width;
@@ -800,7 +843,7 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
             push.sample_index               = data.sample_index;
             push.max_bounces                = settings.max_bounces;
             push.frame_seed                 = data.sample_index * 1999u + 1u;
-            push.exposure                   = settings.exposure > 0.0f ? settings.exposure : 1.0f;
+            push.exposure                   = settings.tonemapping.exposure > 0.0f ? settings.tonemapping.exposure : 1.0f;
             push.debug_mode                 = settings.debug_mode;
             push.num_emissive_triangles     = scene.emissive_triangle_count;
             push.samples_per_pixel          = std::max(settings.samples_per_pixel, 1u);
@@ -810,7 +853,8 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
             push.radiance_cache_cell_size   = std::max(settings.radiance_cache_cell_size, 0.01f);
             push.radiance_cache_capacity    = data.use_radiance_cache ? radiance_cache_alloc_capacity : 0u;
             push.radiance_cache_min_samples = std::max(settings.radiance_cache_min_samples, 1u);
-            push.radiance_cache_pad         = 0u;
+            push.background_mode            = static_cast<uint>(settings.background.mode);
+            push.clear_color                = settings.background.clear_color;
 
             auto cam_uniforms = CameraUniforms::from_view(view);
             auto cam_slice    = fg_ctx->create_uniform(cam_uniforms, 256);
@@ -820,7 +864,7 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
             BufferSlice ebuf = scene.emissive_triangles.valid() ? scene.emissive_triangles : BufferSlice{fallback_ebuffer, 0, sizeof(EmissiveTriangle)};
             BufferSlice mbuf = scene.scene_materials.valid() ? scene.scene_materials : BufferSlice{fallback_mbuffer, 0, sizeof(MaterialParams)};
 
-            Array<GPUBindGroupEntry, 12> entries{};
+            Array<GPUBindGroupEntry, 15> entries{};
             entries[0].type          = GPUResourceType::BUFFER;
             entries[0].binding       = 0;
             entries[0].buffer.buffer = cam_slice.buffer;
@@ -882,6 +926,18 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
             entries[11].buffer.buffer = radiance_cache_accum;
             entries[11].buffer.offset = 0;
             entries[11].buffer.size   = radiance_cache_alloc_capacity * RADIANCE_CACHE_ACCUM_SIZE;
+
+            entries[12].type    = GPUResourceType::TEXTURE;
+            entries[12].binding = 12;
+            entries[12].texture = bg_tex->view;
+
+            entries[13].type    = GPUResourceType::TEXTURE;
+            entries[13].binding = 13;
+            entries[13].texture = scene.environment_map.valid() ? scene.environment_map : fallback_env_view.handle;
+
+            entries[14].type    = GPUResourceType::SAMPLER;
+            entries[14].binding = 14;
+            entries[14].sampler = env_sampler.handle;
 
             GPUBindGroupDescriptor bg_desc{};
             bg_desc.layout  = path_trace_pipeline.layout.get_bind_group_layout(0);
@@ -1030,15 +1086,10 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_atrous_denoise_passe
             pass_name,
             [&, current_src, is_last, i](AtrousPassData& data, FrameGraphPassBuilder& pass_builder) {
                 data.input = pass_builder.sample(current_src);
-                if (is_last) {
-                    data.output = pass_builder.write(ctx.color_target);
-                    pass_builder.preserve();
-                } else {
-                    auto desc   = raw_desc;
-                    desc.label  = "atrous_step";
-                    data.output = pass_builder.create<FrameGraphTexture>(desc);
-                    data.output = pass_builder.write(data.output);
-                }
+                auto desc   = raw_desc;
+                desc.label  = "atrous_step";
+                data.output = pass_builder.create<FrameGraphTexture>(desc);
+                data.output = pass_builder.write(data.output);
             },
             [this, extent, i, step](const AtrousPassData& data, FrameGraphResources& resources, FrameGraphContext* fg_ctx) {
                 if (!fg_ctx || !fg_ctx->cmdlist.handle.valid()) return;

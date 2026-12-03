@@ -59,6 +59,11 @@ public struct Uncharted2Tonemap : ITonemapOperator
     public static float3 apply(float3 color) { return tonemap_uncharted2(color); }
 };
 
+public struct NoneTonemap : ITonemapOperator
+{
+    public static float3 apply(float3 color) { return color; }
+};
+
 float4 evaluate_tonemap<TOp : ITonemapOperator>(VertexOutput input)
 {
     float4 hdr_sample   = hdr_texture.Sample(linear_sampler, input.uv);
@@ -124,4 +129,10 @@ float4 fs_agx(VertexOutput input) : SV_Target
 float4 fs_uncharted2(VertexOutput input) : SV_Target
 {
     return evaluate_tonemap<Uncharted2Tonemap>(input);
+}
+
+[shader("fragment")]
+float4 fs_none(VertexOutput input) : SV_Target
+{
+    return evaluate_tonemap<NoneTonemap>(input);
 }

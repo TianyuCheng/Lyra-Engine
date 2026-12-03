@@ -307,7 +307,7 @@ struct PathTracerMultiLightApp : public TestApp
             toml::parse(
                 "max_bounces = 4\n"
                 "samples_per_pixel = 1\n"
-                "exposure = 0.7\n"
+                "exposure = 0.28\n"
                 "debug_mode = 0\n"
                 "enable_restir_di = true\n"
                 "restir_initial_candidates = 16\n"

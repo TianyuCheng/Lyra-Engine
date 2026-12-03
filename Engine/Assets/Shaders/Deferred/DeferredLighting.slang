@@ -2,7 +2,6 @@ import lyra;
 import Common.BSDF;
 import Common.Packing;
 import Common.Lighting;
-import Common.Tonemapping;
 import Common.SphericalHarmonics;
 
 // Deferred lighting & hybrid ray tracing composition pass
@@ -235,7 +234,7 @@ FragmentOutput fsmain(VertexOutput input)
         ambient = (kD * albedo_occlusion.rgb * diffuse_irradiance + specular_ibl);
     }
 
-    float3 final_color = tonemap_aces_film(direct + ambient + emissive);
+    float3 final_color = direct + ambient + emissive;
 
     FragmentOutput output;
     output.lit_color = float4(final_color, 1.0);

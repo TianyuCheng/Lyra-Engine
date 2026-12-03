@@ -55,9 +55,11 @@ void PathTracerSettings::draw_inspector()
         });
     });
 
+    background.inspect();
+    tonemapping.inspect();
+
     ui::section("Display", LYRA_ICON_CAMERA, [&]() {
         ui::properties([&]() {
-            ui::number("Exposure", exposure, {.speed = 0.05f, .min = 0.01f, .max = 10.0f});
             ui::integer("Debug Mode (0=Lit,1=N,2=Alb,3=Heat)", (int&)debug_mode, 1, 0, 3);
         });
     });
@@ -92,7 +94,8 @@ TOML PathTracerSettings::to_toml() const
     tbl.insert("denoiser_sigma_luma", static_cast<double>(denoiser_sigma_luma));
     tbl.insert("denoiser_sigma_normal", static_cast<double>(denoiser_sigma_normal));
     tbl.insert("denoiser_sigma_depth", static_cast<double>(denoiser_sigma_depth));
-    tbl.insert("exposure", static_cast<double>(exposure));
+    tbl.insert("background", background.serialize());
+    tonemapping.serialize(tbl);
     tbl.insert("debug_mode", static_cast<int64_t>(debug_mode));
     return tbl;
 }
@@ -132,7 +135,8 @@ void PathTracerSettings::from_toml(const TOML& tbl)
     if (auto val = tbl["denoiser_sigma_luma"].value<double>()) denoiser_sigma_luma = static_cast<float>(*val);
     if (auto val = tbl["denoiser_sigma_normal"].value<double>()) denoiser_sigma_normal = static_cast<float>(*val);
     if (auto val = tbl["denoiser_sigma_depth"].value<double>()) denoiser_sigma_depth = static_cast<float>(*val);
-    if (auto val = tbl["exposure"].value<double>()) exposure = static_cast<float>(*val);
+    background.deserialize(tbl);
+    tonemapping.deserialize(tbl);
     if (auto val = tbl["debug_mode"].value<int64_t>()) debug_mode = static_cast<uint>(*val);
 }
 

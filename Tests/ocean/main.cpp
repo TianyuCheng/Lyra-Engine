@@ -3,6 +3,7 @@
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/Passes/SkyPass.h>
 #include <Lyra/Rendering/Passes/OceanPass.h>
+#include <Lyra/Rendering/Passes/TonemappingPass.h>
 #include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/RenderScene.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -12,8 +13,9 @@ using namespace lyra::passes;
 
 struct OceanApp : public TestApp
 {
-    passes::SkyPass       skybox_pass;
-    passes::OceanPass     ocean_pass;
+    passes::SkyPass         skybox_pass;
+    passes::OceanPass       ocean_pass;
+    passes::TonemappingPass tonemap_pass;
     FrameGraph::Allocator fg_allocator;
     FrameArena            arena;
 
@@ -23,8 +25,9 @@ struct OceanApp : public TestApp
 
         auto& device = RHI::get_current_device();
 
-        REQUIRE(skybox_pass.init(device, *compiler, get_backbuffer_format(), GPUTextureFormat::DEPTH32FLOAT));
-        REQUIRE(ocean_pass.init(device, *compiler, get_backbuffer_format(), GPUTextureFormat::DEPTH32FLOAT, 128, 128, 60.0f, 60.0f));
+        REQUIRE(skybox_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT));
+        REQUIRE(ocean_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT, 128, 128, 60.0f, 60.0f));
+        REQUIRE(tonemap_pass.init(device, *compiler, get_backbuffer_format()));
     }
 
     ~OceanApp() override
@@ -34,6 +37,7 @@ struct OceanApp : public TestApp
         auto& device = RHI::get_current_device();
         device.wait();
         ocean_pass.destroy();
+        tonemap_pass.destroy();
         skybox_pass.destroy();
     }
 
@@ -103,10 +107,27 @@ struct OceanApp : public TestApp
         sun_light.limb_darkening = 0.6f;
         scene.directional_lights.push_back(sun_light);
 
-        // 4. Atmospheric skybox pass
+        // 4. Allocate HDR target & run Atmospheric skybox pass
+        struct HDRAllocData
+        {
+            FrameGraphHandle<FrameGraphTexture> color;
+        };
+        auto hdr_alloc = builder.add_pass<HDRAllocData>(
+            "HDRAllocPass",
+            [&](HDRAllocData& data, FrameGraphPassBuilder& pass_builder) {
+                auto hdr_desc   = GPUTextureDescriptor{};
+                hdr_desc.label  = "ocean_hdr_color";
+                hdr_desc.size   = {desc.width, desc.height, 1};
+                hdr_desc.format = GPUTextureFormat::RGBA16FLOAT;
+                hdr_desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING;
+                data.color      = pass_builder.create<FrameGraphTexture>(hdr_desc);
+            },
+            [](const HDRAllocData&, FrameGraphResources&, FrameGraphContext*) {
+            });
+
         auto sky_data = skybox_pass.add(
             builder,
-            color_target,
+            hdr_alloc.color,
             depth_alloc.depth,
             view,
             scene,
@@ -131,15 +152,18 @@ struct OceanApp : public TestApp
         ocean_params.depth_load_op = GPULoadOp::LOAD;
 
         auto ocean_data = ocean_pass.add(builder, ocean_params);
+        passes::TonemappingSettings tm_settings{};
+        tm_settings.exposure = 0.45f;
+        auto tm_data         = tonemap_pass.add(builder, ocean_data.color_output, {desc.width, desc.height}, {}, {}, tm_settings, get_backbuffer_format(), color_target);
 
         // 6. Presentation pass
         builder.add_pass(
             "present_pass",
             [&](FrameGraphPassBuilder& pass) {
-                (void)pass.read(ocean_data.color_output, FrameGraphReadOp::NOP);
+                (void)pass.read(tm_data.ldr_output, FrameGraphReadOp::NOP);
                 pass.preserve();
             },
-            [this, out_h = ocean_data.color_output](FrameGraphResources& res, FrameGraphContext* ctx) {
+            [this, out_h = tm_data.ldr_output](FrameGraphResources& res, FrameGraphContext* ctx) {
                 if (!ctx || !ctx->cmdlist.handle.valid()) return;
                 auto tex = res.get<FrameGraphTexture>(out_h);
                 if (tex) {

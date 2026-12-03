@@ -8,6 +8,7 @@
 #include <Lyra/Rendering/Passes/ShadowMapPass.h>
 #include <Lyra/Rendering/Passes/LightCullingPass.h>
 #include <Lyra/Rendering/Passes/SkyPass.h>
+#include <Lyra/Rendering/Passes/TonemappingPass.h>
 #include <Lyra/Rendering/GeometryBindGroupCache.h>
 #include <Lyra/Components/Camera.h>
 #include <Lyra/Components/Light.h>
@@ -134,6 +135,7 @@ struct AtmosphereIBLApp : public TestApp
     passes::LightCullingPass    light_culling_pass;
     passes::SkyPass             skybox_pass;
     passes::ForwardPass         forward_pass;
+    passes::TonemappingPass     tonemap_pass;
     Ref<GeometryBindGroupCache> geometry_bind_group_cache;
     ResourceRetire              retire;
     Own<GeometryCache>          geo_cache;
@@ -152,10 +154,11 @@ struct AtmosphereIBLApp : public TestApp
         auto& device = RHI::get_current_device();
 
         geometry_bind_group_cache = make_ref<GeometryBindGroupCache>();
-        REQUIRE(forward_pass.init(device, *compiler, get_backbuffer_format(), GPUTextureFormat::DEPTH32FLOAT, "sys://Shaders", geometry_bind_group_cache));
+        REQUIRE(forward_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT, "sys://Shaders", geometry_bind_group_cache));
         REQUIRE(shadow_pass.init(device, *compiler, GPUTextureFormat::DEPTH32FLOAT, "sys://Shaders", geometry_bind_group_cache));
         REQUIRE(light_culling_pass.init(device, *compiler));
-        REQUIRE(skybox_pass.init(device, *compiler, get_backbuffer_format(), GPUTextureFormat::DEPTH32FLOAT));
+        REQUIRE(skybox_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT));
+        REQUIRE(tonemap_pass.init(device, *compiler, get_backbuffer_format()));
 
         geo_cache = make_own<GeometryCache>(retire);
         init_procedural_meshes(*geo_cache);
@@ -179,6 +182,7 @@ struct AtmosphereIBLApp : public TestApp
         if (env_cubemap_texture.valid()) {
             env_cubemap_texture.destroy();
         }
+        tonemap_pass.destroy();
         skybox_pass.destroy();
         forward_pass.destroy();
         shadow_pass.destroy();
@@ -482,8 +486,25 @@ struct AtmosphereIBLApp : public TestApp
         auto           culling_data = light_culling_pass.add(builder, view, scene, {});
         GPUBufferSlice lights_slice = light_culling_pass.get_lights_slice();
 
+        struct HDRAllocData
+        {
+            FrameGraphHandle<FrameGraphTexture> color;
+        };
+        auto hdr_alloc = builder.add_pass<HDRAllocData>(
+            "HDRAllocPass",
+            [&](HDRAllocData& data, FrameGraphPassBuilder& pass_builder) {
+                auto hdr_desc   = GPUTextureDescriptor{};
+                hdr_desc.label  = "atmosphere_ibl_hdr_color";
+                hdr_desc.size   = {desc.width, desc.height, 1};
+                hdr_desc.format = GPUTextureFormat::RGBA16FLOAT;
+                hdr_desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING;
+                data.color      = pass_builder.create<FrameGraphTexture>(hdr_desc);
+            },
+            [](const HDRAllocData&, FrameGraphResources&, FrameGraphContext*) {
+            });
+
         // 3. Skybox pass (clears color and depth)
-        auto sky_data      = skybox_pass.add(builder, color_target, depth_target, view, scene, GPULoadOp::CLEAR, GPULoadOp::CLEAR);
+        auto sky_data      = skybox_pass.add(builder, hdr_alloc.color, depth_target, view, scene, GPULoadOp::CLEAR, GPULoadOp::CLEAR);
         auto current_color = sky_data.color_output;
 
         // 4. Forward base pass
@@ -503,14 +524,17 @@ struct AtmosphereIBLApp : public TestApp
             .view                 = view,
             .scene                = scene,
             .extent               = {desc.width, desc.height},
-            .color_format         = get_backbuffer_format(),
+            .color_format         = GPUTextureFormat::RGBA16FLOAT,
             .depth_format         = GPUTextureFormat::DEPTH32FLOAT,
             .depth_prepass_active = false,
             .color_load_op        = GPULoadOp::LOAD,
             .depth_load_op        = GPULoadOp::LOAD,
         };
         auto fp_data     = forward_pass.add(builder, params);
-        auto final_color = fp_data.color_target;
+        passes::TonemappingSettings tm_settings{};
+        tm_settings.exposure = 0.45f;
+        auto tm_data         = tonemap_pass.add(builder, fp_data.color_target, {desc.width, desc.height}, {}, {}, tm_settings, get_backbuffer_format(), color_target);
+        auto final_color     = tm_data.ldr_output;
 
         // 5. Final present / postprocessing pass
         builder.add_pass(

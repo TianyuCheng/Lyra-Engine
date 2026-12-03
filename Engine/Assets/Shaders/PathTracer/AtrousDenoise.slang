@@ -23,6 +23,11 @@ Texture2D<float4> input_texture;
 [[lyra::binding(1, 0)]]
 RWTexture2D<float4> output_texture;
 
+float compress_lum(float lum)
+{
+    return log2(1.0 + max(lum, 0.0));
+}
+
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void cs_atrous(uint3 dispatch_id : SV_DispatchThreadID)
@@ -32,14 +37,7 @@ void cs_atrous(uint3 dispatch_id : SV_DispatchThreadID)
 
     float4 center_val   = input_texture[pixel];
     float3 center_rgb   = center_val.rgb;
-    float3 center_ycocg = rgb_to_ycocg(center_rgb);
-    float  center_lum   = center_ycocg.x;
-
-    // don't filter background / empty space
-    if (all(center_rgb <= 1e-6)) {
-        output_texture[pixel] = float4(0.0, 0.0, 0.0, 1.0);
-        return;
-    }
+    float  center_lum   = compress_lum(rgb_to_ycocg(center_rgb).x);
 
     // estimate local luminance variance over the 3x3 local neighborhood
     float sum_lum      = 0.0;
@@ -50,11 +48,17 @@ void cs_atrous(uint3 dispatch_id : SV_DispatchThreadID)
         for (int dx = -1; dx <= 1; ++dx) {
             int2 tap_pos   = clamp(int2(pixel) + int2(dx, dy), int2(0, 0), int2(push.width - 1, push.height - 1));
             float3 tap_rgb = input_texture[tap_pos].rgb;
-            float tap_lum  = rgb_to_ycocg(tap_rgb).x;
+            float tap_lum  = compress_lum(rgb_to_ycocg(tap_rgb).x);
             sum_lum       += tap_lum;
             sum_lum_sq    += tap_lum * tap_lum;
             sample_count  += 1.0;
         }
+    }
+
+    // don't filter empty background / void regions
+    if (all(center_rgb <= 1e-6) && sum_lum <= 1e-6) {
+        output_texture[pixel] = float4(0.0, 0.0, 0.0, 1.0);
+        return;
     }
 
     float mean_lum = sum_lum / max(sample_count, 1.0);
@@ -69,12 +73,12 @@ void cs_atrous(uint3 dispatch_id : SV_DispatchThreadID)
             int2 tap_pos   = clamp(int2(pixel) + int2(dx, dy) * push.step_size, int2(0, 0), int2(push.width - 1, push.height - 1));
             float4 tap_val = input_texture[tap_pos];
             float3 tap_rgb = tap_val.rgb;
-            float  tap_lum = rgb_to_ycocg(tap_rgb).x;
+            float  tap_lum = compress_lum(rgb_to_ycocg(tap_rgb).x);
 
             if (all(tap_rgb <= 1e-6)) continue;
 
             float ker_w = atrous_kernel_weight(dx, dy);
-            float denom = max(push.sigma_l * sqrt(max(var_lum, 0.0)), 0.15);
+            float denom = max(push.sigma_l * sqrt(max(var_lum, 0.0)), 0.05);
             float w_l   = exp(-abs(center_lum - tap_lum) / denom);
             float w     = ker_w * w_l;
 

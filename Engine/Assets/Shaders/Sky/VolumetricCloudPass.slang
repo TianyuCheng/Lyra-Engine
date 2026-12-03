@@ -1,7 +1,6 @@
 import lyra;
 import Sky.Atmosphere;
 import Sky.Clouds;
-import Common.Tonemapping;
 
 struct VertexOutput
 {
@@ -182,9 +181,6 @@ float4 fsmain(VertexOutput input) : SV_Target
 
     // 6. Un-premultiply for alpha blending over background
     float3 cloud_rgb = clouds.radiance / max(clouds.alpha, 1e-4);
-    if (cloud_cb.enable_tonemap != 0) {
-        cloud_rgb = tonemap_aces_film(cloud_rgb);
-    }
 
     return float4(cloud_rgb, clouds.alpha);
 }

@@ -6,7 +6,6 @@ import Common.Lighting;
 import Common.Material;
 import Common.Sampling;
 import Common.RayTracing;
-import Common.Tonemapping;
 import Common.RadianceCache;
 
 // Hardware-accelerated Path Tracer (RayGen, ClosestHit, Miss, Compute)
@@ -53,7 +52,8 @@ public struct PathTracerPushConstants
     public float radiance_cache_cell_size;
     public uint  radiance_cache_capacity;
     public uint  radiance_cache_min_samples;
-    public uint  radiance_cache_pad;
+    public uint  background_mode;
+    public float4 clear_color;
 };
 
 [[lyra::immediates]]
@@ -95,6 +95,15 @@ StructuredBuffer<RadianceCacheCell> radiance_cache_cells;
 [[lyra::binding(11, 0)]]
 RWStructuredBuffer<RadianceCacheAccum> radiance_cache_accum;
 
+[[lyra::binding(12, 0)]]
+Texture2D<float4> background_texture;
+
+[[lyra::binding(13, 0)]]
+TextureCube<float4> environment_cubemap;
+
+[[lyra::binding(14, 0)]]
+SamplerState env_sampler;
+
 static const float3 SUN_DIRECTION      = normalize(float3(0.4, 0.8, 0.3));
 static const float3 SUN_EMISSION       = float3(12.0, 11.5, 10.0);
 static const float  SUN_ANGULAR_RADIUS = 0.00925; // ~0.53 degrees
@@ -118,10 +127,24 @@ float2 rand_f2(inout uint state)
 
 float3 evaluate_sky(float3 direction)
 {
+    if (push.background_mode == 0u) {
+        return push.clear_color.rgb;
+    }
     float t = 0.5 * (direction.y + 1.0);
     float3 horizon = float3(0.7, 0.8, 0.95);
     float3 zenith  = float3(0.18, 0.42, 0.85);
     return lerp(horizon, zenith, clamp(t, 0.0, 1.0)) * 0.8;
+}
+
+float3 evaluate_environment(float3 direction)
+{
+    if (push.background_mode == 0u) {
+        return push.clear_color.rgb;
+    }
+    if (push.background_mode == 2u && (push.flags & 64u) != 0u) {
+        return environment_cubemap.SampleLevel(env_sampler, direction, 0.0).rgb;
+    }
+    return evaluate_sky(direction);
 }
 
 public struct RayPayload
@@ -161,25 +184,29 @@ void raygen_main()
 
     TraceRay(scene_tlas, RAY_FLAG_NONE, 0xFF, 0, 1, 0, ray_desc, payload);
 
+    if (payload.terminated && payload.bounce_count == 0) {
+        payload.radiance += payload.throughput * background_texture.Load(int3(pixel, 0)).rgb;
+    }
+
     float4 color = float4(payload.radiance, 1.0);
     if (push.sample_index == 0) {
         accumulation_buffer[pixel] = color;
-        float3 mapped              = tonemap_aces_film(color.rgb * push.exposure);
-        output_target[pixel]       = float4(mapped, 1.0);
+        output_target[pixel]       = float4(color.rgb, 1.0);
     } else {
         float4 prev_sum            = accumulation_buffer[pixel];
         float4 new_sum             = prev_sum + color;
         accumulation_buffer[pixel] = new_sum;
-        float3 avg_color           = (new_sum.rgb / float(push.sample_index + 1)) * push.exposure;
-        float3 mapped              = tonemap_aces_film(avg_color);
-        output_target[pixel]       = float4(mapped, 1.0);
+        float3 avg_color           = new_sum.rgb / float(push.sample_index + 1);
+        output_target[pixel]       = float4(avg_color, 1.0);
     }
 }
 
 [shader("miss")]
 void miss_main(inout RayPayload payload)
 {
-    payload.radiance += payload.throughput * evaluate_sky(WorldRayDirection());
+    if (payload.bounce_count > 0) {
+        payload.radiance += payload.throughput * evaluate_environment(WorldRayDirection());
+    }
     payload.terminated = true;
 }
 
@@ -361,7 +388,10 @@ float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_norm
 
         if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT) {
             if (push.num_emissive_triangles == 0) {
-                accumulated_radiance += throughput * evaluate_sky(ray.direction);
+                float3 env_col = (bounce == 0)
+                                     ? background_texture.Load(int3(pixel, 0)).rgb
+                                     : evaluate_environment(ray.direction);
+                accumulated_radiance += throughput * env_col;
             }
             break;
         }
@@ -659,14 +689,12 @@ void csmain(uint3 dispatch_id : SV_DispatchThreadID)
 
     if (push.sample_index == 0) {
         accumulation_buffer[pixel] = color;
-        float3 mapped              = tonemap_aces_film(color.rgb * push.exposure);
-        output_target[pixel]       = float4(mapped, 1.0);
+        output_target[pixel]       = float4(color.rgb, 1.0);
     } else {
         float4 prev_sum            = accumulation_buffer[pixel];
         float4 new_sum             = prev_sum + color;
         accumulation_buffer[pixel] = new_sum;
-        float3 avg_color           = (new_sum.rgb / float(push.sample_index + 1)) * push.exposure;
-        float3 mapped              = tonemap_aces_film(avg_color);
-        output_target[pixel]       = float4(mapped, 1.0);
+        float3 avg_color           = new_sum.rgb / float(push.sample_index + 1);
+        output_target[pixel]       = float4(avg_color, 1.0);
     }
 }

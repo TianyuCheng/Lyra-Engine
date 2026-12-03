@@ -2,6 +2,7 @@
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/Passes/SkyPass.h>
+#include <Lyra/Rendering/Passes/TonemappingPass.h>
 #include <Lyra/Rendering/Passes/VolumetricCloudPass.h>
 #include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/RenderScene.h>
@@ -14,6 +15,7 @@ struct VolumetricCloudsApp : public TestApp
 {
     passes::SkyPass             skybox_pass;
     passes::VolumetricCloudPass cloud_pass;
+    passes::TonemappingPass     tonemap_pass;
     FrameGraph::Allocator       fg_allocator;
     FrameArena                  arena;
 
@@ -29,8 +31,9 @@ struct VolumetricCloudsApp : public TestApp
 
         auto& device = RHI::get_current_device();
 
-        REQUIRE(skybox_pass.init(device, *compiler, get_backbuffer_format(), GPUTextureFormat::DEPTH32FLOAT));
-        REQUIRE(cloud_pass.init(device, *compiler, get_backbuffer_format()));
+        REQUIRE(skybox_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT));
+        REQUIRE(cloud_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT));
+        REQUIRE(tonemap_pass.init(device, *compiler, get_backbuffer_format()));
     }
 
     ~VolumetricCloudsApp() override
@@ -40,6 +43,7 @@ struct VolumetricCloudsApp : public TestApp
         auto& device = RHI::get_current_device();
         device.wait();
         cloud_pass.destroy();
+        tonemap_pass.destroy();
         skybox_pass.destroy();
     }
 
@@ -111,10 +115,27 @@ struct VolumetricCloudsApp : public TestApp
         sun_light.limb_darkening = 0.6f;
         scene.directional_lights.push_back(sun_light);
 
-        // 4. Atmospheric skybox pass
+        // 4. Allocate HDR target & run Atmospheric skybox pass
+        struct HDRAllocData
+        {
+            FrameGraphHandle<FrameGraphTexture> color;
+        };
+        auto hdr_alloc = builder.add_pass<HDRAllocData>(
+            "HDRAllocPass",
+            [&](HDRAllocData& data, FrameGraphPassBuilder& pass_builder) {
+                auto hdr_desc   = GPUTextureDescriptor{};
+                hdr_desc.label  = "clouds_hdr_color";
+                hdr_desc.size   = {desc.width, desc.height, 1};
+                hdr_desc.format = GPUTextureFormat::RGBA16FLOAT;
+                hdr_desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING;
+                data.color      = pass_builder.create<FrameGraphTexture>(hdr_desc);
+            },
+            [](const HDRAllocData&, FrameGraphResources&, FrameGraphContext*) {
+            });
+
         auto sky_data = skybox_pass.add(
             builder,
-            color_target,
+            hdr_alloc.color,
             depth_alloc.depth,
             view,
             scene,
@@ -132,8 +153,8 @@ struct VolumetricCloudsApp : public TestApp
         cloud_params.top_altitude         = 4.2f;
         cloud_params.planet_radius        = 6360.0f;
         cloud_params.max_march_distance   = 45.0f;
-        cloud_params.coverage             = 0.48f;
-        cloud_params.density_scale        = 0.55f;
+        cloud_params.coverage             = 0.36f;
+        cloud_params.density_scale        = 0.25f;
         cloud_params.cloud_type           = 0.75f; // cumulus heavy
         cloud_params.shape_scale          = 0.35f;
         cloud_params.detail_scale         = 2.8f;
@@ -152,20 +173,23 @@ struct VolumetricCloudsApp : public TestApp
         cloud_params.ambient_sky_color    = Vector3(0.35f, 0.45f, 0.65f);
         cloud_params.ambient_ground_color = Vector3(0.12f, 0.11f, 0.09f);
         cloud_params.ambient_intensity    = 1.2f;
-        cloud_params.max_steps            = 28;
+        cloud_params.max_steps            = 64;
         cloud_params.enable_tonemap       = true;
         cloud_params.color_load_op        = GPULoadOp::LOAD;
 
         auto cloud_data = cloud_pass.add(builder, cloud_params);
+        passes::TonemappingSettings tm_settings{};
+        tm_settings.exposure = 0.45f;
+        auto tm_data         = tonemap_pass.add(builder, cloud_data.color_output, {desc.width, desc.height}, {}, {}, tm_settings, get_backbuffer_format(), color_target);
 
         // 6. Presentation pass
         builder.add_pass(
             "present_pass",
             [&](FrameGraphPassBuilder& pass) {
-                (void)pass.read(cloud_data.color_output, FrameGraphReadOp::NOP);
+                (void)pass.read(tm_data.ldr_output, FrameGraphReadOp::NOP);
                 pass.preserve();
             },
-            [this, out_h = cloud_data.color_output](FrameGraphResources& res, FrameGraphContext* ctx) {
+            [this, out_h = tm_data.ldr_output](FrameGraphResources& res, FrameGraphContext* ctx) {
                 if (!ctx || !ctx->cmdlist.handle.valid()) return;
                 auto tex = res.get<FrameGraphTexture>(out_h);
                 if (tex) {

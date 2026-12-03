@@ -7,6 +7,7 @@
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Config.h>
+#include <Lyra/Rendering/RendererSettings.h>
 #include <Lyra/UISystem/Widgets/UIProperty.h>
 #include <Lyra/UISystem/Widgets/UIIcons.h>
 
@@ -30,10 +31,11 @@ struct ForwardSettings
     bool enable_depth_prepass = true;
     bool enable_wireframe     = false;
 
-    // Post-Processing
-    float exposure        = 1.0f;
-    bool  enable_bloom    = true;
-    float bloom_threshold = 1.0f;
+    // Background & Post-Processing
+    BackgroundSettings  background;
+    TonemappingSettings tonemapping;
+    bool                enable_bloom    = true;
+    float               bloom_threshold = 1.0f;
 
     // Debug visualization
     uint debug_mode = 0; // 0 = lit, 1 = normal, 2 = albedo, 3 = wireframe, 4 = heatmaps
@@ -62,9 +64,11 @@ struct ForwardSettings
             });
         });
 
-        ui::section("Post Processing", LYRA_ICON_CAMERA, [&]() {
+        background.inspect();
+        tonemapping.inspect();
+
+        ui::section("Bloom", LYRA_ICON_CAMERA, [&]() {
             ui::properties([&]() {
-                ui::number("Exposure", exposure, {.speed = 0.05f, .min = 0.01f, .max = 10.0f});
                 ui::toggle("Bloom", enable_bloom);
                 ui::number("Bloom Threshold", bloom_threshold, {.speed = 0.05f, .min = 0.0f, .max = 10.0f});
             });
@@ -81,7 +85,8 @@ struct ForwardSettings
         tbl.insert("shadow_bias", static_cast<double>(shadow_bias));
         tbl.insert("enable_depth_prepass", enable_depth_prepass);
         tbl.insert("enable_wireframe", enable_wireframe);
-        tbl.insert("exposure", static_cast<double>(exposure));
+        tbl.insert("background", background.serialize());
+        tonemapping.serialize(tbl);
         tbl.insert("enable_bloom", enable_bloom);
         tbl.insert("bloom_threshold", static_cast<double>(bloom_threshold));
         tbl.insert("debug_mode", static_cast<int64_t>(debug_mode));
@@ -104,7 +109,8 @@ struct ForwardSettings
         if (auto val = tbl["shadow_bias"].value<double>()) shadow_bias = static_cast<float>(*val);
         if (auto val = tbl["enable_depth_prepass"].value<bool>()) enable_depth_prepass = *val;
         if (auto val = tbl["enable_wireframe"].value<bool>()) enable_wireframe = *val;
-        if (auto val = tbl["exposure"].value<double>()) exposure = static_cast<float>(*val);
+        background.deserialize(tbl);
+        tonemapping.deserialize(tbl);
         if (auto val = tbl["enable_bloom"].value<bool>()) enable_bloom = *val;
         if (auto val = tbl["bloom_threshold"].value<double>()) bloom_threshold = static_cast<float>(*val);
         if (auto val = tbl["debug_mode"].value<int64_t>()) debug_mode = static_cast<uint>(*val);

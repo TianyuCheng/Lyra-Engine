@@ -32,8 +32,8 @@ bool ForwardRenderer::init(
 
     geometry_bind_group_cache = make_ref<GeometryBindGroupCache>();
 
-    // 1. initialize core forward pass
-    if (!forward_pass.init(device, compiler, cached_color_format, cached_depth_format, "sys://Shaders", geometry_bind_group_cache)) {
+    // 1. initialize core forward pass (linear HDR intermediate target)
+    if (!forward_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format, "sys://Shaders", geometry_bind_group_cache)) {
         return false;
     }
 
@@ -46,10 +46,10 @@ bool ForwardRenderer::init(
     // 4. initialize light culling pass for Forward+
     light_culling_pass.init(device, compiler);
 
-    // 5. initialize atmospheric skybox pass
-    skybox_pass.init(device, compiler, cached_color_format, cached_depth_format);
+    // 5. initialize atmospheric/cubemap skybox pass (linear HDR)
+    skybox_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
 
-    // 6. initialize tonemapping pass
+    // 6. initialize tonemapping pass (HDR -> display format)
     tonemap_pass.init(device, compiler, cached_color_format);
 
     initialized = forward_pass.valid();
@@ -163,19 +163,55 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
         }
     }
 
-    // 4. Atmospheric Skybox Pass (rendered over clear color at far plane)
-    auto current_color     = ctx.color_target;
+    // 4. Allocate transient linear HDR scene color target and run Background Pass
+    struct HDRAllocPassData
+    {
+        FrameGraphHandle<FrameGraphTexture> color;
+    };
+    auto hdr_alloc = builder.add_pass<HDRAllocPassData>(
+        "ForwardHDRAllocPass",
+        [&](HDRAllocPassData& data, FrameGraphPassBuilder& pass_builder) {
+            auto hdr_desc   = GPUTextureDescriptor{};
+            hdr_desc.label  = "forward_hdr_color";
+            hdr_desc.size   = {extent.width, extent.height, 1};
+            hdr_desc.format = GPUTextureFormat::RGBA16FLOAT;
+            hdr_desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING;
+            data.color      = pass_builder.create<FrameGraphTexture>(hdr_desc);
+        },
+        [](const HDRAllocPassData&, FrameGraphResources&, FrameGraphContext*) {
+        });
+
+    auto current_color     = hdr_alloc.color;
     bool needs_color_clear = true;
-    if (skybox_pass.valid()) {
-        auto sky_data     = skybox_pass.add(builder, current_color, depth_h, view, ctx.scene,
-            needs_depth_clear ? GPULoadOp::CLEAR : GPULoadOp::LOAD,
-            needs_color_clear ? GPULoadOp::CLEAR : GPULoadOp::LOAD);
+    if (settings.background.mode == BackgroundMode::SOLID_COLOR) {
+        const auto& cc         = settings.background.clear_color;
+        auto        clear_data = passes::ClearPass::add(
+            builder,
+            current_color,
+            needs_depth_clear ? depth_h : FrameGraphHandle<FrameGraphTexture>{},
+            extent,
+            GPUColor{cc.x, cc.y, cc.z, cc.w},
+            1.0f);
+        current_color     = clear_data.color;
+        needs_depth_clear = false;
+        needs_color_clear = false;
+    } else if (skybox_pass.valid()) {
+        passes::SkyPassParams sky_params{};
+        sky_params.color_target  = current_color;
+        sky_params.depth_target  = depth_h;
+        sky_params.mode          = (settings.background.mode == BackgroundMode::CUBEMAP) ? passes::SkyMode::CUBEMAP : passes::SkyMode::ATMOSPHERE;
+        sky_params.exposure      = settings.background.sky_exposure;
+        sky_params.rotation      = settings.background.sky_rotation;
+        sky_params.depth_load_op = needs_depth_clear ? GPULoadOp::CLEAR : GPULoadOp::LOAD;
+        sky_params.color_load_op = needs_color_clear ? GPULoadOp::CLEAR : GPULoadOp::LOAD;
+
+        auto sky_data     = skybox_pass.add(builder, view, ctx.scene, sky_params);
         current_color     = sky_data.color_output;
         needs_depth_clear = false;
         needs_color_clear = false;
     }
 
-    // 5. Forward Base Pass
+    // 5. Forward Base Pass (renders linear HDR into RGBA16FLOAT)
     passes::ForwardPassParams params{
         .color_target         = current_color,
         .depth_target         = depth_h,
@@ -191,7 +227,7 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
         .view                 = ctx.view,
         .scene                = ctx.scene,
         .extent               = extent,
-        .color_format         = ctx.color_format,
+        .color_format         = GPUTextureFormat::RGBA16FLOAT,
         .depth_format         = ctx.depth_format,
         .depth_prepass_active = prepass_active,
         .color_load_op        = needs_color_clear ? GPULoadOp::CLEAR : GPULoadOp::LOAD,
@@ -200,16 +236,31 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
 
     auto fp_data = forward_pass.add(builder, params);
 
-    // 6. Update telemetry stats
+    // 6. Tonemapping Pass (HDR -> LDR ctx.color_target)
+    auto final_color = fp_data.color_target;
+    if (tonemap_pass.valid()) {
+        auto tm_data = tonemap_pass.add(
+            builder,
+            fp_data.color_target,
+            extent,
+            {},
+            {},
+            settings.tonemapping,
+            ctx.color_format,
+            ctx.color_target);
+        final_color = tm_data.ldr_output;
+    }
+
+    // 7. Update telemetry stats
     stats.draw_calls       = fp_data.draw_calls;
     stats.primitives_count = fp_data.triangles_rendered;
 
-    // 7. Export outputs bundle if caller requested them
+    // 8. Export outputs bundle if caller requested them
     if (ctx.outputs) {
         ctx.outputs->depth = fp_data.depth_target;
     }
 
-    return fp_data.color_target;
+    return final_color;
 }
 
 void ForwardRenderer::draw_inspector()
