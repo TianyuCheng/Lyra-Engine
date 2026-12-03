@@ -6,6 +6,7 @@
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Plugin.h>
 #include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Config.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Runtime/AppTypes.h>
 #include <Lyra/Rendering/FrameGraph.h>
@@ -84,8 +85,9 @@ namespace lyra
         void (*delete_renderer)(RendererHandle handle);
 
         // configuration & inspection (renderer-agnostic)
-        bool (*set_config_toml)(RendererHandle handle, CString toml_str);
-        void (*draw_inspector)(RendererHandle handle);
+        bool (*configure)(RendererHandle handle, const TOML& config);
+        TOML (*serialize)(RendererHandle handle);
+        void (*inspect)(RendererHandle handle);
 
         // telemetry
         void (*get_statistics)(RendererHandle handle, RendererStats& out_stats);

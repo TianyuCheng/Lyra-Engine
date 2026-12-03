@@ -240,7 +240,7 @@ TEST_CASE("rendering::gpudriven_renderer_two_phase_execution" * doctest::descrip
     CHECK(handle.valid());
 
     // Configure two-phase culling via TOML
-    CHECK(api->set_config_toml(handle, "enable_two_phase_cull = true\nenable_hiz_culling = true\n"));
+    CHECK(api->configure(handle, toml::parse("enable_two_phase_cull = true\nenable_hiz_culling = true\n")));
 
     FrameGraphBuilder builder;
     RenderView        view{};

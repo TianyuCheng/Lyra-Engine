@@ -288,14 +288,15 @@ struct PathTracerGlassApp : public TestApp
         REQUIRE(api->create_renderer(renderer_handle, rdesc));
         REQUIRE(renderer_handle.valid());
 
-        api->set_config_toml(
+        api->configure(
             renderer_handle,
-            "max_bounces = 8\n"
-            "samples_per_pixel = 2\n"
-            "exposure = 2.2\n"
-            "debug_mode = 0\n"
-            "enable_denoiser = true\n"
-            "denoiser_iterations = 3\n");
+            toml::parse(
+                "max_bounces = 8\n"
+                "samples_per_pixel = 2\n"
+                "exposure = 2.2\n"
+                "debug_mode = 0\n"
+                "enable_denoiser = true\n"
+                "denoiser_iterations = 3\n"));
 
         arena.init(current_device);
     }

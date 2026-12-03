@@ -116,7 +116,7 @@ void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode 
         ui::label("No node selected", ui::StatusRole::Muted);
         ui::separator();
         if (auto* rm = context.services.try_get<RendererManager*>()) {
-            rm->draw_inspector();
+            rm->inspect();
         }
         return;
     }
@@ -169,8 +169,8 @@ void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode 
             if (StringView(comp.name) == "TransformLocal") {
                 continue; // transform is drawn directly above with dirty flag handling
             }
-            if (comp.has_component && comp.has_component(world, node)) {
-                comp.draw_inspector(world, node);
+            if (comp.has_component && comp.has_component(world, node) && comp.inspect) {
+                comp.inspect(world, node);
             }
         }
 

@@ -36,16 +36,15 @@ struct ForwardRenderer
 
     void get_statistics(RendererStats& out) const { out = stats; }
 
-    bool set_config_toml(CString toml_str)
+    bool configure(const TOML& config)
     {
-        if (!toml_str) return false;
-        try {
-            auto parsed = toml::parse(toml_str);
-            settings.from_toml(parsed);
-            return true;
-        } catch (...) {
-            return false;
-        }
+        settings.from_toml(config);
+        return true;
+    }
+
+    TOML serialize() const
+    {
+        return settings.to_toml();
     }
 
     bool is_initialized() const { return initialized; }

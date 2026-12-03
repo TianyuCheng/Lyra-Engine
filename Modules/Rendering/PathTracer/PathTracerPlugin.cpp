@@ -63,23 +63,25 @@ static void resize(RendererHandle handle, uint width, uint height)
     }
 }
 
-static bool set_config_toml(RendererHandle handle, CString toml_str)
+static bool configure(RendererHandle handle, const TOML& config)
 {
     if (auto ptr = handle.as_type<PathTracerRenderer>()) {
-        if (!toml_str) return false;
-        try {
-            auto parsed = toml::parse(toml_str);
-            ptr->settings.from_toml(parsed);
-            ptr->accumulated_frames = 0;
-            return true;
-        } catch (...) {
-            return false;
-        }
+        ptr->settings.from_toml(config);
+        ptr->accumulated_frames = 0;
+        return true;
     }
     return false;
 }
 
-static void draw_inspector(RendererHandle handle)
+static TOML serialize(RendererHandle handle)
+{
+    if (auto ptr = handle.as_type<PathTracerRenderer>()) {
+        return ptr->settings.to_toml();
+    }
+    return {};
+}
+
+static void inspect(RendererHandle handle)
 {
     if (auto ptr = handle.as_type<PathTracerRenderer>()) {
         ptr->settings.draw_inspector();
@@ -222,8 +224,9 @@ LYRA_EXPORT RendererAPI create()
     api.create_renderer  = create_renderer;
     api.delete_renderer  = delete_renderer;
     api.resize           = resize;
-    api.set_config_toml  = set_config_toml;
-    api.draw_inspector   = draw_inspector;
+    api.configure        = configure;
+    api.serialize        = serialize;
+    api.inspect          = inspect;
     api.get_statistics   = get_statistics;
     api.render           = render;
     return api;

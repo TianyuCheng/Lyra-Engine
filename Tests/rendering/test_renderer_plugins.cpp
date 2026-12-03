@@ -39,10 +39,12 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         CHECK(api->create_renderer(handle, desc));
         CHECK(handle.valid());
 
-        REQUIRE(api->set_config_toml != nullptr);
-        REQUIRE(api->draw_inspector != nullptr);
+        REQUIRE(api->configure != nullptr);
+        REQUIRE(api->serialize != nullptr);
+        REQUIRE(api->inspect != nullptr);
 
-        CHECK(api->set_config_toml(handle, "exposure = 2.5\n"));
+        CHECK(api->configure(handle, toml::parse("exposure = 2.5\n")));
+        CHECK(api->serialize(handle)["exposure"].value<double>() == doctest::Approx(2.5));
 
         // test render with frame graph builder and logical context
         REQUIRE(api->render != nullptr);
@@ -91,10 +93,12 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         CHECK(api->create_renderer(handle, desc));
         CHECK(handle.valid());
 
-        REQUIRE(api->set_config_toml != nullptr);
-        REQUIRE(api->draw_inspector != nullptr);
+        REQUIRE(api->configure != nullptr);
+        REQUIRE(api->serialize != nullptr);
+        REQUIRE(api->inspect != nullptr);
 
-        CHECK(api->set_config_toml(handle, "exposure = 2.5\n"));
+        CHECK(api->configure(handle, toml::parse("exposure = 2.5\n")));
+        CHECK(api->serialize(handle)["exposure"].value<double>() == doctest::Approx(2.5));
 
         // test render with frame graph builder and logical context
         REQUIRE(api->render != nullptr);
@@ -143,10 +147,12 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         CHECK(api->create_renderer(handle, desc));
         CHECK(handle.valid());
 
-        REQUIRE(api->set_config_toml != nullptr);
-        REQUIRE(api->draw_inspector != nullptr);
+        REQUIRE(api->configure != nullptr);
+        REQUIRE(api->serialize != nullptr);
+        REQUIRE(api->inspect != nullptr);
 
-        CHECK(api->set_config_toml(handle, "exposure = 2.5\n"));
+        CHECK(api->configure(handle, toml::parse("exposure = 2.5\n")));
+        CHECK(api->serialize(handle)["exposure"].value<double>() == doctest::Approx(2.5));
 
         // test render with frame graph builder and logical context
         REQUIRE(api->render != nullptr);
@@ -195,10 +201,12 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         CHECK(api->create_renderer(handle, desc));
         CHECK(handle.valid());
 
-        REQUIRE(api->set_config_toml != nullptr);
-        REQUIRE(api->draw_inspector != nullptr);
+        REQUIRE(api->configure != nullptr);
+        REQUIRE(api->serialize != nullptr);
+        REQUIRE(api->inspect != nullptr);
 
-        CHECK(api->set_config_toml(handle, "exposure = 2.5\n"));
+        CHECK(api->configure(handle, toml::parse("exposure = 2.5\n")));
+        CHECK(api->serialize(handle)["exposure"].value<double>() == doctest::Approx(2.5));
 
         // test render with frame graph builder and logical context
         REQUIRE(api->render != nullptr);

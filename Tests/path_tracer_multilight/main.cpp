@@ -302,23 +302,24 @@ struct PathTracerMultiLightApp : public TestApp
         REQUIRE(api->create_renderer(renderer_handle, rdesc));
         REQUIRE(renderer_handle.valid());
 
-        api->set_config_toml(
+        api->configure(
             renderer_handle,
-            "max_bounces = 4\n"
-            "samples_per_pixel = 1\n"
-            "exposure = 0.7\n"
-            "debug_mode = 0\n"
-            "enable_restir_di = true\n"
-            "restir_initial_candidates = 16\n"
-            "restir_temporal_max_m = 20\n"
-            "restir_spatial_neighbors = 4\n"
-            "restir_spatial_radius = 16.0\n"
-            "enable_restir_gi = true\n"
-            "restir_gi_temporal_max_m = 16\n"
-            "restir_gi_spatial_neighbors = 4\n"
-            "restir_gi_spatial_radius = 16.0\n"
-            "enable_denoiser = true\n"
-            "denoiser_iterations = 4\n");
+            toml::parse(
+                "max_bounces = 4\n"
+                "samples_per_pixel = 1\n"
+                "exposure = 0.7\n"
+                "debug_mode = 0\n"
+                "enable_restir_di = true\n"
+                "restir_initial_candidates = 16\n"
+                "restir_temporal_max_m = 20\n"
+                "restir_spatial_neighbors = 4\n"
+                "restir_spatial_radius = 16.0\n"
+                "enable_restir_gi = true\n"
+                "restir_gi_temporal_max_m = 16\n"
+                "restir_gi_spatial_neighbors = 4\n"
+                "restir_gi_spatial_radius = 16.0\n"
+                "enable_denoiser = true\n"
+                "denoiser_iterations = 4\n"));
 
         arena.init(current_device);
     }

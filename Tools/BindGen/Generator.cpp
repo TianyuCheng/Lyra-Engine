@@ -283,7 +283,7 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
             }
         }
 
-        ss << "    inline void draw_inspector__" << comp.name << "(World& world, SceneNode node)\n    {\n";
+        ss << "    inline void inspect__" << comp.name << "(World& world, SceneNode node)\n    {\n";
         ss << "        if (!world.any_of<" << comp.name << ">(node)) return;\n";
         ss << "        auto& component = world.get_component<" << comp.name << ">(node);\n";
         ss << "        ui::section(\"" << title << "\", " << icon << ", [&]() {\n";
@@ -401,8 +401,8 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
             ss << "            .name           = \"" << comp.name << "\",\n";
             ss << "            .category       = \"" << comp.category << "\",\n";
             ss << "            .icon           = " << icon << ",\n";
-            ss << "            .has_component  = [](World& world, SceneNode node) -> bool { return world.any_of<" << comp.name << ">(node); },\n";
-            ss << "            .draw_inspector = [](World& world, SceneNode node) { draw_inspector__" << comp.name << "(world, node); },\n";
+            ss << "            .has_component = [](World& world, SceneNode node) -> bool { return world.any_of<" << comp.name << ">(node); },\n";
+            ss << "            .inspect       = [](World& world, SceneNode node) { inspect__" << comp.name << "(world, node); },\n";
             ss << "        }";
             if (i + 1 < module.components.size()) ss << ",";
             ss << "\n";

@@ -81,8 +81,8 @@ namespace lyra
         CString name                                         = nullptr;
         CString category                                     = nullptr;
         CString icon                                         = nullptr;
-        bool (*has_component)(World& world, SceneNode node)  = nullptr;
-        void (*draw_inspector)(World& world, SceneNode node) = nullptr;
+        bool (*has_component)(World& world, SceneNode node) = nullptr;
+        void (*inspect)(World& world, SceneNode node)       = nullptr;
     };
 
     /**

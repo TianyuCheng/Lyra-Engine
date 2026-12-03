@@ -249,20 +249,21 @@ struct PathTracerRadianceCacheApp : public TestApp
         REQUIRE(api->create_renderer(renderer_handle, rdesc));
         REQUIRE(renderer_handle.valid());
 
-        api->set_config_toml(
+        api->configure(
             renderer_handle,
-            "max_bounces = 4\n"
-            "samples_per_pixel = 2\n"
-            "exposure = 1.0\n"
-            "debug_mode = 0\n"
-            "enable_radiance_cache = true\n"
-            "radiance_cache_cell_size = 15.0\n"
-            "radiance_cache_capacity = 262144\n"
-            "radiance_cache_min_samples = 4\n"
-            "radiance_cache_max_samples = 64\n"
-            "radiance_cache_max_age = 120\n"
-            "enable_denoiser = true\n"
-            "denoiser_iterations = 4\n");
+            toml::parse(
+                "max_bounces = 4\n"
+                "samples_per_pixel = 2\n"
+                "exposure = 1.0\n"
+                "debug_mode = 0\n"
+                "enable_radiance_cache = true\n"
+                "radiance_cache_cell_size = 15.0\n"
+                "radiance_cache_capacity = 262144\n"
+                "radiance_cache_min_samples = 4\n"
+                "radiance_cache_max_samples = 64\n"
+                "radiance_cache_max_age = 120\n"
+                "enable_denoiser = true\n"
+                "denoiser_iterations = 4\n"));
 
         arena.init(current_device);
     }

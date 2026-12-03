@@ -100,12 +100,27 @@ namespace lyra
         /**
          * @brief render inspector controls for the active renderer.
          */
-        auto draw_inspector() -> void;
+        auto inspect() -> void;
+
+        /**
+         * @brief configure the active renderer from a parsed TOML table.
+         */
+        auto configure(const TOML& config) -> Result<void>;
+
+        /**
+         * @brief serialize the active renderer's current configuration into a TOML table.
+         */
+        auto serialize() const -> Result<TOML>;
 
         /**
          * @brief load configuration into the active renderer from a TOML string.
          */
         auto load_config_toml(StringView toml_str) -> Result<void>;
+
+        /**
+         * @brief serialize the active renderer's current configuration to a TOML string.
+         */
+        auto save_config_toml() const -> Result<String>;
 
         /**
          * @brief load configuration from virtual file system path.
@@ -116,6 +131,11 @@ namespace lyra
          * @brief load configuration from real OS path.
          */
         auto load_config_file(const Path& path) -> Result<void>;
+
+        /**
+         * @brief save the active renderer's configuration to a real OS path.
+         */
+        auto save_config_file(const Path& path) const -> Result<void>;
 
         bool has_active_renderer() const { return active_handle.valid() && current_plugin.is_loaded(); }
         StringView get_active_name() const { return active_name; }

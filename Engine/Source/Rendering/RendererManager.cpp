@@ -209,14 +209,41 @@ void RendererManager::render(
     arena.tick();
 }
 
-void RendererManager::draw_inspector()
+void RendererManager::inspect()
 {
     if (has_active_renderer()) {
         auto api = current_plugin.get_api();
-        if (api && api->draw_inspector) {
-            api->draw_inspector(active_handle);
+        if (api && api->inspect) {
+            api->inspect(active_handle);
         }
     }
+}
+
+Result<void> RendererManager::configure(const TOML& config)
+{
+    if (!has_active_renderer()) {
+        return make_unexpected("no active renderer loaded");
+    }
+    auto api = current_plugin.get_api();
+    if (!api || !api->configure) {
+        return make_unexpected("active renderer does not support TOML configuration");
+    }
+    if (!api->configure(active_handle, config)) {
+        return make_unexpected("failed to apply TOML configuration");
+    }
+    return {};
+}
+
+Result<TOML> RendererManager::serialize() const
+{
+    if (!has_active_renderer()) {
+        return make_unexpected("no active renderer loaded");
+    }
+    auto api = current_plugin.get_api();
+    if (!api || !api->serialize) {
+        return make_unexpected("active renderer does not support TOML serialization");
+    }
+    return api->serialize(active_handle);
 }
 
 Result<void> RendererManager::load_config_toml(StringView toml_str)
@@ -224,15 +251,25 @@ Result<void> RendererManager::load_config_toml(StringView toml_str)
     if (!has_active_renderer()) {
         return make_unexpected("no active renderer loaded");
     }
-    auto api = current_plugin.get_api();
-    if (!api || !api->set_config_toml) {
-        return make_unexpected("active renderer does not support TOML configuration");
+    try {
+        auto parsed = toml::parse(toml_str);
+        return configure(parsed);
+    } catch (const std::exception& e) {
+        return make_unexpected(String("failed to parse TOML configuration: ") + e.what());
+    } catch (...) {
+        return make_unexpected("failed to parse TOML configuration");
     }
-    String str(toml_str);
-    if (!api->set_config_toml(active_handle, str.c_str())) {
-        return make_unexpected("failed to apply TOML configuration");
+}
+
+Result<String> RendererManager::save_config_toml() const
+{
+    auto res = serialize();
+    if (!res) {
+        return make_unexpected(res.error());
     }
-    return {};
+    std::stringstream ss;
+    ss << *res << "\n";
+    return ss.str();
 }
 
 Result<void> RendererManager::load_config_file(AppContext& context, FSPath vpath)
@@ -265,4 +302,18 @@ Result<void> RendererManager::load_config_file(const Path& path)
         return load_config_toml(ss.str());
     }
     return make_unexpected("config file not found: " + path.string());
+}
+
+Result<void> RendererManager::save_config_file(const Path& path) const
+{
+    auto toml_res = save_config_toml();
+    if (!toml_res) {
+        return make_unexpected(toml_res.error());
+    }
+    std::ofstream file(path);
+    if (!file.is_open()) {
+        return make_unexpected("failed to open config file for writing: " + path.string());
+    }
+    file << *toml_res;
+    return {};
 }

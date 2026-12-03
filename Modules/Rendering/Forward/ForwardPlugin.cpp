@@ -48,15 +48,23 @@ static void resize(RendererHandle handle, uint width, uint height)
     }
 }
 
-static bool set_config_toml(RendererHandle handle, CString toml_str)
+static bool configure(RendererHandle handle, const TOML& config)
 {
     if (auto* renderer = handle.as_type<ForwardRenderer>()) {
-        return renderer->set_config_toml(toml_str);
+        return renderer->configure(config);
     }
     return false;
 }
 
-static void draw_inspector(RendererHandle handle)
+static TOML serialize(RendererHandle handle)
+{
+    if (auto* renderer = handle.as_type<ForwardRenderer>()) {
+        return renderer->serialize();
+    }
+    return {};
+}
+
+static void inspect(RendererHandle handle)
 {
     if (auto* renderer = handle.as_type<ForwardRenderer>()) {
         renderer->draw_inspector();
@@ -94,8 +102,9 @@ LYRA_EXPORT RendererAPI create()
     api.create_renderer  = create_renderer;
     api.delete_renderer  = delete_renderer;
     api.resize           = resize;
-    api.set_config_toml  = set_config_toml;
-    api.draw_inspector   = draw_inspector;
+    api.configure        = configure;
+    api.serialize        = serialize;
+    api.inspect          = inspect;
     api.get_statistics   = get_statistics;
     api.render           = render;
     return api;
