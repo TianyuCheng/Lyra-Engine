@@ -11,6 +11,7 @@ target_sources(lyra-headers INTERFACE
 
     # utilities headers
     Lyra/Utilities/Assert.h
+    Lyra/Utilities/Binary.h
     Lyra/Utilities/BitFlags.h
     Lyra/Utilities/Bounds.h
     Lyra/Utilities/Collections.h
