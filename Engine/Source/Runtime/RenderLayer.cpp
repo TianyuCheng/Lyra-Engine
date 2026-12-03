@@ -3,9 +3,6 @@
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Scene/World.h>
 #include <Lyra/Components/Camera.h>
-#include <Lyra/Components/Light.h>
-#include <Lyra/Components/Mesh.h>
-#include <Lyra/Components/Transform.h>
 #include <Lyra/Compiler/SLCUtils.h>
 #include <Lyra/Assets/AMSServer.h>
 #include <Lyra/Rendering/ProceduralMesh.h>

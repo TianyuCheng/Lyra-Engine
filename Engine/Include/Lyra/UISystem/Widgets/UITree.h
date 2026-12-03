@@ -6,7 +6,6 @@
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/BitFlags.h>
 #include <Lyra/UISystem/Widgets/UI.h>
-#include <Lyra/UISystem/Widgets/UIEnums.h>
 
 namespace lyra::ui
 {

@@ -3,7 +3,6 @@
 #ifndef LYRA_ENGINE_RENDERING_PASSES_GBUFFER_PASS_H
 #define LYRA_ENGINE_RENDERING_PASSES_GBUFFER_PASS_H
 
-#include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Graphics/RHITypes.h>

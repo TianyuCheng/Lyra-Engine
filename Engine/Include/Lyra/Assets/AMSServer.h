@@ -22,7 +22,6 @@
 #include <Lyra/FileSystem/VFSEnums.h>
 #include <Lyra/FileSystem/VFSUtils.h>
 #include <Lyra/Utilities/Sync.h>
-#include <Lyra/JobSystem/JobSystem.h>
 #include <Lyra/Assets/AMSAPI.h>
 #include <Lyra/Assets/AMSRegistry.h>
 #include <Lyra/Assets/AMSWatcher.h>

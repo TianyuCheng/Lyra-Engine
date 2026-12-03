@@ -6,7 +6,6 @@
 #include <Lyra/Runtime/Application.h>
 #include <Lyra/Rendering/RendererManager.h>
 #include <Lyra/Rendering/ResourceRetire.h>
-#include <Lyra/Rendering/ShadingBuffers.h>
 #include <Lyra/Rendering/SceneLighting.h>
 #include <Lyra/FileSystem/VFSTypes.h>
 

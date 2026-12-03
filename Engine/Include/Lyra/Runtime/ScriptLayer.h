@@ -9,7 +9,6 @@
 #include <Lyra/Runtime/Application.h>
 #include <Lyra/Scripting/ScriptTypes.h>
 #include <Lyra/Scripting/ScriptCommandQueue.h>
-#include <Lyra/Scripting/ScriptContext.h>
 
 namespace lyra
 {

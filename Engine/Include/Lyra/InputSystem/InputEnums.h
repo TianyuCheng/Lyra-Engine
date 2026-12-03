@@ -4,7 +4,6 @@
 #define LYRA_ENGINE_INPUT_SYSTEM_INPUT_ENUMS_H
 
 #include <cstdint>
-#include <cstddef>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Enums.h>
 

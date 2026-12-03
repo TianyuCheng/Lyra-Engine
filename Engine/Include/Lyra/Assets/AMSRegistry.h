@@ -9,8 +9,9 @@
 #include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/Config.h>
 #include <Lyra/Utilities/Result.h>
-#include <Lyra/Assets/AMSUtils.h>
 #include <Lyra/FileSystem/VFSAPI.h>
+#include <Lyra/FileSystem/VFSPath.h>
+#include <Lyra/Assets/AMSUtils.h>
 
 namespace lyra
 {

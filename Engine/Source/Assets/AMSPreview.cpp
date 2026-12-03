@@ -1,4 +1,3 @@
-#include <algorithm>
 #include <limits>
 #include <Lyra/Utilities/Plugin.h>
 #include <Lyra/Assets/AMSPreview.h>

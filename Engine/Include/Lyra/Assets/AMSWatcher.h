@@ -3,11 +3,8 @@
 #ifndef LYRA_ENGINE_ASSETS_AMSWATCHER_H
 #define LYRA_ENGINE_ASSETS_AMSWATCHER_H
 
-#include <mutex>
 #include <thread>
 #include <chrono>
-#include <atomic>
-#include <condition_variable>
 #include <efsw/efsw.hpp>
 
 #include <Lyra/Utilities/Path.h>

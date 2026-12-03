@@ -1,5 +1,4 @@
 #include <imgui.h>
-#include <imgui_internal.h>
 #include <algorithm>
 #include <cctype>
 #include <Lyra/UISystem/Widgets/UICommand.h>

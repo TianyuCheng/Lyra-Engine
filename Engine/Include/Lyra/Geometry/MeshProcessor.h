@@ -4,7 +4,6 @@
 #define LYRA_ENGINE_GEOMETRY_MESH_PROCESSOR_H
 
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Assets/Format/MeshAsset.h>
 
 namespace lyra

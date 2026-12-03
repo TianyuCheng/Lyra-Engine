@@ -5,7 +5,6 @@
 
 #include <Lyra/Graphics/RHIEnums.h>
 #include <Lyra/Graphics/RHIUtils.h>
-#include <Lyra/Graphics/RHIDescs.h>
 
 namespace lyra
 {

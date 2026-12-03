@@ -3,12 +3,9 @@
 #ifndef LYRA_ENGINE_RENDERING_PASSES_AUTO_EXPOSURE_PASS_H
 #define LYRA_ENGINE_RENDERING_PASSES_AUTO_EXPOSURE_PASS_H
 
-#include <Lyra/Utilities/Math.h>
 #include <Lyra/Graphics/RHITypes.h>
-#include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Rendering/FrameGraph.h>
-#include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/Pipeline.h>
 
 namespace lyra::passes

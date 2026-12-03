@@ -1,5 +1,4 @@
 #include <Lyra/Rendering/Pipeline.h>
-#include <Lyra/FileSystem/VFSPath.h>
 #include <Lyra/Utilities/Logger.h>
 
 using namespace lyra;

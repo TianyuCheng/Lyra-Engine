@@ -4,7 +4,6 @@
 #define LYRA_ENGINE_UISYSTEM_WIDGETS_IMGUI_H
 
 #include <imgui.h>
-#include <imgui_internal.h>
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Macros.h>
 

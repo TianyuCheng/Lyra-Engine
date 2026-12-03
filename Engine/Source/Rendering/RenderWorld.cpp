@@ -1,5 +1,4 @@
 #include <Lyra/Utilities/Math.h>
-#include <Lyra/Utilities/Logger.h>
 #include <Lyra/Components/Sun.h>
 #include <Lyra/Components/Mesh.h>
 #include <Lyra/Components/Light.h>

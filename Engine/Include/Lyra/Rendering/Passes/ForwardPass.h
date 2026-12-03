@@ -13,7 +13,6 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Utilities/Path.h>
-#include <Lyra/Utilities/GUID.h>
 
 namespace lyra::passes
 {

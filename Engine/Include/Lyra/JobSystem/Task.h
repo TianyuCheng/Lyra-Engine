@@ -3,9 +3,7 @@
 #ifndef LYRA_ENGINE_JOBSYSTEM_TASK_H
 #define LYRA_ENGINE_JOBSYSTEM_TASK_H
 
-#include <memory>
 #include <variant>
-#include <utility>
 #include <optional>
 #include <algorithm>
 

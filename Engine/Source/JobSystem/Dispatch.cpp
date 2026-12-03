@@ -1,5 +1,3 @@
-#include <atomic>
-
 #include <Lyra/JobSystem/Dispatch.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Utilities/Sync.h>

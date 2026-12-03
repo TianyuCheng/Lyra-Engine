@@ -6,7 +6,6 @@
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Handle.h>
-#include <Lyra/FileSystem/VFSEnums.h>
 #include <Lyra/FileSystem/VFSUtils.h>
 
 namespace lyra

@@ -4,7 +4,6 @@
 #define LYRA_ENGINE_RUNTIME_RENDER_LAYER_H
 
 #include <Lyra/Scene/World.h>
-#include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/GeometryCache.h>
 #include <Lyra/Rendering/RendererManager.h>

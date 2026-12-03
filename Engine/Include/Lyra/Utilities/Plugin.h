@@ -10,7 +10,6 @@
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Result.h>
 #include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Msgbox.h>
 
 // Windows specific
 #ifdef _WIN32

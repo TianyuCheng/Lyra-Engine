@@ -1,4 +1,3 @@
-#include <stack>
 #include <algorithm>
 #include <Lyra/UISystem/Widgets/UILayout.h>
 #include "UIInternals.h"

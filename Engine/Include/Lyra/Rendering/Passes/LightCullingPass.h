@@ -11,7 +11,6 @@
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/SceneLighting.h>
 #include <Lyra/Compiler/SLCTypes.h>
-#include <Lyra/Utilities/Path.h>
 #include <Lyra/Rendering/Pipeline.h>
 
 namespace lyra::passes

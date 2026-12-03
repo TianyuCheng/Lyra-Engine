@@ -1,7 +1,6 @@
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Graphics/RHIInits.h>
 #include <Lyra/Rendering/Passes/VolumetricCloudPass.h>
-#include <spdlog/spdlog.h>
 
 using namespace lyra;
 using namespace lyra::passes;

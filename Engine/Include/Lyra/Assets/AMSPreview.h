@@ -5,9 +5,6 @@
 
 #include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/Math.h>
-#include <Lyra/Utilities/Config.h>
-#include <Lyra/Utilities/Macros.h>
-#include <Lyra/Utilities/Promise.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Compiler/SLCUtils.h>
 #include <Lyra/Assets/AMSAPI.h>

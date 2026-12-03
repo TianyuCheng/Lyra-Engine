@@ -5,7 +5,7 @@
 
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Collections.h>
+#include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Rendering/FrameGraph.h>

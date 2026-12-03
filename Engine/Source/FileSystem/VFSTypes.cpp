@@ -4,6 +4,7 @@
 #include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Assert.h>
 #include <Lyra/Utilities/Logger.h>
+#include <Lyra/Utilities/Plugin.h>
 #include <Lyra/FileSystem/VFSTypes.h>
 
 using namespace lyra;

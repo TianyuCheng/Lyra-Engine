@@ -1,6 +1,6 @@
 #include <Lyra/Runtime/ScriptLayer.h>
-#include <Lyra/Runtime/TimingLayer.h>
 #include <Lyra/Scene/World.h>
+#include <Lyra/Scripting/ScriptContext.h>
 #include <Lyra/Scripting/ScriptRegistry.h>
 
 using namespace lyra;

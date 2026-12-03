@@ -7,7 +7,6 @@
 #include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/Utilities/Pointer.h>
 
 namespace lyra
 {

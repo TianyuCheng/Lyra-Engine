@@ -2,7 +2,6 @@
 #include <Lyra/Rendering/Passes/ForwardPass.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
 #include <Lyra/Rendering/SceneLighting.h>
-#include <spdlog/spdlog.h>
 
 using namespace lyra;
 using namespace lyra::passes;

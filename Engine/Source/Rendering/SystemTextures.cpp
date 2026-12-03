@@ -1,4 +1,3 @@
-#include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Graphics/RHIEnums.h>

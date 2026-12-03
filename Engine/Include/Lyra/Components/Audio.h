@@ -3,7 +3,6 @@
 #ifndef LYRA_ENGINE_COMPONENTS_AUDIO_H
 #define LYRA_ENGINE_COMPONENTS_AUDIO_H
 
-#include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Assets/AMSUtils.h>

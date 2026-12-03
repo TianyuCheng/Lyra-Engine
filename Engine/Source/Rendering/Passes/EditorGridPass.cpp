@@ -1,5 +1,4 @@
 #include <Lyra/Utilities/Macros.h>
-#include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Rendering/Passes/EditorGridPass.h>
 #include <Lyra/Rendering/ViewUniforms.h>
 

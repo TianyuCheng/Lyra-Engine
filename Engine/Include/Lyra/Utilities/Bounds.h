@@ -6,7 +6,6 @@
 #include <cmath>
 #include <algorithm>
 #include <Lyra/Utilities/Math.h>
-#include <Lyra/Utilities/Stdint.h>
 
 namespace lyra
 {

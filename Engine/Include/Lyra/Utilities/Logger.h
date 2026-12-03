@@ -9,7 +9,6 @@
 #include <spdlog/sinks/stdout_color_sinks.h>
 
 // library headers
-#include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Pointer.h>

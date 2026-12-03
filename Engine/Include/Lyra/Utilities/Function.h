@@ -4,7 +4,6 @@
 #define LYRA_ENGINE_UTILITIES_FUNCTION_H
 
 #include <utility>
-#include <cstddef>
 #include <etl/delegate.h>
 #include <absl/functional/function_ref.h>
 #include <absl/functional/any_invocable.h>

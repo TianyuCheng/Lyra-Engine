@@ -7,7 +7,6 @@
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Compiler/SLCEnums.h>
 #include <Lyra/Compiler/SLCUtils.h>
-#include <Lyra/Graphics/RHIEnums.h>
 
 namespace lyra
 {

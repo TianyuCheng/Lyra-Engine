@@ -6,6 +6,7 @@
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Utilities/Sync.h>
+#include <Lyra/FileSystem/VFSPath.h>
 #include <Lyra/FileSystem/VFSTypes.h>
 
 #include <physfs.h>

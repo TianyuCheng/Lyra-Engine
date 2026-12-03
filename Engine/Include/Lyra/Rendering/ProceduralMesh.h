@@ -3,7 +3,6 @@
 #ifndef LYRA_ENGINE_RENDERING_PROCEDURAL_MESH_H
 #define LYRA_ENGINE_RENDERING_PROCEDURAL_MESH_H
 
-#include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Assets/Format/MeshAsset.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>

@@ -6,7 +6,6 @@
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Rendering/RenderView.h>
-#include <Lyra/Assets/Format/MaterialAsset.h>
 
 namespace lyra
 {

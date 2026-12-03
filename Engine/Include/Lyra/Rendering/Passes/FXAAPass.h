@@ -4,7 +4,6 @@
 #define LYRA_ENGINE_RENDERING_PASSES_FXAA_PASS_H
 
 #include <Lyra/Graphics/RHITypes.h>
-#include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Rendering/FrameGraph.h>

@@ -3,11 +3,8 @@
 #ifndef LYRA_ENGINE_JOBSYSTEM_INTERNAL_H
 #define LYRA_ENGINE_JOBSYSTEM_INTERNAL_H
 
-#include <atomic>
-
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Sync.h>
 #include <Lyra/JobSystem/JobScheduler.h>
 

@@ -1,4 +1,3 @@
-#include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Rendering/Passes/HiZPyramidPass.h>
 
 using namespace lyra;

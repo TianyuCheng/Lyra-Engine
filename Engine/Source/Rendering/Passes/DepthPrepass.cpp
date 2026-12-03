@@ -1,4 +1,3 @@
-#include <Lyra/Utilities/Macros.h>
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Rendering/Passes/DepthPrepass.h>
 #include <Lyra/Rendering/ViewUniforms.h>

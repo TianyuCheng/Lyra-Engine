@@ -5,13 +5,10 @@
 
 #include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/Result.h>
-#include <Lyra/Utilities/Plugin.h>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/FileSystem/VFSAPI.h>
-#include <Lyra/FileSystem/VFSPath.h>
 
 namespace lyra
 {

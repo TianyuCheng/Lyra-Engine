@@ -4,8 +4,6 @@
 #define LYRA_ENGINE_RENDERING_PASSES_SKY_PASS_H
 
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Math.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Rendering/FrameGraph.h>
