@@ -13,7 +13,7 @@ namespace lyra
     struct WindowAPI
     {
         // api name
-        CString (*get_api_name)();
+        auto (*get_api_name)() -> CString;
 
         void (*list_monitors)(uint& count, MonitorInfo* monitors);
 

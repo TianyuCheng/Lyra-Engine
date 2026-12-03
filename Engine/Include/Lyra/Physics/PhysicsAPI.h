@@ -21,7 +21,7 @@ namespace lyra
     struct PhysicsAPI
     {
         // Identification
-        CString (*get_api_name)();
+        auto (*get_api_name)() -> CString;
 
         // World Lifecycle & Simulation
         bool (*create_world)(const PhysicsWorldDescriptor& desc, PhysicsWorldHandle& out_world);

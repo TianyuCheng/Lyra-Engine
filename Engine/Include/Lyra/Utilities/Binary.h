@@ -35,7 +35,7 @@ namespace lyra
          */
         void write_bytes(const void* data, usize size)
         {
-            if (size == 0) return;
+            if (size == 0 || data == nullptr) return;
             const auto* bytes = reinterpret_cast<const ubyte*>(data);
             buffer.insert(buffer.end(), bytes, bytes + size);
         }
@@ -96,6 +96,7 @@ namespace lyra
         {
             if (pos + count > size) return false;
             if (count > 0) {
+                if (out == nullptr) return false;
                 std::memcpy(out, data + pos, count);
                 pos += count;
             }

@@ -77,26 +77,26 @@ namespace lyra
     struct RendererAPI
     {
         // identification & capabilities
-        auto (*get_name)() -> CString;
-        auto (*get_capabilities)() -> RendererCapabilities;
+        auto (*get_name)() -> CString                     = nullptr;
+        auto (*get_capabilities)() -> RendererCapabilities = nullptr;
 
         // lifecycle
-        bool (*create_renderer)(RendererHandle& out_handle, const RendererDescriptor& descriptor);
-        void (*delete_renderer)(RendererHandle handle);
+        bool (*create_renderer)(RendererHandle& out_handle, const RendererDescriptor& descriptor) = nullptr;
+        void (*delete_renderer)(RendererHandle handle)                                            = nullptr;
 
         // configuration & inspection (renderer-agnostic)
-        bool (*configure)(RendererHandle handle, const TOML& config);
-        TOML (*serialize)(RendererHandle handle);
-        void (*inspect)(RendererHandle handle);
+        bool (*configure)(RendererHandle handle, const TOML& config) = nullptr;
+        TOML (*serialize)(RendererHandle handle)                     = nullptr;
+        void (*inspect)(RendererHandle handle)                       = nullptr;
 
         // telemetry
-        void (*get_statistics)(RendererHandle handle, RendererStats& out_stats);
+        void (*get_statistics)(RendererHandle handle, RendererStats& out_stats) = nullptr;
 
         // frame dimension
-        void (*resize)(RendererHandle handle, uint width, uint height);
+        void (*resize)(RendererHandle handle, uint width, uint height) = nullptr;
 
         // frame execution
-        auto (*render)(RendererHandle handle, const RenderFrameContext& ctx) -> FrameGraph::TextureHandle;
+        auto (*render)(RendererHandle handle, const RenderFrameContext& ctx) -> FrameGraph::TextureHandle = nullptr;
     };
 
     using RendererPlugin = Plugin<RendererAPI>;

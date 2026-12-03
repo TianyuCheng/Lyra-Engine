@@ -552,7 +552,7 @@ SceneAsset SceneManager::serialize() const
     auto collect_node = [&](auto& self, SceneTree::NodeIndex node_idx) -> uint {
         if (node_idx == SceneTree::INVALID_NODE) return static_cast<uint>(-1);
 
-        const auto& tree_node = hierarchy[node_idx];
+        const auto& tree_node = hierarchy.at(node_idx);
         Entity      entity    = tree_node.entity;
 
         uint scene_node_idx     = static_cast<uint>(scene.nodes.size());
@@ -595,7 +595,7 @@ SceneAsset SceneManager::serialize() const
             if (child_scene_idx != static_cast<uint>(-1)) {
                 scene.nodes[scene_node_idx].children.push_back(child_scene_idx);
             }
-            child_idx = hierarchy[child_idx].next_sibling;
+            child_idx = hierarchy.at(child_idx).next_sibling;
         }
 
         return scene_node_idx;

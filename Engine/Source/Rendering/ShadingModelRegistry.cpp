@@ -22,8 +22,6 @@ ShadingModelID BuiltinShadingModels::from_enum(ShadingModel model)
             return UNLIT;
         case ShadingModel::CUSTOM:
             return lyra::GUID{4};
-        default:
-            return STANDARD;
     }
 }
 

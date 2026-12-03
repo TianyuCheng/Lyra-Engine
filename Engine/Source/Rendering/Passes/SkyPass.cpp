@@ -528,7 +528,7 @@ SkyData SkyPass::add_cubemap(
 
             auto color_tex = resources.get<FrameGraphTexture>(data.color_output);
             auto depth_tex = resources.get<FrameGraphTexture>(data.depth_input);
-            if (!color_tex || !depth_tex || !active_cubemap.valid()) {
+            if (!color_tex || !depth_tex) {
                 return;
             }
 

@@ -28,6 +28,7 @@ ClearPassData ClearPass::add(
 
             auto render_pass = GPURenderPassDescriptor{};
 
+            bool has_attachment = false;
             if (data.color.valid()) {
                 if (auto color_tex = resources.get<FrameGraphTexture>(data.color)) {
                     auto color_attachment         = GPURenderPassColorAttachment{};
@@ -36,6 +37,7 @@ ClearPassData ClearPass::add(
                     color_attachment.load_op      = GPULoadOp::CLEAR;
                     color_attachment.store_op     = GPUStoreOp::STORE;
                     render_pass.color_attachments = color_attachment;
+                    has_attachment                = true;
                 }
             }
 
@@ -47,7 +49,12 @@ ClearPassData ClearPass::add(
                     depth_attachment.depth_load_op       = GPULoadOp::CLEAR;
                     depth_attachment.depth_store_op      = GPUStoreOp::STORE;
                     render_pass.depth_stencil_attachment = depth_attachment;
+                    has_attachment                       = true;
                 }
+            }
+
+            if (!has_attachment) {
+                return;
             }
 
             ctx->cmdlist.begin_render_pass(render_pass);

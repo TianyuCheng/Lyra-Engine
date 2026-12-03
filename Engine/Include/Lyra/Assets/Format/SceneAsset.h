@@ -46,7 +46,7 @@ namespace lyra
         /**
          * @brief Create a SceneAsset by converting a ModelAsset prefab.
          */
-        static SceneAsset from_model(const ModelAsset& model);
+        static auto from_model(const ModelAsset& model) -> SceneAsset;
     };
 
     using SceneAssetHandle = AssetHandle<SceneAsset>;

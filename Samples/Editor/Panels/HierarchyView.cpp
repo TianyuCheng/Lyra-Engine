@@ -478,10 +478,10 @@ void HierarchyView::update(AppContext& context)
                 if (active && active->root.entity != entt::null && search_filter[0] == '\0') {
                     auto root_tree_idx = hierarchy.find_node(active->root.entity);
                     if (root_tree_idx != SceneTree::INVALID_NODE) {
-                        SceneTree::NodeIndex child_idx = hierarchy[root_tree_idx].first_child;
+                        SceneTree::NodeIndex child_idx = hierarchy.at(root_tree_idx).first_child;
                         while (child_idx != SceneTree::INVALID_NODE) {
                             render_node(render_ctx, child_idx);
-                            child_idx = hierarchy[child_idx].next_sibling;
+                            child_idx = hierarchy.at(child_idx).next_sibling;
                         }
                         rendered_scene_children = true;
                     }
