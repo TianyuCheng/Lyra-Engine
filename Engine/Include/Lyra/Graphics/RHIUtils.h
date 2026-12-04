@@ -235,7 +235,7 @@ namespace lyra
             return data[i];
         }
 
-        auto operator[](usize i) const -> T&
+        auto operator[](usize i) const -> const T&
         {
             return data[i];
         }
@@ -246,7 +246,7 @@ namespace lyra
             return data[i];
         }
 
-        T& at(usize i) const
+        const T& at(usize i) const
         {
             assert(i < count);
             return data[i];

@@ -491,7 +491,7 @@ bool lyra::ui::is_item_hovered()
 
 bool lyra::ui::is_item_clicked(MouseButton button)
 {
-    return ImGui::IsItemClicked(static_cast<ImGuiMouseButton>(button));
+    return ImGui::IsItemClicked(to_imgui_mouse_button(button));
 }
 
 bool lyra::ui::is_item_active()

@@ -19,7 +19,7 @@ namespace lyra
     struct ComponentAccess
     {
         ComponentID id = 0;
-        StringView  name;
+        String      name;
         bool        write = false;
     };
 

@@ -40,6 +40,42 @@ void ui::gizmo::set_drawlist(void* drawlist)
     ImGuizmo::SetDrawlist(static_cast<ImDrawList*>(drawlist));
 }
 
+static ImGuizmo::OPERATION to_imguizmo_operation(ui::gizmo::Operation operation)
+{
+    uint32_t flags = static_cast<uint32_t>(operation);
+    uint32_t out   = 0;
+
+    auto map_bit = [&](ui::gizmo::Operation op, ImGuizmo::OPERATION im_op) {
+        if ((flags & static_cast<uint32_t>(op)) != 0) {
+            out |= static_cast<uint32_t>(im_op);
+        }
+    };
+
+    map_bit(ui::gizmo::Operation::TranslateX, ImGuizmo::TRANSLATE_X);
+    map_bit(ui::gizmo::Operation::TranslateY, ImGuizmo::TRANSLATE_Y);
+    map_bit(ui::gizmo::Operation::TranslateZ, ImGuizmo::TRANSLATE_Z);
+    map_bit(ui::gizmo::Operation::RotateX, ImGuizmo::ROTATE_X);
+    map_bit(ui::gizmo::Operation::RotateY, ImGuizmo::ROTATE_Y);
+    map_bit(ui::gizmo::Operation::RotateZ, ImGuizmo::ROTATE_Z);
+    map_bit(ui::gizmo::Operation::RotateScreen, ImGuizmo::ROTATE_SCREEN);
+    map_bit(ui::gizmo::Operation::ScaleX, ImGuizmo::SCALE_X);
+    map_bit(ui::gizmo::Operation::ScaleY, ImGuizmo::SCALE_Y);
+    map_bit(ui::gizmo::Operation::ScaleZ, ImGuizmo::SCALE_Z);
+    map_bit(ui::gizmo::Operation::Bounds, ImGuizmo::BOUNDS);
+    map_bit(ui::gizmo::Operation::ScaleUniform, ImGuizmo::SCALEU);
+
+    return static_cast<ImGuizmo::OPERATION>(out);
+}
+
+static ImGuizmo::MODE to_imguizmo_mode(ui::gizmo::Mode mode)
+{
+    switch (mode) {
+        case ui::gizmo::Mode::Local: return ImGuizmo::LOCAL;
+        case ui::gizmo::Mode::World: return ImGuizmo::WORLD;
+    }
+    return ImGuizmo::LOCAL;
+}
+
 bool ui::gizmo::manipulate(
     const Matrix4x4& view,
     const Matrix4x4& projection,
@@ -49,8 +85,8 @@ bool ui::gizmo::manipulate(
     Matrix4x4*       delta_matrix,
     const float*     snap)
 {
-    auto im_op   = static_cast<ImGuizmo::OPERATION>(operation);
-    auto im_mode = static_cast<ImGuizmo::MODE>(mode);
+    auto im_op   = to_imguizmo_operation(operation);
+    auto im_mode = to_imguizmo_mode(mode);
 
     return ImGuizmo::Manipulate(
         glm::value_ptr(view),

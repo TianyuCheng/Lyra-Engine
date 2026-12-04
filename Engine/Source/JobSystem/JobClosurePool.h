@@ -31,6 +31,8 @@ namespace lyra
                 constexpr usize BLOCK_COUNT = PAGE_SIZE / CLOSURE_BLOCK_SIZE;
 
                 auto page = static_cast<uint8_t*>(std::malloc(PAGE_SIZE));
+                if (!page) return nullptr;
+
                 pages.push_back(page);
 
                 for (usize i = 0; i < BLOCK_COUNT; ++i) {
@@ -48,9 +50,10 @@ namespace lyra
         void deallocate(void* ptr)
         {
             LockGuard lock(mutex);
-            auto      block = static_cast<ClosureBlock*>(ptr);
-            block->next     = free_list;
-            free_list       = block;
+
+            auto block  = static_cast<ClosureBlock*>(ptr);
+            block->next = free_list;
+            free_list   = block;
         }
 
         void clear()

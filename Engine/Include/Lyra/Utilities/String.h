@@ -68,7 +68,11 @@ namespace lyra
     // conversion from const char* to wstring
     inline std::wstring to_wstring(const char* str)
     {
-        usize size = strnlen_s(str, 32);
+        if (!str) {
+            return std::wstring{};
+        }
+
+        usize size = StringView(str).size();
 
         std::vector<wchar_t> buf(size);
         std::use_facet<std::ctype<wchar_t>>(std::locale()).widen(str, str + size, buf.data());

@@ -91,7 +91,11 @@ namespace lyra
         FORCE_INLINE float time() const { return total_time; }
 
         // Per-frame temporary scratch memory
-        FORCE_INLINE MemoryArena& scratch() { return *scratch_arena; }
+        FORCE_INLINE MemoryArena& scratch()
+        {
+            assert(scratch_arena != nullptr && "ScriptContext scratch_arena must not be null");
+            return *scratch_arena;
+        }
 
         // Frame input facade
         FORCE_INLINE const WindowInput* raw_input() const { return input_state; }

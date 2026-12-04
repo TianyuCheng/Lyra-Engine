@@ -87,16 +87,20 @@ namespace lyra
             using DecayedF = std::decay_t<F>;
             if constexpr (sizeof(DecayedF) <= 128 && alignof(DecayedF) <= alignof(std::max_align_t)) {
                 auto mem = allocate_closure(sizeof(DecayedF));
-                auto fn  = new (mem) DecayedF(std::forward<F>(func));
-                schedule(priority,
-                    Job{[](void* data) {
-                            auto callable = static_cast<DecayedF*>(data);
-                            (*callable)();
-                            callable->~DecayedF();
-                            deallocate_closure(data, sizeof(DecayedF));
-                        },
-                        fn});
-            } else {
+                if (mem) {
+                    auto fn = new (mem) DecayedF(std::forward<F>(func));
+                    schedule(priority,
+                        Job{[](void* data) {
+                                auto callable = static_cast<DecayedF*>(data);
+                                (*callable)();
+                                callable->~DecayedF();
+                                deallocate_closure(data, sizeof(DecayedF));
+                            },
+                            fn});
+                    return;
+                }
+            }
+            {
                 auto fn = new DecayedF(std::forward<F>(func));
                 schedule(priority,
                     Job{[](void* data) {

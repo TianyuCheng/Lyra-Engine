@@ -97,7 +97,7 @@ DepthPrepassData DepthPrepass::add(
             data.depth_texture = pass_builder.create<FrameGraphTexture>(desc);
             data.depth_texture = pass_builder.render(data.depth_texture);
         },
-        [this, extent, &scene](const DepthPrepassData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
+        [this, extent, meshes = scene.meshes](const DepthPrepassData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
             if (!ctx || !ctx->cmdlist.handle.valid() || !pipeline.valid()) {
                 return;
             }
@@ -132,7 +132,7 @@ DepthPrepassData DepthPrepass::add(
             uint64_t last_bound_vbuf = ~0ull;
 
             // rasterize all opaque scene meshes
-            for (const auto& mesh : scene.meshes) {
+            for (const auto& mesh : meshes) {
                 if (!mesh.geometry.valid() || mesh.index_count == 0) {
                     continue;
                 }

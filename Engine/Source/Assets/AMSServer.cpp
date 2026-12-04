@@ -510,13 +510,20 @@ Result<RawAssetHandle> AssetServer::load_asset(AssetTypeID type_id, AssetID guid
     }
 
     if (is_new_entry) {
-        String       path   = resolve_load_path(type_id, guid);
-        AssetRecord* record = with_shared_lock(*processor_ptr->mutex, [&] {
-            return processor_ptr->assets[guid];
-        });
-
-        JobScheduler::schedule(JobPriority::BACKGROUND, [this, processor_ptr, path, record]() {
-            record->data = processor_ptr->loader.load(descriptor.loader, path.c_str());
+        String path = resolve_load_path(type_id, guid);
+        JobScheduler::schedule(JobPriority::BACKGROUND, [this, processor_ptr, path, guid]() {
+            void* loaded_data = processor_ptr->loader.load(descriptor.loader, path.c_str());
+            bool  assigned    = with_lock(*processor_ptr->mutex, [&]() -> bool {
+                auto it2 = processor_ptr->assets.find(guid);
+                if (it2 == processor_ptr->assets.end()) {
+                    return false;
+                }
+                it2->second->data = loaded_data;
+                return true;
+            });
+            if (!assigned && loaded_data) {
+                processor_ptr->loader.unload(loaded_data);
+            }
         });
     }
 
@@ -1161,13 +1168,17 @@ void AssetServer::reload_asset(AssetID guid)
     if (!record) return;
 
     String path = resolve_load_path(type_id, guid);
-    JobScheduler::schedule(JobPriority::BACKGROUND, [this, proc_ptr, path, record, guid, type_id]() {
+    JobScheduler::schedule(JobPriority::BACKGROUND, [this, proc_ptr, path, guid, type_id]() {
         try {
             void* new_data = proc_ptr->loader.load(descriptor.loader, path.c_str());
             if (new_data) {
                 void* old_data = with_lock(*proc_ptr->mutex, [&]() -> void* {
-                    void* old    = record->data;
-                    record->data = new_data;
+                    auto it2 = proc_ptr->assets.find(guid);
+                    if (it2 == proc_ptr->assets.end()) {
+                        return new_data;
+                    }
+                    void* old         = it2->second->data;
+                    it2->second->data = new_data;
                     return old;
                 });
                 if (old_data) {

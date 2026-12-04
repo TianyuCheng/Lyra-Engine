@@ -42,7 +42,7 @@ namespace
         } else if (desc.label && *desc.label != '\0') {
             id_ptr = reinterpret_cast<const void*>(static_cast<uintptr_t>(ImGui::GetID(desc.label)));
         } else {
-            id_ptr = reinterpret_cast<const void*>(static_cast<uintptr_t>(0));
+            id_ptr = reinterpret_cast<const void*>(static_cast<uintptr_t>(ImGui::GetID("##empty_tree_node")));
         }
 
         ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing, 16.0f);

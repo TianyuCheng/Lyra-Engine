@@ -65,14 +65,14 @@ namespace lyra
         Plugin(Plugin&& other) noexcept
         {
             api     = other.api;
-            name    = other.name;
+            name = std::move(other.name);
             plugin  = other.plugin;
             create  = other.create;
             prepare = other.prepare;
             cleanup = other.cleanup;
 
             other.api     = {};
-            other.name    = nullptr;
+            other.name.clear();
             other.plugin  = nullptr;
             other.create  = nullptr;
             other.prepare = nullptr;
@@ -85,14 +85,14 @@ namespace lyra
                 unload();
 
                 api     = other.api;
-                name    = other.name;
+                name = std::move(other.name);
                 plugin  = other.plugin;
                 create  = other.create;
                 prepare = other.prepare;
                 cleanup = other.cleanup;
 
                 other.api     = {};
-                other.name    = nullptr;
+                other.name.clear();
                 other.plugin  = nullptr;
                 other.create  = nullptr;
                 other.prepare = nullptr;
@@ -125,7 +125,7 @@ namespace lyra
 
             unload();
 
-            this->name    = name;
+            this->name    = name ? name : "";
             this->plugin  = new_plugin;
             this->create  = new_create;
             this->prepare = new_prepare;
@@ -154,7 +154,7 @@ namespace lyra
             create  = nullptr;
             prepare = nullptr;
             cleanup = nullptr;
-            name    = nullptr;
+            name.clear();
             api     = {};
         }
 
@@ -175,7 +175,7 @@ namespace lyra
 
     private:
         APIType     api{};
-        CString     name    = nullptr;
+        String      name;
         LYRA_PLUGIN plugin  = nullptr;
         CreateFn    create  = nullptr;
         PrepareFn   prepare = nullptr;

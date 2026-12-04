@@ -1,4 +1,5 @@
 #include <Lyra/Runtime/SceneLayer.h>
+#include <spdlog/spdlog.h>
 
 using namespace lyra;
 
@@ -10,8 +11,11 @@ SceneLayer::SceneLayer() : world(), hierarchy(world), scene_manager(nullptr)
 void SceneLayer::bind(Application& app)
 {
     // retrieve asset server from services
-    auto* ams = app.get_services().get<AssetServer*>();
-    assert(ams != nullptr && "SceneLayer requires a valid AssetServer registered on the services");
+    auto* ams = app.get_services().try_get<AssetServer*>();
+    if (!ams) {
+        spdlog::error("SceneLayer requires a valid AssetServer registered on the services");
+        return;
+    }
     scene_manager = std::make_unique<SceneManager>(world, hierarchy, *ams);
 
     // save scene objects into services
