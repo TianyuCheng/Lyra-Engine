@@ -6,6 +6,7 @@
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Rendering/MaterialParams.h>
 
 using namespace lyra;
 
@@ -65,21 +66,25 @@ struct alignas(16) GPUDrivenInstanceData
 static_assert(sizeof(GPUDrivenInstanceData) == 112, "GPUDrivenInstanceData must be 112 bytes matching Culling.slang");
 
 /**
- * @brief GPU camera parameters matching MeshletCamera in sys://Shaders/GPUDriven/Meshlet.slang.
+ * @brief GPU camera, material, and lighting parameters matching MeshletCamera in sys://Shaders/GPUDriven/Meshlet.slang.
  */
 struct alignas(16) GPUMeshletCameraData
 {
-    Matrix4x4 view_proj;
-    Vector4   frustum_planes[6];
-    Vector3   camera_pos;
-    float     fov_y;
-    Vector2   screen_size;
-    float     min_pixel_size;
-    uint      enable_cone_culling;
-    uint      num_meshlets;
-    uint      padding[3];
+    Matrix4x4      view_proj;
+    Matrix4x4      model;
+    Vector4        frustum_planes[6];
+    Vector4        camera_pos_fov;       ///< xyz = camera_pos, w = fov_y
+    Vector2        screen_size;
+    float          min_pixel_size;
+    uint           enable_cone_culling;
+    uint           num_meshlets;
+    uint           padding[3];
+    MaterialParams material;             ///< 80-byte unified material parameters
+    Vector4        light_dir_intensity;  ///< xyz = normalized L (towards light), w = intensity
+    Vector4        light_color_ambient;  ///< rgb = light color, w = ambient_intensity
+    Vector4        ambient_color_pad;    ///< rgb = ambient_color, w = unused
 };
-static_assert(sizeof(GPUMeshletCameraData) == 208, "GPUMeshletCameraData must be 208 bytes matching Meshlet.slang");
+static_assert(sizeof(GPUMeshletCameraData) == 400, "GPUMeshletCameraData must be 400 bytes matching Meshlet.slang");
 
 /**
  * @brief Per-frame telemetry counters exposed in the renderer inspector.

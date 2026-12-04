@@ -81,8 +81,9 @@ struct GPUDrivenRenderer
 
 private:
     bool ensure_initialized(const RenderFrameContext& ctx);
-    void init_pipelines();
-    void init_meshlet_pipeline();
+    void              init_pipelines();
+    void              init_meshlet_pipeline();
+    GPURenderPipeline get_or_create_meshlet_pipeline(ShadingModelID shading_model_id);
 
     GPUCameraData build_camera_data(const RenderFrameContext& ctx, GPUExtent2D extent) const;
     void collect_scene_instances(
@@ -134,6 +135,11 @@ private:
         FrameGraphHandle<FrameGraphTexture> hiz_texture,
         GPUExtent2D                         depth_extent);
 
+    void add_telemetry_readback_pass(
+        FrameGraphBuilder&                  builder,
+        FrameGraphHandle<FrameGraphTexture> hdr_color,
+        uint                                num_draws);
+
     RendererDescriptor descriptor{};
     GPUDrivenSettings  settings{};
     RendererStats      stats{};
@@ -144,13 +150,17 @@ private:
     Compiler  compiler{};
 
     // GPU-driven culling & render pipelines
-    ComputePipelineBundle cull_instance_pipeline;
-    ComputePipelineBundle cull_meshlet_pipeline;
-    RenderPipelineBundle  render_pipeline;
-    RenderPipelineBundle  meshlet_pipeline;
-    GPUBindGroupLayout    meshlet_bind_group_layout;
-    GPUPipelineLayout     meshlet_pipeline_layout;
-    bool                  mesh_shader_supported = false;
+    ComputePipelineBundle              cull_instance_pipeline;
+    ComputePipelineBundle              cull_meshlet_pipeline;
+    RenderPipelineBundle               render_pipeline;
+    RenderPipelineBundle               meshlet_pipeline;
+    GPUShaderModule                        meshlet_task_shader;
+    GPUShaderModule                        meshlet_mesh_shader;
+    HashMap<String, GPUShaderModule>       meshlet_builtin_frags;
+    HashMap<ShadingModelID, RenderPipelineBundle> meshlet_variant_pipelines;
+    GPUBindGroupLayout                 meshlet_bind_group_layout;
+    GPUPipelineLayout                  meshlet_pipeline_layout;
+    bool                               mesh_shader_supported = false;
 
     // Persistent GPU buffers and temporal Hi-Z resources
     GPUDrivenResources resources;

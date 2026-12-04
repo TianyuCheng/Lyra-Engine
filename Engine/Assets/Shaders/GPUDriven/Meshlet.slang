@@ -1,17 +1,26 @@
+module Meshlet;
+
 import lyra;
 import Common.Culling;
+import Common.Material;
+import Common.ShadingModel;
+import Shading.BuiltinShading;
 
 struct MeshletCamera
 {
-    float4x4 view_proj;
-    float4   frustum_planes[6];
-    float3   camera_pos;
-    float    fov_y;
-    float2   screen_size;
-    float    min_pixel_size;
-    uint     enable_cone_culling;
-    uint     num_meshlets;
-    uint3    padding;
+    float4x4       view_proj;
+    float4x4       model;
+    float4         frustum_planes[6];
+    float4         camera_pos_fov;
+    float2         screen_size;
+    float          min_pixel_size;
+    uint           enable_cone_culling;
+    uint           num_meshlets;
+    uint3          padding;
+    MaterialParams material;
+    float4         light_dir_intensity;
+    float4         light_color_ambient;
+    float4         ambient_color_pad;
 };
 
 struct GPUMeshlet
@@ -32,12 +41,13 @@ struct MeshletVertex
     float2 uv;
 };
 
-struct MeshVertexOutput
+public struct MeshVertexOutput
 {
-    float4 position : SV_Position;
-    float3 normal   : NORMAL;
-    float4 color    : COLOR0;
-    float2 uv       : TEXCOORD0;
+    public float4 position  : SV_Position;
+    public float3 normal    : NORMAL;
+    public float4 color     : COLOR0;
+    public float2 uv        : TEXCOORD0;
+    public float3 world_pos : TEXCOORD1;
 };
 
 struct TaskPayload
@@ -95,7 +105,7 @@ void asmain(
 
         visible = true;
         if (camera.enable_cone_culling != 0 && length(cone_axis) > 0.1) {
-            if (cull_cluster_cone(camera.camera_pos, m.center, cone_axis, cone_cutoff)) {
+            if (cull_cluster_cone(camera.camera_pos_fov.xyz, m.center, cone_axis, cone_cutoff)) {
                 visible = false;
             }
         }
@@ -146,11 +156,13 @@ void msmain(
         MeshletVertex vert   = vertex_buffer[global_vert_idx];
 
         MeshVertexOutput out_v;
-        out_v.position = mul(camera.view_proj, float4(vert.position, 1.0));
-        out_v.normal   = vert.normal;
-        out_v.color    = float4(vert.normal * 0.5 + 0.5, 1.0);
-        out_v.uv       = vert.uv;
-        out_vertices[v] = out_v;
+        float4 world_pos = mul(camera.model, float4(vert.position, 1.0));
+        out_v.position   = mul(camera.view_proj, float4(vert.position, 1.0));
+        out_v.normal     = normalize(mul(camera.model, float4(vert.normal, 0.0)).xyz);
+        out_v.color      = camera.material.base_color;
+        out_v.uv         = vert.uv;
+        out_v.world_pos  = world_pos.xyz;
+        out_vertices[v]  = out_v;
     }
 
     // Emit micro-indices (3 bytes per triangle packed in meshlet_triangles)
@@ -170,12 +182,72 @@ void msmain(
 }
 
 /**
- * @brief Simple lit fragment shader for meshlet rasterization.
+ * @brief Generic material-aware fragment evaluation treating all IShadingModel implementations equally.
+ */
+public float4 evaluate_meshlet_shading<TModel : IShadingModel>(MeshVertexOutput input)
+{
+    // Alpha test (MaterialFlag::ALPHA_TEST = 1u << 1)
+    if ((camera.material.flags & 2u) != 0u && camera.material.base_color.a < camera.material.alpha_cutoff) {
+        discard;
+    }
+
+    SurfaceData surface;
+    surface.world_pos   = input.world_pos;
+    surface.normal      = normalize(input.normal);
+    surface.uv          = input.uv;
+    surface.view_dir    = normalize(camera.camera_pos_fov.xyz - input.world_pos);
+    surface.base_color  = camera.material.base_color;
+    surface.roughness   = camera.material.roughness;
+    surface.metallic    = camera.material.metallic;
+    surface.clear_coat  = camera.material.clear_coat;
+    surface.custom_data = camera.material.custom_data;
+
+    LightingContext lighting;
+    lighting.sun_dir       = normalize(camera.light_dir_intensity.xyz);
+    lighting.sun_color     = camera.light_color_ambient.rgb;
+    lighting.sun_intensity = camera.light_dir_intensity.w;
+
+    TModel model;
+    float4 result = model.evaluate(surface, lighting);
+    if ((camera.material.flags & 4u) == 0u) {
+        result.rgb += surface.base_color.rgb * camera.ambient_color_pad.rgb * camera.light_color_ambient.w;
+    }
+    result.rgb += camera.material.emissive.rgb;
+    return result;
+}
+
+/**
+ * @brief Pre-built meshlet fragment entry points matching Forward.slang.
+ */
+[shader("fragment")]
+float4 fs_standard(MeshVertexOutput input) : SV_Target0
+{
+    return evaluate_meshlet_shading<StandardShadingModel>(input);
+}
+
+[shader("fragment")]
+float4 fs_clearcoat(MeshVertexOutput input) : SV_Target0
+{
+    return evaluate_meshlet_shading<ClearcoatShadingModel>(input);
+}
+
+[shader("fragment")]
+float4 fs_subsurface(MeshVertexOutput input) : SV_Target0
+{
+    return evaluate_meshlet_shading<SubsurfaceShadingModel>(input);
+}
+
+[shader("fragment")]
+float4 fs_unlit(MeshVertexOutput input) : SV_Target0
+{
+    return evaluate_meshlet_shading<UnlitShadingModel>(input);
+}
+
+/**
+ * @brief Default meshlet fragment entry point (StandardShadingModel).
  */
 [shader("fragment")]
 float4 fsmain(MeshVertexOutput input) : SV_Target0
 {
-    float3 light_dir = normalize(float3(0.5, 0.8, 0.6));
-    float  diff      = max(0.2, dot(normalize(input.normal), light_dir));
-    return float4(input.color.rgb * diff, 1.0);
+    return evaluate_meshlet_shading<StandardShadingModel>(input);
 }

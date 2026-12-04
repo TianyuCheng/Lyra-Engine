@@ -28,6 +28,8 @@ struct GPUDrivenResources
     GPUBuffer visibility_history_buffer;
     GPUBuffer visible_meshlets_phase1;
     GPUBuffer visible_meshlets_phase2;
+    GPUBuffer readback_draw_p1;
+    GPUBuffer readback_draw_p2;
 
     // Temporal Hi-Z depth history
     GPUTexture     hiz_history_texture;
@@ -41,6 +43,8 @@ struct GPUDrivenResources
     uint current_instance_capacity  = 0;
     uint current_meshlet_capacity   = 0;
     uint current_mesh_task_capacity = 0;
+    uint pending_readback_draws     = 0;
+    bool pending_readback_two_phase = false;
 
     /**
      * @brief Allocate initial samplers, fallback Hi-Z texture, and capacity-sized buffers.
@@ -71,6 +75,16 @@ struct GPUDrivenResources
      * @brief Record a CPU->GPU buffer upload via a retired staging buffer.
      */
     void upload_buffer(GPUDevice device, GPUCommandEncoder& cmd, const GPUBuffer& dst, const void* data, usize size);
+
+    /**
+     * @brief Read back previous frame's indirect draw counts to update culling telemetry.
+     */
+    void read_telemetry(uint& out_phase1_culled, uint& out_phase2_revealed);
+
+    /**
+     * @brief Copy current frame's indirect draw buffers into readback buffers.
+     */
+    void record_telemetry_copy(GPUCommandEncoder& cmd, uint num_draws, bool two_phase_enabled);
 
     /**
      * @brief Destroy staging buffers from previous frames.
