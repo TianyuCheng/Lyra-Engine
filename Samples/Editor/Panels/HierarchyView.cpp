@@ -706,7 +706,7 @@ void HierarchyView::update(AppContext& context)
             if (selected_node != SceneTree::INVALID_NODE) {
                 if (auto world_ptr = context.services.try_get<World*>()) {
                     if (auto hierarchy_ptr = context.services.try_get<SceneTree*>()) {
-                        Entity sel_entity = (*hierarchy_ptr)[selected_node].entity;
+                        Entity sel_entity = hierarchy_ptr->at(selected_node).entity;
                         if (sel_entity != entt::null && world_ptr->registry.valid(sel_entity)) {
                             if (ui::is_key_pressed(KeyButton::F2)) {
                                 entity_to_rename = sel_entity;

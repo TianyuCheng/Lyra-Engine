@@ -500,13 +500,13 @@ void AssetBrowserView::show_dir_files(AppContext& context)
         }
     }
 
-    bool     is_releasing = false;
-    ui::Rect marquee_rect;
+    bool is_releasing = false;
+    Rect marquee_rect;
     if (is_marquee_selecting) {
         if (!ui::is_mouse_down(MouseButton::LEFT) || ui::is_mouse_released(MouseButton::LEFT)) {
             is_releasing = true;
         }
-        marquee_rect = ui::Rect(
+        marquee_rect = Rect(
             Vector2(std::min(marquee_start_pos.x, mouse_pos.x), std::min(marquee_start_pos.y, mouse_pos.y)),
             Vector2(std::max(marquee_start_pos.x, mouse_pos.x), std::max(marquee_start_pos.y, mouse_pos.y)));
         selection.items = initial_selection;
@@ -514,8 +514,8 @@ void AssetBrowserView::show_dir_files(AppContext& context)
 
     auto handle_marquee = [&](StringView name) {
         if (is_marquee_selecting) {
-            Vector2  pos = ui::get_cursor_screen_pos();
-            ui::Rect item_rect(pos, Vector2(pos.x + icon_size + 4.0f, pos.y + icon_size + 34.0f));
+            Vector2 pos = ui::get_cursor_screen_pos();
+            Rect    item_rect(pos, Vector2(pos.x + icon_size + 4.0f, pos.y + icon_size + 34.0f));
             if (marquee_rect.overlaps(item_rect)) {
                 if (!selection.is_selected(name)) {
                     selection.items.emplace_back(name);
