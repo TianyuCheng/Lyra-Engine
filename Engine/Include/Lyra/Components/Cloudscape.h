@@ -62,6 +62,12 @@ namespace lyra
         [[lyra::speed(0.01f), lyra::range(0.0f, 1.0f), lyra::label("Phase Blend")]]
         float phase_blend = 0.72f; // dual-lobe blend weight
 
+        [[lyra::speed(1.0f), lyra::range(0.0f, 300.0f), lyra::label("Horizon Fade Distance (km)")]]
+        float horizon_fade_distance = 60.0f; // distance where clouds fade into horizon (0 = disabled)
+
+        [[lyra::speed(0.05f), lyra::range(0.0f, 5.0f), lyra::label("Aerial Perspective")]]
+        float aerial_perspective = 1.0f; // atmospheric extinction strength over distance
+
         uint max_steps = 32; // raymarching step count
     };
 } // namespace lyra

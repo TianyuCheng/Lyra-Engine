@@ -21,6 +21,7 @@ public struct CloudParameters
     public float  cloud_bottom_altitude;  // inner boundary altitude (e.g. 1.5 km or 1500.0 m)
     public float  cloud_top_altitude;     // outer boundary altitude (e.g. 4.0 km or 4000.0 m)
     public float  max_march_distance;     // maximum raymarch distance (e.g. 50.0 km or 50000.0 m)
+    public float  horizon_fade_distance;  // distance where clouds fade into horizon (0 = disabled)
 
     // Density & Shape Modeling
     public float  cloud_coverage;         // global coverage threshold in [0, 1] (e.g. 0.45)
@@ -88,6 +89,7 @@ public CloudParameters default_earth_clouds()
     p.cloud_bottom_altitude = 1.5;
     p.cloud_top_altitude    = 4.0;
     p.max_march_distance    = 50.0;
+    p.horizon_fade_distance = 60.0;
 
     p.cloud_coverage        = 0.48;
     p.cloud_density_scale   = 0.55;
@@ -129,6 +131,7 @@ public CloudParameters default_earth_clouds_meters()
     p.cloud_bottom_altitude*= 1000.0;
     p.cloud_top_altitude   *= 1000.0;
     p.max_march_distance   *= 1000.0;
+    p.horizon_fade_distance*= 1000.0;
     p.shape_scale          *= 0.001;
     p.detail_scale         *= 0.001;
     p.wind_speed           *= 1000.0;
@@ -679,23 +682,34 @@ public CloudRaymarchResult raymarch_volumetric_clouds(
         return result;
     }
 
-    // Clamp to maximum scene geometry depth
+    // Clamp to maximum scene geometry depth and max_march_distance
     float t_start = isect.t_enter;
     float t_end   = min(isect.t_exit, max_distance);
+    t_end         = min(t_end, t_start + params.max_march_distance);
     if (t_end <= t_start) {
         return result;
     }
 
-    float march_distance = min(t_end - t_start, params.max_march_distance);
+    float march_distance = t_end - t_start;
     if (march_distance <= 0.0) {
         return result;
     }
 
+    // Configurable horizon distance fade (0 = disabled)
+    bool  has_horizon_fade = params.horizon_fade_distance > 0.0;
+    float fade_start       = params.horizon_fade_distance * 0.25;
+    float fade_end         = params.horizon_fade_distance;
+    if (has_horizon_fade && t_start >= fade_end) {
+        return result;
+    }
+
     // 2. Precompute phase function and step configuration
-    float cos_theta  = dot(rd, sun_dir);
-    float phase_val  = cloud_phase_schneider(cos_theta, params.phase_g_forward, params.phase_g_backward, params.phase_blend);
-    float step_size  = march_distance / float(max_steps);
-    float light_step = step_size * 0.75;
+    float cos_theta       = dot(rd, sun_dir);
+    float phase_val       = cloud_phase_schneider(cos_theta, params.phase_g_forward, params.phase_g_backward, params.phase_blend);
+    float step_size       = march_distance / float(max_steps);
+    float layer_thickness = max(params.cloud_top_altitude - params.cloud_bottom_altitude, 0.1);
+    float light_step      = layer_thickness * 0.035;
+    float max_skip        = (step_size * params.shape_scale > 0.15) ? 1.25 : 2.5;
 
     // Jitter initial step to suppress slicing / banding artifacts
     float current_t = t_start + step_size * clamp(dither_offset, 0.0, 1.0);
@@ -708,8 +722,13 @@ public CloudRaymarchResult raymarch_volumetric_clouds(
             break; // early ray termination
         }
 
+        float dist_fade = has_horizon_fade ? (1.0 - smoothstep(fade_start, fade_end, current_t)) : 1.0;
+        if (dist_fade <= 1e-4) {
+            break;
+        }
+
         float3 sample_p = ro + rd * current_t;
-        float  density  = sample_cloud_density(params, sample_p, 0);
+        float  density  = sample_cloud_density(params, sample_p, 0) * dist_fade;
 
         if (density > 1e-4) {
             // inside cloud volume
@@ -724,7 +743,7 @@ public CloudRaymarchResult raymarch_volumetric_clouds(
 
             // Multiple scattering approximation boost
             float ms_boost = cloud_multiple_scattering_attenuation(
-                density * step_size * 5.0,
+                density * layer_thickness * 0.15,
                 cos_theta,
                 params.phase_g_forward,
                 3,
@@ -753,7 +772,7 @@ public CloudRaymarchResult raymarch_volumetric_clouds(
         } else {
             // Empty space skipping: accelerate ray when density is zero
             consecutive_zero_samples++;
-            float skip_multiplier = consecutive_zero_samples > 3 ? 2.5 : (consecutive_zero_samples > 1 ? 1.75 : 1.0);
+            float skip_multiplier = consecutive_zero_samples > 3 ? max_skip : (consecutive_zero_samples > 1 ? min(1.75, max_skip) : 1.0);
             current_t += step_size * skip_multiplier;
         }
     }
@@ -796,19 +815,21 @@ public CloudRaymarchResult raymarch_planar_clouds(
 
     float t_start = isect.t_enter;
     float t_end   = min(isect.t_exit, max_distance);
+    t_end         = min(t_end, t_start + params.max_march_distance);
     if (t_end <= t_start) {
         return result;
     }
 
-    float march_distance = min(t_end - t_start, params.max_march_distance);
+    float march_distance = t_end - t_start;
     if (march_distance <= 0.0) {
         return result;
     }
 
-    float cos_theta  = dot(rd, sun_dir);
-    float phase_val  = cloud_phase_schneider(cos_theta, params.phase_g_forward, params.phase_g_backward, params.phase_blend);
-    float step_size  = march_distance / float(max_steps);
-    float light_step = step_size * 0.75;
+    float cos_theta       = dot(rd, sun_dir);
+    float phase_val       = cloud_phase_schneider(cos_theta, params.phase_g_forward, params.phase_g_backward, params.phase_blend);
+    float step_size       = march_distance / float(max_steps);
+    float layer_thickness = max(params.cloud_top_altitude - params.cloud_bottom_altitude, 0.1);
+    float light_step      = layer_thickness * 0.035;
 
     float current_t = t_start + step_size * clamp(dither_offset, 0.0, 1.0);
 

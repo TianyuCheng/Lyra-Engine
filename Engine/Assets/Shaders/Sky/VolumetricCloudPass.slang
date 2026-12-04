@@ -63,6 +63,8 @@ struct VolumetricCloudUniform
 
     property uint   max_steps { get { return render_params.x; } }
     property uint   enable_tonemap { get { return render_params.y; } }
+    property float  horizon_fade_distance { get { return asfloat(render_params.z); } }
+    property float  aerial_perspective { get { return asfloat(render_params.w); } }
 };
 
 [[lyra::binding(0, 0)]]
@@ -117,6 +119,7 @@ float4 fsmain(VertexOutput input) : SV_Target
     params.cloud_bottom_altitude = cloud_cb.bottom_altitude;
     params.cloud_top_altitude    = cloud_cb.top_altitude;
     params.max_march_distance    = cloud_cb.max_march_distance;
+    params.horizon_fade_distance = cloud_cb.horizon_fade_distance;
 
     params.cloud_coverage        = cloud_cb.coverage;
     params.cloud_density_scale   = cloud_cb.density_scale;
@@ -180,7 +183,27 @@ float4 fsmain(VertexOutput input) : SV_Target
     }
 
     // 6. Un-premultiply for alpha blending over background
-    float3 cloud_rgb = clouds.radiance / max(clouds.alpha, 1e-4);
+    float3 cloud_rgb   = clouds.radiance / max(clouds.alpha, 1e-4);
+    float  cloud_alpha = clouds.alpha;
 
-    return float4(cloud_rgb, clouds.alpha);
+    // 7. Physical atmospheric aerial perspective attenuation over distance
+    if (clouds.cloud_distance > 0.0 && cloud_cb.aerial_perspective > 0.0) {
+        AtmosphereParameters atmo = default_earth_atmosphere();
+        atmo.planet_radius        = params.planet_radius;
+
+        float3 optical_depth = float3(0.0);
+        float  dt            = clouds.cloud_distance * 0.25;
+        for (int i = 0; i < 4; ++i) {
+            float3 p_atmo = ro + dir * (dt * (float(i) + 0.5));
+            float  h_atmo = max(length(p_atmo) - atmo.planet_radius, 0.0);
+            optical_depth += sample_atmosphere_density(atmo, h_atmo, dt);
+        }
+
+        float3 atmo_transmittance = compute_optical_transmittance(atmo, optical_depth * cloud_cb.aerial_perspective);
+        float  trans_scalar       = dot(atmo_transmittance, float3(0.2126, 0.7152, 0.0722));
+        cloud_rgb   *= atmo_transmittance;
+        cloud_alpha *= trans_scalar;
+    }
+
+    return float4(cloud_rgb, cloud_alpha);
 }

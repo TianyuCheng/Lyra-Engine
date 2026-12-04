@@ -25,7 +25,8 @@ namespace
         Vector4   ambient_ground_color_and_intensity;
         uint32_t  max_steps;
         uint32_t  enable_tonemap;
-        uint32_t  padding[2] = {0, 0};
+        float     horizon_fade_distance;
+        float     aerial_perspective;
     };
 
     static_assert(sizeof(VolumetricCloudUniform) == 432, "VolumetricCloudUniform must be 432 bytes");
@@ -189,6 +190,8 @@ VolumetricCloudPassData VolumetricCloudPass::add(FrameGraphBuilder& builder, con
             u.ambient_ground_color_and_intensity = Vector4(params.ambient_ground_color, params.ambient_intensity);
             u.max_steps                          = params.max_steps;
             u.enable_tonemap                     = params.enable_tonemap ? 1u : 0u;
+            u.horizon_fade_distance              = params.horizon_fade_distance;
+            u.aerial_perspective                 = params.aerial_perspective;
 
             auto u_slice = ctx->create_uniform(u);
 

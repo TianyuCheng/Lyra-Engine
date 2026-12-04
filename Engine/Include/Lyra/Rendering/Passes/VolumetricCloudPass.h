@@ -54,9 +54,11 @@ namespace lyra::passes
         float   ambient_intensity    = 1.2f;
 
         // Raymarching execution
-        uint      max_steps      = 32;    // raymarching sample count
-        bool      enable_tonemap = false; // if true, tonemaps output (for standalone rendering)
-        GPULoadOp color_load_op  = GPULoadOp::LOAD;
+        float     horizon_fade_distance = 60.0f; // distance in km where clouds fade into horizon (0 = disabled)
+        float     aerial_perspective    = 1.0f;  // atmospheric extinction strength over distance
+        uint      max_steps             = 32;    // raymarching sample count
+        bool      enable_tonemap        = false; // if true, tonemaps output (for standalone rendering)
+        GPULoadOp color_load_op         = GPULoadOp::LOAD;
     };
 
     /**
