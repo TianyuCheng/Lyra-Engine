@@ -4,19 +4,19 @@ import lyra;
 import GPUDriven.GPUDrivenCommon;
 import Common.Material;
 
-[[vk::binding(0, 0)]]
+[[lyra::binding(0, 0)]]
 ConstantBuffer<VisCameraData> camera;
 
-[[vk::binding(1, 0)]]
+[[lyra::binding(1, 0)]]
 StructuredBuffer<InstanceData> instances;
 
-[[vk::binding(2, 0)]]
+[[lyra::binding(2, 0)]]
 ByteAddressBuffer vertex_buffer;
 
-[[vk::binding(3, 0)]]
+[[lyra::binding(3, 0)]]
 ByteAddressBuffer index_buffer;
 
-[[vk::binding(4, 0)]]
+[[lyra::binding(4, 0)]]
 StructuredBuffer<MaterialParams> materials;
 
 public struct VisVertexOutput

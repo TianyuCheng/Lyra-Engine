@@ -6,28 +6,28 @@ import Common.Material;
 import Common.ShadingModel;
 import Shading.BuiltinShading;
 
-[[vk::binding(0, 0)]]
+[[lyra::binding(0, 0)]]
 ConstantBuffer<VisCameraData> camera;
 
-[[vk::binding(1, 0)]]
+[[lyra::binding(1, 0)]]
 Texture2D<uint2> vis_buffer;
 
-[[vk::binding(2, 0)]]
+[[lyra::binding(2, 0)]]
 StructuredBuffer<InstanceData> instances;
 
-[[vk::binding(3, 0)]]
+[[lyra::binding(3, 0)]]
 StructuredBuffer<MaterialParams> materials;
 
-[[vk::binding(4, 0)]]
+[[lyra::binding(4, 0)]]
 ByteAddressBuffer vertex_buffer;
 
-[[vk::binding(5, 0)]]
+[[lyra::binding(5, 0)]]
 ByteAddressBuffer index_buffer;
 
-[[vk::binding(6, 0)]]
+[[lyra::binding(6, 0)]]
 Texture2D<float> shadow_map;
 
-[[vk::binding(7, 0)]]
+[[lyra::binding(7, 0)]]
 SamplerState shadow_sampler;
 
 public struct VisFullScreenOutput
