@@ -1,11 +1,8 @@
 #include <cstring>
 #include <algorithm>
-#include <Lyra/Graphics/RHIDescs.h>
-#include <Lyra/Graphics/RHIInits.h>
-#include <Lyra/Graphics/RHIUtils.h>
-#include <Lyra/Rendering/ResourceRetire.h>
-#include <Lyra/Rendering/GeometryCache.h>
-#include <Lyra/Geometry/MeshProcessor.h>
+#include <Lyra/Graphics.hpp>
+#include <Lyra/Rendering.hpp>
+#include <Lyra/Geometry.hpp>
 
 using namespace lyra;
 

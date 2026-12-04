@@ -1,5 +1,4 @@
-#include <Lyra/Windowing/WSIState.h>
-#include <Lyra/Windowing/WSITypes.h>
+#include <Lyra/Windowing.hpp>
 #include <Lyra/InputSystem/InputManager.h>
 
 using namespace lyra;

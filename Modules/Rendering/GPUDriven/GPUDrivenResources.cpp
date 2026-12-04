@@ -94,7 +94,8 @@ bool GPUDrivenResources::init(GPUDevice device, const GPUDrivenSettings& setting
     create_point_sampler(device);
     create_default_hiz_texture(device);
 
-    camera_buffer = make_storage_buffer(device, sizeof(GPUCameraData), "gpudriven_camera_uniforms");
+    camera_buffer        = make_storage_buffer(device, sizeof(GPUCameraData), "gpudriven_camera_uniforms");
+    dummy_storage_buffer = make_storage_buffer(device, 64, "gpudriven_dummy_storage");
     ensure_capacities(device, settings, settings.max_instances, settings.max_meshlets, settings.max_mesh_task_batches);
     return true;
 }
@@ -113,6 +114,8 @@ void GPUDrivenResources::destroy()
     destroy_buffer_if_valid(visible_meshlets_phase2);
     destroy_buffer_if_valid(readback_draw_p1);
     destroy_buffer_if_valid(readback_draw_p2);
+    destroy_buffer_if_valid(material_buffer);
+    destroy_buffer_if_valid(dummy_storage_buffer);
 
     reset_hiz_history();
 
@@ -311,17 +314,19 @@ void GPUDrivenResources::ensure_capacities(
         destroy_buffer_if_valid(indirect_draw_buffer_phase2);
         destroy_buffer_if_valid(readback_draw_p1);
         destroy_buffer_if_valid(readback_draw_p2);
+        destroy_buffer_if_valid(material_buffer);
 
         instance_buffer             = make_storage_buffer(device, sizeof(GPUDrivenInstanceData) * new_capacity, "gpudriven_instances");
         indirect_draw_buffer_phase1 = make_storage_buffer(device, sizeof(GPUDrawIndexedIndirectCommand) * new_capacity, "gpudriven_indirect_p1");
         indirect_draw_buffer_phase2 = make_storage_buffer(device, sizeof(GPUDrawIndexedIndirectCommand) * new_capacity, "gpudriven_indirect_p2");
+        material_buffer             = make_storage_buffer(device, sizeof(MaterialParams) * new_capacity, "gpudriven_materials");
 
-        auto rb_desc  = GPUBufferDescriptor{};
-        rb_desc.size  = sizeof(GPUDrawIndexedIndirectCommand) * new_capacity;
-        rb_desc.usage = GPUBufferUsage::COPY_DST | GPUBufferUsage::MAP_READ;
-        rb_desc.label = "gpudriven_readback_p1";
+        auto rb_desc     = GPUBufferDescriptor{};
+        rb_desc.size     = sizeof(GPUDrawIndexedIndirectCommand) * new_capacity;
+        rb_desc.usage    = GPUBufferUsage::COPY_DST | GPUBufferUsage::MAP_READ;
+        rb_desc.label    = "gpudriven_readback_p1";
         readback_draw_p1 = device.create_buffer(rb_desc);
-        rb_desc.label = "gpudriven_readback_p2";
+        rb_desc.label    = "gpudriven_readback_p2";
         readback_draw_p2 = device.create_buffer(rb_desc);
 
         current_instance_capacity = new_capacity;

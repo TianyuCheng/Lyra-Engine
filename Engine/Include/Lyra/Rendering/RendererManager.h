@@ -3,10 +3,10 @@
 #ifndef LYRA_ENGINE_RENDERING_RENDERER_MANAGER_H
 #define LYRA_ENGINE_RENDERING_RENDERER_MANAGER_H
 
+#include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Result.h>
-#include <Lyra/Utilities/Path.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Runtime/AppTypes.h>
 #include <Lyra/Rendering/FrameArena.h>

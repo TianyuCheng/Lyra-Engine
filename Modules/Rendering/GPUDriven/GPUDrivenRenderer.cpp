@@ -28,6 +28,7 @@ void GPUDrivenRenderer::init_pipelines()
                                  .build();
 
     init_meshlet_pipeline();
+    init_visibility_pipelines();
 }
 
 void GPUDrivenRenderer::init_meshlet_pipeline()
@@ -204,12 +205,12 @@ GPURenderPipeline GPUDrivenRenderer::get_or_create_meshlet_pipeline(ShadingModel
         const String module_name = slang_module_from_shader_path(model_info->shader_module_path);
         const String source      = fmt::format(
             "import GPUDriven.Meshlet;\n"
-                 "import {};\n"
-                 "[shader(\"fragment\")]\n"
-                 "float4 fsmain(MeshVertexOutput input) : SV_Target0\n"
-                 "{{\n"
-                 "    return evaluate_meshlet_shading<{}>(input);\n"
-                 "}}\n",
+            "import {};\n"
+            "[shader(\"fragment\")]\n"
+            "float4 fsmain(MeshVertexOutput input) : SV_Target0\n"
+            "{{\n"
+            "    return evaluate_meshlet_shading<{}>(input);\n"
+            "}}\n",
             module_name,
             model_info->struct_name);
 
@@ -272,6 +273,305 @@ GPURenderPipeline GPUDrivenRenderer::get_or_create_meshlet_pipeline(ShadingModel
 
     bundle.destroy();
     return meshlet_pipeline.pipeline;
+}
+
+void GPUDrivenRenderer::init_visibility_pipelines()
+{
+    // 1. Visibility Buffer Rasterization Pipeline (writes RG32UINT: instance_id + 1, primitive_id)
+    {
+        auto desc = CompileDescriptor{};
+        desc.path = "sys://Shaders/GPUDriven/VisibilityBuffer.slang";
+
+        if (auto compiled = compiler.compile(desc)) {
+            auto load_stage = [&](CString entry, CString label) -> GPUShaderModule {
+                auto code = (*compiled)->get_shader_blob(entry);
+                if (!code) return {};
+                auto sdesc  = GPUShaderModuleDescriptor{};
+                sdesc.label = label;
+                sdesc.data  = code->data;
+                sdesc.size  = code->size;
+                return device.create_shader_module(sdesc);
+            };
+
+            auto vs = load_stage("vsmain", "gpudriven_vis_vs");
+            auto fs = load_stage("fsmain", "gpudriven_vis_fs");
+            if (vs.valid() && fs.valid()) {
+                Array<GPUBindGroupLayoutEntry, 5> bgl_entries{};
+                bgl_entries[0].binding     = GPUBindingIndex{0};
+                bgl_entries[0].visibility  = GPUShaderStage::VERTEX | GPUShaderStage::FRAGMENT;
+                bgl_entries[0].buffer.type = GPUBufferBindingType::UNIFORM;
+
+                bgl_entries[1].binding     = GPUBindingIndex{1};
+                bgl_entries[1].visibility  = GPUShaderStage::VERTEX | GPUShaderStage::FRAGMENT;
+                bgl_entries[1].buffer.type = GPUBufferBindingType::READ_ONLY_STORAGE;
+
+                bgl_entries[2].binding     = GPUBindingIndex{2};
+                bgl_entries[2].visibility  = GPUShaderStage::VERTEX | GPUShaderStage::FRAGMENT;
+                bgl_entries[2].buffer.type = GPUBufferBindingType::READ_ONLY_STORAGE;
+
+                bgl_entries[3].binding     = GPUBindingIndex{3};
+                bgl_entries[3].visibility  = GPUShaderStage::VERTEX | GPUShaderStage::FRAGMENT;
+                bgl_entries[3].buffer.type = GPUBufferBindingType::READ_ONLY_STORAGE;
+
+                bgl_entries[4].binding     = GPUBindingIndex{4};
+                bgl_entries[4].visibility  = GPUShaderStage::FRAGMENT;
+                bgl_entries[4].buffer.type = GPUBufferBindingType::READ_ONLY_STORAGE;
+
+                auto bgl_desc    = GPUBindGroupLayoutDescriptor{};
+                bgl_desc.label   = "gpudriven_vis_buffer_bgl";
+                bgl_desc.entries = bgl_entries;
+                vis_buffer_bgl   = device.create_bind_group_layout(bgl_desc);
+
+                Array<GPUBindGroupLayoutHandle, 1> bgls    = {vis_buffer_bgl.handle};
+                auto                               pl_desc = GPUPipelineLayoutDescriptor{};
+                pl_desc.label                              = "gpudriven_vis_buffer_pl";
+                pl_desc.bind_group_layouts                 = bgls;
+                vis_buffer_pl                              = device.create_pipeline_layout(pl_desc);
+
+                auto color_target         = GPUColorTargetState{};
+                color_target.format       = GPUTextureFormat::RG32UINT;
+                color_target.blend_enable = false;
+
+                auto pdesc                              = GPURenderPipelineDescriptor{};
+                pdesc.label                             = "gpudriven_vis_buffer_pipeline";
+                pdesc.layout                            = vis_buffer_pl;
+                pdesc.vertex.module                     = vs;
+                pdesc.vertex.entry_point                = "vsmain";
+                pdesc.fragment.module                   = fs;
+                pdesc.fragment.entry_point              = "fsmain";
+                pdesc.fragment.targets                  = color_target;
+                pdesc.primitive.topology                = GPUPrimitiveTopology::TRIANGLE_LIST;
+                pdesc.primitive.cull_mode               = GPUCullMode::BACK;
+                pdesc.primitive.front_face              = GPUFrontFace::CCW;
+                pdesc.primitive.strip_index_format      = GPUIndexFormat::UINT32;
+                pdesc.depth_stencil.format              = cached_depth_format;
+                pdesc.depth_stencil.depth_compare       = GPUCompareFunction::LESS_EQUAL;
+                pdesc.depth_stencil.depth_write_enabled = true;
+                pdesc.multisample.count                 = 1;
+
+                vis_buffer_pipeline.shaders.push_back(vs);
+                vis_buffer_pipeline.shaders.push_back(fs);
+                vis_buffer_pipeline.pipeline = device.create_render_pipeline(pdesc);
+                if (!vis_buffer_pipeline.pipeline.valid()) {
+                    vis_buffer_pipeline.destroy();
+                }
+            } else {
+                if (vs.valid()) vs.destroy();
+                if (fs.valid()) fs.destroy();
+            }
+        }
+    }
+
+    // 2. Deferred Visibility Shading Pipeline (per-ShadingModelID fullscreen material evaluation)
+    {
+        auto desc = CompileDescriptor{};
+        desc.path = "sys://Shaders/GPUDriven/VisibilityShading.slang";
+
+        if (auto compiled = compiler.compile(desc)) {
+            auto load_stage = [&](CString entry, CString label) -> GPUShaderModule {
+                auto code = (*compiled)->get_shader_blob(entry);
+                if (!code) return {};
+                auto sdesc  = GPUShaderModuleDescriptor{};
+                sdesc.label = label;
+                sdesc.data  = code->data;
+                sdesc.size  = code->size;
+                return device.create_shader_module(sdesc);
+            };
+
+            vis_shading_vs  = load_stage("vsmain", "gpudriven_vis_shade_vs");
+            auto default_fs = load_stage("fsmain", "gpudriven_vis_shade_fs");
+            if (vis_shading_vs.valid() && default_fs.valid()) {
+                for (CString ep : {"fs_standard", "fs_clearcoat", "fs_subsurface", "fs_unlit"}) {
+                    if (auto mod = load_stage(ep, ep); mod.valid()) {
+                        vis_shading_builtin_frags[ep] = mod;
+                    }
+                }
+
+                Array<GPUBindGroupLayoutEntry, 8> bgl_entries{};
+                bgl_entries[0].binding     = GPUBindingIndex{0};
+                bgl_entries[0].visibility  = GPUShaderStage::VERTEX | GPUShaderStage::FRAGMENT;
+                bgl_entries[0].buffer.type = GPUBufferBindingType::UNIFORM;
+
+                bgl_entries[1].binding                = GPUBindingIndex{1};
+                bgl_entries[1].type                   = GPUResourceType::TEXTURE;
+                bgl_entries[1].visibility             = GPUShaderStage::FRAGMENT;
+                bgl_entries[1].texture.sample_type    = GPUTextureSampleType::UINT;
+                bgl_entries[1].texture.view_dimension = GPUTextureViewDimension::x2D;
+
+                bgl_entries[2].binding     = GPUBindingIndex{2};
+                bgl_entries[2].visibility  = GPUShaderStage::FRAGMENT;
+                bgl_entries[2].buffer.type = GPUBufferBindingType::READ_ONLY_STORAGE;
+
+                bgl_entries[3].binding     = GPUBindingIndex{3};
+                bgl_entries[3].visibility  = GPUShaderStage::FRAGMENT;
+                bgl_entries[3].buffer.type = GPUBufferBindingType::READ_ONLY_STORAGE;
+
+                bgl_entries[4].binding     = GPUBindingIndex{4};
+                bgl_entries[4].visibility  = GPUShaderStage::FRAGMENT;
+                bgl_entries[4].buffer.type = GPUBufferBindingType::READ_ONLY_STORAGE;
+
+                bgl_entries[5].binding     = GPUBindingIndex{5};
+                bgl_entries[5].visibility  = GPUShaderStage::FRAGMENT;
+                bgl_entries[5].buffer.type = GPUBufferBindingType::READ_ONLY_STORAGE;
+
+                bgl_entries[6].binding                = GPUBindingIndex{6};
+                bgl_entries[6].type                   = GPUResourceType::TEXTURE;
+                bgl_entries[6].visibility             = GPUShaderStage::FRAGMENT;
+                bgl_entries[6].texture.sample_type    = GPUTextureSampleType::UNFILTERABLE_FLOAT;
+                bgl_entries[6].texture.view_dimension = GPUTextureViewDimension::x2D;
+
+                bgl_entries[7].binding      = GPUBindingIndex{7};
+                bgl_entries[7].type         = GPUResourceType::SAMPLER;
+                bgl_entries[7].visibility   = GPUShaderStage::FRAGMENT;
+                bgl_entries[7].sampler.type = GPUSamplerBindingType::NON_FILTERING;
+
+                auto bgl_desc    = GPUBindGroupLayoutDescriptor{};
+                bgl_desc.label   = "gpudriven_vis_shading_bgl";
+                bgl_desc.entries = bgl_entries;
+                vis_shading_bgl  = device.create_bind_group_layout(bgl_desc);
+
+                Array<GPUBindGroupLayoutHandle, 1> bgls    = {vis_shading_bgl.handle};
+                auto                               pl_desc = GPUPipelineLayoutDescriptor{};
+                pl_desc.label                              = "gpudriven_vis_shading_pl";
+                pl_desc.bind_group_layouts                 = bgls;
+                vis_shading_pl                             = device.create_pipeline_layout(pl_desc);
+
+                auto color_target         = GPUColorTargetState{};
+                color_target.format       = GPUTextureFormat::RGBA16FLOAT;
+                color_target.blend_enable = false;
+
+                auto pdesc                              = GPURenderPipelineDescriptor{};
+                pdesc.label                             = "gpudriven_vis_shading_pipeline";
+                pdesc.layout                            = vis_shading_pl;
+                pdesc.vertex.module                     = vis_shading_vs;
+                pdesc.vertex.entry_point                = "vsmain";
+                pdesc.fragment.module                   = default_fs;
+                pdesc.fragment.entry_point              = "fsmain";
+                pdesc.fragment.targets                  = color_target;
+                pdesc.primitive.topology                = GPUPrimitiveTopology::TRIANGLE_LIST;
+                pdesc.primitive.cull_mode               = GPUCullMode::NONE;
+                pdesc.primitive.front_face              = GPUFrontFace::CCW;
+                pdesc.depth_stencil.format              = cached_depth_format;
+                pdesc.depth_stencil.depth_compare       = GPUCompareFunction::ALWAYS;
+                pdesc.depth_stencil.depth_write_enabled = false;
+                pdesc.multisample.count                 = 1;
+
+                vis_shading_pipeline.shaders.push_back(default_fs);
+                vis_shading_pipeline.pipeline = device.create_render_pipeline(pdesc);
+                if (!vis_shading_pipeline.pipeline.valid()) {
+                    vis_shading_pipeline.destroy();
+                }
+            } else {
+                if (vis_shading_vs.valid()) {
+                    vis_shading_vs.destroy();
+                    vis_shading_vs = {};
+                }
+                if (default_fs.valid()) default_fs.destroy();
+            }
+        }
+    }
+}
+
+GPURenderPipeline GPUDrivenRenderer::get_or_create_vis_shading_pipeline(ShadingModelID shading_model_id)
+{
+    auto it = vis_shading_variant_pipelines.find(shading_model_id);
+    if (it != vis_shading_variant_pipelines.end() && it->second.pipeline.valid()) {
+        return it->second.pipeline;
+    }
+
+    if (!vis_shading_vs.valid() || !vis_shading_pl.valid()) {
+        return {};
+    }
+
+    auto model_info = ShadingModelRegistry::get_model(shading_model_id);
+    if (!model_info) {
+        model_info = ShadingModelRegistry::get_model(BuiltinShadingModels::STANDARD);
+    }
+    if (!model_info || model_info->struct_name.empty()) {
+        return vis_shading_pipeline.pipeline;
+    }
+
+    GPUShaderModule frag{};
+    String          frag_entry = "fsmain";
+    bool            owns_frag  = false;
+
+    if (auto builtin_it = vis_shading_builtin_frags.find(model_info->entry_point_name);
+        builtin_it != vis_shading_builtin_frags.end() && builtin_it->second.valid()) {
+        frag       = builtin_it->second;
+        frag_entry = model_info->entry_point_name;
+    } else {
+        const String module_name = slang_module_from_shader_path(model_info->shader_module_path);
+        const String source      = fmt::format(
+            "import GPUDriven.VisibilityShading;\n"
+            "import {};\n"
+            "[shader(\"fragment\")]\n"
+            "float4 fsmain(VisFullScreenOutput input) : SV_Target0\n"
+            "{{\n"
+            "    bool should_discard = false;\n"
+            "    float4 color = evaluate_visibility_shading<{}>(input, should_discard);\n"
+            "    if (should_discard) discard;\n"
+            "    return color;\n"
+            "}}\n",
+            module_name,
+            model_info->struct_name);
+
+        auto desc   = CompileDescriptor{};
+        desc.source = source.c_str();
+
+        auto compiled_module = compiler.compile(desc);
+        if (!compiled_module) {
+            return vis_shading_pipeline.pipeline;
+        }
+
+        auto code = (*compiled_module)->get_shader_blob("fsmain");
+        if (!code) {
+            return vis_shading_pipeline.pipeline;
+        }
+
+        auto sdesc  = GPUShaderModuleDescriptor{};
+        sdesc.label = "gpudriven_vis_shade_variant_frag";
+        sdesc.data  = code->data;
+        sdesc.size  = code->size;
+        frag        = device.create_shader_module(sdesc);
+        if (!frag.valid()) {
+            return vis_shading_pipeline.pipeline;
+        }
+        owns_frag = true;
+    }
+
+    auto color_target         = GPUColorTargetState{};
+    color_target.format       = GPUTextureFormat::RGBA16FLOAT;
+    color_target.blend_enable = false;
+
+    auto pdesc                              = GPURenderPipelineDescriptor{};
+    pdesc.label                             = "gpudriven_vis_shade_variant_pipeline";
+    pdesc.layout                            = vis_shading_pl;
+    pdesc.vertex.module                     = vis_shading_vs;
+    pdesc.vertex.entry_point                = "vsmain";
+    pdesc.fragment.module                   = frag;
+    pdesc.fragment.entry_point              = frag_entry.c_str();
+    pdesc.fragment.targets                  = color_target;
+    pdesc.primitive.topology                = GPUPrimitiveTopology::TRIANGLE_LIST;
+    pdesc.primitive.cull_mode               = GPUCullMode::NONE;
+    pdesc.primitive.front_face              = GPUFrontFace::CCW;
+    pdesc.depth_stencil.format              = cached_depth_format;
+    pdesc.depth_stencil.depth_compare       = GPUCompareFunction::ALWAYS;
+    pdesc.depth_stencil.depth_write_enabled = false;
+    pdesc.multisample.count                 = 1;
+
+    RenderPipelineBundle bundle{};
+    if (owns_frag) {
+        bundle.shaders.push_back(frag);
+    }
+    bundle.pipeline = device.create_render_pipeline(pdesc);
+    if (bundle.pipeline.valid()) {
+        auto pipe                                       = bundle.pipeline;
+        vis_shading_variant_pipelines[shading_model_id] = std::move(bundle);
+        return pipe;
+    }
+
+    bundle.destroy();
+    return vis_shading_pipeline.pipeline;
 }
 
 bool GPUDrivenRenderer::init(
@@ -354,6 +654,36 @@ void GPUDrivenRenderer::shutdown()
         meshlet_bind_group_layout.destroy();
         meshlet_bind_group_layout = {};
     }
+    for (auto& [_, variant] : vis_shading_variant_pipelines) {
+        variant.destroy();
+    }
+    vis_shading_variant_pipelines.clear();
+    for (auto& [_, mod] : vis_shading_builtin_frags) {
+        if (mod.valid()) mod.destroy();
+    }
+    vis_shading_builtin_frags.clear();
+    if (vis_shading_vs.valid()) {
+        vis_shading_vs.destroy();
+        vis_shading_vs = {};
+    }
+    vis_shading_pipeline.destroy();
+    if (vis_shading_pl.valid()) {
+        vis_shading_pl.destroy();
+        vis_shading_pl = {};
+    }
+    if (vis_shading_bgl.valid()) {
+        vis_shading_bgl.destroy();
+        vis_shading_bgl = {};
+    }
+    vis_buffer_pipeline.destroy();
+    if (vis_buffer_pl.valid()) {
+        vis_buffer_pl.destroy();
+        vis_buffer_pl = {};
+    }
+    if (vis_buffer_bgl.valid()) {
+        vis_buffer_bgl.destroy();
+        vis_buffer_bgl = {};
+    }
     mesh_shader_supported = false;
 
     initialized = false;
@@ -421,36 +751,120 @@ GPUCameraData GPUDrivenRenderer::build_camera_data(const RenderFrameContext& ctx
     return cam_data;
 }
 
-void GPUDrivenRenderer::collect_scene_instances(
+void GPUDrivenRenderer::collect_scene_data(
     const RenderScene&                     scene,
     Vector<GPUDrivenInstanceData>&         out_instances,
+    Vector<MaterialParams>&                out_materials,
+    Vector<GPUBufferHandle>&               out_geometry_buffers,
+    Vector<ShadingModelID>&                out_shading_models,
+    HashMap<ShadingModelID, uint>&         out_shading_buckets,
     Vector<GPUDrawIndexedIndirectCommand>& out_draw_cmds_p1,
     Vector<GPUDrawIndexedIndirectCommand>& out_draw_cmds_p2) const
 {
     out_instances.reserve(scene.meshes.size());
+    out_materials.reserve(scene.meshes.size());
     out_draw_cmds_p1.reserve(scene.meshes.size());
     out_draw_cmds_p2.reserve(scene.meshes.size());
 
+    auto register_buffer = [&](GPUBufferHandle buf) -> uint {
+        if (!buf.valid()) {
+            return 0u;
+        }
+        for (uint idx = 0; idx < static_cast<uint>(out_geometry_buffers.size()); ++idx) {
+            if (out_geometry_buffers[idx] == buf) {
+                return idx;
+            }
+        }
+        if (out_geometry_buffers.size() < 8) {
+            out_geometry_buffers.push_back(buf);
+            return static_cast<uint>(out_geometry_buffers.size() - 1);
+        }
+        return 0u;
+    };
+
+    auto register_shading_bucket = [&](ShadingModelID model_id) -> uint {
+        if (auto it = out_shading_buckets.find(model_id); it != out_shading_buckets.end()) {
+            return it->second;
+        }
+        uint bucket = static_cast<uint>(out_shading_models.size());
+        out_shading_models.push_back(model_id);
+        out_shading_buckets[model_id] = bucket;
+        return bucket;
+    };
+
     for (uint i = 0; i < static_cast<uint>(scene.meshes.size()); ++i) {
-        const auto&           mesh = scene.meshes[i];
+        const auto& mesh = scene.meshes[i];
+
+        ShadingModelID model_id = mesh.shading_model_id;
+        if (model_id == 0) {
+            model_id = BuiltinShadingModels::from_enum(mesh.shading_model);
+        }
+        if (mesh.material_params.flags.contains(MaterialFlag::UNLIT)) {
+            model_id = BuiltinShadingModels::UNLIT;
+        }
+
+        const uint material_id = scene.scene_materials.valid() ? mesh.material_id : i;
+        if (!scene.scene_materials.valid()) {
+            MaterialParams mat = mesh.material_params;
+            if (mat.shading_model_id == 0) {
+                mat.shading_model_id = static_cast<uint>(model_id);
+            }
+            out_materials.push_back(mat);
+        }
+
         GPUDrivenInstanceData inst{};
-        inst.model              = mesh.transform;
-        inst.aabb_min_pad       = Vector4(mesh.world_bounds.min, 0.0f);
-        inst.aabb_max_radius    = Vector4(mesh.world_bounds.max, glm::length(mesh.world_bounds.max - mesh.world_bounds.min) * 0.5f);
-        inst.draw_command_index = i;
-        inst.instance_index     = i;
+        inst.model                = mesh.transform;
+        inst.aabb_min_pad         = Vector4(mesh.world_bounds.min, 0.0f);
+        inst.aabb_max_radius      = Vector4(mesh.world_bounds.max, glm::length(mesh.world_bounds.max - mesh.world_bounds.min) * 0.5f);
+        inst.draw_command_index   = i;
+        inst.instance_index       = i;
+        inst.material_id          = material_id;
+        inst.shading_model_bucket = register_shading_bucket(model_id);
+        inst.vertex_buffer_idx    = register_buffer(mesh.geometry.vertex_slice.buffer);
+        inst.index_buffer_idx     = register_buffer(mesh.geometry.index_slice.buffer);
+        inst.vertex_byte_offset   = static_cast<uint>(mesh.geometry.vertex_slice.offset);
+        inst.index_byte_offset    = static_cast<uint>(mesh.geometry.index_slice.offset);
+        inst.first_index          = mesh.first_index;
+        inst.index_stride         = (mesh.geometry.index_format == GPUIndexFormat::UINT16) ? 2u : 4u;
+        inst.normal_byte_offset   = mesh.geometry.stream_offsets.has_normal() ? mesh.geometry.stream_offsets.normal : ~0u;
+        inst.uv_byte_offset       = mesh.geometry.stream_offsets.has_texcoord0() ? mesh.geometry.stream_offsets.texcoord0 : ~0u;
         out_instances.push_back(inst);
 
         GPUDrawIndexedIndirectCommand cmd{};
         cmd.index_count    = mesh.index_count;
         cmd.instance_count = 0; // dynamically incremented by compute culling
-        cmd.first_index    = mesh.first_index;
+        cmd.first_index    = 0; // VisibilityBuffer pulls index_slice + inst.first_index directly
         cmd.base_vertex    = 0;
         cmd.first_instance = 0;
 
         out_draw_cmds_p1.push_back(cmd);
         out_draw_cmds_p2.push_back(cmd);
     }
+}
+
+FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::allocate_vis_buffer_target(
+    FrameGraphBuilder& builder,
+    GPUExtent2D        extent) const
+{
+    struct GPUDrivenVisAllocData
+    {
+        FrameGraphHandle<FrameGraphTexture> vis;
+    };
+
+    auto vis_alloc = builder.add_pass<GPUDrivenVisAllocData>(
+        "GPUDrivenVisBufferAllocPass",
+        [extent](GPUDrivenVisAllocData& data, FrameGraphPassBuilder& pass_builder) {
+            auto desc   = GPUTextureDescriptor{};
+            desc.label  = "gpudriven_vis_buffer";
+            desc.size   = {extent.width, extent.height, 1};
+            desc.format = GPUTextureFormat::RG32UINT;
+            desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING;
+            data.vis    = pass_builder.create<FrameGraphTexture>(desc);
+        },
+        [](const GPUDrivenVisAllocData&, FrameGraphResources&, FrameGraphContext*) {
+        });
+
+    return vis_alloc.vis;
 }
 
 FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::allocate_hdr_target(
@@ -517,6 +931,7 @@ void GPUDrivenRenderer::add_cull_pass(
     CullingPhase                                 phase,
     const GPUCameraData&                         cam_data,
     const Vector<GPUDrivenInstanceData>&         instances,
+    const Vector<MaterialParams>&                materials,
     const Vector<GPUDrawIndexedIndirectCommand>& draw_cmds_p1,
     const Vector<GPUDrawIndexedIndirectCommand>& draw_cmds_p2,
     FrameGraphHandle<FrameGraphTexture>          hiz_input)
@@ -538,7 +953,7 @@ void GPUDrivenRenderer::add_cull_pass(
             }
             pass_builder.preserve();
         },
-        [this, phase, cam_data, instances, draw_cmds_p1, draw_cmds_p2](
+        [this, phase, cam_data, instances, materials, draw_cmds_p1, draw_cmds_p2](
             const CullPassData& data, FrameGraphResources& fg_resources, FrameGraphContext* fctx) {
             if (!fctx || !fctx->cmdlist.handle.valid() || !cull_instance_pipeline.valid()) {
                 return;
@@ -547,11 +962,16 @@ void GPUDrivenRenderer::add_cull_pass(
             auto       cmd           = fctx->cmdlist;
             const uint num_instances = static_cast<uint>(instances.size());
 
-            // Upload per-frame instance and indirect draw buffers once at the start of Phase 1
+            // Upload per-frame instance, material table, and indirect draw buffers once at the start of Phase 1
             if (phase == CullingPhase::EARLY && num_instances > 0) {
                 resources.upload_buffer(
                     device, cmd, resources.instance_buffer,
                     instances.data(), instances.size() * sizeof(GPUDrivenInstanceData));
+                if (!materials.empty()) {
+                    resources.upload_buffer(
+                        device, cmd, resources.material_buffer,
+                        materials.data(), materials.size() * sizeof(MaterialParams));
+                }
                 resources.upload_buffer(
                     device, cmd, resources.indirect_draw_buffer_phase1,
                     draw_cmds_p1.data(), draw_cmds_p1.size() * sizeof(GPUDrawIndexedIndirectCommand));
@@ -638,54 +1058,329 @@ void GPUDrivenRenderer::add_cull_pass(
         });
 }
 
-FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_draw_pass(
+static float uint_bits_as_float(uint v)
+{
+    float f = 0.0f;
+    std::memcpy(&f, &v, sizeof(f));
+    return f;
+}
+
+static float resolve_exposure_scale(const RenderView& view)
+{
+    return (view.exposure_scale > 0.0f) ? view.exposure_scale : (1.0f / (1.2f * 8192.0f));
+}
+
+static GPUVisCameraData build_vis_camera_data(const RenderFrameContext& ctx, GPUExtent2D extent)
+{
+    GPUVisCameraData cam{};
+    cam.view_proj      = ctx.view.view_projection;
+    cam.inv_view_proj  = glm::inverse(ctx.view.view_projection);
+    cam.camera_pos_fov = Vector4(ctx.view.camera_position, glm::radians(ctx.view.fov));
+
+    const float exposure_scale  = resolve_exposure_scale(ctx.view);
+    Vector3     light_dir       = glm::normalize(Vector3(0.5f, 0.8f, 0.6f));
+    Vector3     light_color     = Vector3(1.0f);
+    float       light_intensity = 1.0f;
+    if (!ctx.scene.directional_lights.empty()) {
+        const auto& sun = ctx.scene.directional_lights[0];
+        const float len = glm::length(sun.direction);
+        if (len > 1e-5f) {
+            light_dir = -sun.direction / len;
+        }
+        light_color     = sun.color;
+        light_intensity = std::max(sun.intensity * exposure_scale, 0.0f);
+    }
+
+    cam.light_dir_intensity = Vector4(light_dir, light_intensity);
+    cam.light_color_ambient = Vector4(light_color, ctx.scene.ambient_intensity);
+    cam.ambient_color_pad   = Vector4(ctx.scene.ambient_color, 0.0f);
+    cam.screen_size_params  = Vector4(static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 0.0f);
+    return cam;
+}
+
+FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_draw_pass(
     FrameGraphBuilder&                  builder,
     const RenderFrameContext&           ctx,
     GPUExtent2D                         extent,
     CullingPhase                        phase,
-    FrameGraphHandle<FrameGraphTexture> hdr_color,
+    FrameGraphHandle<FrameGraphTexture> vis_buffer,
     FrameGraphHandle<FrameGraphTexture> depth_target,
-    FrameGraphHandle<FrameGraphTexture> shadow_map,
-    const passes::LightCullingData&     culling_data,
-    GPUBufferSlice                      lights_slice,
+    const Vector<GPUBufferHandle>&      geometry_buffers,
     uint                                num_draws)
 {
-    if (!forward_pass.valid() || num_draws == 0) {
+    if (!vis_buffer_pipeline.valid() || num_draws == 0) {
+        return vis_buffer;
+    }
+
+    struct VisDrawData
+    {
+        FrameGraphHandle<FrameGraphTexture> vis;
+        FrameGraphHandle<FrameGraphTexture> depth;
+    };
+
+    auto pass_data = builder.add_pass<VisDrawData>(
+        (phase == CullingPhase::EARLY) ? "GPUDriven_VisBuffer_Early" : "GPUDriven_VisBuffer_Late",
+        [vis_buffer, depth_target](VisDrawData& data, FrameGraphPassBuilder& pass_builder) {
+            data.vis = pass_builder.render(vis_buffer);
+            if (depth_target.valid()) {
+                data.depth = pass_builder.render(depth_target);
+            }
+        },
+        [this, ctx, extent, phase, geometry_buffers, num_draws](
+            const VisDrawData& data, FrameGraphResources& fg_resources, FrameGraphContext* fctx) {
+            if (!fctx || !fctx->cmdlist.handle.valid() || !vis_buffer_pipeline.valid()) {
+                return;
+            }
+
+            auto vis_tex = fg_resources.get<FrameGraphTexture>(data.vis);
+            if (!vis_tex) {
+                return;
+            }
+
+            auto color_attachment        = GPURenderPassColorAttachment{};
+            color_attachment.view        = vis_tex->view;
+            color_attachment.load_op     = (phase == CullingPhase::EARLY) ? GPULoadOp::CLEAR : GPULoadOp::LOAD;
+            color_attachment.store_op    = GPUStoreOp::STORE;
+            color_attachment.clear_value = {0.0, 0.0, 0.0, 0.0};
+
+            auto depth_attachment = GPURenderPassDepthStencilAttachment{};
+            bool has_depth        = false;
+            if (data.depth.valid()) {
+                if (auto depth_tex = fg_resources.get<FrameGraphTexture>(data.depth)) {
+                    depth_attachment.view              = depth_tex->view;
+                    depth_attachment.depth_clear_value = 1.0f;
+                    depth_attachment.depth_load_op     = (phase == CullingPhase::EARLY) ? GPULoadOp::CLEAR : GPULoadOp::LOAD;
+                    depth_attachment.depth_store_op    = GPUStoreOp::STORE;
+                    has_depth                          = true;
+                }
+            }
+
+            auto pass_desc              = GPURenderPassDescriptor{};
+            pass_desc.color_attachments = color_attachment;
+            if (has_depth) {
+                pass_desc.depth_stencil_attachment = depth_attachment;
+            }
+
+            GPUBuffer& draw_buf = (phase == CullingPhase::EARLY)
+                                      ? resources.indirect_draw_buffer_phase1
+                                      : resources.indirect_draw_buffer_phase2;
+
+            GPUBufferHandle mat_buf_h = ctx.scene.scene_materials.valid()
+                                            ? ctx.scene.scene_materials.buffer
+                                            : resources.material_buffer.handle;
+            GPUSize64       mat_off   = ctx.scene.scene_materials.valid() ? ctx.scene.scene_materials.offset : 0;
+            GPUSize64       mat_size  = ctx.scene.scene_materials.valid() ? ctx.scene.scene_materials.size : 0;
+
+            GPUVisCameraData base_cam = build_vis_camera_data(ctx, extent);
+
+            auto cmd = fctx->cmdlist;
+            cmd.begin_render_pass(pass_desc);
+            cmd.set_viewport(0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height));
+            cmd.set_scissor_rect(0, 0, extent.width, extent.height);
+            cmd.set_pipeline(vis_buffer_pipeline.pipeline);
+
+            for (uint i = 0; i < num_draws && i < static_cast<uint>(ctx.scene.meshes.size()); ++i) {
+                const auto& mesh = ctx.scene.meshes[i];
+                if (!mesh.geometry.index_slice.buffer.valid() || mesh.index_count == 0) {
+                    continue;
+                }
+
+                GPUVisCameraData inst_cam     = base_cam;
+                inst_cam.screen_size_params.w = uint_bits_as_float(i);
+                auto cam_slice                = fctx->create_uniform(inst_cam);
+
+                Array<GPUBindGroupEntry, 5> entries{};
+                entries[0].type    = GPUResourceType::BUFFER;
+                entries[0].binding = 0;
+                entries[0].buffer  = cam_slice;
+
+                entries[1].type          = GPUResourceType::BUFFER;
+                entries[1].binding       = 1;
+                entries[1].buffer.buffer = resources.instance_buffer.handle;
+
+                entries[2].type          = GPUResourceType::BUFFER;
+                entries[2].binding       = 2;
+                entries[2].buffer.buffer = mesh.geometry.vertex_slice.buffer.valid()
+                                               ? mesh.geometry.vertex_slice.buffer
+                                               : resources.dummy_storage_buffer.handle;
+
+                entries[3].type          = GPUResourceType::BUFFER;
+                entries[3].binding       = 3;
+                entries[3].buffer.buffer = mesh.geometry.index_slice.buffer.valid()
+                                               ? mesh.geometry.index_slice.buffer
+                                               : resources.dummy_storage_buffer.handle;
+
+                entries[4].type          = GPUResourceType::BUFFER;
+                entries[4].binding       = 4;
+                entries[4].buffer.buffer = mat_buf_h;
+                entries[4].buffer.offset = mat_off;
+                entries[4].buffer.size   = mat_size;
+
+                auto bg_desc    = GPUBindGroupDescriptor{};
+                bg_desc.layout  = vis_buffer_bgl;
+                bg_desc.entries = entries;
+                auto bg         = fctx->allocate(bg_desc);
+
+                cmd.set_bind_group(0, bg);
+                cmd.draw_indirect(draw_buf, static_cast<GPUSize64>(i) * sizeof(GPUDrawIndexedIndirectCommand), 1);
+            }
+
+            cmd.end_render_pass();
+        });
+
+    return pass_data.vis;
+}
+
+FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_pass(
+    FrameGraphBuilder&                   builder,
+    const RenderFrameContext&            ctx,
+    GPUExtent2D                          extent,
+    FrameGraphHandle<FrameGraphTexture>  vis_buffer,
+    FrameGraphHandle<FrameGraphTexture>  hdr_color,
+    FrameGraphHandle<FrameGraphTexture>  shadow_map,
+    const Vector<GPUBufferHandle>&       geometry_buffers,
+    const Vector<ShadingModelID>&        active_shading_models,
+    const HashMap<ShadingModelID, uint>& shading_buckets)
+{
+    if (active_shading_models.empty() || !vis_shading_bgl.valid()) {
         return hdr_color;
     }
 
-    GPUBuffer& draw_buf = (phase == CullingPhase::EARLY)
-                              ? resources.indirect_draw_buffer_phase1
-                              : resources.indirect_draw_buffer_phase2;
-
-    const uint num_lights = ctx.scene_lighting
-                                ? ctx.scene_lighting->total_light_count
-                                : static_cast<uint>(ctx.scene.directional_lights.size() + ctx.scene.local_lights.size());
-
-    passes::ForwardPassParams forward_params{
-        .color_target         = hdr_color,
-        .depth_target         = depth_target,
-        .shadow_map           = shadow_map,
-        .cluster_grid_buffer  = culling_data.cluster_grid_buffer,
-        .light_index_list     = culling_data.light_index_list,
-        .lights_slice         = lights_slice,
-        .cluster_grid_x       = culling_data.cluster_grid_x,
-        .cluster_grid_y       = culling_data.cluster_grid_y,
-        .cluster_grid_z       = culling_data.cluster_grid_z,
-        .num_lights           = num_lights,
-        .light_view_proj      = shadow_pass.get_light_view_proj(),
-        .view                 = ctx.view,
-        .scene                = ctx.scene,
-        .extent               = extent,
-        .color_format         = GPUTextureFormat::RGBA16FLOAT,
-        .depth_format         = ctx.depth_format,
-        .depth_prepass_active = false,
-        .color_load_op        = GPULoadOp::LOAD,
-        .depth_load_op        = (phase == CullingPhase::EARLY) ? GPULoadOp::CLEAR : GPULoadOp::LOAD,
-        .indirect_buffer      = draw_buf,
+    struct VisShadingData
+    {
+        FrameGraphHandle<FrameGraphTexture> vis;
+        FrameGraphHandle<FrameGraphTexture> color;
+        FrameGraphHandle<FrameGraphTexture> shadow;
     };
 
-    return forward_pass.add(builder, forward_params).color_target;
+    auto pass_data = builder.add_pass<VisShadingData>(
+        "GPUDriven_VisibilityShading",
+        [vis_buffer, hdr_color, shadow_map](VisShadingData& data, FrameGraphPassBuilder& pass_builder) {
+            data.vis   = pass_builder.read(vis_buffer);
+            data.color = pass_builder.render(hdr_color);
+            if (shadow_map.valid()) {
+                data.shadow = pass_builder.sample(shadow_map);
+            }
+        },
+        [this, ctx, extent, geometry_buffers, active_shading_models, shading_buckets](
+            const VisShadingData& data, FrameGraphResources& fg_resources, FrameGraphContext* fctx) {
+            if (!fctx || !fctx->cmdlist.handle.valid()) {
+                return;
+            }
+
+            auto vis_tex   = fg_resources.get<FrameGraphTexture>(data.vis);
+            auto color_tex = fg_resources.get<FrameGraphTexture>(data.color);
+            if (!vis_tex || !color_tex) {
+                return;
+            }
+
+            GPUTextureViewHandle shadow_view = resources.default_hiz_view.handle;
+            bool                 has_shadows = false;
+            if (data.shadow.valid()) {
+                if (auto shadow_tex = fg_resources.get<FrameGraphTexture>(data.shadow)) {
+                    shadow_view = shadow_tex->view;
+                    has_shadows = true;
+                }
+            }
+
+            auto color_attachment     = GPURenderPassColorAttachment{};
+            color_attachment.view     = color_tex->view;
+            color_attachment.load_op  = GPULoadOp::LOAD;
+            color_attachment.store_op = GPUStoreOp::STORE;
+
+            auto pass_desc              = GPURenderPassDescriptor{};
+            pass_desc.color_attachments = color_attachment;
+
+            GPUBufferHandle mat_buf_h = ctx.scene.scene_materials.valid()
+                                            ? ctx.scene.scene_materials.buffer
+                                            : resources.material_buffer.handle;
+            GPUSize64       mat_off   = ctx.scene.scene_materials.valid() ? ctx.scene.scene_materials.offset : 0;
+            GPUSize64       mat_size  = ctx.scene.scene_materials.valid() ? ctx.scene.scene_materials.size : 0;
+
+            GPUVisCameraData base_cam = build_vis_camera_data(ctx, extent);
+            base_cam.light_view_proj     = shadow_pass.get_light_view_proj();
+            base_cam.ambient_color_pad.w = has_shadows ? 1.0f : 0.0f;
+
+            auto cmd = fctx->cmdlist;
+            cmd.begin_render_pass(pass_desc);
+            cmd.set_viewport(0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height));
+            cmd.set_scissor_rect(0, 0, extent.width, extent.height);
+
+            for (ShadingModelID model_id : active_shading_models) {
+                GPURenderPipeline pipe = get_or_create_vis_shading_pipeline(model_id);
+                if (!pipe.valid()) {
+                    continue;
+                }
+
+                uint bucket = 0;
+                if (auto it = shading_buckets.find(model_id); it != shading_buckets.end()) {
+                    bucket = it->second;
+                }
+
+                GPUVisCameraData shade_cam     = base_cam;
+                shade_cam.screen_size_params.z = uint_bits_as_float(bucket);
+                auto cam_slice                 = fctx->create_uniform(shade_cam);
+
+                GPUBufferHandle vbuf_h = ctx.scene.scene_vbuffer.valid()
+                                             ? ctx.scene.scene_vbuffer.buffer
+                                             : ((!geometry_buffers.empty() && geometry_buffers[0].valid())
+                                                    ? geometry_buffers[0]
+                                                    : resources.dummy_storage_buffer.handle);
+                GPUBufferHandle ibuf_h = ctx.scene.scene_ibuffer.valid()
+                                             ? ctx.scene.scene_ibuffer.buffer
+                                             : ((!geometry_buffers.empty() && geometry_buffers[0].valid())
+                                                    ? geometry_buffers[0]
+                                                    : resources.dummy_storage_buffer.handle);
+
+                Array<GPUBindGroupEntry, 8> entries{};
+                entries[0].type    = GPUResourceType::BUFFER;
+                entries[0].binding = 0;
+                entries[0].buffer  = cam_slice;
+
+                entries[1].type    = GPUResourceType::TEXTURE;
+                entries[1].binding = 1;
+                entries[1].texture = vis_tex->view;
+
+                entries[2].type          = GPUResourceType::BUFFER;
+                entries[2].binding       = 2;
+                entries[2].buffer.buffer = resources.instance_buffer.handle;
+
+                entries[3].type          = GPUResourceType::BUFFER;
+                entries[3].binding       = 3;
+                entries[3].buffer.buffer = mat_buf_h;
+                entries[3].buffer.offset = mat_off;
+                entries[3].buffer.size   = mat_size;
+
+                entries[4].type          = GPUResourceType::BUFFER;
+                entries[4].binding       = 4;
+                entries[4].buffer.buffer = vbuf_h;
+
+                entries[5].type          = GPUResourceType::BUFFER;
+                entries[5].binding       = 5;
+                entries[5].buffer.buffer = ibuf_h;
+
+                entries[6].type    = GPUResourceType::TEXTURE;
+                entries[6].binding = 6;
+                entries[6].texture = shadow_view;
+
+                entries[7].type    = GPUResourceType::SAMPLER;
+                entries[7].binding = 7;
+                entries[7].sampler = resources.point_sampler.handle;
+
+                auto bg_desc    = GPUBindGroupDescriptor{};
+                bg_desc.layout  = vis_shading_bgl;
+                bg_desc.entries = entries;
+                auto bg         = fctx->allocate(bg_desc);
+
+                cmd.set_pipeline(pipe);
+                cmd.set_bind_group(0, bg);
+                cmd.draw(3, 1, 0, 0);
+            }
+
+            cmd.end_render_pass();
+        });
+
+    return pass_data.color;
 }
 
 void GPUDrivenRenderer::add_meshlet_draw_pass(
@@ -747,7 +1442,8 @@ void GPUDrivenRenderer::add_meshlet_draw_pass(
             cmd.set_viewport(0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height));
             cmd.set_scissor_rect(0, 0, extent.width, extent.height);
 
-            ShadingModelID bound_model_id = 0;
+            const float    exposure_scale  = resolve_exposure_scale(ctx.view);
+            ShadingModelID bound_model_id  = 0;
             Vector3        light_dir       = glm::normalize(Vector3(0.5f, 0.8f, 0.6f));
             Vector3        light_color     = Vector3(1.0f);
             float          light_intensity = 1.0f;
@@ -758,7 +1454,7 @@ void GPUDrivenRenderer::add_meshlet_draw_pass(
                     light_dir = -sun.direction / len;
                 }
                 light_color     = sun.color;
-                light_intensity = sun.intensity;
+                light_intensity = std::max(sun.intensity * exposure_scale, 0.0f);
             }
 
             for (const auto& prim : ctx.scene.meshlets) {
@@ -970,59 +1666,65 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
     const uint required_mesh_tasks = std::max(1u, (required_meshlets + 31u) / 32u);
     resources.ensure_capacities(device, settings, required_instances, required_meshlets, required_mesh_tasks);
 
-    // 2. Prepare scene instance records
+    // 2. Prepare scene instance, unified material table, and random-access geometry buffer table
     Vector<GPUDrivenInstanceData>         instances;
+    Vector<MaterialParams>                materials;
+    Vector<GPUBufferHandle>               geometry_buffers;
+    Vector<ShadingModelID>                active_shading_models;
+    HashMap<ShadingModelID, uint>         shading_buckets;
     Vector<GPUDrawIndexedIndirectCommand> draw_cmds_p1;
     Vector<GPUDrawIndexedIndirectCommand> draw_cmds_p2;
-    collect_scene_instances(ctx.scene, instances, draw_cmds_p1, draw_cmds_p2);
+    collect_scene_data(
+        ctx.scene,
+        instances,
+        materials,
+        geometry_buffers,
+        active_shading_models,
+        shading_buckets,
+        draw_cmds_p1,
+        draw_cmds_p2);
 
     auto& builder      = ctx.builder;
     auto  depth_target = ctx.depth_target;
 
-    // 3. Shadow map & clustered light culling passes
+    // 3. Shadow map pass
     FrameGraphHandle<FrameGraphTexture> shadow_map_h{};
     if (!ctx.scene.directional_lights.empty() && shadow_pass.valid()) {
         auto s_data  = shadow_pass.add(builder, ctx.view, ctx.scene);
         shadow_map_h = s_data.shadow_map_array;
     }
 
-    passes::LightCullingData culling_data{};
-    GPUBufferSlice           lights_slice{};
-    if (ctx.scene_lighting && ctx.scene_lighting->valid()) {
-        lights_slice = ctx.scene_lighting->lights_slice;
-    }
-    if (light_culling_pass.valid()) {
-        culling_data = light_culling_pass.add(builder, ctx.view, ctx.scene, lights_slice);
-        if (!lights_slice.valid()) {
-            lights_slice = light_culling_pass.get_lights_slice();
-        }
-    }
+    // 4. Allocate transient HDR & Visibility Buffer targets & run Background Pass
+    auto hdr_color  = allocate_hdr_target(builder, extent);
+    hdr_color       = add_background_pass(builder, ctx, extent, hdr_color);
+    auto vis_buffer = allocate_vis_buffer_target(builder, extent);
 
-    // 4. Allocate transient HDR target & run Background Pass
-    auto hdr_color = allocate_hdr_target(builder, extent);
-    hdr_color      = add_background_pass(builder, ctx, extent, hdr_color);
-
-    // 5. Phase 1: Early GPU Culling & Indirect Forward Draw
+    // 5. Phase 1: Early GPU Culling & Indirect Visibility Buffer Rasterization
     const uint num_draws = static_cast<uint>(instances.size());
-    add_cull_pass(builder, CullingPhase::EARLY, cam_data, instances, draw_cmds_p1, draw_cmds_p2, {});
-    hdr_color = add_draw_pass(builder, ctx, extent, CullingPhase::EARLY, hdr_color, depth_target, shadow_map_h, culling_data, lights_slice, num_draws);
+    add_cull_pass(builder, CullingPhase::EARLY, cam_data, instances, materials, draw_cmds_p1, draw_cmds_p2, {});
+    vis_buffer = add_vis_draw_pass(builder, ctx, extent, CullingPhase::EARLY, vis_buffer, depth_target, geometry_buffers, num_draws);
 
-    // 5b. Meshlet Task+Mesh Shader Path (when device supports mesh shaders and scene provides meshlets)
-    if (mesh_shader_supported && !ctx.scene.meshlets.empty() && meshlet_pipeline.valid()) {
-        add_meshlet_draw_pass(builder, ctx, extent, hdr_color, depth_target);
-    }
-
-    // 6. Hi-Z Pyramid Construction & Phase 2 Late Culling / Draw
+    // 6. Hi-Z Pyramid Construction & Phase 2 Late Culling / Visibility Rasterization
     if (depth_target.valid()) {
         auto hiz_data = hiz_pass.add(builder, depth_target, extent);
         if (settings.enable_two_phase_cull) {
-            add_cull_pass(builder, CullingPhase::LATE, cam_data, instances, draw_cmds_p1, draw_cmds_p2, hiz_data.hiz_texture);
-            hdr_color = add_draw_pass(builder, ctx, extent, CullingPhase::LATE, hdr_color, depth_target, shadow_map_h, culling_data, lights_slice, num_draws);
+            add_cull_pass(builder, CullingPhase::LATE, cam_data, instances, materials, draw_cmds_p1, draw_cmds_p2, hiz_data.hiz_texture);
+            vis_buffer = add_vis_draw_pass(builder, ctx, extent, CullingPhase::LATE, vis_buffer, depth_target, geometry_buffers, num_draws);
         }
         add_hiz_history_copy_pass(builder, hiz_data.hiz_texture, extent);
     }
 
-    // 6b. Copy Phase 1/2 indirect draw counts into CPU-readable telemetry buffers
+    // 7. Deferred Visibility Buffer Shading (treats all ShadingModelRegistry models equally)
+    if (num_draws > 0) {
+        hdr_color = add_vis_shading_pass(builder, ctx, extent, vis_buffer, hdr_color, shadow_map_h, geometry_buffers, active_shading_models, shading_buckets);
+    }
+
+    // 7b. Meshlet Task+Mesh Shader Path (when device supports mesh shaders and scene provides meshlets)
+    if (mesh_shader_supported && !ctx.scene.meshlets.empty() && meshlet_pipeline.valid()) {
+        add_meshlet_draw_pass(builder, ctx, extent, hdr_color, depth_target);
+    }
+
+    // 7c. Copy Phase 1/2 indirect draw counts into CPU-readable telemetry buffers
     if (num_draws > 0) {
         add_telemetry_readback_pass(builder, hdr_color, num_draws);
     }

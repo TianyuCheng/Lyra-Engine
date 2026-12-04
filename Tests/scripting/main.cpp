@@ -318,7 +318,7 @@ TEST_CASE("render::camera_projection" * doctest::description("RenderLayer update
 }
 
 #include <Lyra/Runtime/InputLayer.h>
-#include <Lyra/Windowing/WSIState.h>
+#include <Lyra/Windowing.hpp>
 
 namespace
 {

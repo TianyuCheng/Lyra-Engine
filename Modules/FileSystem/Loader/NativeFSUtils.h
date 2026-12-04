@@ -3,12 +3,8 @@
 #ifndef LYRA_MODULE_FILESYSTEM_NATIVE_FS_UTILS_H
 #define LYRA_MODULE_FILESYSTEM_NATIVE_FS_UTILS_H
 
-#include <Lyra/Utilities/Sync.h>
-#include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Pointer.h>
-#include <Lyra/Utilities/Collections.h>
-#include <Lyra/FileSystem/VFSAPI.h>
-#include <Lyra/FileSystem/VFSPath.h>
+#include <Lyra/Utilities.hpp>
+#include <Lyra/FileSystem.hpp>
 
 using namespace lyra;
 

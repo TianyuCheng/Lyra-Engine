@@ -41,9 +41,7 @@
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Graphics/RHIError.h>
-#include <Lyra/Windowing/WSIAPI.h>
-#include <Lyra/Windowing/WSIUtils.h>
-#include <Lyra/Windowing/WSITypes.h>
+#include <Lyra/Windowing.hpp>
 
 using namespace lyra;
 

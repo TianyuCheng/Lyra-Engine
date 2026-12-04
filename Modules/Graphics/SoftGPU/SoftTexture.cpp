@@ -31,6 +31,8 @@ static usize get_bytes_per_pixel(GPUTextureFormat format)
         case GPUTextureFormat::RGBA16UNORM:
         case GPUTextureFormat::RGBA16SNORM:
         case GPUTextureFormat::RG32FLOAT:
+        case GPUTextureFormat::RG32UINT:
+        case GPUTextureFormat::RG32SINT:
         case GPUTextureFormat::DEPTH32FLOAT_STENCIL8:
             return 8;
         case GPUTextureFormat::RGBA32FLOAT:
@@ -191,6 +193,11 @@ Vector4 SoftTexture::read_rgba(uint x, uint y, uint z, uint mip, uint layer) con
                 static_cast<float>(u[2]),
                 static_cast<float>(u[3]));
         }
+        case GPUTextureFormat::RG32UINT:
+        {
+            const uint* u = reinterpret_cast<const uint*>(ptr);
+            return Vector4(static_cast<float>(u[0]), static_cast<float>(u[1]), 0.0f, 1.0f);
+        }
         case GPUTextureFormat::R32UINT:
         {
             const uint* u = reinterpret_cast<const uint*>(ptr);
@@ -326,6 +333,13 @@ void SoftTexture::write_rgba(uint x, uint y, const Vector4& color, uint z, uint 
             u[1]    = static_cast<uint>(color.g);
             u[2]    = static_cast<uint>(color.b);
             u[3]    = static_cast<uint>(color.a);
+            break;
+        }
+        case GPUTextureFormat::RG32UINT:
+        {
+            uint* u = reinterpret_cast<uint*>(ptr);
+            u[0]    = static_cast<uint>(color.r);
+            u[1]    = static_cast<uint>(color.g);
             break;
         }
         case GPUTextureFormat::R32UINT:
@@ -479,6 +493,13 @@ void SoftHostTextureWrapper::Load(const int32_t* v, void* outData, usize dataSiz
         const ubyte* ptr = tex->get_texel_ptr(static_cast<uint>(x), static_cast<uint>(y), 0, mip);
         if (ptr) {
             std::memcpy(outData, ptr, std::min(dataSize, sizeof(uint) * 4));
+        } else {
+            std::memset(outData, 0, dataSize);
+        }
+    } else if (tex->format == GPUTextureFormat::RG32UINT) {
+        const ubyte* ptr = tex->get_texel_ptr(static_cast<uint>(x), static_cast<uint>(y), 0, mip);
+        if (ptr) {
+            std::memcpy(outData, ptr, std::min(dataSize, sizeof(uint) * 2));
         } else {
             std::memset(outData, 0, dataSize);
         }

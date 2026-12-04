@@ -1,7 +1,6 @@
 // library headers
-#include <Lyra/Utilities/Macros.h>
-#include <Lyra/Utilities/Plugin.h>
-#include <Lyra/FileSystem/VFSAPI.h>
+#include <Lyra/Utilities.hpp>
+#include <Lyra/FileSystem.hpp>
 
 // plugin headers
 #include "ZipUtils.h"

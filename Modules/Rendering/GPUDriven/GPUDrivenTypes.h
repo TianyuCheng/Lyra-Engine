@@ -52,18 +52,43 @@ struct alignas(16) GPUCameraData
 static_assert(sizeof(GPUCameraData) == 224, "GPUCameraData must be 224 bytes matching Culling.slang");
 
 /**
- * @brief Per-instance data matching InstanceData in sys://Shaders/GPUDriven/Culling.slang.
+ * @brief Per-instance data matching InstanceData in sys://Shaders/GPUDriven/Culling.slang (144 bytes).
  */
 struct alignas(16) GPUDrivenInstanceData
 {
     Matrix4x4 model;
     Vector4   aabb_min_pad{0.0f};                      ///< xyz: aabb_min
     Vector4   aabb_max_radius{0.0f, 0.0f, 0.0f, 1.0f}; ///< xyz: aabb_max, w: bounding_radius
-    uint      draw_command_index = 0;
-    uint      instance_index     = 0;
-    uint      padding1[2]        = {0, 0};
+    uint      draw_command_index   = 0;
+    uint      instance_index       = 0;
+    uint      material_id          = 0;
+    uint      shading_model_bucket = 0;
+    uint      vertex_buffer_idx    = 0;
+    uint      index_buffer_idx     = 0;
+    uint      vertex_byte_offset   = 0;
+    uint      index_byte_offset    = 0;
+    uint      first_index          = 0;
+    uint      index_stride         = 4;
+    uint      normal_byte_offset   = ~0u;
+    uint      uv_byte_offset       = ~0u;
 };
-static_assert(sizeof(GPUDrivenInstanceData) == 112, "GPUDrivenInstanceData must be 112 bytes matching Culling.slang");
+static_assert(sizeof(GPUDrivenInstanceData) == 144, "GPUDrivenInstanceData must be 144 bytes matching Culling.slang");
+
+/**
+ * @brief Camera, lighting, and shading pass uniforms for VisibilityBuffer & VisibilityShading (272 bytes).
+ */
+struct alignas(16) GPUVisCameraData
+{
+    Matrix4x4 view_proj;
+    Matrix4x4 inv_view_proj;
+    Matrix4x4 light_view_proj;
+    Vector4   camera_pos_fov;      ///< xyz = camera_pos, w = fov_y
+    Vector4   light_dir_intensity; ///< xyz = normalized L, w = sun_intensity
+    Vector4   light_color_ambient; ///< rgb = sun_color, w = ambient_intensity
+    Vector4   ambient_color_pad;   ///< rgb = ambient_color, w = has_shadows
+    Vector4   screen_size_params;  ///< xy = extent, z = target_shading_bucket, w = active_instance_id
+};
+static_assert(sizeof(GPUVisCameraData) == 272, "GPUVisCameraData must be 272 bytes matching GPUDrivenCommon.slang");
 
 /**
  * @brief GPU camera, material, and lighting parameters matching MeshletCamera in sys://Shaders/GPUDriven/Meshlet.slang.
@@ -73,16 +98,16 @@ struct alignas(16) GPUMeshletCameraData
     Matrix4x4      view_proj;
     Matrix4x4      model;
     Vector4        frustum_planes[6];
-    Vector4        camera_pos_fov;       ///< xyz = camera_pos, w = fov_y
+    Vector4        camera_pos_fov; ///< xyz = camera_pos, w = fov_y
     Vector2        screen_size;
     float          min_pixel_size;
     uint           enable_cone_culling;
     uint           num_meshlets;
     uint           padding[3];
-    MaterialParams material;             ///< 80-byte unified material parameters
-    Vector4        light_dir_intensity;  ///< xyz = normalized L (towards light), w = intensity
-    Vector4        light_color_ambient;  ///< rgb = light color, w = ambient_intensity
-    Vector4        ambient_color_pad;    ///< rgb = ambient_color, w = unused
+    MaterialParams material;            ///< 80-byte unified material parameters
+    Vector4        light_dir_intensity; ///< xyz = normalized L (towards light), w = intensity
+    Vector4        light_color_ambient; ///< rgb = light color, w = ambient_intensity
+    Vector4        ambient_color_pad;   ///< rgb = ambient_color, w = unused
 };
 static_assert(sizeof(GPUMeshletCameraData) == 400, "GPUMeshletCameraData must be 400 bytes matching Meshlet.slang");
 

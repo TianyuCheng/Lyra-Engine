@@ -374,7 +374,8 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
 
     uint32_t const_varyings_mask = 0;
     for (int k = 0; k < 16; ++k) {
-        if (v0.varyings[k] == v1.varyings[k] && v1.varyings[k] == v2.varyings[k]) {
+        if (std::memcmp(&v0.varyings[k], &v1.varyings[k], sizeof(float)) == 0 &&
+            std::memcmp(&v1.varyings[k], &v2.varyings[k], sizeof(float)) == 0) {
             const_varyings_mask |= (1u << k);
         }
     }
@@ -588,6 +589,16 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
                             tex->format == GPUTextureFormat::RGBA32FLOAT) {
                             ubyte* ptr = tex->get_texel_ptr(x, y);
                             if (ptr) std::memcpy(ptr, &out_colors[i], 16);
+                        } else if (tex->format == GPUTextureFormat::RG32UINT ||
+                                   tex->format == GPUTextureFormat::RG32SINT ||
+                                   tex->format == GPUTextureFormat::RG32FLOAT) {
+                            ubyte* ptr = tex->get_texel_ptr(x, y);
+                            if (ptr) std::memcpy(ptr, &out_colors[i], 8);
+                        } else if (tex->format == GPUTextureFormat::R32UINT ||
+                                   tex->format == GPUTextureFormat::R32SINT ||
+                                   tex->format == GPUTextureFormat::R32FLOAT) {
+                            ubyte* ptr = tex->get_texel_ptr(x, y);
+                            if (ptr) std::memcpy(ptr, &out_colors[i], 4);
                         } else if (tex->format == GPUTextureFormat::RG8UINT ||
                                    tex->format == GPUTextureFormat::RG8SINT) {
                             ubyte* ptr = tex->get_texel_ptr(x, y);
@@ -641,7 +652,24 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
                 }
 
                 if (ctx.color_target.write_mask == GPUColorWrite::ALL) {
-                    ctx.color_attachment->write_rgba(x, y, out_color);
+                    if (ctx.color_attachment->format == GPUTextureFormat::RGBA32UINT ||
+                        ctx.color_attachment->format == GPUTextureFormat::RGBA32SINT ||
+                        ctx.color_attachment->format == GPUTextureFormat::RGBA32FLOAT) {
+                        ubyte* ptr = ctx.color_attachment->get_texel_ptr(x, y);
+                        if (ptr) std::memcpy(ptr, &out_colors[0], 16);
+                    } else if (ctx.color_attachment->format == GPUTextureFormat::RG32UINT ||
+                               ctx.color_attachment->format == GPUTextureFormat::RG32SINT ||
+                               ctx.color_attachment->format == GPUTextureFormat::RG32FLOAT) {
+                        ubyte* ptr = ctx.color_attachment->get_texel_ptr(x, y);
+                        if (ptr) std::memcpy(ptr, &out_colors[0], 8);
+                    } else if (ctx.color_attachment->format == GPUTextureFormat::R32UINT ||
+                               ctx.color_attachment->format == GPUTextureFormat::R32SINT ||
+                               ctx.color_attachment->format == GPUTextureFormat::R32FLOAT) {
+                        ubyte* ptr = ctx.color_attachment->get_texel_ptr(x, y);
+                        if (ptr) std::memcpy(ptr, &out_colors[0], 4);
+                    } else {
+                        ctx.color_attachment->write_rgba(x, y, out_color);
+                    }
                 } else {
                     Vector4 cur = ctx.color_attachment->read_rgba(x, y);
                     if (ctx.color_target.write_mask.contains(GPUColorWrite::RED)) cur.r = out_color.r;

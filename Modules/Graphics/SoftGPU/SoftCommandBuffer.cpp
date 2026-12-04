@@ -182,6 +182,18 @@ struct SoftDrawParams
     Vector<SoftVertexAttribute>       vb_attrs;
 };
 
+static usize resolve_dynamic_offset(const SoftDevice& device, const SoftBindGroup* bg, const Vector<uint>& dynamic_offsets, uint binding)
+{
+    if (!bg || dynamic_offsets.empty() || !bg->desc.layout.valid()) return 0;
+    const auto* bgl = device.bind_group_layouts.find(bg->desc.layout.to_slotmap_handle<SoftBindGroupLayout>());
+    if (!bgl) return 0;
+    int dyn_idx = bgl->find_dynamic_offset_index(binding);
+    if (dyn_idx >= 0 && static_cast<usize>(dyn_idx) < dynamic_offsets.size()) {
+        return dynamic_offsets[dyn_idx];
+    }
+    return 0;
+}
+
 static void setup_draw_params(SoftDevice& device, const ExecutionContext& ctx, SoftDrawParams& p)
 {
     p.uniform_bytes.fill(0);
@@ -218,7 +230,7 @@ static void setup_draw_params(SoftDevice& device, const ExecutionContext& ctx, S
                 if (slot == 0 && entry.binding == 0 && !p.has_vp) {
                     auto ubuf = device.buffers.find(entry.buffer.buffer.to_slotmap_handle<SoftBuffer>());
                     if (ubuf) {
-                        usize dyn_off = bound_bg.dynamic_offsets.empty() ? 0 : bound_bg.dynamic_offsets[0];
+                        usize dyn_off = resolve_dynamic_offset(device, bg, bound_bg.dynamic_offsets, entry.binding);
                         usize eff_off = entry.buffer.offset + dyn_off;
                         if (ubuf->data.size() >= eff_off + sizeof(Matrix4x4) * 2 &&
                             bound_bg.dynamic_offsets.empty() &&
@@ -291,13 +303,14 @@ static void setup_draw_params(SoftDevice& device, const ExecutionContext& ctx, S
                 for (const auto& entry : bg->entries) {
                     if (entry.binding != param.binding) continue;
 
-                    usize entry_offset = param.offset + entry.index * sizeof(void*);
+                    usize elem_stride  = (entry.type == GPUResourceType::BUFFER && param.size >= 16) ? 16 : sizeof(void*);
+                    usize entry_offset = param.offset + entry.index * elem_stride;
                     if (entry_offset + sizeof(void*) > target_buf_size) continue;
 
                     if (entry.type == GPUResourceType::BUFFER && entry.buffer.buffer.valid()) {
                         auto ubuf = device.buffers.find(entry.buffer.buffer.to_slotmap_handle<SoftBuffer>());
                         if (ubuf) {
-                            usize       dyn_off = it_bg->second.dynamic_offsets.empty() ? 0 : it_bg->second.dynamic_offsets[0];
+                            usize       dyn_off = resolve_dynamic_offset(device, bg, it_bg->second.dynamic_offsets, entry.binding);
                             usize       eff_off = entry.buffer.offset + dyn_off;
                             const void* ptr     = ubuf->data.data() + eff_off;
                             std::memcpy(target_buf + entry_offset, &ptr, sizeof(void*));
@@ -1396,13 +1409,14 @@ static void execute_dispatch_workgroups(SoftDevice& device, ExecutionContext& ct
                     for (const auto& entry : bg->entries) {
                         if (entry.binding != param.binding) continue;
 
-                        usize entry_offset = param.offset + entry.index * sizeof(void*);
+                        usize elem_stride  = (entry.type == GPUResourceType::BUFFER && param.size >= 16) ? 16 : sizeof(void*);
+                        usize entry_offset = param.offset + entry.index * elem_stride;
                         if (entry_offset + sizeof(void*) > target_buf_size) continue;
 
                         if (entry.type == GPUResourceType::BUFFER && entry.buffer.buffer.valid()) {
                             auto ubuf = device.buffers.find(entry.buffer.buffer.to_slotmap_handle<SoftBuffer>());
                             if (ubuf) {
-                                usize       dyn_off = it_bg->second.dynamic_offsets.empty() ? 0 : it_bg->second.dynamic_offsets[0];
+                                usize       dyn_off = resolve_dynamic_offset(device, bg, it_bg->second.dynamic_offsets, entry.binding);
                                 usize       eff_off = entry.buffer.offset + dyn_off;
                                 const void* ptr     = ubuf->data.data() + eff_off;
                                 std::memcpy(target_buf + entry_offset, &ptr, sizeof(void*));

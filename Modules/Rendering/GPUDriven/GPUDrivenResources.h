@@ -30,6 +30,8 @@ struct GPUDrivenResources
     GPUBuffer visible_meshlets_phase2;
     GPUBuffer readback_draw_p1;
     GPUBuffer readback_draw_p2;
+    GPUBuffer material_buffer;
+    GPUBuffer dummy_storage_buffer;
 
     // Temporal Hi-Z depth history
     GPUTexture     hiz_history_texture;

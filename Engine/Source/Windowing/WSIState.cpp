@@ -1,8 +1,5 @@
 #include <cmath>
-#include <Lyra/Windowing/WSIAPI.h>
-#include <Lyra/Windowing/WSIEvent.h>
-#include <Lyra/Windowing/WSIState.h>
-#include <Lyra/Windowing/WSITypes.h>
+#include <Lyra/Windowing.hpp>
 
 using namespace lyra;
 

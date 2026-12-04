@@ -81,18 +81,28 @@ struct GPUDrivenRenderer
 
 private:
     bool ensure_initialized(const RenderFrameContext& ctx);
-    void              init_pipelines();
-    void              init_meshlet_pipeline();
+    void init_pipelines();
+    void init_meshlet_pipeline();
+    void init_visibility_pipelines();
     GPURenderPipeline get_or_create_meshlet_pipeline(ShadingModelID shading_model_id);
+    GPURenderPipeline get_or_create_vis_shading_pipeline(ShadingModelID shading_model_id);
 
     GPUCameraData build_camera_data(const RenderFrameContext& ctx, GPUExtent2D extent) const;
-    void collect_scene_instances(
+    void collect_scene_data(
         const RenderScene&                     scene,
         Vector<GPUDrivenInstanceData>&         out_instances,
+        Vector<MaterialParams>&                out_materials,
+        Vector<GPUBufferHandle>&               out_geometry_buffers,
+        Vector<ShadingModelID>&                out_shading_models,
+        HashMap<ShadingModelID, uint>&         out_shading_buckets,
         Vector<GPUDrawIndexedIndirectCommand>& out_draw_cmds_p1,
         Vector<GPUDrawIndexedIndirectCommand>& out_draw_cmds_p2) const;
 
     FrameGraphHandle<FrameGraphTexture> allocate_hdr_target(
+        FrameGraphBuilder& builder,
+        GPUExtent2D        extent) const;
+
+    FrameGraphHandle<FrameGraphTexture> allocate_vis_buffer_target(
         FrameGraphBuilder& builder,
         GPUExtent2D        extent) const;
 
@@ -107,21 +117,31 @@ private:
         CullingPhase                                 phase,
         const GPUCameraData&                         cam_data,
         const Vector<GPUDrivenInstanceData>&         instances,
+        const Vector<MaterialParams>&                materials,
         const Vector<GPUDrawIndexedIndirectCommand>& draw_cmds_p1,
         const Vector<GPUDrawIndexedIndirectCommand>& draw_cmds_p2,
         FrameGraphHandle<FrameGraphTexture>          hiz_input);
 
-    FrameGraphHandle<FrameGraphTexture> add_draw_pass(
+    FrameGraphHandle<FrameGraphTexture> add_vis_draw_pass(
         FrameGraphBuilder&                  builder,
         const RenderFrameContext&           ctx,
         GPUExtent2D                         extent,
         CullingPhase                        phase,
-        FrameGraphHandle<FrameGraphTexture> hdr_color,
+        FrameGraphHandle<FrameGraphTexture> vis_buffer,
         FrameGraphHandle<FrameGraphTexture> depth_target,
-        FrameGraphHandle<FrameGraphTexture> shadow_map,
-        const passes::LightCullingData&     culling_data,
-        GPUBufferSlice                      lights_slice,
+        const Vector<GPUBufferHandle>&      geometry_buffers,
         uint                                num_draws);
+
+    FrameGraphHandle<FrameGraphTexture> add_vis_shading_pass(
+        FrameGraphBuilder&                   builder,
+        const RenderFrameContext&            ctx,
+        GPUExtent2D                          extent,
+        FrameGraphHandle<FrameGraphTexture>  vis_buffer,
+        FrameGraphHandle<FrameGraphTexture>  hdr_color,
+        FrameGraphHandle<FrameGraphTexture>  shadow_map,
+        const Vector<GPUBufferHandle>&       geometry_buffers,
+        const Vector<ShadingModelID>&        active_shading_models,
+        const HashMap<ShadingModelID, uint>& shading_buckets);
 
     void add_meshlet_draw_pass(
         FrameGraphBuilder&                  builder,
@@ -150,17 +170,28 @@ private:
     Compiler  compiler{};
 
     // GPU-driven culling & render pipelines
-    ComputePipelineBundle              cull_instance_pipeline;
-    ComputePipelineBundle              cull_meshlet_pipeline;
-    RenderPipelineBundle               render_pipeline;
-    RenderPipelineBundle               meshlet_pipeline;
-    GPUShaderModule                        meshlet_task_shader;
-    GPUShaderModule                        meshlet_mesh_shader;
-    HashMap<String, GPUShaderModule>       meshlet_builtin_frags;
+    ComputePipelineBundle                         cull_instance_pipeline;
+    ComputePipelineBundle                         cull_meshlet_pipeline;
+    RenderPipelineBundle                          render_pipeline;
+    RenderPipelineBundle                          meshlet_pipeline;
+    GPUShaderModule                               meshlet_task_shader;
+    GPUShaderModule                               meshlet_mesh_shader;
+    HashMap<String, GPUShaderModule>              meshlet_builtin_frags;
     HashMap<ShadingModelID, RenderPipelineBundle> meshlet_variant_pipelines;
-    GPUBindGroupLayout                 meshlet_bind_group_layout;
-    GPUPipelineLayout                  meshlet_pipeline_layout;
-    bool                               mesh_shader_supported = false;
+    GPUBindGroupLayout                            meshlet_bind_group_layout;
+    GPUPipelineLayout                             meshlet_pipeline_layout;
+    bool                                          mesh_shader_supported = false;
+
+    // Visibility Buffer & Deferred Material Shading pipelines
+    RenderPipelineBundle                          vis_buffer_pipeline;
+    GPUBindGroupLayout                            vis_buffer_bgl;
+    GPUPipelineLayout                             vis_buffer_pl;
+    RenderPipelineBundle                          vis_shading_pipeline;
+    GPUShaderModule                               vis_shading_vs;
+    HashMap<String, GPUShaderModule>              vis_shading_builtin_frags;
+    HashMap<ShadingModelID, RenderPipelineBundle> vis_shading_variant_pipelines;
+    GPUBindGroupLayout                            vis_shading_bgl;
+    GPUPipelineLayout                             vis_shading_pl;
 
     // Persistent GPU buffers and temporal Hi-Z resources
     GPUDrivenResources resources;

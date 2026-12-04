@@ -1,6 +1,5 @@
 // reference: https://alain.xyz/blog/raw-directx12
-#include <Lyra/Windowing/WSIAPI.h>
-#include <Lyra/Windowing/WSITypes.h>
+#include <Lyra/Windowing.hpp>
 
 #include "D3D12Utils.h"
 

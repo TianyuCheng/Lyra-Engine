@@ -1,6 +1,5 @@
 #include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Windowing/WSIAPI.h>
-#include <Lyra/Windowing/WSITypes.h>
+#include <Lyra/Windowing.hpp>
 
 using namespace lyra;
 

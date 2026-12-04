@@ -1,13 +1,7 @@
 #pragma once
 
-#include <Lyra/Utilities/Path.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Collections.h>
-#include <Lyra/Utilities/Sync.h>
-#include <Lyra/FileSystem/VFSPath.h>
-#include <Lyra/FileSystem/VFSTypes.h>
+#include <Lyra/Utilities.hpp>
+#include <Lyra/FileSystem.hpp>
 
 #include <physfs.h>
 

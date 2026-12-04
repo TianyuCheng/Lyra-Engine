@@ -2,8 +2,7 @@
 #include <Lyra/Runtime/InputLayer.h>
 #include <Lyra/Runtime/ScriptLayer.h>
 #include <Lyra/Runtime/TimingLayer.h>
-#include <Lyra/Windowing/WSIState.h>
-#include <Lyra/Windowing/WSITypes.h>
+#include <Lyra/Windowing.hpp>
 #include <Lyra/Scripting/ScriptContext.h>
 
 using namespace lyra;

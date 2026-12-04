@@ -1,5 +1,6 @@
 import lyra;
 import Common.Culling;
+import GPUDriven.GPUDrivenCommon;
 
 /**
  * @brief Camera, screen, and culling configuration uniforms (224 bytes).
@@ -19,19 +20,6 @@ public struct CameraData
     uint     reverse_z;     // 1 if using reverse floating-point depth, 0 for standard
     uint     num_meshlets;
     uint     num_instances;
-};
-
-/**
- * @brief Per-instance bounding volume and draw metadata (112 bytes).
- */
-public struct InstanceData
-{
-    float4x4 model;
-    float4   aabb_min_pad;    // xyz: aabb_min
-    float4   aabb_max_radius; // xyz: aabb_max, w: bounding_radius
-    uint     draw_command_index;
-    uint     instance_index;
-    uint2    padding1;
 };
 
 /**

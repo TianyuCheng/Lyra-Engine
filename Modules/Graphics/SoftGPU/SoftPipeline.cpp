@@ -13,9 +13,23 @@ SoftPipelineLayout::SoftPipelineLayout(const GPUPipelineLayoutDescriptor& desc)
 }
 
 SoftBindGroupLayout::SoftBindGroupLayout(const GPUBindGroupLayoutDescriptor& descriptor)
-    : desc(descriptor), label(descriptor.label)
+    : desc(descriptor), entries(descriptor.entries.begin(), descriptor.entries.end()), label(descriptor.label)
 {
     // nothing
+}
+
+int SoftBindGroupLayout::find_dynamic_offset_index(uint binding) const
+{
+    uint dyn_idx = 0;
+    for (const auto& entry : entries) {
+        if (entry.type == GPUResourceType::BUFFER && entry.buffer.has_dynamic_offset) {
+            if (entry.binding.index == binding) {
+                return static_cast<int>(dyn_idx);
+            }
+            ++dyn_idx;
+        }
+    }
+    return -1;
 }
 
 SoftBindGroup::SoftBindGroup(const GPUBindGroupDescriptor& descriptor)
