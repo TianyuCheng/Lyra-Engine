@@ -58,6 +58,26 @@ struct GPUDrivenResources
     void reset_hiz_history();
 
     /**
+     * @brief Ensure temporal Hi-Z history texture matches the given depth extent.
+     */
+    void ensure_hiz_history(GPUDevice device, GPUExtent2D depth_extent);
+
+    /**
+     * @brief Return the active Hi-Z view (previous frame's history or frame-0 fallback).
+     */
+    GPUTextureViewHandle active_hiz_view() const;
+
+    /**
+     * @brief Record a CPU->GPU buffer upload via a retired staging buffer.
+     */
+    void upload_buffer(GPUDevice device, GPUCommandEncoder& cmd, const GPUBuffer& dst, const void* data, usize size);
+
+    /**
+     * @brief Destroy staging buffers from previous frames.
+     */
+    void flush_retired_staging();
+
+    /**
      * @brief Grow dynamic GPU buffers if required capacities exceed current allocations.
      */
     void ensure_capacities(
@@ -68,9 +88,18 @@ struct GPUDrivenResources
         uint                     required_mesh_tasks);
 
 private:
+    struct RetiredStagingBuffer
+    {
+        GPUBuffer buffer;
+        uint      frames_remaining = 2;
+    };
+
+    Vector<RetiredStagingBuffer> retired_staging;
+    GPUExtent2D                  hiz_history_extent{0, 0};
+
     GPUBuffer make_storage_buffer(GPUDevice device, usize size, CString label) const;
-    void      create_default_hiz_texture(GPUDevice device);
-    void      create_point_sampler(GPUDevice device);
+    void create_default_hiz_texture(GPUDevice device);
+    void create_point_sampler(GPUDevice device);
 };
 
 #endif // LYRA_MODULES_RENDERING_GPUDRIVEN_GPUDRIVEN_RESOURCES_H

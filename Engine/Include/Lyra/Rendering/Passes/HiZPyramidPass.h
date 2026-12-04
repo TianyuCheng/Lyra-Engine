@@ -56,9 +56,11 @@ namespace lyra::passes
             uint padding[3];
         };
 
-        GPUDevice             device;
-        ComputePipelineBundle pipeline;
-        bool                  initialized = false;
+        GPUDevice              device;
+        ComputePipelineBundle  pipeline;
+        GPUTextureHandle       cached_hiz_texture;
+        Vector<GPUTextureView> cached_mip_views;
+        bool                   initialized = false;
     };
 
 } // namespace lyra::passes

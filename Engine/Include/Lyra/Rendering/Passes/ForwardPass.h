@@ -56,6 +56,7 @@ namespace lyra::passes
         bool                                depth_prepass_active = false;
         GPULoadOp                           color_load_op        = GPULoadOp::CLEAR;
         GPULoadOp                           depth_load_op        = GPULoadOp::LOAD;
+        GPUBuffer                           indirect_buffer      = {};
     };
 
     /**

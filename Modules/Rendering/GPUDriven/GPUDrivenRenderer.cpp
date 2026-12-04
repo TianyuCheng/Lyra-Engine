@@ -1,8 +1,10 @@
 #include "GPUDrivenRenderer.h"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <Lyra/Rendering/Passes/ClearPass.h>
 #include <Lyra/Graphics/RHIAPI.h>
+#include <Lyra/Graphics/RHIInits.h>
 #include <Lyra/UISystem/Widgets/UI.h>
 #include <Lyra/UISystem/Widgets/UIProperty.h>
 #include <Lyra/UISystem/Widgets/UIIcons.h>
@@ -61,6 +63,8 @@ bool GPUDrivenRenderer::init(
 
     init_pipelines();
 
+    geometry_bind_group_cache = make_ref<GeometryBindGroupCache>();
+    forward_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format, "sys://Shaders", geometry_bind_group_cache);
     hiz_pass.init(device, compiler);
     skybox_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
     tonemap_pass.init(device, compiler, cached_color_format);
@@ -81,6 +85,11 @@ void GPUDrivenRenderer::shutdown()
 
     resources.destroy();
 
+    forward_pass.destroy();
+    if (geometry_bind_group_cache) {
+        geometry_bind_group_cache->destroy();
+        geometry_bind_group_cache.reset();
+    }
     hiz_pass.destroy();
     skybox_pass.destroy();
     tonemap_pass.destroy();
@@ -246,11 +255,13 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_background_pass(
 }
 
 void GPUDrivenRenderer::add_cull_pass(
-    FrameGraphBuilder&                   builder,
-    CullingPhase                         phase,
-    const GPUCameraData&                 cam_data,
-    const Vector<GPUDrivenInstanceData>& instances,
-    FrameGraphHandle<FrameGraphTexture>  hiz_input)
+    FrameGraphBuilder&                           builder,
+    CullingPhase                                 phase,
+    const GPUCameraData&                         cam_data,
+    const Vector<GPUDrivenInstanceData>&         instances,
+    const Vector<GPUDrawIndexedIndirectCommand>& draw_cmds_p1,
+    const Vector<GPUDrawIndexedIndirectCommand>& draw_cmds_p2,
+    FrameGraphHandle<FrameGraphTexture>          hiz_input)
 {
     struct CullPassData
     {
@@ -268,73 +279,199 @@ void GPUDrivenRenderer::add_cull_pass(
                 data.hiz_texture = pass_builder.sample(hiz_input);
             }
         },
-        [this, phase, cam_data, num_instances = static_cast<uint>(instances.size())](
-            const CullPassData&, FrameGraphResources&, FrameGraphContext* fctx) {
+        [this, phase, cam_data, instances, draw_cmds_p1, draw_cmds_p2](
+            const CullPassData& data, FrameGraphResources& fg_resources, FrameGraphContext* fctx) {
             if (!fctx || !fctx->cmdlist.handle.valid() || !cull_instance_pipeline.valid()) {
                 return;
             }
 
-            auto          cmd       = fctx->cmdlist;
+            auto       cmd           = fctx->cmdlist;
+            const uint num_instances = static_cast<uint>(instances.size());
+
+            // Upload per-frame instance and indirect draw buffers once at the start of Phase 1
+            if (phase == CullingPhase::EARLY && num_instances > 0) {
+                resources.upload_buffer(
+                    device, cmd, resources.instance_buffer,
+                    instances.data(), instances.size() * sizeof(GPUDrivenInstanceData));
+                resources.upload_buffer(
+                    device, cmd, resources.indirect_draw_buffer_phase1,
+                    draw_cmds_p1.data(), draw_cmds_p1.size() * sizeof(GPUDrawIndexedIndirectCommand));
+                resources.upload_buffer(
+                    device, cmd, resources.indirect_draw_buffer_phase2,
+                    draw_cmds_p2.data(), draw_cmds_p2.size() * sizeof(GPUDrawIndexedIndirectCommand));
+            }
+
+            if (num_instances == 0 || cull_instance_pipeline.layout.bind_group_layouts.empty()) {
+                return;
+            }
+
             GPUCameraData phase_cam = cam_data;
             phase_cam.culling_phase = static_cast<uint>(phase);
+            auto cam_slice          = fctx->create_uniform(phase_cam);
 
-            if (phase == CullingPhase::LATE || resources.camera_buffer.valid()) {
-                cmd.set_immediates(0, phase_cam);
+            GPUTextureViewHandle hiz_view = resources.active_hiz_view();
+            if (data.hiz_texture.valid()) {
+                if (auto hiz_tex = fg_resources.get<FrameGraphTexture>(data.hiz_texture)) {
+                    hiz_view = hiz_tex->view;
+                }
             }
 
-            if (num_instances > 0) {
-                cmd.set_pipeline(cull_instance_pipeline);
-                cmd.dispatch_workgroups((num_instances + 63) / 64, 1, 1);
-            }
+            GPUBuffer& draw_buf        = (phase == CullingPhase::EARLY)
+                                             ? resources.indirect_draw_buffer_phase1
+                                             : resources.indirect_draw_buffer_phase2;
+            GPUBuffer& mesh_cmd_buf    = (phase == CullingPhase::EARLY)
+                                             ? resources.mesh_draw_commands_phase1
+                                             : resources.mesh_draw_commands_phase2;
+            GPUBuffer& vis_meshlet_buf = (phase == CullingPhase::EARLY)
+                                             ? resources.visible_meshlets_phase1
+                                             : resources.visible_meshlets_phase2;
+
+            Array<GPUBindGroupEntry, 9> entries{};
+            entries[0].type    = GPUResourceType::BUFFER;
+            entries[0].binding = 0;
+            entries[0].buffer  = cam_slice;
+
+            entries[1].type          = GPUResourceType::BUFFER;
+            entries[1].binding       = 1;
+            entries[1].buffer.buffer = resources.instance_buffer.handle;
+
+            entries[2].type          = GPUResourceType::BUFFER;
+            entries[2].binding       = 2;
+            entries[2].buffer.buffer = draw_buf.handle;
+
+            entries[3].type    = GPUResourceType::TEXTURE;
+            entries[3].binding = 3;
+            entries[3].texture = hiz_view;
+
+            entries[4].type    = GPUResourceType::SAMPLER;
+            entries[4].binding = 4;
+            entries[4].sampler = resources.point_sampler.handle;
+
+            entries[5].type          = GPUResourceType::BUFFER;
+            entries[5].binding       = 5;
+            entries[5].buffer.buffer = resources.meshlet_desc_buffer.handle;
+
+            entries[6].type          = GPUResourceType::BUFFER;
+            entries[6].binding       = 6;
+            entries[6].buffer.buffer = mesh_cmd_buf.handle;
+
+            entries[7].type          = GPUResourceType::BUFFER;
+            entries[7].binding       = 7;
+            entries[7].buffer.buffer = resources.visibility_history_buffer.handle;
+
+            entries[8].type          = GPUResourceType::BUFFER;
+            entries[8].binding       = 8;
+            entries[8].buffer.buffer = vis_meshlet_buf.handle;
+
+            auto bg_desc    = GPUBindGroupDescriptor{};
+            bg_desc.layout  = cull_instance_pipeline.layout.get_bind_group_layout(0);
+            bg_desc.entries = entries;
+            auto cull_bg    = fctx->allocate(bg_desc);
+
+            cmd.set_pipeline(cull_instance_pipeline);
+            cmd.set_bind_group(0, cull_bg);
+            cmd.dispatch_workgroups((num_instances + 63) / 64, 1, 1);
+
+            cmd.resource_barrier(state_transition(
+                draw_buf.handle,
+                unordered_access_buffer_state(GPUBarrierSync::COMPUTE),
+                indirect_argument_state()));
         });
 }
 
 void GPUDrivenRenderer::add_draw_pass(
     FrameGraphBuilder&                  builder,
+    const RenderFrameContext&           ctx,
+    GPUExtent2D                         extent,
     CullingPhase                        phase,
     FrameGraphHandle<FrameGraphTexture> hdr_color,
     FrameGraphHandle<FrameGraphTexture> depth_target,
     uint                                num_draws)
 {
-    struct DrawPassData
-    {
-        FrameGraphHandle<FrameGraphTexture> color;
-        FrameGraphHandle<FrameGraphTexture> depth;
+    if (!forward_pass.valid() || num_draws == 0) {
+        return;
+    }
+
+    GPUBuffer& draw_buf = (phase == CullingPhase::EARLY)
+                              ? resources.indirect_draw_buffer_phase1
+                              : resources.indirect_draw_buffer_phase2;
+
+    passes::ForwardPassParams forward_params{
+        .color_target         = hdr_color,
+        .depth_target         = depth_target,
+        .view                 = ctx.view,
+        .scene                = ctx.scene,
+        .extent               = extent,
+        .color_format         = GPUTextureFormat::RGBA16FLOAT,
+        .depth_format         = ctx.depth_format,
+        .depth_prepass_active = false,
+        .color_load_op        = GPULoadOp::LOAD,
+        .depth_load_op        = GPULoadOp::LOAD,
+        .indirect_buffer      = draw_buf,
     };
 
-    const char* pass_name = (phase == CullingPhase::EARLY)
-                                ? "GPUDriven_Draw_Phase1"
-                                : "GPUDriven_Draw_Phase2";
+    forward_pass.add(builder, forward_params);
+}
 
-    builder.add_pass<DrawPassData>(
-        pass_name,
-        [hdr_color, depth_target](DrawPassData& data, FrameGraphPassBuilder& pass_builder) {
-            data.color = pass_builder.render(hdr_color);
-            if (depth_target.valid()) {
-                data.depth = pass_builder.render(depth_target);
-            }
+void GPUDrivenRenderer::add_hiz_history_copy_pass(
+    FrameGraphBuilder&                  builder,
+    FrameGraphHandle<FrameGraphTexture> hiz_texture,
+    GPUExtent2D                         depth_extent)
+{
+    struct HiZCopyData
+    {
+        FrameGraphHandle<FrameGraphTexture> hiz_src;
+    };
+
+    builder.add_pass<HiZCopyData>(
+        "GPUDriven_CopyHiZHistory",
+        [hiz_texture](HiZCopyData& data, FrameGraphPassBuilder& pass_builder) {
+            data.hiz_src = pass_builder.read(hiz_texture);
         },
-        [this, phase, num_draws](const DrawPassData&, FrameGraphResources&, FrameGraphContext* fctx) {
+        [this, depth_extent](const HiZCopyData& data, FrameGraphResources& fg_resources, FrameGraphContext* fctx) {
             if (!fctx || !fctx->cmdlist.handle.valid()) {
                 return;
             }
 
-            auto       cmd      = fctx->cmdlist;
-            GPUBuffer& draw_buf = (phase == CullingPhase::EARLY)
-                                      ? resources.indirect_draw_buffer_phase1
-                                      : resources.indirect_draw_buffer_phase2;
-
-            if (num_draws > 0 && draw_buf.valid()) {
-                cmd.draw_indexed_indirect(draw_buf, 0, num_draws);
+            auto src_tex = fg_resources.get<FrameGraphTexture>(data.hiz_src);
+            if (!src_tex || !src_tex->texture.valid()) {
+                return;
             }
 
-            if (phase == CullingPhase::EARLY) {
-                if (settings.enable_two_phase_cull) {
-                    telemetry.phase1_culled = num_draws / 4; // telemetry estimate
-                }
-            } else {
-                telemetry.phase2_revealed = num_draws / 8; // telemetry estimate
+            resources.ensure_hiz_history(device, depth_extent);
+            if (!resources.hiz_history_texture.valid()) {
+                return;
             }
+
+            uint width  = std::max(1u, depth_extent.width / 2);
+            uint height = std::max(1u, depth_extent.height / 2);
+            uint mips   = static_cast<uint>(std::floor(std::log2(std::max(width, height)))) + 1;
+
+            auto cmd = fctx->cmdlist;
+            cmd.resource_barrier(state_transition(
+                resources.hiz_history_texture.handle,
+                undefined_texture_state(),
+                copy_dst_texture_state()));
+
+            for (uint mip = 0; mip < mips; ++mip) {
+                uint mip_w = std::max(1u, width >> mip);
+                uint mip_h = std::max(1u, height >> mip);
+
+                GPUTexelCopyTextureInfo src_info{};
+                src_info.texture   = src_tex->texture;
+                src_info.mip_level = mip;
+
+                GPUTexelCopyTextureInfo dst_info{};
+                dst_info.texture   = resources.hiz_history_texture.handle;
+                dst_info.mip_level = mip;
+
+                cmd.copy_texture_to_texture(src_info, dst_info, {mip_w, mip_h, 1});
+            }
+
+            cmd.resource_barrier(state_transition(
+                resources.hiz_history_texture.handle,
+                copy_dst_texture_state(),
+                shader_resource_texture_state(GPUBarrierSync::COMPUTE)));
         });
 }
 
@@ -363,7 +500,8 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
         return ctx.color_target;
     }
 
-    // 1. Pack camera uniforms and grow GPU buffers if needed
+    // 1. Flush retired staging buffers, pack camera uniforms, and grow GPU buffers if needed
+    resources.flush_retired_staging();
     GPUCameraData cam_data = build_camera_data(ctx, extent);
 
     const uint required_instances  = static_cast<uint>(ctx.scene.meshes.size());
@@ -384,17 +522,19 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
     auto hdr_color = allocate_hdr_target(builder, extent);
     hdr_color      = add_background_pass(builder, ctx, extent, hdr_color);
 
-    // 4. Phase 1: Early GPU Culling & Draw
-    add_cull_pass(builder, CullingPhase::EARLY, cam_data, instances, {});
-    add_draw_pass(builder, CullingPhase::EARLY, hdr_color, depth_target, static_cast<uint>(instances.size()));
+    // 4. Phase 1: Early GPU Culling & Indirect Forward Draw
+    const uint num_draws = static_cast<uint>(instances.size());
+    add_cull_pass(builder, CullingPhase::EARLY, cam_data, instances, draw_cmds_p1, draw_cmds_p2, {});
+    add_draw_pass(builder, ctx, extent, CullingPhase::EARLY, hdr_color, depth_target, num_draws);
 
     // 5. Hi-Z Pyramid Construction & Phase 2 Late Culling / Draw
     if (depth_target.valid()) {
         auto hiz_data = hiz_pass.add(builder, depth_target, extent);
         if (settings.enable_two_phase_cull) {
-            add_cull_pass(builder, CullingPhase::LATE, cam_data, instances, hiz_data.hiz_texture);
-            add_draw_pass(builder, CullingPhase::LATE, hdr_color, depth_target, static_cast<uint>(instances.size()));
+            add_cull_pass(builder, CullingPhase::LATE, cam_data, instances, draw_cmds_p1, draw_cmds_p2, hiz_data.hiz_texture);
+            add_draw_pass(builder, ctx, extent, CullingPhase::LATE, hdr_color, depth_target, num_draws);
         }
+        add_hiz_history_copy_pass(builder, hiz_data.hiz_texture, extent);
     }
 
     // 6. Tonemapping Pass (HDR -> display format)

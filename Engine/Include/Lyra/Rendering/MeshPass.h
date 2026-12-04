@@ -70,10 +70,11 @@ namespace lyra
     {
         MeshDrawInstance instance;
         GPUBufferHandle  index_buffer;
-        GPUIndexFormat   index_format = GPUIndexFormat::UINT32;
-        GPUSize64        index_offset = 0;
-        uint             index_count  = 0;
-        uint             first_index  = 0;
+        GPUIndexFormat   index_format   = GPUIndexFormat::UINT32;
+        GPUSize64        index_offset   = 0;
+        uint             index_count    = 0;
+        uint             first_index    = 0;
+        uint             instance_index = 0;
     };
 
     /**
@@ -107,17 +108,27 @@ namespace lyra
         MeshPass(MeshPass&&) noexcept            = default;
         MeshPass& operator=(MeshPass&&) noexcept = default;
 
-        bool init(GPUDevice dev, GPUBindGroupLayoutHandle in_vertex_layout,
+        bool init(
+            GPUDevice                   dev,
+            GPUBindGroupLayoutHandle    in_vertex_layout,
             Ref<GeometryBindGroupCache> cache = nullptr);
+
         void destroy();
+
         void set_geometry_cache(Ref<GeometryBindGroupCache> cache);
         auto get_geometry_cache() const { return geometry_cache; }
 
-        void prepare(GPUDevice device, const RenderScene& scene,
-            const RenderView& view, PipelineResolver resolve_pipeline);
+        void prepare(
+            GPUDevice          device,
+            const RenderScene& scene,
+            const RenderView&  view,
+            PipelineResolver   resolve_pipeline);
 
-        void draw(GPUCommandEncoder& command,
-            GPUBindGroup             pass_bind_group = {}) const;
+        void draw(
+            GPUCommandEncoder& command,
+            GPUBindGroup       pass_bind_group = {},
+            const GPUBuffer&   indirect_buffer = {}) const;
+
         void clear();
 
         uint get_draw_call_count() const { return draw_calls; }

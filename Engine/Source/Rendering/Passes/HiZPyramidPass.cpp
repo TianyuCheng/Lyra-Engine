@@ -36,6 +36,14 @@ void HiZPyramidPass::destroy()
 
     device.wait();
 
+    for (auto& view : cached_mip_views) {
+        if (view.valid()) {
+            view.destroy();
+        }
+    }
+    cached_mip_views.clear();
+    cached_hiz_texture = {};
+
     pipeline.destroy();
     initialized = false;
 }
@@ -81,32 +89,80 @@ HiZPyramidData HiZPyramidPass::add(
 
             uint dst_w = std::max(1u, depth_extent.width / 2);
             uint dst_h = std::max(1u, depth_extent.height / 2);
+            uint mips  = static_cast<uint>(std::floor(std::log2(std::max(dst_w, dst_h)))) + 1;
 
-            Array<GPUBindGroupEntry, 2> entries{};
-            entries[0].type    = GPUResourceType::TEXTURE;
-            entries[0].binding = 0;
-            entries[0].texture = depth_tex->view;
+            if (cached_hiz_texture != hiz_tex->texture || cached_mip_views.size() != mips) {
+                for (auto& view : cached_mip_views) {
+                    if (view.valid()) {
+                        view.destroy();
+                    }
+                }
+                cached_mip_views.clear();
+                cached_hiz_texture = hiz_tex->texture;
 
-            entries[1].type    = GPUResourceType::STORAGE_TEXTURE;
-            entries[1].binding = 1;
-            entries[1].texture = hiz_tex->view;
+                GPUTexture hiz_gpu_tex{};
+                hiz_gpu_tex.handle = hiz_tex->texture;
 
-            auto bg_desc    = GPUBindGroupDescriptor{};
-            bg_desc.layout  = pipeline.layout.get_bind_group_layout(0);
-            bg_desc.entries = entries;
-            auto bg         = ctx->allocate(bg_desc);
-
-            HiZPushConstants push{};
-            push.src_width    = depth_extent.width;
-            push.src_height   = depth_extent.height;
-            push.dst_width    = dst_w;
-            push.dst_height   = dst_h;
-            push.is_reverse_z = 0;
+                for (uint mip = 0; mip < mips; ++mip) {
+                    GPUTextureViewDescriptor vdesc{};
+                    vdesc.format          = GPUTextureFormat::R32FLOAT;
+                    vdesc.dimension       = GPUTextureViewDimension::x2D;
+                    vdesc.aspect          = GPUTextureAspect::COLOR;
+                    vdesc.base_mip_level  = mip;
+                    vdesc.mip_level_count = 1;
+                    cached_mip_views.push_back(hiz_gpu_tex.create_view(vdesc));
+                }
+            }
 
             auto command = ctx->cmdlist;
             command.set_pipeline(pipeline);
-            command.set_bind_group(0, bg);
-            command.set_immediates(0, push);
-            command.dispatch_workgroups((dst_w + 7) / 8, (dst_h + 7) / 8, 1);
+
+            uint src_w = depth_extent.width;
+            uint src_h = depth_extent.height;
+
+            for (uint mip = 0; mip < mips; ++mip) {
+                uint cur_dst_w = std::max(1u, dst_w >> mip);
+                uint cur_dst_h = std::max(1u, dst_h >> mip);
+
+                GPUTextureViewHandle src_view = (mip == 0) ? depth_tex->view : cached_mip_views[mip - 1].handle;
+                GPUTextureViewHandle dst_view = cached_mip_views[mip].handle;
+
+                Array<GPUBindGroupEntry, 2> entries{};
+                entries[0].type    = GPUResourceType::TEXTURE;
+                entries[0].binding = 0;
+                entries[0].texture = src_view;
+
+                entries[1].type    = GPUResourceType::STORAGE_TEXTURE;
+                entries[1].binding = 1;
+                entries[1].texture = dst_view;
+
+                auto bg_desc    = GPUBindGroupDescriptor{};
+                bg_desc.layout  = pipeline.layout.get_bind_group_layout(0);
+                bg_desc.entries = entries;
+                auto bg         = ctx->allocate(bg_desc);
+
+                HiZPushConstants push{};
+                push.src_width    = src_w;
+                push.src_height   = src_h;
+                push.dst_width    = cur_dst_w;
+                push.dst_height   = cur_dst_h;
+                push.is_reverse_z = 0;
+
+                command.set_bind_group(0, bg);
+                command.set_immediates(0, push);
+                command.dispatch_workgroups((cur_dst_w + 7) / 8, (cur_dst_h + 7) / 8, 1);
+
+                if (mip + 1 < mips) {
+                    command.resource_barrier(state_transition(
+                        hiz_tex->texture,
+                        unordered_access_texture_state(GPUBarrierSync::COMPUTE),
+                        shader_resource_texture_state(GPUBarrierSync::COMPUTE),
+                        mip,
+                        1));
+                }
+
+                src_w = cur_dst_w;
+                src_h = cur_dst_h;
+            }
         });
 }

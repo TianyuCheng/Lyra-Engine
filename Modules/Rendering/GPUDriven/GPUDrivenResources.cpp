@@ -1,5 +1,7 @@
 #include "GPUDrivenResources.h"
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 #include <Lyra/Assets/Format/MeshAsset.h>
 #include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Graphics/RHIInits.h>
@@ -111,6 +113,13 @@ void GPUDrivenResources::destroy()
 
     reset_hiz_history();
 
+    for (auto& staged : retired_staging) {
+        if (staged.buffer.valid()) {
+            staged.buffer.destroy();
+        }
+    }
+    retired_staging.clear();
+
     if (default_hiz_view.valid()) {
         default_hiz_view.destroy();
         default_hiz_view = {};
@@ -138,6 +147,85 @@ void GPUDrivenResources::reset_hiz_history()
     if (hiz_history_texture.valid()) {
         hiz_history_texture.destroy();
         hiz_history_texture = {};
+    }
+    hiz_history_extent = {0, 0};
+}
+
+void GPUDrivenResources::ensure_hiz_history(GPUDevice device, GPUExtent2D depth_extent)
+{
+    uint width  = std::max(1u, depth_extent.width / 2);
+    uint height = std::max(1u, depth_extent.height / 2);
+    if (hiz_history_texture.valid() && hiz_history_extent.width == width && hiz_history_extent.height == height) {
+        return;
+    }
+
+    reset_hiz_history();
+
+    uint mips = static_cast<uint>(std::floor(std::log2(std::max(width, height)))) + 1;
+
+    auto desc            = GPUTextureDescriptor{};
+    desc.label           = "gpudriven_hiz_history";
+    desc.size            = {width, height, 1};
+    desc.dimension       = GPUTextureDimension::x2D;
+    desc.format          = GPUTextureFormat::R32FLOAT;
+    desc.usage           = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::COPY_DST;
+    desc.mip_level_count = mips;
+    hiz_history_texture  = device.create_texture(desc);
+    hiz_history_view     = hiz_history_texture.create_view();
+    hiz_history_extent   = {width, height};
+}
+
+GPUTextureViewHandle GPUDrivenResources::active_hiz_view() const
+{
+    return hiz_history_view.valid() ? hiz_history_view.handle : default_hiz_view.handle;
+}
+
+void GPUDrivenResources::upload_buffer(
+    GPUDevice          device,
+    GPUCommandEncoder& cmd,
+    const GPUBuffer&   dst,
+    const void*        data,
+    usize              size)
+{
+    if (!dst.valid() || !data || size == 0) {
+        return;
+    }
+
+    auto sdesc               = GPUBufferDescriptor{};
+    sdesc.label              = "gpudriven_staging_upload";
+    sdesc.size               = size;
+    sdesc.usage              = GPUBufferUsage::COPY_SRC | GPUBufferUsage::MAP_WRITE;
+    sdesc.mapped_at_creation = true;
+    auto staging             = device.create_buffer(sdesc);
+    if (!staging.valid()) {
+        return;
+    }
+
+    auto mapped = staging.get_mapped_range();
+    if (mapped.data) {
+        std::memcpy(mapped.data, data, size);
+    }
+    staging.unmap();
+
+    cmd.resource_barrier(state_transition(dst.handle, undefined_buffer_state(), copy_dst_buffer_state()));
+    cmd.copy_buffer_to_buffer(staging, 0, dst, 0, size);
+    cmd.resource_barrier(state_transition(dst.handle, copy_dst_buffer_state(), unordered_access_buffer_state(GPUBarrierSync::COMPUTE)));
+
+    retired_staging.push_back(RetiredStagingBuffer{staging, 2});
+}
+
+void GPUDrivenResources::flush_retired_staging()
+{
+    for (usize i = 0; i < retired_staging.size();) {
+        if (retired_staging[i].frames_remaining == 0) {
+            if (retired_staging[i].buffer.valid()) {
+                retired_staging[i].buffer.destroy();
+            }
+            retired_staging.erase(retired_staging.begin() + i);
+        } else {
+            retired_staging[i].frames_remaining--;
+            ++i;
+        }
     }
 }
 

@@ -9,6 +9,8 @@
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/Pipeline.h>
+#include <Lyra/Rendering/GeometryBindGroupCache.h>
+#include <Lyra/Rendering/Passes/ForwardPass.h>
 #include <Lyra/Rendering/Passes/HiZPyramidPass.h>
 #include <Lyra/Rendering/Passes/SkyPass.h>
 #include <Lyra/Rendering/Passes/TonemappingPass.h>
@@ -80,11 +82,11 @@ private:
     void init_pipelines();
 
     GPUCameraData build_camera_data(const RenderFrameContext& ctx, GPUExtent2D extent) const;
-    void          collect_scene_instances(
-                 const RenderScene&                     scene,
-                 Vector<GPUDrivenInstanceData>&         out_instances,
-                 Vector<GPUDrawIndexedIndirectCommand>& out_draw_cmds_p1,
-                 Vector<GPUDrawIndexedIndirectCommand>& out_draw_cmds_p2) const;
+    void collect_scene_instances(
+        const RenderScene&                     scene,
+        Vector<GPUDrivenInstanceData>&         out_instances,
+        Vector<GPUDrawIndexedIndirectCommand>& out_draw_cmds_p1,
+        Vector<GPUDrawIndexedIndirectCommand>& out_draw_cmds_p2) const;
 
     FrameGraphHandle<FrameGraphTexture> allocate_hdr_target(
         FrameGraphBuilder& builder,
@@ -97,18 +99,27 @@ private:
         FrameGraphHandle<FrameGraphTexture> hdr_color);
 
     void add_cull_pass(
-        FrameGraphBuilder&                   builder,
-        CullingPhase                         phase,
-        const GPUCameraData&                 cam_data,
-        const Vector<GPUDrivenInstanceData>& instances,
-        FrameGraphHandle<FrameGraphTexture>  hiz_input);
+        FrameGraphBuilder&                           builder,
+        CullingPhase                                 phase,
+        const GPUCameraData&                         cam_data,
+        const Vector<GPUDrivenInstanceData>&         instances,
+        const Vector<GPUDrawIndexedIndirectCommand>& draw_cmds_p1,
+        const Vector<GPUDrawIndexedIndirectCommand>& draw_cmds_p2,
+        FrameGraphHandle<FrameGraphTexture>          hiz_input);
 
     void add_draw_pass(
         FrameGraphBuilder&                  builder,
+        const RenderFrameContext&           ctx,
+        GPUExtent2D                         extent,
         CullingPhase                        phase,
         FrameGraphHandle<FrameGraphTexture> hdr_color,
         FrameGraphHandle<FrameGraphTexture> depth_target,
         uint                                num_draws);
+
+    void add_hiz_history_copy_pass(
+        FrameGraphBuilder&                  builder,
+        FrameGraphHandle<FrameGraphTexture> hiz_texture,
+        GPUExtent2D                         depth_extent);
 
     RendererDescriptor descriptor{};
     GPUDrivenSettings  settings{};
@@ -128,9 +139,11 @@ private:
     GPUDrivenResources resources;
 
     // Composed engine passes
-    passes::HiZPyramidPass  hiz_pass;
-    passes::SkyPass         skybox_pass;
-    passes::TonemappingPass tonemap_pass;
+    passes::ForwardPass         forward_pass;
+    passes::HiZPyramidPass      hiz_pass;
+    passes::SkyPass             skybox_pass;
+    passes::TonemappingPass     tonemap_pass;
+    Ref<GeometryBindGroupCache> geometry_bind_group_cache;
 
     GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;
     GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;

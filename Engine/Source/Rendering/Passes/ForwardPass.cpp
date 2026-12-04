@@ -355,8 +355,13 @@ ForwardPassData ForwardPass::add(
         params.cluster_grid_z,
         params.num_lights);
 
-    // prepare sorted and batched mesh commands via MeshPass
-    mesh_pass.prepare(
+    // prepare sorted and batched mesh commands via an isolated MeshPass per invocation
+    // (shares GeometryBindGroupCache while keeping multiple ForwardPass::add calls per frame independent)
+    auto pass_meshes = make_ref<MeshPass>();
+    if (pipeline_layout.bind_group_layouts.size() > 1) {
+        pass_meshes->init(device, pipeline_layout.bind_group_layouts[1], mesh_pass.get_geometry_cache());
+    }
+    pass_meshes->prepare(
         device,
         params.scene,
         params.view,
@@ -391,10 +396,10 @@ ForwardPassData ForwardPass::add(
             if (params.light_index_list.valid()) {
                 data.light_index_list = pass_builder.read(params.light_index_list);
             }
-            data.draw_calls         = mesh_pass.get_draw_call_count();
-            data.triangles_rendered = mesh_pass.get_triangle_count();
+            data.draw_calls         = pass_meshes->get_draw_call_count();
+            data.triangles_rendered = pass_meshes->get_triangle_count();
         },
-        [this, forward_uniforms, params](const ForwardPassData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
+        [this, forward_uniforms, params, pass_meshes](const ForwardPassData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
             if (!ctx || !ctx->cmdlist.handle.valid()) {
                 return;
             }
@@ -520,7 +525,7 @@ ForwardPassData ForwardPass::add(
             command.set_scissor_rect(0, 0, params.extent.width, params.extent.height);
 
             // delegate all mesh draws and state transitions to MeshPass with pass camera bind group (Set 0)
-            mesh_pass.draw(command, pass_bg);
+            pass_meshes->draw(command, pass_bg, params.indirect_buffer);
 
             command.end_render_pass();
         });

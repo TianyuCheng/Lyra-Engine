@@ -82,7 +82,8 @@ void MeshPass::prepare(
     Vector<SortableMesh> sortable_items;
     sortable_items.reserve(scene.meshes.size());
 
-    for (const auto& mesh : scene.meshes) {
+    for (uint i = 0; i < static_cast<uint>(scene.meshes.size()); ++i) {
+        const auto& mesh = scene.meshes[i];
         if (!mesh.geometry.valid() || mesh.index_count == 0) {
             continue;
         }
@@ -117,12 +118,13 @@ void MeshPass::prepare(
         inst.uv_offset       = static_cast<uint>(base_offset + (offsets.has_texcoord0() ? offsets.texcoord0 : inst.position_offset));
 
         MeshDrawCommand cmd{};
-        cmd.instance     = inst;
-        cmd.index_buffer = mesh.geometry.index_slice.buffer;
-        cmd.index_format = mesh.geometry.index_format;
-        cmd.index_offset = mesh.geometry.index_slice.offset;
-        cmd.index_count  = mesh.index_count;
-        cmd.first_index  = mesh.first_index;
+        cmd.instance       = inst;
+        cmd.index_buffer   = mesh.geometry.index_slice.buffer;
+        cmd.index_format   = mesh.geometry.index_format;
+        cmd.index_offset   = mesh.geometry.index_slice.offset;
+        cmd.index_count    = mesh.index_count;
+        cmd.first_index    = mesh.first_index;
+        cmd.instance_index = i;
 
         sortable_items.push_back(SortableMesh{
             .sort_key          = key,
@@ -171,7 +173,10 @@ void MeshPass::prepare(
     }
 }
 
-void MeshPass::draw(GPUCommandEncoder& command, GPUBindGroup pass_bind_group) const
+void MeshPass::draw(
+    GPUCommandEncoder& command,
+    GPUBindGroup       pass_bind_group,
+    const GPUBuffer&   indirect_buffer) const
 {
     GPURenderPipeline last_pipe{};
     GPUBufferHandle   last_vbuf{};
@@ -197,7 +202,12 @@ void MeshPass::draw(GPUCommandEncoder& command, GPUBindGroup pass_bind_group) co
             GPUBuffer ibuf{};
             ibuf.handle = cmd.index_buffer;
             command.set_index_buffer(ibuf, cmd.index_format, cmd.index_offset);
-            command.draw_indexed(cmd.index_count, 1, cmd.first_index, 0, 0);
+            if (indirect_buffer.valid()) {
+                GPUSize64 offset = static_cast<GPUSize64>(cmd.instance_index) * sizeof(GPUDrawIndexedIndirectCommand);
+                command.draw_indexed_indirect(indirect_buffer, offset, 1);
+            } else {
+                command.draw_indexed(cmd.index_count, 1, cmd.first_index, 0, 0);
+            }
         }
     }
 }
