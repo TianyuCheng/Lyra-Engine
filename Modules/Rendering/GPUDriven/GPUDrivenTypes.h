@@ -68,6 +68,21 @@ struct alignas(16) GPUDrivenInstanceData
 static_assert(sizeof(GPUDrivenInstanceData) == 112, "GPUDrivenInstanceData must be 112 bytes matching Culling.slang");
 
 /**
+ * @brief GPU camera parameters matching MeshletCamera in sys://Shaders/GPUDriven/Meshlet.slang.
+ */
+struct alignas(16) GPUMeshletCameraData
+{
+    Matrix4x4 view_proj;
+    Vector4   frustum_planes[6];
+    Vector3   camera_pos;
+    float     fov_y;
+    Vector2   screen_size;
+    float     min_pixel_size;
+    uint      enable_cone_culling;
+};
+static_assert(sizeof(GPUMeshletCameraData) == 192, "GPUMeshletCameraData must be 192 bytes matching Meshlet.slang");
+
+/**
  * @brief Per-frame telemetry counters exposed in the renderer inspector.
  */
 struct GPUDrivenTelemetry

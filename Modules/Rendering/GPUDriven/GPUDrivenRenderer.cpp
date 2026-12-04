@@ -37,6 +37,100 @@ void GPUDrivenRenderer::init_pipelines()
                                 .with_shader(meshlet_cull_desc)
                                 .with_label("gpu_cull_meshlets")
                                 .build();
+
+    init_meshlet_pipeline();
+}
+
+void GPUDrivenRenderer::init_meshlet_pipeline()
+{
+    mesh_shader_supported = RHI::get_current_adapter().valid() &&
+                            RHI::get_current_adapter().has_feature(GPUFeatureName::MESH_SHADER);
+    if (!mesh_shader_supported) {
+        return;
+    }
+
+    auto desc = CompileDescriptor{};
+    desc.path = "sys://Shaders/GPUDriven/Meshlet.slang";
+
+    auto compiled_module = compiler.compile(desc);
+    if (!compiled_module) {
+        return;
+    }
+
+    auto load_stage = [&](CString entry, CString label) -> GPUShaderModule {
+        auto code = (*compiled_module)->get_shader_blob(entry);
+        if (!code) {
+            return {};
+        }
+        auto sdesc  = GPUShaderModuleDescriptor{};
+        sdesc.label = label;
+        sdesc.data  = code->data;
+        sdesc.size  = code->size;
+        return device.create_shader_module(sdesc);
+    };
+
+    auto task_shader = load_stage("asmain", "gpudriven_meshlet_task");
+    auto mesh_shader = load_stage("msmain", "gpudriven_meshlet_mesh");
+    auto frag_shader = load_stage("fsmain", "gpudriven_meshlet_frag");
+    if (!task_shader.valid() || !mesh_shader.valid() || !frag_shader.valid()) {
+        if (task_shader.valid()) task_shader.destroy();
+        if (mesh_shader.valid()) mesh_shader.destroy();
+        if (frag_shader.valid()) frag_shader.destroy();
+        return;
+    }
+
+    Array<GPUBindGroupLayoutEntry, 5> bgl_entries{};
+    const auto                        stages = GPUShaderStage::TASK | GPUShaderStage::MESH | GPUShaderStage::FRAGMENT;
+    bgl_entries[0].binding                   = GPUBindingIndex{0};
+    bgl_entries[0].visibility                = stages;
+    bgl_entries[0].buffer.type               = GPUBufferBindingType::UNIFORM;
+
+    for (ushort i = 1; i <= 4; ++i) {
+        bgl_entries[i].binding     = GPUBindingIndex{i};
+        bgl_entries[i].visibility  = stages;
+        bgl_entries[i].buffer.type = GPUBufferBindingType::READ_ONLY_STORAGE;
+    }
+
+    auto bgl_desc    = GPUBindGroupLayoutDescriptor{};
+    bgl_desc.label   = "gpudriven_meshlet_bgl";
+    bgl_desc.entries = bgl_entries;
+    meshlet_bind_group_layout = device.create_bind_group_layout(bgl_desc);
+
+    Array<GPUBindGroupLayoutHandle, 1> bgls = {meshlet_bind_group_layout.handle};
+    auto pl_desc               = GPUPipelineLayoutDescriptor{};
+    pl_desc.label              = "gpudriven_meshlet_pl";
+    pl_desc.bind_group_layouts = bgls;
+    meshlet_pipeline_layout    = device.create_pipeline_layout(pl_desc);
+
+    auto color_target         = GPUColorTargetState{};
+    color_target.format       = GPUTextureFormat::RGBA16FLOAT;
+    color_target.blend_enable = false;
+
+    auto pdesc                              = GPUMeshPipelineDescriptor{};
+    pdesc.label                             = "gpudriven_meshlet_pipeline";
+    pdesc.layout                            = meshlet_pipeline_layout;
+    pdesc.task.module                       = task_shader;
+    pdesc.task.entry_point                  = "asmain";
+    pdesc.mesh.module                       = mesh_shader;
+    pdesc.mesh.entry_point                  = "msmain";
+    pdesc.fragment.module                   = frag_shader;
+    pdesc.fragment.entry_point              = "fsmain";
+    pdesc.fragment.targets                  = color_target;
+    pdesc.primitive.topology                = GPUPrimitiveTopology::TRIANGLE_LIST;
+    pdesc.primitive.cull_mode               = GPUCullMode::BACK;
+    pdesc.primitive.front_face              = GPUFrontFace::CCW;
+    pdesc.depth_stencil.format              = cached_depth_format;
+    pdesc.depth_stencil.depth_compare       = GPUCompareFunction::LESS_EQUAL;
+    pdesc.depth_stencil.depth_write_enabled = true;
+    pdesc.multisample.count                 = 1;
+
+    meshlet_pipeline.shaders.push_back(task_shader);
+    meshlet_pipeline.shaders.push_back(mesh_shader);
+    meshlet_pipeline.shaders.push_back(frag_shader);
+    meshlet_pipeline.pipeline = device.create_mesh_pipeline(pdesc);
+    if (!meshlet_pipeline.pipeline.valid()) {
+        meshlet_pipeline.destroy();
+    }
 }
 
 bool GPUDrivenRenderer::init(
@@ -96,6 +190,16 @@ void GPUDrivenRenderer::shutdown()
     cull_instance_pipeline.destroy();
     cull_meshlet_pipeline.destroy();
     render_pipeline.destroy();
+    meshlet_pipeline.destroy();
+    if (meshlet_pipeline_layout.valid()) {
+        meshlet_pipeline_layout.destroy();
+        meshlet_pipeline_layout = {};
+    }
+    if (meshlet_bind_group_layout.valid()) {
+        meshlet_bind_group_layout.destroy();
+        meshlet_bind_group_layout = {};
+    }
+    mesh_shader_supported = false;
 
     initialized = false;
 }
@@ -413,6 +517,124 @@ void GPUDrivenRenderer::add_draw_pass(
     forward_pass.add(builder, forward_params);
 }
 
+void GPUDrivenRenderer::add_meshlet_draw_pass(
+    FrameGraphBuilder&                  builder,
+    const RenderFrameContext&           ctx,
+    GPUExtent2D                         extent,
+    FrameGraphHandle<FrameGraphTexture> hdr_color,
+    FrameGraphHandle<FrameGraphTexture> depth_target)
+{
+    struct MeshletDrawData
+    {
+        FrameGraphHandle<FrameGraphTexture> color;
+        FrameGraphHandle<FrameGraphTexture> depth;
+    };
+
+    builder.add_pass<MeshletDrawData>(
+        "GPUDriven_Meshlet_Draw",
+        [hdr_color, depth_target](MeshletDrawData& data, FrameGraphPassBuilder& pass_builder) {
+            data.color = pass_builder.render(hdr_color);
+            if (depth_target.valid()) {
+                data.depth = pass_builder.render(depth_target);
+            }
+        },
+        [this, ctx, extent](const MeshletDrawData& data, FrameGraphResources& fg_resources, FrameGraphContext* fctx) {
+            if (!fctx || !fctx->cmdlist.handle.valid() || !meshlet_pipeline.valid()) {
+                return;
+            }
+
+            auto color_tex = fg_resources.get<FrameGraphTexture>(data.color);
+            if (!color_tex) {
+                return;
+            }
+
+            auto color_attachment        = GPURenderPassColorAttachment{};
+            color_attachment.view        = color_tex->view;
+            color_attachment.load_op     = GPULoadOp::LOAD;
+            color_attachment.store_op    = GPUStoreOp::STORE;
+
+            auto depth_attachment              = GPURenderPassDepthStencilAttachment{};
+            bool has_depth                     = false;
+            if (data.depth.valid()) {
+                if (auto depth_tex = fg_resources.get<FrameGraphTexture>(data.depth)) {
+                    depth_attachment.view              = depth_tex->view;
+                    depth_attachment.depth_clear_value = 1.0f;
+                    depth_attachment.depth_load_op     = GPULoadOp::LOAD;
+                    depth_attachment.depth_store_op    = GPUStoreOp::STORE;
+                    has_depth                          = true;
+                }
+            }
+
+            auto pass_desc              = GPURenderPassDescriptor{};
+            pass_desc.color_attachments = color_attachment;
+            if (has_depth) {
+                pass_desc.depth_stencil_attachment = depth_attachment;
+            }
+
+            auto cmd = fctx->cmdlist;
+            cmd.begin_render_pass(pass_desc);
+            cmd.set_viewport(0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height));
+            cmd.set_scissor_rect(0, 0, extent.width, extent.height);
+            cmd.set_pipeline(meshlet_pipeline.pipeline);
+
+            for (const auto& prim : ctx.scene.meshlets) {
+                if (!prim.geometry.valid()) {
+                    continue;
+                }
+
+                GPUMeshletCameraData cam{};
+                cam.view_proj = ctx.view.view_projection * prim.transform;
+                std::memcpy(cam.frustum_planes, ctx.view.frustum_planes.data(), sizeof(cam.frustum_planes));
+                cam.camera_pos          = ctx.view.camera_position;
+                cam.fov_y               = glm::radians(ctx.view.fov);
+                cam.screen_size         = Vector2(static_cast<float>(extent.width), static_cast<float>(extent.height));
+                cam.min_pixel_size      = 2.0f;
+                cam.enable_cone_culling = settings.enable_cone_culling ? 1u : 0u;
+                auto cam_slice          = fctx->create_uniform(cam);
+
+                Array<GPUBindGroupEntry, 5> entries{};
+                entries[0].type    = GPUResourceType::BUFFER;
+                entries[0].binding = 0;
+                entries[0].buffer  = cam_slice;
+
+                entries[1].type          = GPUResourceType::BUFFER;
+                entries[1].binding       = 1;
+                entries[1].buffer.buffer = prim.geometry.meshlet_slice.buffer;
+                entries[1].buffer.offset = prim.geometry.meshlet_slice.offset;
+                entries[1].buffer.size   = prim.geometry.meshlet_slice.size;
+
+                entries[2].type          = GPUResourceType::BUFFER;
+                entries[2].binding       = 2;
+                entries[2].buffer.buffer = prim.geometry.meshlet_vertex_slice.buffer;
+                entries[2].buffer.offset = prim.geometry.meshlet_vertex_slice.offset;
+                entries[2].buffer.size   = prim.geometry.meshlet_vertex_slice.size;
+
+                entries[3].type          = GPUResourceType::BUFFER;
+                entries[3].binding       = 3;
+                entries[3].buffer.buffer = prim.geometry.meshlet_triangle_slice.buffer;
+                entries[3].buffer.offset = prim.geometry.meshlet_triangle_slice.offset;
+                entries[3].buffer.size   = prim.geometry.meshlet_triangle_slice.size;
+
+                entries[4].type          = GPUResourceType::BUFFER;
+                entries[4].binding       = 4;
+                entries[4].buffer.buffer = prim.geometry.vertex_storage_slice.buffer;
+                entries[4].buffer.offset = prim.geometry.vertex_storage_slice.offset;
+                entries[4].buffer.size   = prim.geometry.vertex_storage_slice.size;
+
+                auto bg_desc    = GPUBindGroupDescriptor{};
+                bg_desc.layout  = meshlet_bind_group_layout;
+                bg_desc.entries = entries;
+                auto bg         = fctx->allocate(bg_desc);
+
+                cmd.set_bind_group(0, bg);
+                uint task_groups = (prim.geometry.meshlet_count + 31u) / 32u;
+                cmd.draw_mesh_tasks(task_groups, 1, 1);
+            }
+
+            cmd.end_render_pass();
+        });
+}
+
 void GPUDrivenRenderer::add_hiz_history_copy_pass(
     FrameGraphBuilder&                  builder,
     FrameGraphHandle<FrameGraphTexture> hiz_texture,
@@ -526,6 +748,11 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
     const uint num_draws = static_cast<uint>(instances.size());
     add_cull_pass(builder, CullingPhase::EARLY, cam_data, instances, draw_cmds_p1, draw_cmds_p2, {});
     add_draw_pass(builder, ctx, extent, CullingPhase::EARLY, hdr_color, depth_target, num_draws);
+
+    // 4b. Meshlet Task+Mesh Shader Path (when device supports mesh shaders and scene provides meshlets)
+    if (mesh_shader_supported && !ctx.scene.meshlets.empty() && meshlet_pipeline.valid()) {
+        add_meshlet_draw_pass(builder, ctx, extent, hdr_color, depth_target);
+    }
 
     // 5. Hi-Z Pyramid Construction & Phase 2 Late Culling / Draw
     if (depth_target.valid()) {

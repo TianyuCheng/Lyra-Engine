@@ -80,6 +80,7 @@ struct GPUDrivenRenderer
 private:
     bool ensure_initialized(const RenderFrameContext& ctx);
     void init_pipelines();
+    void init_meshlet_pipeline();
 
     GPUCameraData build_camera_data(const RenderFrameContext& ctx, GPUExtent2D extent) const;
     void collect_scene_instances(
@@ -116,6 +117,13 @@ private:
         FrameGraphHandle<FrameGraphTexture> depth_target,
         uint                                num_draws);
 
+    void add_meshlet_draw_pass(
+        FrameGraphBuilder&                  builder,
+        const RenderFrameContext&           ctx,
+        GPUExtent2D                         extent,
+        FrameGraphHandle<FrameGraphTexture> hdr_color,
+        FrameGraphHandle<FrameGraphTexture> depth_target);
+
     void add_hiz_history_copy_pass(
         FrameGraphBuilder&                  builder,
         FrameGraphHandle<FrameGraphTexture> hiz_texture,
@@ -134,6 +142,10 @@ private:
     ComputePipelineBundle cull_instance_pipeline;
     ComputePipelineBundle cull_meshlet_pipeline;
     RenderPipelineBundle  render_pipeline;
+    RenderPipelineBundle  meshlet_pipeline;
+    GPUBindGroupLayout    meshlet_bind_group_layout;
+    GPUPipelineLayout     meshlet_pipeline_layout;
+    bool                  mesh_shader_supported = false;
 
     // Persistent GPU buffers and temporal Hi-Z resources
     GPUDrivenResources resources;
