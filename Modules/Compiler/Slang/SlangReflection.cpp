@@ -723,7 +723,7 @@ GPUTextureFormat ReflectResultInternal::infer_texture_format(slang::TypeLayoutRe
     }
 
     auto scalar_type     = result_type->getScalarType();
-    auto component_count = result_type->getElementCount();
+    auto component_count = (result_type->getKind() == slang::TypeReflection::Kind::Scalar) ? 1 : result_type->getElementCount();
 
     // clang-format off
     switch (scalar_type) {

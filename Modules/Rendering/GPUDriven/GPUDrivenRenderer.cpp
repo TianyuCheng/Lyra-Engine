@@ -29,15 +29,6 @@ void GPUDrivenRenderer::init_pipelines()
                                  .with_label("gpu_cull_instances")
                                  .build();
 
-    PipelineShaderDescriptor meshlet_cull_desc{};
-    meshlet_cull_desc.module        = "sys://Shaders/GPUDriven/Culling.slang";
-    meshlet_cull_desc.compute_entry = "cs_meshlet_cull";
-
-    cull_meshlet_pipeline = ComputePipelineBuilder(device, compiler)
-                                .with_shader(meshlet_cull_desc)
-                                .with_label("gpu_cull_meshlets")
-                                .build();
-
     init_meshlet_pipeline();
 }
 
@@ -48,6 +39,15 @@ void GPUDrivenRenderer::init_meshlet_pipeline()
     if (!mesh_shader_supported) {
         return;
     }
+
+    PipelineShaderDescriptor meshlet_cull_desc{};
+    meshlet_cull_desc.module        = "sys://Shaders/GPUDriven/MeshletCulling.slang";
+    meshlet_cull_desc.compute_entry = "cs_meshlet_cull";
+
+    cull_meshlet_pipeline = ComputePipelineBuilder(device, compiler)
+                                .with_shader(meshlet_cull_desc)
+                                .with_label("gpu_cull_meshlets")
+                                .build();
 
     auto desc = CompileDescriptor{};
     desc.path = "sys://Shaders/GPUDriven/Meshlet.slang";
@@ -91,16 +91,16 @@ void GPUDrivenRenderer::init_meshlet_pipeline()
         bgl_entries[i].buffer.type = GPUBufferBindingType::READ_ONLY_STORAGE;
     }
 
-    auto bgl_desc    = GPUBindGroupLayoutDescriptor{};
-    bgl_desc.label   = "gpudriven_meshlet_bgl";
-    bgl_desc.entries = bgl_entries;
+    auto bgl_desc             = GPUBindGroupLayoutDescriptor{};
+    bgl_desc.label            = "gpudriven_meshlet_bgl";
+    bgl_desc.entries          = bgl_entries;
     meshlet_bind_group_layout = device.create_bind_group_layout(bgl_desc);
 
-    Array<GPUBindGroupLayoutHandle, 1> bgls = {meshlet_bind_group_layout.handle};
-    auto pl_desc               = GPUPipelineLayoutDescriptor{};
-    pl_desc.label              = "gpudriven_meshlet_pl";
-    pl_desc.bind_group_layouts = bgls;
-    meshlet_pipeline_layout    = device.create_pipeline_layout(pl_desc);
+    Array<GPUBindGroupLayoutHandle, 1> bgls    = {meshlet_bind_group_layout.handle};
+    auto                               pl_desc = GPUPipelineLayoutDescriptor{};
+    pl_desc.label                              = "gpudriven_meshlet_pl";
+    pl_desc.bind_group_layouts                 = bgls;
+    meshlet_pipeline_layout                    = device.create_pipeline_layout(pl_desc);
 
     auto color_target         = GPUColorTargetState{};
     color_target.format       = GPUTextureFormat::RGBA16FLOAT;
@@ -159,6 +159,8 @@ bool GPUDrivenRenderer::init(
 
     geometry_bind_group_cache = make_ref<GeometryBindGroupCache>();
     forward_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format, "sys://Shaders", geometry_bind_group_cache);
+    shadow_pass.init(device, compiler, cached_depth_format, "sys://Shaders", geometry_bind_group_cache);
+    light_culling_pass.init(device, compiler);
     hiz_pass.init(device, compiler);
     skybox_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
     tonemap_pass.init(device, compiler, cached_color_format);
@@ -180,6 +182,8 @@ void GPUDrivenRenderer::shutdown()
     resources.destroy();
 
     forward_pass.destroy();
+    shadow_pass.destroy();
+    light_culling_pass.destroy();
     if (geometry_bind_group_cache) {
         geometry_bind_group_cache->destroy();
         geometry_bind_group_cache.reset();
@@ -253,8 +257,7 @@ GPUCameraData GPUDrivenRenderer::build_camera_data(const RenderFrameContext& ctx
     GPUCameraData cam_data{};
     cam_data.view_proj = ctx.view.view_projection;
     std::memcpy(cam_data.frustum_planes, ctx.view.frustum_planes.data(), sizeof(cam_data.frustum_planes));
-    cam_data.camera_pos               = ctx.view.camera_position;
-    cam_data.fov_y                    = glm::radians(ctx.view.fov);
+    cam_data.camera_pos_fov           = Vector4(ctx.view.camera_position, glm::radians(ctx.view.fov));
     cam_data.screen_size              = Vector2(static_cast<float>(extent.width), static_cast<float>(extent.height));
     cam_data.min_pixel_size           = 2.0f;
     cam_data.enable_frustum_culling   = settings.enable_frustum_culling ? 1 : 0;
@@ -263,6 +266,7 @@ GPUCameraData GPUDrivenRenderer::build_camera_data(const RenderFrameContext& ctx
     cam_data.enable_two_phase_culling = settings.enable_two_phase_cull ? 1 : 0;
     cam_data.reverse_z                = 0;
     cam_data.num_meshlets             = static_cast<uint>(ctx.scene.meshlets.size());
+    cam_data.num_instances            = static_cast<uint>(ctx.scene.meshes.size());
     return cam_data;
 }
 
@@ -280,9 +284,8 @@ void GPUDrivenRenderer::collect_scene_instances(
         const auto&           mesh = scene.meshes[i];
         GPUDrivenInstanceData inst{};
         inst.model              = mesh.transform;
-        inst.aabb_min           = mesh.world_bounds.min;
-        inst.aabb_max           = mesh.world_bounds.max;
-        inst.bounding_radius    = glm::length(mesh.world_bounds.max - mesh.world_bounds.min) * 0.5f;
+        inst.aabb_min_pad       = Vector4(mesh.world_bounds.min, 0.0f);
+        inst.aabb_max_radius    = Vector4(mesh.world_bounds.max, glm::length(mesh.world_bounds.max - mesh.world_bounds.min) * 0.5f);
         inst.draw_command_index = i;
         inst.instance_index     = i;
         out_instances.push_back(inst);
@@ -382,6 +385,7 @@ void GPUDrivenRenderer::add_cull_pass(
             if (hiz_input.valid()) {
                 data.hiz_texture = pass_builder.sample(hiz_input);
             }
+            pass_builder.preserve();
         },
         [this, phase, cam_data, instances, draw_cmds_p1, draw_cmds_p2](
             const CullPassData& data, FrameGraphResources& fg_resources, FrameGraphContext* fctx) {
@@ -474,7 +478,7 @@ void GPUDrivenRenderer::add_cull_pass(
 
             cmd.set_pipeline(cull_instance_pipeline);
             cmd.set_bind_group(0, cull_bg);
-            cmd.dispatch_workgroups((num_instances + 63) / 64, 1, 1);
+            cmd.dispatch_workgroups((num_instances + 31) / 32, 1, 1);
 
             cmd.resource_barrier(state_transition(
                 draw_buf.handle,
@@ -483,26 +487,42 @@ void GPUDrivenRenderer::add_cull_pass(
         });
 }
 
-void GPUDrivenRenderer::add_draw_pass(
+FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_draw_pass(
     FrameGraphBuilder&                  builder,
     const RenderFrameContext&           ctx,
     GPUExtent2D                         extent,
     CullingPhase                        phase,
     FrameGraphHandle<FrameGraphTexture> hdr_color,
     FrameGraphHandle<FrameGraphTexture> depth_target,
+    FrameGraphHandle<FrameGraphTexture> shadow_map,
+    const passes::LightCullingData&     culling_data,
+    GPUBufferSlice                      lights_slice,
     uint                                num_draws)
 {
     if (!forward_pass.valid() || num_draws == 0) {
-        return;
+        return hdr_color;
     }
 
     GPUBuffer& draw_buf = (phase == CullingPhase::EARLY)
                               ? resources.indirect_draw_buffer_phase1
                               : resources.indirect_draw_buffer_phase2;
 
+    const uint num_lights = ctx.scene_lighting
+                                ? ctx.scene_lighting->total_light_count
+                                : static_cast<uint>(ctx.scene.directional_lights.size() + ctx.scene.local_lights.size());
+
     passes::ForwardPassParams forward_params{
         .color_target         = hdr_color,
         .depth_target         = depth_target,
+        .shadow_map           = shadow_map,
+        .cluster_grid_buffer  = culling_data.cluster_grid_buffer,
+        .light_index_list     = culling_data.light_index_list,
+        .lights_slice         = lights_slice,
+        .cluster_grid_x       = culling_data.cluster_grid_x,
+        .cluster_grid_y       = culling_data.cluster_grid_y,
+        .cluster_grid_z       = culling_data.cluster_grid_z,
+        .num_lights           = num_lights,
+        .light_view_proj      = shadow_pass.get_light_view_proj(),
         .view                 = ctx.view,
         .scene                = ctx.scene,
         .extent               = extent,
@@ -510,11 +530,11 @@ void GPUDrivenRenderer::add_draw_pass(
         .depth_format         = ctx.depth_format,
         .depth_prepass_active = false,
         .color_load_op        = GPULoadOp::LOAD,
-        .depth_load_op        = GPULoadOp::LOAD,
+        .depth_load_op        = (phase == CullingPhase::EARLY) ? GPULoadOp::CLEAR : GPULoadOp::LOAD,
         .indirect_buffer      = draw_buf,
     };
 
-    forward_pass.add(builder, forward_params);
+    return forward_pass.add(builder, forward_params).color_target;
 }
 
 void GPUDrivenRenderer::add_meshlet_draw_pass(
@@ -548,13 +568,13 @@ void GPUDrivenRenderer::add_meshlet_draw_pass(
                 return;
             }
 
-            auto color_attachment        = GPURenderPassColorAttachment{};
-            color_attachment.view        = color_tex->view;
-            color_attachment.load_op     = GPULoadOp::LOAD;
-            color_attachment.store_op    = GPUStoreOp::STORE;
+            auto color_attachment     = GPURenderPassColorAttachment{};
+            color_attachment.view     = color_tex->view;
+            color_attachment.load_op  = GPULoadOp::LOAD;
+            color_attachment.store_op = GPUStoreOp::STORE;
 
-            auto depth_attachment              = GPURenderPassDepthStencilAttachment{};
-            bool has_depth                     = false;
+            auto depth_attachment = GPURenderPassDepthStencilAttachment{};
+            bool has_depth        = false;
             if (data.depth.valid()) {
                 if (auto depth_tex = fg_resources.get<FrameGraphTexture>(data.depth)) {
                     depth_attachment.view              = depth_tex->view;
@@ -590,6 +610,7 @@ void GPUDrivenRenderer::add_meshlet_draw_pass(
                 cam.screen_size         = Vector2(static_cast<float>(extent.width), static_cast<float>(extent.height));
                 cam.min_pixel_size      = 2.0f;
                 cam.enable_cone_culling = settings.enable_cone_culling ? 1u : 0u;
+                cam.num_meshlets        = prim.geometry.meshlet_count;
                 auto cam_slice          = fctx->create_uniform(cam);
 
                 Array<GPUBindGroupEntry, 5> entries{};
@@ -649,6 +670,7 @@ void GPUDrivenRenderer::add_hiz_history_copy_pass(
         "GPUDriven_CopyHiZHistory",
         [hiz_texture](HiZCopyData& data, FrameGraphPassBuilder& pass_builder) {
             data.hiz_src = pass_builder.read(hiz_texture);
+            pass_builder.preserve();
         },
         [this, depth_extent](const HiZCopyData& data, FrameGraphResources& fg_resources, FrameGraphContext* fctx) {
             if (!fctx || !fctx->cmdlist.handle.valid()) {
@@ -682,10 +704,12 @@ void GPUDrivenRenderer::add_hiz_history_copy_pass(
                 GPUTexelCopyTextureInfo src_info{};
                 src_info.texture   = src_tex->texture;
                 src_info.mip_level = mip;
+                src_info.aspect    = GPUTextureAspect::COLOR;
 
                 GPUTexelCopyTextureInfo dst_info{};
                 dst_info.texture   = resources.hiz_history_texture.handle;
                 dst_info.mip_level = mip;
+                dst_info.aspect    = GPUTextureAspect::COLOR;
 
                 cmd.copy_texture_to_texture(src_info, dst_info, {mip_w, mip_h, 1});
             }
@@ -740,26 +764,45 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
     auto& builder      = ctx.builder;
     auto  depth_target = ctx.depth_target;
 
-    // 3. Allocate transient HDR target & run Background Pass
+    // 3. Shadow map & clustered light culling passes
+    FrameGraphHandle<FrameGraphTexture> shadow_map_h{};
+    if (!ctx.scene.directional_lights.empty() && shadow_pass.valid()) {
+        auto s_data  = shadow_pass.add(builder, ctx.view, ctx.scene);
+        shadow_map_h = s_data.shadow_map_array;
+    }
+
+    passes::LightCullingData culling_data{};
+    GPUBufferSlice           lights_slice{};
+    if (ctx.scene_lighting && ctx.scene_lighting->valid()) {
+        lights_slice = ctx.scene_lighting->lights_slice;
+    }
+    if (light_culling_pass.valid()) {
+        culling_data = light_culling_pass.add(builder, ctx.view, ctx.scene, lights_slice);
+        if (!lights_slice.valid()) {
+            lights_slice = light_culling_pass.get_lights_slice();
+        }
+    }
+
+    // 4. Allocate transient HDR target & run Background Pass
     auto hdr_color = allocate_hdr_target(builder, extent);
     hdr_color      = add_background_pass(builder, ctx, extent, hdr_color);
 
-    // 4. Phase 1: Early GPU Culling & Indirect Forward Draw
+    // 5. Phase 1: Early GPU Culling & Indirect Forward Draw
     const uint num_draws = static_cast<uint>(instances.size());
     add_cull_pass(builder, CullingPhase::EARLY, cam_data, instances, draw_cmds_p1, draw_cmds_p2, {});
-    add_draw_pass(builder, ctx, extent, CullingPhase::EARLY, hdr_color, depth_target, num_draws);
+    hdr_color = add_draw_pass(builder, ctx, extent, CullingPhase::EARLY, hdr_color, depth_target, shadow_map_h, culling_data, lights_slice, num_draws);
 
-    // 4b. Meshlet Task+Mesh Shader Path (when device supports mesh shaders and scene provides meshlets)
+    // 5b. Meshlet Task+Mesh Shader Path (when device supports mesh shaders and scene provides meshlets)
     if (mesh_shader_supported && !ctx.scene.meshlets.empty() && meshlet_pipeline.valid()) {
         add_meshlet_draw_pass(builder, ctx, extent, hdr_color, depth_target);
     }
 
-    // 5. Hi-Z Pyramid Construction & Phase 2 Late Culling / Draw
+    // 6. Hi-Z Pyramid Construction & Phase 2 Late Culling / Draw
     if (depth_target.valid()) {
         auto hiz_data = hiz_pass.add(builder, depth_target, extent);
         if (settings.enable_two_phase_cull) {
             add_cull_pass(builder, CullingPhase::LATE, cam_data, instances, draw_cmds_p1, draw_cmds_p2, hiz_data.hiz_texture);
-            add_draw_pass(builder, ctx, extent, CullingPhase::LATE, hdr_color, depth_target, num_draws);
+            hdr_color = add_draw_pass(builder, ctx, extent, CullingPhase::LATE, hdr_color, depth_target, shadow_map_h, culling_data, lights_slice, num_draws);
         }
         add_hiz_history_copy_pass(builder, hiz_data.hiz_texture, extent);
     }

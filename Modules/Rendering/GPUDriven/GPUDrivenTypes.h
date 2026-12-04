@@ -36,8 +36,7 @@ struct alignas(16) GPUCameraData
 {
     Matrix4x4 view_proj;
     Vector4   frustum_planes[6];
-    Vector3   camera_pos;
-    float     fov_y;
+    Vector4   camera_pos_fov; ///< xyz: camera_pos, w: fov_y
     Vector2   screen_size;
     float     min_pixel_size;
     uint      enable_frustum_culling;
@@ -47,7 +46,7 @@ struct alignas(16) GPUCameraData
     uint      culling_phase; ///< CullingPhase (0 = EARLY / Phase 1, 1 = LATE / Phase 2)
     uint      reverse_z;
     uint      num_meshlets;
-    uint      padding;
+    uint      num_instances;
 };
 static_assert(sizeof(GPUCameraData) == 224, "GPUCameraData must be 224 bytes matching Culling.slang");
 
@@ -57,10 +56,8 @@ static_assert(sizeof(GPUCameraData) == 224, "GPUCameraData must be 224 bytes mat
 struct alignas(16) GPUDrivenInstanceData
 {
     Matrix4x4 model;
-    Vector3   aabb_min;
-    float     padding0 = 0.0f;
-    Vector3   aabb_max;
-    float     bounding_radius    = 1.0f;
+    Vector4   aabb_min_pad{0.0f};                      ///< xyz: aabb_min
+    Vector4   aabb_max_radius{0.0f, 0.0f, 0.0f, 1.0f}; ///< xyz: aabb_max, w: bounding_radius
     uint      draw_command_index = 0;
     uint      instance_index     = 0;
     uint      padding1[2]        = {0, 0};
@@ -79,8 +76,10 @@ struct alignas(16) GPUMeshletCameraData
     Vector2   screen_size;
     float     min_pixel_size;
     uint      enable_cone_culling;
+    uint      num_meshlets;
+    uint      padding[3];
 };
-static_assert(sizeof(GPUMeshletCameraData) == 192, "GPUMeshletCameraData must be 192 bytes matching Meshlet.slang");
+static_assert(sizeof(GPUMeshletCameraData) == 208, "GPUMeshletCameraData must be 208 bytes matching Meshlet.slang");
 
 /**
  * @brief Per-frame telemetry counters exposed in the renderer inspector.

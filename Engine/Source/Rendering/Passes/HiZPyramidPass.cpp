@@ -157,6 +157,8 @@ HiZPyramidData HiZPyramidPass::add(
                         hiz_tex->texture,
                         unordered_access_texture_state(GPUBarrierSync::COMPUTE),
                         shader_resource_texture_state(GPUBarrierSync::COMPUTE),
+                        0,
+                        1,
                         mip,
                         1));
                 }

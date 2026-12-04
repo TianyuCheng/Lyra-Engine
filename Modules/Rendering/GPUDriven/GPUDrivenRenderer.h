@@ -11,6 +11,8 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/GeometryBindGroupCache.h>
 #include <Lyra/Rendering/Passes/ForwardPass.h>
+#include <Lyra/Rendering/Passes/LightCullingPass.h>
+#include <Lyra/Rendering/Passes/ShadowMapPass.h>
 #include <Lyra/Rendering/Passes/HiZPyramidPass.h>
 #include <Lyra/Rendering/Passes/SkyPass.h>
 #include <Lyra/Rendering/Passes/TonemappingPass.h>
@@ -108,13 +110,16 @@ private:
         const Vector<GPUDrawIndexedIndirectCommand>& draw_cmds_p2,
         FrameGraphHandle<FrameGraphTexture>          hiz_input);
 
-    void add_draw_pass(
+    FrameGraphHandle<FrameGraphTexture> add_draw_pass(
         FrameGraphBuilder&                  builder,
         const RenderFrameContext&           ctx,
         GPUExtent2D                         extent,
         CullingPhase                        phase,
         FrameGraphHandle<FrameGraphTexture> hdr_color,
         FrameGraphHandle<FrameGraphTexture> depth_target,
+        FrameGraphHandle<FrameGraphTexture> shadow_map,
+        const passes::LightCullingData&     culling_data,
+        GPUBufferSlice                      lights_slice,
         uint                                num_draws);
 
     void add_meshlet_draw_pass(
@@ -152,6 +157,8 @@ private:
 
     // Composed engine passes
     passes::ForwardPass         forward_pass;
+    passes::ShadowMapPass       shadow_pass;
+    passes::LightCullingPass    light_culling_pass;
     passes::HiZPyramidPass      hiz_pass;
     passes::SkyPass             skybox_pass;
     passes::TonemappingPass     tonemap_pass;

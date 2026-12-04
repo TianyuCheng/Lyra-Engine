@@ -80,9 +80,11 @@ void GPUDrivenResources::create_default_hiz_texture(GPUDevice device)
     src_info.rows_per_image = 1;
     GPUTexelCopyTextureInfo dst_info{};
     dst_info.texture = default_hiz_texture;
+    dst_info.aspect  = GPUTextureAspect::COLOR;
 
+    cmdbuf.resource_barrier(state_transition(default_hiz_texture, undefined_texture_state(), copy_dst_texture_state()));
     cmdbuf.copy_buffer_to_texture(src_info, dst_info, {1, 1, 1});
-    cmdbuf.resource_barrier(state_transition(default_hiz_texture, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING)));
+    cmdbuf.resource_barrier(state_transition(default_hiz_texture, copy_dst_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING)));
     cmdbuf.submit();
     device.wait();
     staging_buf.destroy();

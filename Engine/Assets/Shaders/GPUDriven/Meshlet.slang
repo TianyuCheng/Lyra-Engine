@@ -10,6 +10,8 @@ struct MeshletCamera
     float2   screen_size;
     float    min_pixel_size;
     uint     enable_cone_culling;
+    uint     num_meshlets;
+    uint3    padding;
 };
 
 struct GPUMeshlet
@@ -59,6 +61,8 @@ StructuredBuffer<uint> meshlet_triangles;
 [[lyra::binding(4, 0)]]
 StructuredBuffer<MeshletVertex> vertex_buffer;
 
+groupshared TaskPayload payload;
+
 /**
  * @brief Task (Amplification) Shader for cluster-level dynamic cone and frustum culling.
  */
@@ -68,16 +72,13 @@ void asmain(
     uint3 dispatch_thread_id : SV_DispatchThreadID,
     uint  group_index        : SV_GroupIndex)
 {
-    groupshared TaskPayload payload;
-
     if (group_index == 0) {
         payload.meshlet_count = 0;
     }
     GroupMemoryBarrierWithGroupSync();
 
-    uint meshlet_id = dispatch_thread_id.x;
-    uint total_meshlets, stride;
-    meshlets.GetDimensions(total_meshlets, stride);
+    uint meshlet_id     = dispatch_thread_id.x;
+    uint total_meshlets = camera.num_meshlets;
 
     bool visible = false;
     if (meshlet_id < total_meshlets) {
