@@ -55,11 +55,21 @@ namespace lyra
         void await_resume() const noexcept {}
     };
 
+    inline void schedule_resume(CoroutineHandle<> handle, JobPriority priority)
+    {
+        if (!handle) return;
+        JobScheduler::schedule(priority,
+            Job{[](void* ptr) {
+                    CoroutineHandle<>::from_address(ptr).resume();
+                },
+                handle.address()});
+    }
+
     struct BatchAwaiter
     {
-        Atomic<uint>      remaining;
-        CoroutineHandle<> continuation = nullptr;
-        JobPriority       priority     = JobPriority::NORMAL;
+        Atomic<uint>  remaining;
+        Atomic<void*> continuation{nullptr};
+        JobPriority   priority = JobPriority::NORMAL;
 
         explicit BatchAwaiter(uint count, JobPriority priority = JobPriority::NORMAL)
             : remaining(count), priority(priority) {}
@@ -76,25 +86,20 @@ namespace lyra
 
     inline void BatchAwaiter::await_suspend(CoroutineHandle<> h) noexcept
     {
-        continuation = h;
-        if (remaining.load(memory_order_acquire) == 0) {
-            JobScheduler::schedule(priority,
-                Job{[](void* ptr) {
-                        CoroutineHandle<>::from_address(ptr).resume();
-                    },
-                    h.address()});
+        // seq_cst prevents store-load reordering with finish()'s fetch_sub + exchange on ARM64
+        continuation.store(h.address(), memory_order_seq_cst);
+        if (remaining.load(memory_order_seq_cst) == 0) {
+            if (void* addr = continuation.exchange(nullptr, memory_order_seq_cst)) {
+                schedule_resume(CoroutineHandle<>::from_address(addr), priority);
+            }
         }
     }
 
     inline void BatchAwaiter::finish()
     {
-        if (remaining.fetch_sub(1, memory_order_acq_rel) == 1) {
-            if (continuation) {
-                JobScheduler::schedule(priority,
-                    Job{[](void* ptr) {
-                            CoroutineHandle<>::from_address(ptr).resume();
-                        },
-                        continuation.address()});
+        if (remaining.fetch_sub(1, memory_order_seq_cst) == 1) {
+            if (void* addr = continuation.exchange(nullptr, memory_order_seq_cst)) {
+                schedule_resume(CoroutineHandle<>::from_address(addr), priority);
             }
         }
     }
@@ -255,13 +260,7 @@ namespace lyra
                     ready = true;
                     cont  = continuation;
                 }
-                if (cont) {
-                    JobScheduler::schedule(priority,
-                        Job{[](void* ptr) {
-                                CoroutineHandle<>::from_address(ptr).resume();
-                            },
-                            cont.address()});
-                }
+                schedule_resume(cont, priority);
             }
         };
 
