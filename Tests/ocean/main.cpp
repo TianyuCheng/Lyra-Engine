@@ -16,8 +16,8 @@ struct OceanApp : public TestApp
     passes::SkyPass         skybox_pass;
     passes::OceanPass       ocean_pass;
     passes::TonemappingPass tonemap_pass;
-    FrameGraph::Allocator fg_allocator;
-    FrameArena            arena;
+    FrameGraph::Allocator   fg_allocator;
+    FrameArena              arena;
 
     explicit OceanApp(const TestAppDescriptor& desc) : TestApp(desc)
     {
@@ -151,7 +151,7 @@ struct OceanApp : public TestApp
         ocean_params.color_load_op = GPULoadOp::LOAD;
         ocean_params.depth_load_op = GPULoadOp::LOAD;
 
-        auto ocean_data = ocean_pass.add(builder, ocean_params);
+        auto                        ocean_data = ocean_pass.add(builder, ocean_params);
         passes::TonemappingSettings tm_settings{};
         tm_settings.exposure = 0.45f;
         auto tm_data         = tonemap_pass.add(builder, ocean_data.color_output, {desc.width, desc.height}, {}, {}, tm_settings, get_backbuffer_format(), color_target);

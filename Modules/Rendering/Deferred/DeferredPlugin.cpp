@@ -513,13 +513,13 @@ static FrameGraph::TextureHandle render(
             data.cluster_grid     = pass_builder.read(culling.cluster_grid_buffer);
             data.light_index_list = pass_builder.read(culling.light_index_list);
 
-            auto hdr_desc   = GPUTextureDescriptor{};
-            hdr_desc.label  = "deferred_hdr_color";
-            hdr_desc.size   = {extent.width, extent.height, 1};
-            hdr_desc.format = GPUTextureFormat::RGBA16FLOAT;
-            hdr_desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING;
-            data.lit_output = pass_builder.render(pass_builder.create<FrameGraphTexture>(hdr_desc));
-            data.environment_map  = ctx.scene.environment_map;
+            auto hdr_desc        = GPUTextureDescriptor{};
+            hdr_desc.label       = "deferred_hdr_color";
+            hdr_desc.size        = {extent.width, extent.height, 1};
+            hdr_desc.format      = GPUTextureFormat::RGBA16FLOAT;
+            hdr_desc.usage       = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING;
+            data.lit_output      = pass_builder.render(pass_builder.create<FrameGraphTexture>(hdr_desc));
+            data.environment_map = ctx.scene.environment_map;
         },
         [renderer, extent, camera_uniforms, &scene = ctx.scene](const DeferredLightingPassData& data, FrameGraphResources& resources, FrameGraphContext* fg_ctx) {
             if (!fg_ctx || !fg_ctx->cmdlist.handle.valid() || !renderer->lighting_pipeline.valid()) {
@@ -629,16 +629,16 @@ static FrameGraph::TextureHandle render(
             bg_desc.entries = entries;
             auto bg         = fg_ctx->allocate(bg_desc);
 
-            auto color_attachment        = GPURenderPassColorAttachment{};
-            color_attachment.view        = lit_tex->view;
+            auto color_attachment = GPURenderPassColorAttachment{};
+            color_attachment.view = lit_tex->view;
             if (renderer->settings.background.mode == BackgroundMode::SOLID_COLOR) {
                 const auto& cc               = renderer->settings.background.clear_color;
                 color_attachment.clear_value = GPUColor{cc.x, cc.y, cc.z, cc.w};
             } else {
                 color_attachment.clear_value = GPUColor{0.0f, 0.0f, 0.0f, 1.0f};
             }
-            color_attachment.load_op     = GPULoadOp::CLEAR;
-            color_attachment.store_op    = GPUStoreOp::STORE;
+            color_attachment.load_op  = GPULoadOp::CLEAR;
+            color_attachment.store_op = GPUStoreOp::STORE;
 
             auto pass_desc              = GPURenderPassDescriptor{};
             pass_desc.color_attachments = color_attachment;

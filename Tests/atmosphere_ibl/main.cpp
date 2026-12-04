@@ -530,7 +530,7 @@ struct AtmosphereIBLApp : public TestApp
             .color_load_op        = GPULoadOp::LOAD,
             .depth_load_op        = GPULoadOp::LOAD,
         };
-        auto fp_data     = forward_pass.add(builder, params);
+        auto                        fp_data = forward_pass.add(builder, params);
         passes::TonemappingSettings tm_settings{};
         tm_settings.exposure = 0.45f;
         auto tm_data         = tonemap_pass.add(builder, fp_data.color_target, {desc.width, desc.height}, {}, {}, tm_settings, get_backbuffer_format(), color_target);

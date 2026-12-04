@@ -24,20 +24,20 @@ using namespace lyra;
 
 struct alignas(16) PathTracerPushConstants
 {
-    uint  width                      = 0;
-    uint  height                     = 0;
-    uint  sample_index               = 0;
-    uint  max_bounces                = 4;
-    uint  frame_seed                 = 0;
-    float exposure                   = 1.0f;
-    uint  debug_mode                 = 0;
-    uint  num_emissive_triangles     = 0;
-    uint  samples_per_pixel          = 1;
-    uint  rr_min_depth               = 3;
-    float rr_threshold               = 0.1f;
-    uint  flags                      = 0; // bit 0: vndf, bit 1: mis, bit 2: restir_di, bit 3: has_materials, bit 4: restir_gi, bit 5: radiance_cache
-    float radiance_cache_cell_size   = 0.25f;
-    uint  radiance_cache_capacity    = 0;
+    uint    width                      = 0;
+    uint    height                     = 0;
+    uint    sample_index               = 0;
+    uint    max_bounces                = 4;
+    uint    frame_seed                 = 0;
+    float   exposure                   = 1.0f;
+    uint    debug_mode                 = 0;
+    uint    num_emissive_triangles     = 0;
+    uint    samples_per_pixel          = 1;
+    uint    rr_min_depth               = 3;
+    float   rr_threshold               = 0.1f;
+    uint    flags                      = 0; // bit 0: vndf, bit 1: mis, bit 2: restir_di, bit 3: has_materials, bit 4: restir_gi, bit 5: radiance_cache
+    float   radiance_cache_cell_size   = 0.25f;
+    uint    radiance_cache_capacity    = 0;
     uint    radiance_cache_min_samples = 4;
     uint    background_mode            = 1;
     Vector4 clear_color                = Vector4(0.12f, 0.12f, 0.14f, 1.0f);

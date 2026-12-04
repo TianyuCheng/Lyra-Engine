@@ -244,11 +244,11 @@ struct AtmosphereApp : public TestApp
             .color_load_op        = GPULoadOp::LOAD,
             .depth_load_op        = GPULoadOp::LOAD,
         };
-        auto fp_data     = forward_pass.add(builder, params);
+        auto                        fp_data = forward_pass.add(builder, params);
         passes::TonemappingSettings tm_settings{};
         tm_settings.exposure = 0.45f;
         auto tm_data         = tonemap_pass.add(builder, fp_data.color_target, {desc.width, desc.height}, {}, {}, tm_settings, get_backbuffer_format(), color_target);
-        auto final_color = tm_data.ldr_output;
+        auto final_color     = tm_data.ldr_output;
 
         // 5. Final present / postprocessing pass
         builder.add_pass(

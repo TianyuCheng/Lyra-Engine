@@ -70,8 +70,10 @@ static ImGuizmo::OPERATION to_imguizmo_operation(ui::gizmo::Operation operation)
 static ImGuizmo::MODE to_imguizmo_mode(ui::gizmo::Mode mode)
 {
     switch (mode) {
-        case ui::gizmo::Mode::Local: return ImGuizmo::LOCAL;
-        case ui::gizmo::Mode::World: return ImGuizmo::WORLD;
+        case ui::gizmo::Mode::Local:
+            return ImGuizmo::LOCAL;
+        case ui::gizmo::Mode::World:
+            return ImGuizmo::WORLD;
     }
     return ImGuizmo::LOCAL;
 }

@@ -65,13 +65,13 @@ namespace lyra
         Plugin(Plugin&& other) noexcept
         {
             api     = other.api;
-            name = std::move(other.name);
+            name    = std::move(other.name);
             plugin  = other.plugin;
             create  = other.create;
             prepare = other.prepare;
             cleanup = other.cleanup;
 
-            other.api     = {};
+            other.api = {};
             other.name.clear();
             other.plugin  = nullptr;
             other.create  = nullptr;
@@ -85,13 +85,13 @@ namespace lyra
                 unload();
 
                 api     = other.api;
-                name = std::move(other.name);
+                name    = std::move(other.name);
                 plugin  = other.plugin;
                 create  = other.create;
                 prepare = other.prepare;
                 cleanup = other.cleanup;
 
-                other.api     = {};
+                other.api = {};
                 other.name.clear();
                 other.plugin  = nullptr;
                 other.create  = nullptr;
@@ -155,7 +155,7 @@ namespace lyra
             prepare = nullptr;
             cleanup = nullptr;
             name.clear();
-            api     = {};
+            api = {};
         }
 
         bool is_loaded() const { return plugin != nullptr; }

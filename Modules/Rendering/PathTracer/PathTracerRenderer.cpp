@@ -218,11 +218,11 @@ bool PathTracerRenderer::init(GPUDevice dev, Compiler comp)
         desc.mip_level_count = 1;
         fallback_env_tex     = device.create_texture(desc);
         fallback_env_view    = fallback_env_tex.create_view(GPUTextureViewDescriptor{
-               .format            = GPUTextureFormat::RGBA16FLOAT,
-               .dimension         = GPUTextureViewDimension::CUBE,
-               .aspect            = GPUTextureAspect::COLOR,
-               .mip_level_count   = 1,
-               .array_layer_count = 6,
+            .format            = GPUTextureFormat::RGBA16FLOAT,
+            .dimension         = GPUTextureViewDimension::CUBE,
+            .aspect            = GPUTextureAspect::COLOR,
+            .mip_level_count   = 1,
+            .array_layer_count = 6,
         });
 
         auto smp_desc           = GPUSamplerDescriptor{};
@@ -1085,7 +1085,7 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_atrous_denoise_passe
         auto atrous_pass = ctx.builder.add_pass<AtrousPassData>(
             pass_name,
             [&, current_src, is_last, i](AtrousPassData& data, FrameGraphPassBuilder& pass_builder) {
-                data.input = pass_builder.sample(current_src);
+                data.input  = pass_builder.sample(current_src);
                 auto desc   = raw_desc;
                 desc.label  = "atrous_step";
                 data.output = pass_builder.create<FrameGraphTexture>(desc);
