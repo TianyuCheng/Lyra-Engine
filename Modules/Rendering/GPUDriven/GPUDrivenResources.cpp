@@ -1,0 +1,192 @@
+#include "GPUDrivenResources.h"
+#include <algorithm>
+#include <Lyra/Assets/Format/MeshAsset.h>
+#include <Lyra/Graphics/RHIDescs.h>
+#include <Lyra/Graphics/RHIInits.h>
+#include <Lyra/Graphics/RHIUtils.h>
+#include "GPUDrivenTypes.h"
+
+using namespace lyra;
+
+namespace
+{
+    void destroy_buffer_if_valid(GPUBuffer& buf)
+    {
+        if (buf.valid()) {
+            buf.destroy();
+            buf = {};
+        }
+    }
+
+    uint compute_grown_capacity(uint current, uint target)
+    {
+        return current == 0 ? target : std::max(current * 2, target);
+    }
+} // namespace
+
+GPUBuffer GPUDrivenResources::make_storage_buffer(GPUDevice device, usize size, CString label) const
+{
+    auto bdesc  = GPUBufferDescriptor{};
+    bdesc.label = label;
+    bdesc.size  = size;
+    bdesc.usage = GPUBufferUsage::STORAGE | GPUBufferUsage::INDIRECT | GPUBufferUsage::COPY_DST | GPUBufferUsage::MAP_WRITE;
+    return device.create_buffer(bdesc);
+}
+
+void GPUDrivenResources::create_point_sampler(GPUDevice device)
+{
+    auto smp_desc           = GPUSamplerDescriptor{};
+    smp_desc.label          = "hiz_point_sampler";
+    smp_desc.min_filter     = GPUFilterMode::NEAREST;
+    smp_desc.mag_filter     = GPUFilterMode::NEAREST;
+    smp_desc.mipmap_filter  = GPUMipmapFilterMode::NEAREST;
+    smp_desc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
+    smp_desc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
+    smp_desc.address_mode_w = GPUAddressMode::CLAMP_TO_EDGE;
+    point_sampler           = device.create_sampler(smp_desc);
+}
+
+void GPUDrivenResources::create_default_hiz_texture(GPUDevice device)
+{
+    auto def_tex_desc   = GPUTextureDescriptor{};
+    def_tex_desc.label  = "default_hiz_fallback";
+    def_tex_desc.size   = {1, 1, 1};
+    def_tex_desc.format = GPUTextureFormat::R32FLOAT;
+    def_tex_desc.usage  = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::COPY_DST;
+    default_hiz_texture = device.create_texture(def_tex_desc);
+    default_hiz_view    = default_hiz_texture.create_view();
+
+    // Initialize default Hi-Z to 1.0f (furthest depth for standard Z)
+    float far_depth                 = 1.0f;
+    auto  staging_desc              = GPUBufferDescriptor{};
+    staging_desc.size               = sizeof(float);
+    staging_desc.usage              = GPUBufferUsage::COPY_SRC | GPUBufferUsage::MAP_WRITE;
+    staging_desc.mapped_at_creation = true;
+    auto staging_buf                = device.create_buffer(staging_desc);
+    auto mapped                     = staging_buf.get_mapped_range<float>();
+    *mapped.data                    = far_depth;
+    staging_buf.unmap();
+
+    auto cmd_desc  = GPUCommandBufferDescriptor{};
+    cmd_desc.label = "gpudriven_default_hiz_init_cmd";
+    cmd_desc.queue = GPUQueueType::DEFAULT;
+    auto cmdbuf    = device.create_command_buffer(cmd_desc);
+
+    GPUTexelCopyBufferInfo src_info{};
+    src_info.buffer         = staging_buf;
+    src_info.bytes_per_row  = 4;
+    src_info.rows_per_image = 1;
+    GPUTexelCopyTextureInfo dst_info{};
+    dst_info.texture = default_hiz_texture;
+
+    cmdbuf.copy_buffer_to_texture(src_info, dst_info, {1, 1, 1});
+    cmdbuf.resource_barrier(state_transition(default_hiz_texture, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING)));
+    cmdbuf.submit();
+    device.wait();
+    staging_buf.destroy();
+}
+
+bool GPUDrivenResources::init(GPUDevice device, const GPUDrivenSettings& settings)
+{
+    create_point_sampler(device);
+    create_default_hiz_texture(device);
+
+    camera_buffer = make_storage_buffer(device, sizeof(GPUCameraData), "gpudriven_camera_uniforms");
+    ensure_capacities(device, settings, settings.max_instances, settings.max_meshlets, settings.max_mesh_task_batches);
+    return true;
+}
+
+void GPUDrivenResources::destroy()
+{
+    destroy_buffer_if_valid(camera_buffer);
+    destroy_buffer_if_valid(instance_buffer);
+    destroy_buffer_if_valid(indirect_draw_buffer_phase1);
+    destroy_buffer_if_valid(indirect_draw_buffer_phase2);
+    destroy_buffer_if_valid(meshlet_desc_buffer);
+    destroy_buffer_if_valid(mesh_draw_commands_phase1);
+    destroy_buffer_if_valid(mesh_draw_commands_phase2);
+    destroy_buffer_if_valid(visibility_history_buffer);
+    destroy_buffer_if_valid(visible_meshlets_phase1);
+    destroy_buffer_if_valid(visible_meshlets_phase2);
+
+    reset_hiz_history();
+
+    if (default_hiz_view.valid()) {
+        default_hiz_view.destroy();
+        default_hiz_view = {};
+    }
+    if (default_hiz_texture.valid()) {
+        default_hiz_texture.destroy();
+        default_hiz_texture = {};
+    }
+    if (point_sampler.valid()) {
+        point_sampler.destroy();
+        point_sampler = {};
+    }
+
+    current_instance_capacity  = 0;
+    current_meshlet_capacity   = 0;
+    current_mesh_task_capacity = 0;
+}
+
+void GPUDrivenResources::reset_hiz_history()
+{
+    if (hiz_history_view.valid()) {
+        hiz_history_view.destroy();
+        hiz_history_view = {};
+    }
+    if (hiz_history_texture.valid()) {
+        hiz_history_texture.destroy();
+        hiz_history_texture = {};
+    }
+}
+
+void GPUDrivenResources::ensure_capacities(
+    GPUDevice                device,
+    const GPUDrivenSettings& settings,
+    uint                     required_instances,
+    uint                     required_meshlets,
+    uint                     required_mesh_tasks)
+{
+    uint target_instances = std::max(settings.max_instances, required_instances);
+    if (target_instances > current_instance_capacity) {
+        uint new_capacity = compute_grown_capacity(current_instance_capacity, target_instances);
+
+        destroy_buffer_if_valid(instance_buffer);
+        destroy_buffer_if_valid(indirect_draw_buffer_phase1);
+        destroy_buffer_if_valid(indirect_draw_buffer_phase2);
+
+        instance_buffer             = make_storage_buffer(device, sizeof(GPUDrivenInstanceData) * new_capacity, "gpudriven_instances");
+        indirect_draw_buffer_phase1 = make_storage_buffer(device, sizeof(GPUDrawIndexedIndirectCommand) * new_capacity, "gpudriven_indirect_p1");
+        indirect_draw_buffer_phase2 = make_storage_buffer(device, sizeof(GPUDrawIndexedIndirectCommand) * new_capacity, "gpudriven_indirect_p2");
+        current_instance_capacity   = new_capacity;
+    }
+
+    uint target_meshlets = std::max(settings.max_meshlets, required_meshlets);
+    if (target_meshlets > current_meshlet_capacity) {
+        uint new_capacity = compute_grown_capacity(current_meshlet_capacity, target_meshlets);
+
+        destroy_buffer_if_valid(meshlet_desc_buffer);
+        destroy_buffer_if_valid(visibility_history_buffer);
+        destroy_buffer_if_valid(visible_meshlets_phase1);
+        destroy_buffer_if_valid(visible_meshlets_phase2);
+
+        meshlet_desc_buffer       = make_storage_buffer(device, sizeof(MeshletDesc) * new_capacity, "gpudriven_meshlet_descs");
+        visibility_history_buffer = make_storage_buffer(device, sizeof(uint) * new_capacity, "gpudriven_vis_history");
+        visible_meshlets_phase1   = make_storage_buffer(device, sizeof(uint) * new_capacity, "gpudriven_visible_meshlets_p1");
+        visible_meshlets_phase2   = make_storage_buffer(device, sizeof(uint) * new_capacity, "gpudriven_visible_meshlets_p2");
+        current_meshlet_capacity  = new_capacity;
+    }
+
+    uint target_mesh_tasks = std::max(settings.max_mesh_task_batches, required_mesh_tasks);
+    if (target_mesh_tasks > current_mesh_task_capacity) {
+        uint new_capacity = compute_grown_capacity(current_mesh_task_capacity, target_mesh_tasks);
+
+        destroy_buffer_if_valid(mesh_draw_commands_phase1);
+        destroy_buffer_if_valid(mesh_draw_commands_phase2);
+
+        mesh_draw_commands_phase1  = make_storage_buffer(device, sizeof(GPUDrawMeshTasksIndirectCommand) * new_capacity, "gpudriven_mesh_cmd_p1");
+        mesh_draw_commands_phase2  = make_storage_buffer(device, sizeof(GPUDrawMeshTasksIndirectCommand) * new_capacity, "gpudriven_mesh_cmd_p2");
+        current_mesh_task_capacity = new_capacity;
+    }
+}
