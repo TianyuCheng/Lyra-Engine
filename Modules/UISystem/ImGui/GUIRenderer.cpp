@@ -1,17 +1,15 @@
 // library headers
 #include <chrono>
-#include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Utilities/Assert.h>
-#include <Lyra/Utilities/Pointer.h>
-#include <Lyra/Utilities/Function.h>
-#include <Lyra/Graphics/RHIInits.h>
-#include <Lyra/Graphics/RHITypes.h>
+
+#include <Lyra/Graphics.hpp>
+#include <Lyra/Utilities.hpp>
+
+// resources
+#include <cmrc/cmrc.hpp>
 
 // local headers
 #include "GUIRenderer.h"
 
-// resources
-#include <cmrc/cmrc.hpp>
 CMRC_DECLARE(imgui);
 
 using namespace lyra;

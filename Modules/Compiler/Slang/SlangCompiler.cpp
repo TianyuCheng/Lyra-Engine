@@ -1,10 +1,11 @@
-#include "SlangCompiler.h"
+#include <regex>
 #include <fstream>
 #include <sstream>
 #include <filesystem>
-#include <regex>
-#include <Lyra/FileSystem/VFSTypes.h>
-#include <Lyra/FileSystem/VFSPath.h>
+
+#include <Lyra/FileSystem.hpp>
+
+#include "SlangCompiler.h"
 
 using namespace lyra;
 

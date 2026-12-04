@@ -1,11 +1,9 @@
 #include <fstream>
-#include <Lyra/Utilities/Macros.h>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Assets/AMSAPI.h>
-#include <Lyra/FileSystem/VFSAPI.h>
-#include <Lyra/Assets/Format/MeshAsset.h>
+
+// library headers
+#include <Lyra/Assets.hpp>
+#include <Lyra/Utilities.hpp>
+#include <Lyra/FileSystem.hpp>
 
 using namespace lyra;
 

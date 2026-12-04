@@ -1,12 +1,10 @@
-#include <numeric>
 #include <fstream>
+#include <numeric>
 #include <filesystem>
 
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Assets/AMSAPI.h>
-#include <Lyra/Assets/AMSPreview.h>
-#include <Lyra/Assets/Format/ModelAsset.h>
+#include <Lyra/Assets.hpp>
+#include <Lyra/Utilities.hpp>
+
 #include "ModelUtils.h"
 
 using namespace lyra;

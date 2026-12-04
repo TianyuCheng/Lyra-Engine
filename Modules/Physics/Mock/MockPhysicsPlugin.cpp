@@ -1,8 +1,6 @@
+#include <Lyra/Utilities.hpp>
+
 #include "MockPhysicsPlugin.h"
-#include <Lyra/Utilities/Collections.h>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Utilities/Sync.h>
 
 using namespace lyra;
 

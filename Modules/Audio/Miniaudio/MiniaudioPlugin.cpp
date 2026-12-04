@@ -3,15 +3,11 @@
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
 
-#include "MiniaudioPlugin.h"
+#include <Lyra/Audio.hpp>
+#include <Lyra/Utilities.hpp>
 
-#include <Lyra/Audio/AudioDescs.h>
-#include <Lyra/Audio/AudioEnums.h>
-#include <Lyra/Audio/AudioTypes.h>
-#include <Lyra/Utilities/Collections.h>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Pointer.h>
-#include <Lyra/Utilities/Sync.h>
+// local headers
+#include "MiniaudioPlugin.h"
 
 using namespace lyra;
 

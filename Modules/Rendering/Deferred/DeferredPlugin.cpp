@@ -1,13 +1,8 @@
-#include <Lyra/Rendering/RendererAPI.h>
-#include <Lyra/Rendering/FrameGraph.h>
-#include <Lyra/Rendering/Passes/GBufferPass.h>
-#include <Lyra/Rendering/Passes/ShadowMapPass.h>
-#include <Lyra/Rendering/Passes/SkyPass.h>
-#include <Lyra/Rendering/Passes/TonemappingPass.h>
-#include <Lyra/Rendering/Passes/LightCullingPass.h>
-#include <Lyra/Graphics/RHIAPI.h>
-#include <Lyra/Compiler/SLCTypes.h>
-#include <Lyra/Utilities/Logger.h>
+#include <Lyra/Compiler.hpp>
+#include <Lyra/Graphics.hpp>
+#include <Lyra/Rendering.hpp>
+#include <Lyra/Utilities.hpp>
+
 #include "DeferredSettings.h"
 
 using namespace lyra;

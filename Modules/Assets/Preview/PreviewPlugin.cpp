@@ -1,6 +1,6 @@
-#include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Assets/AMSAPI.h>
-#include <Lyra/Assets/AMSPreview.h>
+#include <Lyra/Assets.hpp>
+#include <Lyra/Utilities.hpp>
+
 #include "BatchPreviewDispatcher.h"
 
 using namespace lyra;

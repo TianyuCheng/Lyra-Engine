@@ -1,11 +1,10 @@
-#include "GPUDrivenResources.h"
-#include <algorithm>
 #include <cmath>
-#include <cstring>
-#include <Lyra/Assets/Format/MeshAsset.h>
-#include <Lyra/Graphics/RHIDescs.h>
-#include <Lyra/Graphics/RHIInits.h>
-#include <Lyra/Graphics/RHIUtils.h>
+#include <algorithm>
+
+#include <Lyra/Assets.hpp>
+#include <Lyra/Graphics.hpp>
+
+#include "GPUDrivenResources.h"
 #include "GPUDrivenTypes.h"
 
 using namespace lyra;
@@ -112,6 +111,8 @@ void GPUDrivenResources::destroy()
     destroy_buffer_if_valid(visibility_history_buffer);
     destroy_buffer_if_valid(visible_meshlets_phase1);
     destroy_buffer_if_valid(visible_meshlets_phase2);
+    destroy_buffer_if_valid(readback_draw_p1);
+    destroy_buffer_if_valid(readback_draw_p2);
 
     reset_hiz_history();
 
@@ -138,6 +139,8 @@ void GPUDrivenResources::destroy()
     current_instance_capacity  = 0;
     current_meshlet_capacity   = 0;
     current_mesh_task_capacity = 0;
+    pending_readback_draws     = 0;
+    pending_readback_two_phase = false;
 }
 
 void GPUDrivenResources::reset_hiz_history()
@@ -231,6 +234,67 @@ void GPUDrivenResources::flush_retired_staging()
     }
 }
 
+void GPUDrivenResources::read_telemetry(uint& out_phase1_culled, uint& out_phase2_revealed)
+{
+    if (pending_readback_draws == 0 || !readback_draw_p1.valid()) {
+        return;
+    }
+
+    const GPUSize64 bytes = static_cast<GPUSize64>(pending_readback_draws) * sizeof(GPUDrawIndexedIndirectCommand);
+
+    uint culled_p1 = 0;
+    readback_draw_p1.map(GPUMapMode::READ, 0, bytes);
+    auto p1_range = readback_draw_p1.get_mapped_range<GPUDrawIndexedIndirectCommand>();
+    if (p1_range.data) {
+        for (uint i = 0; i < pending_readback_draws && i < p1_range.count; ++i) {
+            if (p1_range.data[i].instance_count == 0) {
+                ++culled_p1;
+            }
+        }
+    }
+    readback_draw_p1.unmap();
+    out_phase1_culled = culled_p1;
+
+    uint revealed_p2 = 0;
+    if (pending_readback_two_phase && readback_draw_p2.valid()) {
+        readback_draw_p2.map(GPUMapMode::READ, 0, bytes);
+        auto p2_range = readback_draw_p2.get_mapped_range<GPUDrawIndexedIndirectCommand>();
+        if (p2_range.data) {
+            for (uint i = 0; i < pending_readback_draws && i < p2_range.count; ++i) {
+                if (p2_range.data[i].instance_count > 0) {
+                    ++revealed_p2;
+                }
+            }
+        }
+        readback_draw_p2.unmap();
+    }
+    out_phase2_revealed    = revealed_p2;
+    pending_readback_draws = 0;
+}
+
+void GPUDrivenResources::record_telemetry_copy(GPUCommandEncoder& cmd, uint num_draws, bool two_phase_enabled)
+{
+    if (num_draws == 0 || !readback_draw_p1.valid() || !indirect_draw_buffer_phase1.valid()) {
+        pending_readback_draws = 0;
+        return;
+    }
+
+    const GPUSize64 bytes = static_cast<GPUSize64>(num_draws) * sizeof(GPUDrawIndexedIndirectCommand);
+
+    cmd.resource_barrier(state_transition(indirect_draw_buffer_phase1.handle, indirect_argument_state(), copy_src_buffer_state()));
+    cmd.copy_buffer_to_buffer(indirect_draw_buffer_phase1, 0, readback_draw_p1, 0, bytes);
+    cmd.resource_barrier(state_transition(indirect_draw_buffer_phase1.handle, copy_src_buffer_state(), indirect_argument_state()));
+
+    if (two_phase_enabled && readback_draw_p2.valid() && indirect_draw_buffer_phase2.valid()) {
+        cmd.resource_barrier(state_transition(indirect_draw_buffer_phase2.handle, indirect_argument_state(), copy_src_buffer_state()));
+        cmd.copy_buffer_to_buffer(indirect_draw_buffer_phase2, 0, readback_draw_p2, 0, bytes);
+        cmd.resource_barrier(state_transition(indirect_draw_buffer_phase2.handle, copy_src_buffer_state(), indirect_argument_state()));
+    }
+
+    pending_readback_draws     = num_draws;
+    pending_readback_two_phase = two_phase_enabled;
+}
+
 void GPUDrivenResources::ensure_capacities(
     GPUDevice                device,
     const GPUDrivenSettings& settings,
@@ -245,11 +309,23 @@ void GPUDrivenResources::ensure_capacities(
         destroy_buffer_if_valid(instance_buffer);
         destroy_buffer_if_valid(indirect_draw_buffer_phase1);
         destroy_buffer_if_valid(indirect_draw_buffer_phase2);
+        destroy_buffer_if_valid(readback_draw_p1);
+        destroy_buffer_if_valid(readback_draw_p2);
 
         instance_buffer             = make_storage_buffer(device, sizeof(GPUDrivenInstanceData) * new_capacity, "gpudriven_instances");
         indirect_draw_buffer_phase1 = make_storage_buffer(device, sizeof(GPUDrawIndexedIndirectCommand) * new_capacity, "gpudriven_indirect_p1");
         indirect_draw_buffer_phase2 = make_storage_buffer(device, sizeof(GPUDrawIndexedIndirectCommand) * new_capacity, "gpudriven_indirect_p2");
-        current_instance_capacity   = new_capacity;
+
+        auto rb_desc  = GPUBufferDescriptor{};
+        rb_desc.size  = sizeof(GPUDrawIndexedIndirectCommand) * new_capacity;
+        rb_desc.usage = GPUBufferUsage::COPY_DST | GPUBufferUsage::MAP_READ;
+        rb_desc.label = "gpudriven_readback_p1";
+        readback_draw_p1 = device.create_buffer(rb_desc);
+        rb_desc.label = "gpudriven_readback_p2";
+        readback_draw_p2 = device.create_buffer(rb_desc);
+
+        current_instance_capacity = new_capacity;
+        pending_readback_draws    = 0;
     }
 
     uint target_meshlets = std::max(settings.max_meshlets, required_meshlets);

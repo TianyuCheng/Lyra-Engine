@@ -1,9 +1,9 @@
 #include <cmath>
 #include <algorithm>
-#include <Lyra/Utilities/Math.h>
-#include <Lyra/Components/Camera.h>
-#include <Lyra/Components/Transform.h>
-#include <Lyra/Scripting/ScriptContext.h>
+
+#include <Lyra/Scripting.hpp>
+#include <Lyra/Utilities.hpp>
+#include <Lyra/Components.hpp>
 
 using namespace lyra;
 

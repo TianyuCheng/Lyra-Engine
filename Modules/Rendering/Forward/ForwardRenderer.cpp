@@ -1,10 +1,7 @@
+#include <Lyra/UISystem.hpp>
+#include <Lyra/Utilities.hpp>
+
 #include "ForwardRenderer.h"
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/UISystem/Widgets/UI.h>
-#include <Lyra/UISystem/Widgets/UIProperty.h>
-#include <Lyra/UISystem/Widgets/UIControls.h>
-#include <Lyra/UISystem/Widgets/UILayout.h>
-#include <Lyra/UISystem/Widgets/UIIcons.h>
 
 using namespace lyra;
 

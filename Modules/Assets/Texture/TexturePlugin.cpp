@@ -1,15 +1,14 @@
+// third-party
 #include <ktx.h>
 #include <vulkan/vulkan.h>
 
-#include <Lyra/Utilities/Macros.h>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Assets/AMSAPI.h>
-#include <Lyra/Graphics/RHIAPI.h>
-#include <Lyra/FileSystem/VFSAPI.h>
+// library headers
+#include <Lyra/Assets.hpp>
+#include <Lyra/Graphics.hpp>
+#include <Lyra/Utilities.hpp>
+#include <Lyra/FileSystem.hpp>
 
-#include <Lyra/Assets/Format/TextureAsset.h>
+// local headers
 #include "TextureUtils.h"
 
 using namespace lyra;

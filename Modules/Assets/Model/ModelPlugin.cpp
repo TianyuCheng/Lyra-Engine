@@ -1,16 +1,17 @@
 #include <fstream>
-#include <Lyra/Utilities/Macros.h>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Assets/AMSAPI.h>
-#include <Lyra/FileSystem/VFSAPI.h>
-#include <Lyra/Assets/Format/ModelAsset.h>
-#include "ModelUtils.h"
 
+// library headers
+#include <Lyra/Assets.hpp>
+#include <Lyra/Utilities.hpp>
+#include <Lyra/FileSystem.hpp>
+
+// third-party
 #include <tinyusdz.hh>
 #include <usda-reader.hh>
 #include <stream-reader.hh>
+
+// local headers
+#include "ModelUtils.h"
 
 using namespace lyra;
 using namespace lyra::model;

@@ -1,10 +1,11 @@
-#include "IBLCooker.h"
-#include "TextureUtils.h"
-#include <Lyra/JobSystem/JobScheduler.h>
-#include <Lyra/Utilities/Sync.h>
-#include <algorithm>
 #include <cmath>
 #include <thread>
+
+#include <Lyra/Utilities.hpp>
+#include <Lyra/JobSystem.hpp>
+
+#include "IBLCooker.h"
+#include "TextureUtils.h"
 
 using namespace lyra;
 using namespace lyra::texture;

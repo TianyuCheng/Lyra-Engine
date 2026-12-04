@@ -1,16 +1,15 @@
 #include <cmath>
 #include <chrono>
 #include <thread>
-#include <algorithm>
 #include <filesystem>
+
 #include <stb_image_write.h>
 #include <stb_image_resize2.h>
 #include <cmrc/cmrc.hpp>
+#include <Lyra/Graphics.hpp>
+#include <Lyra/Utilities.hpp>
+#include <Lyra/JobSystem.hpp>
 
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Graphics/RHIAPI.h>
-#include <Lyra/Graphics/RHIInits.h>
-#include <Lyra/JobSystem/JobScheduler.h>
 #include "BatchPreviewDispatcher.h"
 
 CMRC_DECLARE(preview);

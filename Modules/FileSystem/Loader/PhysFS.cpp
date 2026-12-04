@@ -1,19 +1,10 @@
 // system headers
-#include <mutex>
-#include <memory>
 #include <algorithm>
-#include <cstdint>
 #include <filesystem>
 
 // library headers
-#include <Lyra/Utilities/Macros.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Utilities/Collections.h>
-#include <Lyra/FileSystem/VFSAPI.h>
-#include <Lyra/FileSystem/VFSTypes.h>
+#include <Lyra/Utilities.hpp>
+#include <Lyra/FileSystem.hpp>
 
 // plugin headers
 #include "PhysFSUtils.h"

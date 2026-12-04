@@ -1,11 +1,8 @@
+#include <Lyra/Audio.hpp>
+#include <Lyra/Utilities.hpp>
+
+// local headers
 #include "MockAudioPlugin.h"
-#include <Lyra/Audio/AudioDescs.h>
-#include <Lyra/Audio/AudioEnums.h>
-#include <Lyra/Audio/AudioTypes.h>
-#include <Lyra/Utilities/Collections.h>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Math.h>
-#include <Lyra/Utilities/Sync.h>
 
 using namespace lyra;
 

@@ -1,6 +1,6 @@
 #include <stb_image.h>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Plugin.h>
+#include <Lyra/Utilities.hpp>
+
 #include "TextureUtils.h"
 #include "ThumbnailUtils.h"
 #include "IBLCooker.h"

@@ -1,7 +1,7 @@
 #include <gli/gli.hpp>
 #include <gli/load.hpp>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Plugin.h>
+#include <Lyra/Utilities.hpp>
+
 #include "TextureUtils.h"
 #include "ThumbnailUtils.h"
 

@@ -1,13 +1,11 @@
-#include "GPUDrivenRenderer.h"
-#include <algorithm>
 #include <cmath>
-#include <cstring>
-#include <Lyra/Rendering/Passes/ClearPass.h>
-#include <Lyra/Graphics/RHIAPI.h>
-#include <Lyra/Graphics/RHIInits.h>
-#include <Lyra/UISystem/Widgets/UI.h>
-#include <Lyra/UISystem/Widgets/UIProperty.h>
-#include <Lyra/UISystem/Widgets/UIIcons.h>
+#include <algorithm>
+
+#include <Lyra/Graphics.hpp>
+#include <Lyra/UISystem.hpp>
+#include <Lyra/Rendering.hpp>
+
+#include "GPUDrivenRenderer.h"
 
 using namespace lyra;
 
@@ -124,13 +122,156 @@ void GPUDrivenRenderer::init_meshlet_pipeline()
     pdesc.depth_stencil.depth_write_enabled = true;
     pdesc.multisample.count                 = 1;
 
+    meshlet_task_shader = task_shader;
+    meshlet_mesh_shader = mesh_shader;
+    for (CString ep : {"fs_standard", "fs_clearcoat", "fs_subsurface", "fs_unlit"}) {
+        if (auto mod = load_stage(ep, ep); mod.valid()) {
+            meshlet_builtin_frags[ep] = mod;
+        }
+    }
     meshlet_pipeline.shaders.push_back(task_shader);
     meshlet_pipeline.shaders.push_back(mesh_shader);
     meshlet_pipeline.shaders.push_back(frag_shader);
     meshlet_pipeline.pipeline = device.create_mesh_pipeline(pdesc);
     if (!meshlet_pipeline.pipeline.valid()) {
         meshlet_pipeline.destroy();
+        for (auto& [_, mod] : meshlet_builtin_frags) {
+            if (mod.valid()) mod.destroy();
+        }
+        meshlet_builtin_frags.clear();
+        meshlet_task_shader = {};
+        meshlet_mesh_shader = {};
     }
+}
+
+static String slang_module_from_shader_path(const Path& shader_path)
+{
+    String path_str = shader_path.string();
+    if (path_str == "sys://Shaders/Forward/Forward.slang") {
+        return "Shading.BuiltinShading";
+    }
+
+    auto marker = path_str.find("Shaders/");
+    if (marker != String::npos) {
+        path_str = path_str.substr(marker + 8);
+    } else {
+        auto scheme = path_str.find("://");
+        if (scheme != String::npos) {
+            path_str = path_str.substr(scheme + 3);
+        }
+    }
+
+    const String ext = ".slang";
+    if (path_str.size() >= ext.size() && path_str.compare(path_str.size() - ext.size(), ext.size(), ext) == 0) {
+        path_str.resize(path_str.size() - ext.size());
+    }
+    std::replace(path_str.begin(), path_str.end(), '/', '.');
+    return path_str;
+}
+
+GPURenderPipeline GPUDrivenRenderer::get_or_create_meshlet_pipeline(ShadingModelID shading_model_id)
+{
+    auto it = meshlet_variant_pipelines.find(shading_model_id);
+    if (it != meshlet_variant_pipelines.end() && it->second.pipeline.valid()) {
+        return it->second.pipeline;
+    }
+
+    if (!meshlet_task_shader.valid() || !meshlet_mesh_shader.valid() || !meshlet_pipeline_layout.valid()) {
+        return {};
+    }
+
+    auto model_info = ShadingModelRegistry::get_model(shading_model_id);
+    if (!model_info) {
+        model_info = ShadingModelRegistry::get_model(BuiltinShadingModels::STANDARD);
+    }
+    if (!model_info || model_info->struct_name.empty()) {
+        return meshlet_pipeline.pipeline;
+    }
+
+    if (shading_model_id == BuiltinShadingModels::STANDARD && meshlet_pipeline.pipeline.valid()) {
+        return meshlet_pipeline.pipeline;
+    }
+
+    GPUShaderModule frag{};
+    String          frag_entry = "fsmain";
+    bool            owns_frag  = false;
+
+    if (auto builtin_it = meshlet_builtin_frags.find(model_info->entry_point_name);
+        builtin_it != meshlet_builtin_frags.end() && builtin_it->second.valid()) {
+        frag       = builtin_it->second;
+        frag_entry = model_info->entry_point_name;
+    } else {
+        const String module_name = slang_module_from_shader_path(model_info->shader_module_path);
+        const String source      = fmt::format(
+            "import GPUDriven.Meshlet;\n"
+                 "import {};\n"
+                 "[shader(\"fragment\")]\n"
+                 "float4 fsmain(MeshVertexOutput input) : SV_Target0\n"
+                 "{{\n"
+                 "    return evaluate_meshlet_shading<{}>(input);\n"
+                 "}}\n",
+            module_name,
+            model_info->struct_name);
+
+        auto desc   = CompileDescriptor{};
+        desc.source = source.c_str();
+
+        auto compiled_module = compiler.compile(desc);
+        if (!compiled_module) {
+            return meshlet_pipeline.pipeline;
+        }
+
+        auto code = (*compiled_module)->get_shader_blob("fsmain");
+        if (!code) {
+            return meshlet_pipeline.pipeline;
+        }
+
+        auto sdesc  = GPUShaderModuleDescriptor{};
+        sdesc.label = "gpudriven_meshlet_variant_frag";
+        sdesc.data  = code->data;
+        sdesc.size  = code->size;
+        frag        = device.create_shader_module(sdesc);
+        if (!frag.valid()) {
+            return meshlet_pipeline.pipeline;
+        }
+        owns_frag = true;
+    }
+
+    auto color_target         = GPUColorTargetState{};
+    color_target.format       = GPUTextureFormat::RGBA16FLOAT;
+    color_target.blend_enable = false;
+
+    auto pdesc                              = GPUMeshPipelineDescriptor{};
+    pdesc.label                             = "gpudriven_meshlet_variant_pipeline";
+    pdesc.layout                            = meshlet_pipeline_layout;
+    pdesc.task.module                       = meshlet_task_shader;
+    pdesc.task.entry_point                  = "asmain";
+    pdesc.mesh.module                       = meshlet_mesh_shader;
+    pdesc.mesh.entry_point                  = "msmain";
+    pdesc.fragment.module                   = frag;
+    pdesc.fragment.entry_point              = frag_entry.c_str();
+    pdesc.fragment.targets                  = color_target;
+    pdesc.primitive.topology                = GPUPrimitiveTopology::TRIANGLE_LIST;
+    pdesc.primitive.cull_mode               = GPUCullMode::BACK;
+    pdesc.primitive.front_face              = GPUFrontFace::CCW;
+    pdesc.depth_stencil.format              = cached_depth_format;
+    pdesc.depth_stencil.depth_compare       = GPUCompareFunction::LESS_EQUAL;
+    pdesc.depth_stencil.depth_write_enabled = true;
+    pdesc.multisample.count                 = 1;
+
+    RenderPipelineBundle bundle{};
+    if (owns_frag) {
+        bundle.shaders.push_back(frag);
+    }
+    bundle.pipeline = device.create_mesh_pipeline(pdesc);
+    if (bundle.pipeline.valid()) {
+        auto pipe                                   = bundle.pipeline;
+        meshlet_variant_pipelines[shading_model_id] = std::move(bundle);
+        return pipe;
+    }
+
+    bundle.destroy();
+    return meshlet_pipeline.pipeline;
 }
 
 bool GPUDrivenRenderer::init(
@@ -194,6 +335,16 @@ void GPUDrivenRenderer::shutdown()
     cull_instance_pipeline.destroy();
     cull_meshlet_pipeline.destroy();
     render_pipeline.destroy();
+    for (auto& [_, variant] : meshlet_variant_pipelines) {
+        variant.destroy();
+    }
+    meshlet_variant_pipelines.clear();
+    for (auto& [_, mod] : meshlet_builtin_frags) {
+        if (mod.valid()) mod.destroy();
+    }
+    meshlet_builtin_frags.clear();
+    meshlet_task_shader = {};
+    meshlet_mesh_shader = {};
     meshlet_pipeline.destroy();
     if (meshlet_pipeline_layout.valid()) {
         meshlet_pipeline_layout.destroy();
@@ -595,22 +746,60 @@ void GPUDrivenRenderer::add_meshlet_draw_pass(
             cmd.begin_render_pass(pass_desc);
             cmd.set_viewport(0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height));
             cmd.set_scissor_rect(0, 0, extent.width, extent.height);
-            cmd.set_pipeline(meshlet_pipeline.pipeline);
+
+            ShadingModelID bound_model_id = 0;
+            Vector3        light_dir       = glm::normalize(Vector3(0.5f, 0.8f, 0.6f));
+            Vector3        light_color     = Vector3(1.0f);
+            float          light_intensity = 1.0f;
+            if (!ctx.scene.directional_lights.empty()) {
+                const auto& sun = ctx.scene.directional_lights[0];
+                const float len = glm::length(sun.direction);
+                if (len > 1e-5f) {
+                    light_dir = -sun.direction / len;
+                }
+                light_color     = sun.color;
+                light_intensity = sun.intensity;
+            }
 
             for (const auto& prim : ctx.scene.meshlets) {
                 if (!prim.geometry.valid()) {
                     continue;
                 }
 
+                ShadingModelID model_id = prim.shading_model_id;
+                if (model_id == 0) {
+                    model_id = BuiltinShadingModels::from_enum(prim.shading_model);
+                }
+                if (prim.material_params.flags.contains(MaterialFlag::UNLIT)) {
+                    model_id = BuiltinShadingModels::UNLIT;
+                }
+
+                GPURenderPipeline prim_pipe = get_or_create_meshlet_pipeline(model_id);
+                if (!prim_pipe.valid()) {
+                    continue;
+                }
+                if (model_id != bound_model_id) {
+                    cmd.set_pipeline(prim_pipe);
+                    bound_model_id = model_id;
+                }
+
                 GPUMeshletCameraData cam{};
                 cam.view_proj = ctx.view.view_projection * prim.transform;
+                cam.model     = prim.transform;
                 std::memcpy(cam.frustum_planes, ctx.view.frustum_planes.data(), sizeof(cam.frustum_planes));
-                cam.camera_pos          = ctx.view.camera_position;
-                cam.fov_y               = glm::radians(ctx.view.fov);
+                cam.camera_pos_fov      = Vector4(ctx.view.camera_position, glm::radians(ctx.view.fov));
                 cam.screen_size         = Vector2(static_cast<float>(extent.width), static_cast<float>(extent.height));
                 cam.min_pixel_size      = 2.0f;
                 cam.enable_cone_culling = settings.enable_cone_culling ? 1u : 0u;
                 cam.num_meshlets        = prim.geometry.meshlet_count;
+                cam.material            = prim.material_params;
+                cam.material.shading_model_id =
+                    (prim.material_params.shading_model_id != 0)
+                        ? prim.material_params.shading_model_id
+                        : static_cast<uint>(prim.shading_model_id);
+                cam.light_dir_intensity = Vector4(light_dir, light_intensity);
+                cam.light_color_ambient = Vector4(light_color, ctx.scene.ambient_intensity);
+                cam.ambient_color_pad   = Vector4(ctx.scene.ambient_color, 0.0f);
                 auto cam_slice          = fctx->create_uniform(cam);
 
                 Array<GPUBindGroupEntry, 5> entries{};
@@ -721,6 +910,30 @@ void GPUDrivenRenderer::add_hiz_history_copy_pass(
         });
 }
 
+void GPUDrivenRenderer::add_telemetry_readback_pass(
+    FrameGraphBuilder&                  builder,
+    FrameGraphHandle<FrameGraphTexture> hdr_color,
+    uint                                num_draws)
+{
+    struct TelemetryReadbackData
+    {
+        FrameGraphHandle<FrameGraphTexture> hdr;
+    };
+
+    builder.add_pass<TelemetryReadbackData>(
+        "GPUDriven_TelemetryReadback",
+        [hdr_color](TelemetryReadbackData& data, FrameGraphPassBuilder& pass_builder) {
+            data.hdr = pass_builder.read(hdr_color);
+            pass_builder.preserve();
+        },
+        [this, num_draws](const TelemetryReadbackData&, FrameGraphResources&, FrameGraphContext* fctx) {
+            if (!fctx || !fctx->cmdlist.handle.valid() || num_draws == 0) {
+                return;
+            }
+            resources.record_telemetry_copy(fctx->cmdlist, num_draws, settings.enable_two_phase_cull);
+        });
+}
+
 FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ctx)
 {
     uint triangles = 0;
@@ -746,7 +959,9 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
         return ctx.color_target;
     }
 
-    // 1. Flush retired staging buffers, pack camera uniforms, and grow GPU buffers if needed
+    // 1. Read back previous frame's culling telemetry, flush retired staging buffers,
+    //    pack camera uniforms, and grow GPU buffers if needed
+    resources.read_telemetry(telemetry.phase1_culled, telemetry.phase2_revealed);
     resources.flush_retired_staging();
     GPUCameraData cam_data = build_camera_data(ctx, extent);
 
@@ -805,6 +1020,11 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
             hdr_color = add_draw_pass(builder, ctx, extent, CullingPhase::LATE, hdr_color, depth_target, shadow_map_h, culling_data, lights_slice, num_draws);
         }
         add_hiz_history_copy_pass(builder, hiz_data.hiz_texture, extent);
+    }
+
+    // 6b. Copy Phase 1/2 indirect draw counts into CPU-readable telemetry buffers
+    if (num_draws > 0) {
+        add_telemetry_readback_pass(builder, hdr_color, num_draws);
     }
 
     // 6. Tonemapping Pass (HDR -> display format)

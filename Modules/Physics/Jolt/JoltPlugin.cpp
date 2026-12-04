@@ -1,6 +1,3 @@
-#include <Lyra/Utilities/Sync.h>
-#include <memory>
-
 // Jolt includes
 #include <Jolt/Jolt.h>
 #include <Jolt/RegisterTypes.h>
@@ -28,11 +25,8 @@
 #endif
 
 // Lyra includes
-#include <Lyra/Physics/PhysicsAPI.h>
-#include <Lyra/Physics/PhysicsLayers.h>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Utilities/Collections.h>
+#include <Lyra/Physics.hpp>
+#include <Lyra/Utilities.hpp>
 
 using namespace lyra;
 
