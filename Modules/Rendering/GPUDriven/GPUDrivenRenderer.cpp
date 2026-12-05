@@ -293,8 +293,9 @@ void GPUDrivenRenderer::init_visibility_pipelines()
                 return device.create_shader_module(sdesc);
             };
 
-            auto vs = load_stage("vsmain", "gpudriven_vis_vs");
-            auto fs = load_stage("fsmain", "gpudriven_vis_fs");
+            auto vs       = load_stage("vsmain", "gpudriven_vis_vs");
+            auto fs       = load_stage("fsmain", "gpudriven_vis_fs");
+            auto fs_alpha = load_stage("fsmain_alpha", "gpudriven_vis_fs_alpha");
             if (vs.valid() && fs.valid()) {
                 Array<GPUBindGroupLayoutEntry, 5> bgl_entries{};
                 bgl_entries[0].binding     = GPUBindingIndex{0};
@@ -355,9 +356,27 @@ void GPUDrivenRenderer::init_visibility_pipelines()
                 if (!vis_buffer_pipeline.pipeline.valid()) {
                     vis_buffer_pipeline.destroy();
                 }
+
+                // Double-sided opaque variant (shares vs/fs)
+                pdesc.label                               = "gpudriven_vis_buffer_double_sided_pipeline";
+                pdesc.primitive.cull_mode                 = GPUCullMode::NONE;
+                vis_buffer_double_sided_pipeline.pipeline = device.create_render_pipeline(pdesc);
+
+                // Alpha-test variant (double-sided + alpha cutoff discard)
+                if (fs_alpha.valid()) {
+                    pdesc.label                = "gpudriven_vis_buffer_alpha_pipeline";
+                    pdesc.fragment.module      = fs_alpha;
+                    pdesc.fragment.entry_point = "fsmain_alpha";
+                    vis_buffer_alpha_pipeline.shaders.push_back(fs_alpha);
+                    vis_buffer_alpha_pipeline.pipeline = device.create_render_pipeline(pdesc);
+                    if (!vis_buffer_alpha_pipeline.pipeline.valid()) {
+                        vis_buffer_alpha_pipeline.destroy();
+                    }
+                }
             } else {
                 if (vs.valid()) vs.destroy();
                 if (fs.valid()) fs.destroy();
+                if (fs_alpha.valid()) fs_alpha.destroy();
             }
         }
     }
@@ -467,6 +486,196 @@ void GPUDrivenRenderer::init_visibility_pipelines()
                     vis_shading_vs = {};
                 }
                 if (default_fs.valid()) default_fs.destroy();
+            }
+        }
+    }
+
+    // 3. Compute Material Classification Pipelines (cs_clear_buckets + cs_classify_tiles)
+    {
+        auto desc = CompileDescriptor{};
+        desc.path = "sys://Shaders/GPUDriven/MaterialClassify.slang";
+
+        if (auto compiled = compiler.compile(desc)) {
+            auto load_cs = [&](CString entry, CString label) -> GPUShaderModule {
+                auto code = (*compiled)->get_shader_blob(entry);
+                if (!code) return {};
+                auto sdesc  = GPUShaderModuleDescriptor{};
+                sdesc.label = label;
+                sdesc.data  = code->data;
+                sdesc.size  = code->size;
+                return device.create_shader_module(sdesc);
+            };
+
+            auto cs_clear    = load_cs("cs_clear_buckets", "gpudriven_mat_classify_clear_cs");
+            auto cs_classify = load_cs("cs_classify_tiles", "gpudriven_mat_classify_cs");
+            if (cs_clear.valid() && cs_classify.valid()) {
+                Array<GPUBindGroupLayoutEntry, 5> bgl_entries{};
+                bgl_entries[0].binding     = GPUBindingIndex{0};
+                bgl_entries[0].visibility  = GPUShaderStage::COMPUTE;
+                bgl_entries[0].buffer.type = GPUBufferBindingType::UNIFORM;
+
+                bgl_entries[1].binding             = GPUBindingIndex{1};
+                bgl_entries[1].type                = GPUResourceType::TEXTURE;
+                bgl_entries[1].visibility          = GPUShaderStage::COMPUTE;
+                bgl_entries[1].texture.sample_type = GPUTextureSampleType::UINT;
+
+                bgl_entries[2].binding     = GPUBindingIndex{2};
+                bgl_entries[2].visibility  = GPUShaderStage::COMPUTE;
+                bgl_entries[2].buffer.type = GPUBufferBindingType::READ_ONLY_STORAGE;
+
+                bgl_entries[3].binding     = GPUBindingIndex{3};
+                bgl_entries[3].visibility  = GPUShaderStage::COMPUTE;
+                bgl_entries[3].buffer.type = GPUBufferBindingType::STORAGE;
+
+                bgl_entries[4].binding     = GPUBindingIndex{4};
+                bgl_entries[4].visibility  = GPUShaderStage::COMPUTE;
+                bgl_entries[4].buffer.type = GPUBufferBindingType::STORAGE;
+
+                auto bgl_desc    = GPUBindGroupLayoutDescriptor{};
+                bgl_desc.label   = "gpudriven_mat_classify_bgl";
+                bgl_desc.entries = bgl_entries;
+                mat_classify_bgl = device.create_bind_group_layout(bgl_desc);
+
+                Array<GPUBindGroupLayoutHandle, 1> bgls    = {mat_classify_bgl.handle};
+                auto                               pl_desc = GPUPipelineLayoutDescriptor{};
+                pl_desc.label                              = "gpudriven_mat_classify_pl";
+                pl_desc.bind_group_layouts                 = bgls;
+                mat_classify_pl                            = device.create_pipeline_layout(pl_desc);
+
+                auto clear_desc                = GPUComputePipelineDescriptor{};
+                clear_desc.label               = "gpudriven_mat_classify_clear_pipeline";
+                clear_desc.layout              = mat_classify_pl;
+                clear_desc.compute.module      = cs_clear;
+                clear_desc.compute.entry_point = "cs_clear_buckets";
+                mat_classify_clear_pipeline.shaders.push_back(cs_clear);
+                mat_classify_clear_pipeline.pipeline = device.create_compute_pipeline(clear_desc);
+                if (!mat_classify_clear_pipeline.pipeline.valid()) {
+                    mat_classify_clear_pipeline.destroy();
+                }
+
+                auto cls_desc                = GPUComputePipelineDescriptor{};
+                cls_desc.label               = "gpudriven_mat_classify_pipeline";
+                cls_desc.layout              = mat_classify_pl;
+                cls_desc.compute.module      = cs_classify;
+                cls_desc.compute.entry_point = "cs_classify_tiles";
+                mat_classify_pipeline.shaders.push_back(cs_classify);
+                mat_classify_pipeline.pipeline = device.create_compute_pipeline(cls_desc);
+                if (!mat_classify_pipeline.pipeline.valid()) {
+                    mat_classify_pipeline.destroy();
+                }
+            } else {
+                if (cs_clear.valid()) cs_clear.destroy();
+                if (cs_classify.valid()) cs_classify.destroy();
+            }
+        }
+    }
+
+    // 4. Compute Visibility Shading Pipelines (per-ShadingModelID indirect tile shading)
+    {
+        auto desc = CompileDescriptor{};
+        desc.path = "sys://Shaders/GPUDriven/VisibilityShadingCompute.slang";
+
+        if (auto compiled = compiler.compile(desc)) {
+            auto load_cs = [&](CString entry, CString label) -> GPUShaderModule {
+                auto code = (*compiled)->get_shader_blob(entry);
+                if (!code) return {};
+                auto sdesc  = GPUShaderModuleDescriptor{};
+                sdesc.label = label;
+                sdesc.data  = code->data;
+                sdesc.size  = code->size;
+                return device.create_shader_module(sdesc);
+            };
+
+            Array<GPUBindGroupLayoutEntry, 11> bgl_entries{};
+            bgl_entries[0].binding     = GPUBindingIndex{0};
+            bgl_entries[0].visibility  = GPUShaderStage::COMPUTE;
+            bgl_entries[0].buffer.type = GPUBufferBindingType::UNIFORM;
+
+            bgl_entries[1].binding             = GPUBindingIndex{1};
+            bgl_entries[1].type                = GPUResourceType::TEXTURE;
+            bgl_entries[1].visibility          = GPUShaderStage::COMPUTE;
+            bgl_entries[1].texture.sample_type = GPUTextureSampleType::UINT;
+
+            bgl_entries[2].binding     = GPUBindingIndex{2};
+            bgl_entries[2].visibility  = GPUShaderStage::COMPUTE;
+            bgl_entries[2].buffer.type = GPUBufferBindingType::READ_ONLY_STORAGE;
+
+            bgl_entries[3].binding     = GPUBindingIndex{3};
+            bgl_entries[3].visibility  = GPUShaderStage::COMPUTE;
+            bgl_entries[3].buffer.type = GPUBufferBindingType::READ_ONLY_STORAGE;
+
+            bgl_entries[4].binding     = GPUBindingIndex{4};
+            bgl_entries[4].visibility  = GPUShaderStage::COMPUTE;
+            bgl_entries[4].buffer.type = GPUBufferBindingType::READ_ONLY_STORAGE;
+
+            bgl_entries[5].binding     = GPUBindingIndex{5};
+            bgl_entries[5].visibility  = GPUShaderStage::COMPUTE;
+            bgl_entries[5].buffer.type = GPUBufferBindingType::READ_ONLY_STORAGE;
+
+            bgl_entries[6].binding             = GPUBindingIndex{6};
+            bgl_entries[6].type                = GPUResourceType::TEXTURE;
+            bgl_entries[6].visibility          = GPUShaderStage::COMPUTE;
+            bgl_entries[6].texture.sample_type = GPUTextureSampleType::UNFILTERABLE_FLOAT;
+
+            bgl_entries[7].binding      = GPUBindingIndex{7};
+            bgl_entries[7].type         = GPUResourceType::SAMPLER;
+            bgl_entries[7].visibility   = GPUShaderStage::COMPUTE;
+            bgl_entries[7].sampler.type = GPUSamplerBindingType::NON_FILTERING;
+
+            bgl_entries[8].binding                = GPUBindingIndex{8};
+            bgl_entries[8].type                   = GPUResourceType::STORAGE_TEXTURE;
+            bgl_entries[8].visibility             = GPUShaderStage::COMPUTE;
+            bgl_entries[8].storage_texture.access = GPUStorageTextureAccess::WRITE_ONLY;
+            bgl_entries[8].storage_texture.format = GPUTextureFormat::RGBA16FLOAT;
+
+            bgl_entries[9].binding     = GPUBindingIndex{9};
+            bgl_entries[9].visibility  = GPUShaderStage::COMPUTE;
+            bgl_entries[9].buffer.type = GPUBufferBindingType::READ_ONLY_STORAGE;
+
+            bgl_entries[10].binding     = GPUBindingIndex{10};
+            bgl_entries[10].visibility  = GPUShaderStage::COMPUTE;
+            bgl_entries[10].buffer.type = GPUBufferBindingType::UNIFORM;
+
+            auto bgl_desc      = GPUBindGroupLayoutDescriptor{};
+            bgl_desc.label     = "gpudriven_vis_shading_cs_bgl";
+            bgl_desc.entries   = bgl_entries;
+            vis_shading_cs_bgl = device.create_bind_group_layout(bgl_desc);
+
+            Array<GPUBindGroupLayoutHandle, 1> bgls    = {vis_shading_cs_bgl.handle};
+            auto                               pl_desc = GPUPipelineLayoutDescriptor{};
+            pl_desc.label                              = "gpudriven_vis_shading_cs_pl";
+            pl_desc.bind_group_layouts                 = bgls;
+            vis_shading_cs_pl                          = device.create_pipeline_layout(pl_desc);
+
+            const struct
+            {
+                ShadingModelID id;
+                CString        entry;
+                CString        label;
+            } builtin_cs[] = {
+                {BuiltinShadingModels::STANDARD, "cs_standard", "gpudriven_vis_cs_standard"},
+                {BuiltinShadingModels::CLEARCOAT, "cs_clearcoat", "gpudriven_vis_cs_clearcoat"},
+                {BuiltinShadingModels::SUBSURFACE, "cs_subsurface", "gpudriven_vis_cs_subsurface"},
+                {BuiltinShadingModels::UNLIT, "cs_unlit", "gpudriven_vis_cs_unlit"},
+            };
+
+            for (const auto& info : builtin_cs) {
+                auto cs = load_cs(info.entry, info.label);
+                if (!cs.valid()) continue;
+                auto cpdesc                = GPUComputePipelineDescriptor{};
+                cpdesc.label               = info.label;
+                cpdesc.layout              = vis_shading_cs_pl;
+                cpdesc.compute.module      = cs;
+                cpdesc.compute.entry_point = info.entry;
+
+                ComputePipelineBundle bundle;
+                bundle.shaders.push_back(cs);
+                bundle.pipeline = device.create_compute_pipeline(cpdesc);
+                if (bundle.pipeline.valid()) {
+                    vis_shading_cs_pipelines[info.id] = std::move(bundle);
+                } else {
+                    bundle.destroy();
+                }
             }
         }
     }
@@ -654,6 +863,28 @@ void GPUDrivenRenderer::shutdown()
         meshlet_bind_group_layout.destroy();
         meshlet_bind_group_layout = {};
     }
+    for (auto& [_, bundle] : vis_shading_cs_pipelines) {
+        bundle.destroy();
+    }
+    vis_shading_cs_pipelines.clear();
+    if (vis_shading_cs_pl.valid()) {
+        vis_shading_cs_pl.destroy();
+        vis_shading_cs_pl = {};
+    }
+    if (vis_shading_cs_bgl.valid()) {
+        vis_shading_cs_bgl.destroy();
+        vis_shading_cs_bgl = {};
+    }
+    mat_classify_pipeline.destroy();
+    mat_classify_clear_pipeline.destroy();
+    if (mat_classify_pl.valid()) {
+        mat_classify_pl.destroy();
+        mat_classify_pl = {};
+    }
+    if (mat_classify_bgl.valid()) {
+        mat_classify_bgl.destroy();
+        mat_classify_bgl = {};
+    }
     for (auto& [_, variant] : vis_shading_variant_pipelines) {
         variant.destroy();
     }
@@ -675,6 +906,8 @@ void GPUDrivenRenderer::shutdown()
         vis_shading_bgl.destroy();
         vis_shading_bgl = {};
     }
+    vis_buffer_alpha_pipeline.destroy();
+    vis_buffer_double_sided_pipeline.destroy();
     vis_buffer_pipeline.destroy();
     if (vis_buffer_pl.valid()) {
         vis_buffer_pl.destroy();
@@ -883,7 +1116,7 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::allocate_hdr_target(
             hdr_desc.label  = "gpudriven_hdr_color";
             hdr_desc.size   = {extent.width, extent.height, 1};
             hdr_desc.format = GPUTextureFormat::RGBA16FLOAT;
-            hdr_desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING;
+            hdr_desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::STORAGE_BINDING;
             data.color      = pass_builder.create<FrameGraphTexture>(hdr_desc);
         },
         [](const GPUDrivenHDRAllocData&, FrameGraphResources&, FrameGraphContext*) {
@@ -1177,12 +1410,26 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_draw_pass(
             cmd.begin_render_pass(pass_desc);
             cmd.set_viewport(0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height));
             cmd.set_scissor_rect(0, 0, extent.width, extent.height);
-            cmd.set_pipeline(vis_buffer_pipeline.pipeline);
 
+            GPURenderPipelineHandle active_pipeline{};
             for (uint i = 0; i < num_draws && i < static_cast<uint>(ctx.scene.meshes.size()); ++i) {
                 const auto& mesh = ctx.scene.meshes[i];
                 if (!mesh.geometry.index_slice.buffer.valid() || mesh.index_count == 0) {
                     continue;
+                }
+                if (mesh.material_params.flags.contains(MaterialFlag::TRANSMISSIVE)) {
+                    continue;
+                }
+
+                GPURenderPipelineHandle desired_pipeline = vis_buffer_pipeline.pipeline;
+                if (mesh.material_params.flags.contains(MaterialFlag::ALPHA_TEST) && vis_buffer_alpha_pipeline.valid()) {
+                    desired_pipeline = vis_buffer_alpha_pipeline.pipeline;
+                } else if (mesh.material_params.flags.contains(MaterialFlag::DOUBLE_SIDED) && vis_buffer_double_sided_pipeline.valid()) {
+                    desired_pipeline = vis_buffer_double_sided_pipeline.pipeline;
+                }
+                if (desired_pipeline != active_pipeline) {
+                    cmd.set_pipeline(desired_pipeline);
+                    active_pipeline = desired_pipeline;
                 }
 
                 GPUVisCameraData inst_cam     = base_cam;
@@ -1378,6 +1625,229 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_pass(
             }
 
             cmd.end_render_pass();
+        });
+
+    return pass_data.color;
+}
+
+bool GPUDrivenRenderer::can_use_compute_vis_shading(const Vector<ShadingModelID>& active_shading_models) const
+{
+    // MetalCommandBuffer::dispatch_workgroups(_indirect) overrides [numthreads(8,8,1)] with
+    // threadExecutionWidth-sized threadgroups (32x32), which breaks 8x8 tile indexing on Metal;
+    // keep compute tile shading disabled until Metal RHI passes reflection threadgroup sizes.
+    (void)active_shading_models;
+    return false;
+}
+
+FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_pass(
+    FrameGraphBuilder&                   builder,
+    const RenderFrameContext&            ctx,
+    GPUExtent2D                          extent,
+    FrameGraphHandle<FrameGraphTexture>  vis_buffer,
+    FrameGraphHandle<FrameGraphTexture>  hdr_color,
+    FrameGraphHandle<FrameGraphTexture>  shadow_map,
+    const Vector<GPUBufferHandle>&       geometry_buffers,
+    const Vector<ShadingModelID>&        active_shading_models,
+    const HashMap<ShadingModelID, uint>& shading_buckets)
+{
+    if (!can_use_compute_vis_shading(active_shading_models)) {
+        return add_vis_shading_pass(builder, ctx, extent, vis_buffer, hdr_color, shadow_map, geometry_buffers, active_shading_models, shading_buckets);
+    }
+
+    struct VisShadingComputeData
+    {
+        FrameGraphHandle<FrameGraphTexture> vis;
+        FrameGraphHandle<FrameGraphTexture> color;
+        FrameGraphHandle<FrameGraphTexture> shadow;
+    };
+
+    auto pass_data = builder.add_pass<VisShadingComputeData>(
+        "GPUDriven_VisShading_Compute",
+        [vis_buffer, hdr_color, shadow_map](VisShadingComputeData& data, FrameGraphPassBuilder& pass_builder) {
+            data.vis   = pass_builder.read(vis_buffer);
+            data.color = pass_builder.write(hdr_color);
+            if (shadow_map.valid()) {
+                data.shadow = pass_builder.read(shadow_map);
+            }
+        },
+        [this, ctx, extent, geometry_buffers, active_shading_models, shading_buckets](
+            const VisShadingComputeData& data, FrameGraphResources& fg_resources, FrameGraphContext* fctx) {
+            if (!fctx || !fctx->cmdlist.handle.valid()) {
+                return;
+            }
+            auto vis_tex   = fg_resources.get<FrameGraphTexture>(data.vis);
+            auto color_tex = fg_resources.get<FrameGraphTexture>(data.color);
+            if (!vis_tex || !color_tex || !resources.vis_dispatch_args_buffer.valid() || !resources.vis_tile_coords_buffer.valid()) {
+                return;
+            }
+
+            const uint tiles_x              = std::max(1u, (extent.width + 7u) / 8u);
+            const uint tiles_y              = std::max(1u, (extent.height + 7u) / 8u);
+            const uint max_tiles_per_bucket = tiles_x * tiles_y;
+            const uint num_buckets          = std::min(32u, std::max(1u, static_cast<uint>(active_shading_models.size())));
+
+            // 1. Classify 8x8 tiles by shading model bucket into indirect dispatch args + tile coordinate lists
+            GPUMaterialClassifyParams classify_params{};
+            classify_params.width                = extent.width;
+            classify_params.height               = extent.height;
+            classify_params.tiles_x              = tiles_x;
+            classify_params.tiles_y              = tiles_y;
+            classify_params.num_buckets          = num_buckets;
+            classify_params.max_tiles_per_bucket = max_tiles_per_bucket;
+            auto classify_slice                  = fctx->create_uniform(classify_params);
+
+            Array<GPUBindGroupEntry, 5> classify_entries{};
+            classify_entries[0].type    = GPUResourceType::BUFFER;
+            classify_entries[0].binding = 0;
+            classify_entries[0].buffer  = classify_slice;
+
+            classify_entries[1].type    = GPUResourceType::TEXTURE;
+            classify_entries[1].binding = 1;
+            classify_entries[1].texture = vis_tex->view;
+
+            classify_entries[2].type          = GPUResourceType::BUFFER;
+            classify_entries[2].binding       = 2;
+            classify_entries[2].buffer.buffer = resources.instance_buffer.handle;
+
+            classify_entries[3].type          = GPUResourceType::BUFFER;
+            classify_entries[3].binding       = 3;
+            classify_entries[3].buffer.buffer = resources.vis_dispatch_args_buffer.handle;
+
+            classify_entries[4].type          = GPUResourceType::BUFFER;
+            classify_entries[4].binding       = 4;
+            classify_entries[4].buffer.buffer = resources.vis_tile_coords_buffer.handle;
+
+            auto classify_bg_desc    = GPUBindGroupDescriptor{};
+            classify_bg_desc.layout  = mat_classify_bgl;
+            classify_bg_desc.entries = classify_entries;
+            auto classify_bg         = fctx->allocate(classify_bg_desc);
+
+            auto cmd = fctx->cmdlist;
+            cmd.set_pipeline(mat_classify_clear_pipeline.pipeline);
+            cmd.set_bind_group(0, classify_bg);
+            cmd.dispatch_workgroups(1, 1, 1);
+
+            cmd.resource_barrier(state_transition(
+                resources.vis_dispatch_args_buffer.handle,
+                unordered_access_buffer_state(GPUBarrierSync::COMPUTE),
+                unordered_access_buffer_state(GPUBarrierSync::COMPUTE)));
+
+            cmd.set_pipeline(mat_classify_pipeline.pipeline);
+            cmd.set_bind_group(0, classify_bg);
+            cmd.dispatch_workgroups(tiles_x, tiles_y, 1);
+
+            cmd.resource_barrier(state_transition(
+                resources.vis_dispatch_args_buffer.handle,
+                unordered_access_buffer_state(GPUBarrierSync::COMPUTE),
+                indirect_argument_state()));
+
+            // 2. Shade classified tiles per ShadingModelID via indirect compute dispatch
+            GPUVisCameraData base_cam = build_vis_camera_data(ctx, extent);
+
+            GPUTextureViewHandle shadow_view = resources.default_hiz_view.handle;
+            if (data.shadow.valid()) {
+                if (auto shadow_tex = fg_resources.get<FrameGraphTexture>(data.shadow)) {
+                    shadow_view                  = shadow_tex->view;
+                    base_cam.ambient_color_pad.w = 1.0f;
+                }
+            }
+
+            GPUBufferHandle mat_buf_h = ctx.scene.scene_materials.valid()
+                                            ? ctx.scene.scene_materials.buffer
+                                            : resources.material_buffer.handle;
+            GPUSize64       mat_off   = ctx.scene.scene_materials.valid() ? ctx.scene.scene_materials.offset : 0;
+            GPUSize64       mat_size  = ctx.scene.scene_materials.valid() ? ctx.scene.scene_materials.size : 0;
+
+            GPUBufferHandle vbuf_h = ctx.scene.scene_vbuffer.valid()
+                                         ? ctx.scene.scene_vbuffer.buffer
+                                         : ((!geometry_buffers.empty() && geometry_buffers[0].valid())
+                                                ? geometry_buffers[0]
+                                                : resources.dummy_storage_buffer.handle);
+            GPUBufferHandle ibuf_h = ctx.scene.scene_ibuffer.valid()
+                                         ? ctx.scene.scene_ibuffer.buffer
+                                         : ((!geometry_buffers.empty() && geometry_buffers[0].valid())
+                                                ? geometry_buffers[0]
+                                                : resources.dummy_storage_buffer.handle);
+
+            for (ShadingModelID model_id : active_shading_models) {
+                auto pipe_it = vis_shading_cs_pipelines.find(model_id);
+                if (pipe_it == vis_shading_cs_pipelines.end() || !pipe_it->second.pipeline.valid()) {
+                    continue;
+                }
+
+                uint bucket = 0;
+                if (auto it = shading_buckets.find(model_id); it != shading_buckets.end()) {
+                    bucket = it->second;
+                }
+
+                GPUVisCameraData shade_cam     = base_cam;
+                shade_cam.screen_size_params.z = uint_bits_as_float(bucket);
+                auto cam_slice                 = fctx->create_uniform(shade_cam);
+
+                GPUTileShadeParams tile_params{};
+                tile_params.bucket_offset = bucket * max_tiles_per_bucket;
+                tile_params.width         = extent.width;
+                tile_params.height        = extent.height;
+                auto tile_slice           = fctx->create_uniform(tile_params);
+
+                Array<GPUBindGroupEntry, 11> entries{};
+                entries[0].type    = GPUResourceType::BUFFER;
+                entries[0].binding = 0;
+                entries[0].buffer  = cam_slice;
+
+                entries[1].type    = GPUResourceType::TEXTURE;
+                entries[1].binding = 1;
+                entries[1].texture = vis_tex->view;
+
+                entries[2].type          = GPUResourceType::BUFFER;
+                entries[2].binding       = 2;
+                entries[2].buffer.buffer = resources.instance_buffer.handle;
+
+                entries[3].type          = GPUResourceType::BUFFER;
+                entries[3].binding       = 3;
+                entries[3].buffer.buffer = mat_buf_h;
+                entries[3].buffer.offset = mat_off;
+                entries[3].buffer.size   = mat_size;
+
+                entries[4].type          = GPUResourceType::BUFFER;
+                entries[4].binding       = 4;
+                entries[4].buffer.buffer = vbuf_h;
+
+                entries[5].type          = GPUResourceType::BUFFER;
+                entries[5].binding       = 5;
+                entries[5].buffer.buffer = ibuf_h;
+
+                entries[6].type    = GPUResourceType::TEXTURE;
+                entries[6].binding = 6;
+                entries[6].texture = shadow_view;
+
+                entries[7].type    = GPUResourceType::SAMPLER;
+                entries[7].binding = 7;
+                entries[7].sampler = resources.point_sampler.handle;
+
+                entries[8].type    = GPUResourceType::STORAGE_TEXTURE;
+                entries[8].binding = 8;
+                entries[8].texture = color_tex->view;
+
+                entries[9].type          = GPUResourceType::BUFFER;
+                entries[9].binding       = 9;
+                entries[9].buffer.buffer = resources.vis_tile_coords_buffer.handle;
+
+                entries[10].type    = GPUResourceType::BUFFER;
+                entries[10].binding = 10;
+                entries[10].buffer  = tile_slice;
+
+                auto bg_desc    = GPUBindGroupDescriptor{};
+                bg_desc.layout  = vis_shading_cs_bgl;
+                bg_desc.entries = entries;
+                auto bg         = fctx->allocate(bg_desc);
+
+                cmd.set_pipeline(pipe_it->second.pipeline);
+                cmd.set_bind_group(0, bg);
+                cmd.dispatch_workgroups_indirect(
+                    resources.vis_dispatch_args_buffer,
+                    static_cast<GPUSize64>(bucket) * sizeof(GPUDispatchIndirectCommand));
+            }
         });
 
     return pass_data.color;
@@ -1714,9 +2184,18 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
         add_hiz_history_copy_pass(builder, hiz_data.hiz_texture, extent);
     }
 
-    // 7. Deferred Visibility Buffer Shading (treats all ShadingModelRegistry models equally)
+    // 7. Deferred Visibility Buffer Shading (compute tile classification + indirect dispatch when supported,
+    //    with fullscreen-quad ShadingModelRegistry fallback on SoftGPU / custom models)
     if (num_draws > 0) {
-        hdr_color = add_vis_shading_pass(builder, ctx, extent, vis_buffer, hdr_color, shadow_map_h, geometry_buffers, active_shading_models, shading_buckets);
+        if (can_use_compute_vis_shading(active_shading_models)) {
+            const uint tiles_x     = std::max(1u, (extent.width + 7u) / 8u);
+            const uint tiles_y     = std::max(1u, (extent.height + 7u) / 8u);
+            const uint num_buckets = std::min(32u, std::max(1u, static_cast<uint>(active_shading_models.size())));
+            resources.ensure_tile_capacity(device, tiles_x * tiles_y * num_buckets);
+            hdr_color = add_vis_shading_compute_pass(builder, ctx, extent, vis_buffer, hdr_color, shadow_map_h, geometry_buffers, active_shading_models, shading_buckets);
+        } else {
+            hdr_color = add_vis_shading_pass(builder, ctx, extent, vis_buffer, hdr_color, shadow_map_h, geometry_buffers, active_shading_models, shading_buckets);
+        }
     }
 
     // 7b. Meshlet Task+Mesh Shader Path (when device supports mesh shaders and scene provides meshlets)

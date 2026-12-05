@@ -90,6 +90,28 @@ struct alignas(16) GPUVisCameraData
 };
 static_assert(sizeof(GPUVisCameraData) == 272, "GPUVisCameraData must be 272 bytes matching GPUDrivenCommon.slang");
 
+struct alignas(16) GPUMaterialClassifyParams
+{
+    uint width                = 0;
+    uint height               = 0;
+    uint tiles_x              = 0;
+    uint tiles_y              = 0;
+    uint num_buckets          = 0;
+    uint max_tiles_per_bucket = 0;
+    uint pad0                 = 0;
+    uint pad1                 = 0;
+};
+static_assert(sizeof(GPUMaterialClassifyParams) == 32, "GPUMaterialClassifyParams must be 32 bytes matching MaterialClassify.slang");
+
+struct alignas(16) GPUTileShadeParams
+{
+    uint bucket_offset = 0;
+    uint width         = 0;
+    uint height        = 0;
+    uint pad0          = 0;
+};
+static_assert(sizeof(GPUTileShadeParams) == 16, "GPUTileShadeParams must be 16 bytes matching VisibilityShadingCompute.slang");
+
 /**
  * @brief GPU camera, material, and lighting parameters matching MeshletCamera in sys://Shaders/GPUDriven/Meshlet.slang.
  */

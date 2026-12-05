@@ -32,6 +32,8 @@ struct GPUDrivenResources
     GPUBuffer readback_draw_p2;
     GPUBuffer material_buffer;
     GPUBuffer dummy_storage_buffer;
+    GPUBuffer vis_dispatch_args_buffer;
+    GPUBuffer vis_tile_coords_buffer;
 
     // Temporal Hi-Z depth history
     GPUTexture     hiz_history_texture;
@@ -45,6 +47,7 @@ struct GPUDrivenResources
     uint current_instance_capacity  = 0;
     uint current_meshlet_capacity   = 0;
     uint current_mesh_task_capacity = 0;
+    uint current_vis_tile_capacity  = 0;
     uint pending_readback_draws     = 0;
     bool pending_readback_two_phase = false;
 
@@ -102,6 +105,11 @@ struct GPUDrivenResources
         uint                     required_instances,
         uint                     required_meshlets,
         uint                     required_mesh_tasks);
+
+    /**
+     * @brief Grow tile classification coordinate buffer if required tile count exceeds current capacity.
+     */
+    void ensure_tile_capacity(GPUDevice device, uint required_tile_slots);
 
 private:
     struct RetiredStagingBuffer

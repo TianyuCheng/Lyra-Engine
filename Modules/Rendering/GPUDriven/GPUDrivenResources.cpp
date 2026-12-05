@@ -94,8 +94,9 @@ bool GPUDrivenResources::init(GPUDevice device, const GPUDrivenSettings& setting
     create_point_sampler(device);
     create_default_hiz_texture(device);
 
-    camera_buffer        = make_storage_buffer(device, sizeof(GPUCameraData), "gpudriven_camera_uniforms");
-    dummy_storage_buffer = make_storage_buffer(device, 64, "gpudriven_dummy_storage");
+    camera_buffer            = make_storage_buffer(device, sizeof(GPUCameraData), "gpudriven_camera_uniforms");
+    dummy_storage_buffer     = make_storage_buffer(device, 64, "gpudriven_dummy_storage");
+    vis_dispatch_args_buffer = make_storage_buffer(device, sizeof(GPUDispatchIndirectCommand) * 32, "gpudriven_vis_dispatch_args");
     ensure_capacities(device, settings, settings.max_instances, settings.max_meshlets, settings.max_mesh_task_batches);
     return true;
 }
@@ -116,6 +117,8 @@ void GPUDrivenResources::destroy()
     destroy_buffer_if_valid(readback_draw_p2);
     destroy_buffer_if_valid(material_buffer);
     destroy_buffer_if_valid(dummy_storage_buffer);
+    destroy_buffer_if_valid(vis_dispatch_args_buffer);
+    destroy_buffer_if_valid(vis_tile_coords_buffer);
 
     reset_hiz_history();
 
@@ -142,6 +145,7 @@ void GPUDrivenResources::destroy()
     current_instance_capacity  = 0;
     current_meshlet_capacity   = 0;
     current_mesh_task_capacity = 0;
+    current_vis_tile_capacity  = 0;
     pending_readback_draws     = 0;
     pending_readback_two_phase = false;
 }
@@ -360,4 +364,16 @@ void GPUDrivenResources::ensure_capacities(
         mesh_draw_commands_phase2  = make_storage_buffer(device, sizeof(GPUDrawMeshTasksIndirectCommand) * new_capacity, "gpudriven_mesh_cmd_p2");
         current_mesh_task_capacity = new_capacity;
     }
+}
+
+void GPUDrivenResources::ensure_tile_capacity(GPUDevice device, uint required_tile_slots)
+{
+    if (required_tile_slots <= current_vis_tile_capacity) {
+        return;
+    }
+
+    uint new_capacity = compute_grown_capacity(current_vis_tile_capacity, required_tile_slots);
+    destroy_buffer_if_valid(vis_tile_coords_buffer);
+    vis_tile_coords_buffer    = make_storage_buffer(device, sizeof(uint) * new_capacity, "gpudriven_vis_tile_coords");
+    current_vis_tile_capacity = new_capacity;
 }

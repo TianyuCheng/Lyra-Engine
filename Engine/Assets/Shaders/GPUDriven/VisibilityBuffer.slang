@@ -54,9 +54,22 @@ public VisVertexOutput vsmain(uint vertex_id : SV_VertexID)
     return output;
 }
 
+static const uint MATERIAL_FLAG_ALPHA_TEST = 1u << 1;
+
 [shader("fragment")]
 public uint2 fsmain(VisVertexOutput input) : SV_Target0
 {
     // Encode instance_id + 1 so 0 reliably represents empty sky/background pixels across all backends.
+    return uint2(input.instance_id + 1u, input.prim_id);
+}
+
+[shader("fragment")]
+public uint2 fsmain_alpha(VisVertexOutput input) : SV_Target0
+{
+    InstanceData   inst = instances[input.instance_id];
+    MaterialParams mat  = materials[inst.material_id];
+    if ((mat.flags & MATERIAL_FLAG_ALPHA_TEST) != 0u && mat.base_color.a < mat.alpha_cutoff) {
+        discard;
+    }
     return uint2(input.instance_id + 1u, input.prim_id);
 }

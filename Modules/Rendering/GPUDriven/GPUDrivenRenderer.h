@@ -143,6 +143,19 @@ private:
         const Vector<ShadingModelID>&        active_shading_models,
         const HashMap<ShadingModelID, uint>& shading_buckets);
 
+    FrameGraphHandle<FrameGraphTexture> add_vis_shading_compute_pass(
+        FrameGraphBuilder&                   builder,
+        const RenderFrameContext&            ctx,
+        GPUExtent2D                          extent,
+        FrameGraphHandle<FrameGraphTexture>  vis_buffer,
+        FrameGraphHandle<FrameGraphTexture>  hdr_color,
+        FrameGraphHandle<FrameGraphTexture>  shadow_map,
+        const Vector<GPUBufferHandle>&       geometry_buffers,
+        const Vector<ShadingModelID>&        active_shading_models,
+        const HashMap<ShadingModelID, uint>& shading_buckets);
+
+    bool can_use_compute_vis_shading(const Vector<ShadingModelID>& active_shading_models) const;
+
     void add_meshlet_draw_pass(
         FrameGraphBuilder&                  builder,
         const RenderFrameContext&           ctx,
@@ -184,6 +197,8 @@ private:
 
     // Visibility Buffer & Deferred Material Shading pipelines
     RenderPipelineBundle                          vis_buffer_pipeline;
+    RenderPipelineBundle                          vis_buffer_double_sided_pipeline;
+    RenderPipelineBundle                          vis_buffer_alpha_pipeline;
     GPUBindGroupLayout                            vis_buffer_bgl;
     GPUPipelineLayout                             vis_buffer_pl;
     RenderPipelineBundle                          vis_shading_pipeline;
@@ -192,6 +207,13 @@ private:
     HashMap<ShadingModelID, RenderPipelineBundle> vis_shading_variant_pipelines;
     GPUBindGroupLayout                            vis_shading_bgl;
     GPUPipelineLayout                             vis_shading_pl;
+    ComputePipelineBundle                         mat_classify_clear_pipeline;
+    ComputePipelineBundle                         mat_classify_pipeline;
+    GPUBindGroupLayout                            mat_classify_bgl;
+    GPUPipelineLayout                             mat_classify_pl;
+    GPUBindGroupLayout                            vis_shading_cs_bgl;
+    GPUPipelineLayout                             vis_shading_cs_pl;
+    HashMap<ShadingModelID, ComputePipelineBundle> vis_shading_cs_pipelines;
 
     // Persistent GPU buffers and temporal Hi-Z resources
     GPUDrivenResources resources;
