@@ -109,11 +109,11 @@ bool GPUDrivenResources::init(GPUDevice device, const GPUDrivenSettings& setting
         smp_desc.address_mode_w = GPUAddressMode::REPEAT;
         linear_sampler          = device.create_sampler(smp_desc);
 
-        auto wtex_desc   = GPUTextureDescriptor{};
-        wtex_desc.label  = "gpudriven_default_white";
-        wtex_desc.size   = {1, 1, 1};
-        wtex_desc.format = GPUTextureFormat::RGBA8UNORM;
-        wtex_desc.usage  = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::COPY_DST;
+        auto wtex_desc        = GPUTextureDescriptor{};
+        wtex_desc.label       = "gpudriven_default_white";
+        wtex_desc.size        = {1, 1, 1};
+        wtex_desc.format      = GPUTextureFormat::RGBA8UNORM;
+        wtex_desc.usage       = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::COPY_DST;
         default_white_texture = device.create_texture(wtex_desc);
         if (default_white_texture.valid()) {
             default_white_view = default_white_texture.create_view();

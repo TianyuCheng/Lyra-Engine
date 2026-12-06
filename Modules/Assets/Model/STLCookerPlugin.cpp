@@ -3,6 +3,7 @@
 #include <filesystem>
 
 #include <Lyra/Assets.hpp>
+#include <Lyra/Geometry.hpp>
 #include <Lyra/Utilities.hpp>
 
 #include "ModelUtils.h"
@@ -204,8 +205,9 @@ static bool process_stl(JSON& metadata, OSPath source_path, OSPath caches_root)
         AssetID mesh_id = deps.resolve(model_id, "default", MeshAsset::type);
         deps.set_path(mesh_id, "meshes/" + std::to_string(mesh_id) + ".mesh");
 
-        MeshAsset mesh            = build_stl_mesh(geom);
-        Path      mesh_cache_path = cache.meshes / (std::to_string(mesh_id) + ".mesh");
+        MeshAsset mesh = build_stl_mesh(geom);
+        MeshProcessor::generate_lods(mesh);
+        Path mesh_cache_path = cache.meshes / (std::to_string(mesh_id) + ".mesh");
         MeshAsset::saver().save(&mesh, mesh_cache_path.c_str());
 
         ModelAsset model;

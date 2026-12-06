@@ -136,6 +136,7 @@ namespace lyra
         Optional<MeshletGeometry>    meshlet;
         Optional<RayTracingGeometry> ray_tracing;
         Vector<MeshSurface>          surfaces;
+        float                        screen_size = 1.0f;
     };
 
     /**

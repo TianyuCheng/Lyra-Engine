@@ -389,7 +389,7 @@ struct MetalCommandBuffer
     id<MTLRenderPipelineState>  bound_render_pso               = nil;
     id<MTLComputePipelineState> bound_compute_pso              = nil;
     MTLSize                     bound_compute_threadgroup_size = MTLSizeMake(0, 0, 0);
-    id<MTLDepthStencilState>    bound_depth_stencil_state = nil;
+    id<MTLDepthStencilState>    bound_depth_stencil_state      = nil;
     GPUPipelineLayoutHandle     bound_layout;
 
     // cached buffer state

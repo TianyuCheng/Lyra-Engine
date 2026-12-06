@@ -8,35 +8,33 @@
 #include <Lyra/Rendering/ProceduralMesh.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
 #include <Lyra/Rendering/RenderWorld.h>
+#include <Lyra/Rendering/MeshLOD.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
 
 using namespace lyra;
 
-namespace
+static Matrix4x4 get_entity_world_transform(const World& ecs_world, Entity entity)
 {
-    Matrix4x4 get_entity_world_transform(const World& ecs_world, Entity entity)
-    {
-        if (auto tw = ecs_world.registry.try_get<TransformWorld>(entity)) {
-            if (auto tl = ecs_world.registry.try_get<TransformLocal>(entity)) {
-                // fallback to TransformLocal if TransformWorld is still default identity and local has been modified
-                if (tw->xform == Matrix4x4(1.0f) && (tl->position != Vector3(0.0f) || tl->rotation != Quaternion(1.0f, 0.0f, 0.0f, 0.0f) || tl->scale != Vector3(1.0f))) {
-                    Matrix4x4 t = glm::translate(Matrix4x4(1.0f), tl->position);
-                    Matrix4x4 r = glm::mat4_cast(tl->rotation);
-                    Matrix4x4 s = glm::scale(Matrix4x4(1.0f), tl->scale);
-                    return t * r * s;
-                }
-            }
-            return tw->xform;
-        }
+    if (auto tw = ecs_world.registry.try_get<TransformWorld>(entity)) {
         if (auto tl = ecs_world.registry.try_get<TransformLocal>(entity)) {
-            Matrix4x4 t = glm::translate(Matrix4x4(1.0f), tl->position);
-            Matrix4x4 r = glm::mat4_cast(tl->rotation);
-            Matrix4x4 s = glm::scale(Matrix4x4(1.0f), tl->scale);
-            return t * r * s;
+            // fallback to TransformLocal if TransformWorld is still default identity and local has been modified
+            if (tw->xform == Matrix4x4(1.0f) && (tl->position != Vector3(0.0f) || tl->rotation != Quaternion(1.0f, 0.0f, 0.0f, 0.0f) || tl->scale != Vector3(1.0f))) {
+                Matrix4x4 t = glm::translate(Matrix4x4(1.0f), tl->position);
+                Matrix4x4 r = glm::mat4_cast(tl->rotation);
+                Matrix4x4 s = glm::scale(Matrix4x4(1.0f), tl->scale);
+                return t * r * s;
+            }
         }
-        return Matrix4x4(1.0f);
+        return tw->xform;
     }
-} // namespace
+    if (auto tl = ecs_world.registry.try_get<TransformLocal>(entity)) {
+        Matrix4x4 t = glm::translate(Matrix4x4(1.0f), tl->position);
+        Matrix4x4 r = glm::mat4_cast(tl->rotation);
+        Matrix4x4 s = glm::scale(Matrix4x4(1.0f), tl->scale);
+        return t * r * s;
+    }
+    return Matrix4x4(1.0f);
+}
 
 RenderWorld::RenderWorld(GeometryCache& geometry_cache, AssetServer* ams)
     : geometry_cache(geometry_cache), ams(ams)
@@ -257,7 +255,9 @@ void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilit
             continue;
         }
 
-        const auto& lod0 = entry->lods[0];
+        const Bounds3D world_bounds = entry->local_bounds.transformed(world_xform);
+        const uint     lod_index    = MeshLODSelector::select(*entry, world_bounds, view);
+        const auto&    selected_lod = entry->lods[lod_index];
 
         // resolve material properties
         auto resolve_material = [&](MaterialAssetHandle handle) -> std::tuple<ShadingModel, ShadingModelID, MaterialParams, CustomPipelineID> {
@@ -300,9 +300,9 @@ void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilit
         auto [default_model, default_model_id, default_params, default_pipe] = resolve_material(mesh_comp.material);
 
         // 1. indexed trimesh extraction
-        if (capabilities.supported_primitives.contains(PrimitiveSupport::MESH) && lod0.indexed.has_value()) {
-            const auto& geom = *lod0.indexed;
-            if (lod0.surfaces.empty()) {
+        if (capabilities.supported_primitives.contains(PrimitiveSupport::MESH) && selected_lod.indexed.has_value()) {
+            const auto& geom = *selected_lod.indexed;
+            if (selected_lod.surfaces.empty()) {
                 auto prim               = MeshPrimitive{};
                 prim.geometry           = geom;
                 prim.first_index        = 0;
@@ -318,8 +318,8 @@ void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilit
                 prim.custom_pipeline_id = default_pipe;
                 scene.meshes.push_back(prim);
             } else {
-                for (uint s_idx = 0; s_idx < lod0.surfaces.size(); ++s_idx) {
-                    const auto& surf   = lod0.surfaces[s_idx];
+                for (uint s_idx = 0; s_idx < selected_lod.surfaces.size(); ++s_idx) {
+                    const auto& surf   = selected_lod.surfaces[s_idx];
                     auto        prim   = MeshPrimitive{};
                     prim.geometry      = geom;
                     prim.submesh_index = s_idx;
@@ -350,11 +350,11 @@ void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilit
         }
 
         // 2. meshlet cluster presentation extraction
-        if (capabilities.supported_primitives.contains(PrimitiveSupport::MESHLET) && lod0.meshlet.has_value()) {
+        if (capabilities.supported_primitives.contains(PrimitiveSupport::MESHLET) && selected_lod.meshlet.has_value()) {
             auto prim               = MeshletPrimitive{};
-            prim.geometry           = *lod0.meshlet;
+            prim.geometry           = *selected_lod.meshlet;
             prim.meshlet_offset     = 0;
-            prim.meshlet_count      = lod0.meshlet->meshlet_count;
+            prim.meshlet_count      = selected_lod.meshlet->meshlet_count;
             prim.material           = mesh_comp.material;
             prim.transform          = world_xform;
             prim.world_bounds       = entry->local_bounds.transformed(world_xform);
@@ -368,9 +368,9 @@ void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilit
         }
 
         // 3. ray tracing bvh instance extraction
-        if (capabilities.supported_primitives.contains(PrimitiveSupport::BVH) && lod0.ray_tracing.has_value()) {
+        if (capabilities.supported_primitives.contains(PrimitiveSupport::BVH) && selected_lod.ray_tracing.has_value()) {
             auto prim                  = BVHPrimitive{};
-            prim.blas                  = lod0.ray_tracing->blas.handle;
+            prim.blas                  = selected_lod.ray_tracing->blas.handle;
             prim.instance_custom_index = static_cast<uint>(entt::to_integral(entity));
             prim.mask                  = 0xFF;
             prim.transform             = world_xform;

@@ -27,14 +27,14 @@ namespace lyra::softgpu
 
     struct SoftBindGroupLayout
     {
-        GPUBindGroupLayoutDescriptor   desc;
+        GPUBindGroupLayoutDescriptor    desc;
         Vector<GPUBindGroupLayoutEntry> entries;
-        CString                        label = "";
+        CString                         label = "";
 
         SoftBindGroupLayout() = default;
         explicit SoftBindGroupLayout(const GPUBindGroupLayoutDescriptor& descriptor);
 
-        int  find_dynamic_offset_index(uint binding) const;
+        int find_dynamic_offset_index(uint binding) const;
         void destroy() {}
     };
 

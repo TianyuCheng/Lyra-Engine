@@ -114,6 +114,21 @@ static bool read_lods_chunk(MeshReader& reader, MeshAsset* asset)
     asset->lods.resize(lod_count);
     for (uint i = 0; i < lod_count; ++i) {
         if (!read_mesh_lod(reader, asset->lods[i])) return false;
+        asset->lods[i].screen_size = (i == 0) ? 1.0f : (1.0f / static_cast<float>(1u << i));
+    }
+    return true;
+}
+
+static bool read_lodi_chunk(MeshReader& reader, MeshAsset* asset)
+{
+    uint lod_count = 0;
+    if (!reader.read(lod_count)) return false;
+    for (uint i = 0; i < lod_count; ++i) {
+        float screen_size = 1.0f;
+        if (!reader.read(screen_size)) return false;
+        if (i < asset->lods.size()) {
+            asset->lods[i].screen_size = screen_size;
+        }
     }
     return true;
 }
@@ -196,6 +211,8 @@ static void* load_mesh_asset(FileLoader* loader, FSPath path)
             success = read_bbox_chunk(reader, asset);
         } else if (chunk.type == MeshAsset::CHUNK_LODS) {
             success = read_lods_chunk(reader, asset);
+        } else if (chunk.type == MeshAsset::CHUNK_LODI) {
+            success = read_lodi_chunk(reader, asset);
         } else if (chunk.type == MeshAsset::CHUNK_MSHL) {
             success = read_mshl_chunk(reader, asset);
         }
@@ -329,6 +346,16 @@ static void write_lods_chunk(MeshWriter& writer, const MeshAsset* asset)
     });
 }
 
+static void write_lodi_chunk(MeshWriter& writer, const MeshAsset* asset)
+{
+    writer.write_chunk(MeshAsset::CHUNK_LODI, [&]() {
+        writer.write_uint(static_cast<uint>(asset->lods.size()));
+        for (const auto& lod : asset->lods) {
+            writer.write(lod.screen_size);
+        }
+    });
+}
+
 static void write_mshl_chunk(MeshWriter& writer, const MeshAsset* asset)
 {
     bool has_meshlets = false;
@@ -379,6 +406,7 @@ static bool save_mesh_asset(const void* raw_asset, OSPath path)
 
     write_bbox_chunk(writer, asset);
     write_lods_chunk(writer, asset);
+    write_lodi_chunk(writer, asset);
     write_mshl_chunk(writer, asset);
 
     file.close();

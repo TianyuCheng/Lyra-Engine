@@ -413,4 +413,66 @@ TEST_CASE("rendering::render_world" * doctest::description("Verify RenderWorld m
         CHECK_EQ(render_world.get_scene().sdfs[0].blend_op, SDFBlendOp::SMOOTH_UNION);
         CHECK_EQ(render_world.get_scene().sdfs[0].parameters.x, 2.5f);
     }
+
+    SUBCASE("Dynamic LOD selection by camera distance")
+    {
+        MeshAsset lod_mesh{};
+        lod_mesh.min_bounds = Vector3(-1.0f);
+        lod_mesh.max_bounds = Vector3(1.0f);
+
+        auto make_dummy_lod = [&](uint index_count, float screen_size) {
+            MeshLOD lod{};
+            lod.screen_size = screen_size;
+
+            Vector<Vector3> verts = {{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}};
+            MeshAttribute   pos{};
+            pos.semantics     = MeshSemantics::POSITION;
+            pos.format        = GPUVertexFormat::FLOAT32x3;
+            pos.element_count = static_cast<uint>(verts.size());
+            pos.data.resize(verts.size() * sizeof(Vector3));
+            std::memcpy(pos.data.data(), verts.data(), pos.data.size());
+            lod.attributes.push_back(std::move(pos));
+
+            Vector<uint>    idxs(index_count, 0u);
+            IndexedTopology topo{};
+            topo.index_format = GPUIndexFormat::UINT32;
+            topo.index_data.resize(idxs.size() * sizeof(uint));
+            std::memcpy(topo.index_data.data(), idxs.data(), topo.index_data.size());
+            lod.topology = std::move(topo);
+            return lod;
+        };
+
+        lod_mesh.lods.push_back(make_dummy_lod(12, 1.0f));
+        lod_mesh.lods.push_back(make_dummy_lod(6, 0.5f));
+
+        MeshAssetHandle lod_handle(0x12345678ABCDEF01ull);
+        cache.acquire(lod_handle, lod_mesh, GeometryForm::INDEXED);
+
+        auto  cam_entity = ecs_world.create("LODCam");
+        auto& cam        = ecs_world.add_component<Camera>(cam_entity);
+        cam.fov          = 60.0f;
+        cam.aspect       = 1.0f;
+        cam.near_plane   = 0.1f;
+        cam.far_plane    = 500.0f;
+        auto& cam_xform  = ecs_world.add_component<TransformLocal>(cam_entity);
+
+        auto  mesh_entity = ecs_world.create("LODMesh");
+        auto& mesh_comp   = ecs_world.add_component<Mesh>(mesh_entity);
+        mesh_comp.mesh    = lod_handle;
+
+        RendererCapabilities caps{};
+        caps.supported_primitives = PrimitiveSupport::MESH;
+
+        // Close camera -> LOD 0 (12 indices)
+        cam_xform.position = Vector3(0.0f, 0.0f, 3.0f);
+        render_world.extract(ecs_world, caps);
+        REQUIRE_EQ(render_world.get_scene().meshes.size(), 1);
+        CHECK_EQ(render_world.get_scene().meshes[0].index_count, 12);
+
+        // Far camera -> LOD 1 (6 indices)
+        cam_xform.position = Vector3(0.0f, 0.0f, 50.0f);
+        render_world.extract(ecs_world, caps);
+        REQUIRE_EQ(render_world.get_scene().meshes.size(), 1);
+        CHECK_EQ(render_world.get_scene().meshes[0].index_count, 6);
+    }
 }

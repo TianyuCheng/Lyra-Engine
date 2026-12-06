@@ -13,6 +13,177 @@ static Logger get_logger()
 }
 
 // =========================================================================
+// mesh lod simplification helpers
+// =========================================================================
+
+static Vector<uint> decode_lod_indices(const IndexedTopology& indexed)
+{
+    Vector<uint> indices;
+    if (indexed.index_format == GPUIndexFormat::UINT16) {
+        const usize count = indexed.index_data.size() / sizeof(ushort);
+        const auto* src16 = reinterpret_cast<const ushort*>(indexed.index_data.data());
+        indices.resize(count);
+        for (usize i = 0; i < count; ++i) {
+            indices[i] = static_cast<uint>(src16[i]);
+        }
+        return indices;
+    }
+
+    const usize count = indexed.index_data.size() / sizeof(uint);
+    const auto* src32 = reinterpret_cast<const uint*>(indexed.index_data.data());
+    indices.assign(src32, src32 + count);
+    return indices;
+}
+
+static Vector<float> extract_lod_positions(const MeshAttribute& pos_attr, usize vertex_count, usize pos_stride)
+{
+    Vector<float> positions(vertex_count * 3);
+    const ubyte*  base_ptr = pos_attr.data.data();
+    for (usize v = 0; v < vertex_count; ++v) {
+        const auto* p        = reinterpret_cast<const float*>(base_ptr + v * pos_stride);
+        positions[v * 3 + 0] = p[0];
+        positions[v * 3 + 1] = p[1];
+        positions[v * 3 + 2] = p[2];
+    }
+    return positions;
+}
+
+static Vector<uint> simplify_index_range(
+    const uint*  src_indices,
+    usize        src_count,
+    const float* positions,
+    usize        vertex_count,
+    float        ratio,
+    float        max_error,
+    uint         simp_options)
+{
+    const usize  target_indices = std::max<usize>(3, (src_count * static_cast<usize>(ratio * 1024.0f)) / 1024 / 3 * 3);
+    Vector<uint> simplified(src_count);
+    const usize  simplified_count = meshopt_simplify(
+        simplified.data(),
+        src_indices,
+        src_count,
+        positions,
+        vertex_count,
+        sizeof(float) * 3,
+        target_indices,
+        max_error,
+        simp_options,
+        nullptr);
+    simplified.resize(simplified_count);
+    if (simplified_count >= 3) {
+        meshopt_optimizeVertexCache(simplified.data(), simplified.data(), simplified_count, vertex_count);
+    }
+    return simplified;
+}
+
+static Vector<uint> simplify_lod_geometry(
+    const Vector<uint>&        base_indices,
+    const Vector<MeshSurface>& base_surfaces,
+    const float*               positions,
+    usize                      vertex_count,
+    float                      ratio,
+    float                      max_error,
+    uint                       simp_options,
+    Vector<MeshSurface>&       out_surfaces)
+{
+    if (base_surfaces.empty()) {
+        return simplify_index_range(base_indices.data(), base_indices.size(), positions, vertex_count, ratio, max_error, simp_options);
+    }
+
+    Vector<uint> lod_indices;
+    out_surfaces.reserve(base_surfaces.size());
+    for (const auto& base_surf : base_surfaces) {
+        const usize surf_first = base_surf.slice.first_index;
+        const usize surf_count = base_surf.slice.index_count;
+        if (surf_first + surf_count > base_indices.size() || surf_count < 3) {
+            continue;
+        }
+
+        Vector<uint> surf_out = simplify_index_range(
+            base_indices.data() + surf_first,
+            surf_count,
+            positions,
+            vertex_count,
+            ratio,
+            max_error,
+            simp_options);
+        if (surf_out.size() < 3) {
+            continue;
+        }
+
+        MeshSurface new_surf       = base_surf;
+        new_surf.slice.first_index = static_cast<uint>(lod_indices.size());
+        new_surf.slice.index_count = static_cast<uint>(surf_out.size());
+        new_surf.first_meshlet     = 0;
+        new_surf.meshlet_count     = 0;
+        out_surfaces.push_back(new_surf);
+
+        lod_indices.insert(lod_indices.end(), surf_out.begin(), surf_out.end());
+    }
+    return lod_indices;
+}
+
+static usize compact_lod_attributes(
+    const Vector<MeshAttribute>& src_attrs,
+    usize                        vertex_count,
+    Vector<uint>&                lod_indices,
+    Vector<MeshAttribute>&       dst_attrs)
+{
+    Vector<uint> remap(vertex_count);
+    const usize  unique_verts = meshopt_optimizeVertexFetchRemap(
+        remap.data(),
+        lod_indices.data(),
+        lod_indices.size(),
+        vertex_count);
+    meshopt_remapIndexBuffer(lod_indices.data(), lod_indices.data(), lod_indices.size(), remap.data());
+
+    dst_attrs.resize(src_attrs.size());
+    for (usize a = 0; a < src_attrs.size(); ++a) {
+        const auto& src_attr    = src_attrs[a];
+        auto&       dst_attr    = dst_attrs[a];
+        dst_attr.semantics      = src_attr.semantics;
+        dst_attr.format         = src_attr.format;
+        dst_attr.element_count  = static_cast<uint>(unique_verts);
+        const usize attr_stride = src_attr.element_count > 0 ? (src_attr.data.size() / src_attr.element_count) : 0;
+        dst_attr.data.resize(unique_verts * attr_stride);
+        if (attr_stride == 0) {
+            continue;
+        }
+
+        for (usize v = 0; v < vertex_count; ++v) {
+            const uint new_v = remap[v];
+            if (new_v != ~0u && new_v < unique_verts) {
+                std::memcpy(
+                    dst_attr.data.data() + static_cast<usize>(new_v) * attr_stride,
+                    src_attr.data.data() + v * attr_stride,
+                    attr_stride);
+            }
+        }
+    }
+    return unique_verts;
+}
+
+static IndexedTopology encode_lod_indices(const Vector<uint>& lod_indices, GPUIndexFormat base_format, usize unique_verts)
+{
+    IndexedTopology indexed{};
+    if (base_format == GPUIndexFormat::UINT16 && unique_verts <= 0xFFFFu) {
+        indexed.index_format = GPUIndexFormat::UINT16;
+        indexed.index_data.resize(lod_indices.size() * sizeof(ushort));
+        auto* dst16 = reinterpret_cast<ushort*>(indexed.index_data.data());
+        for (usize i = 0; i < lod_indices.size(); ++i) {
+            dst16[i] = static_cast<ushort>(lod_indices[i]);
+        }
+        return indexed;
+    }
+
+    indexed.index_format = GPUIndexFormat::UINT32;
+    indexed.index_data.resize(lod_indices.size() * sizeof(uint));
+    std::memcpy(indexed.index_data.data(), lod_indices.data(), indexed.index_data.size());
+    return indexed;
+}
+
+// =========================================================================
 // MikkTSpace implementation
 // =========================================================================
 
@@ -354,4 +525,79 @@ IndexedTopology MeshProcessor::flatten_meshlets_to_indexed(const MeshletTopology
     }
 
     return indexed;
+}
+
+bool MeshProcessor::generate_lods(MeshAsset& asset, const MeshLODGenerationSettings& settings)
+{
+    if (asset.lods.empty()) {
+        return false;
+    }
+
+    // always keep lod 0 as the base full-detail level
+    asset.lods.resize(1);
+    asset.lods.reserve(settings.max_lods);
+    asset.lods[0].screen_size = 1.0f;
+
+    const IndexedTopology* base_indexed = asset.lods[0].get_indexed();
+    if (!base_indexed || base_indexed->index_data.empty()) {
+        return false;
+    }
+
+    const MeshAttribute* pos_attr = nullptr;
+    for (const auto& attr : asset.lods[0].attributes) {
+        if (attr.semantics == MeshSemantics::POSITION) {
+            pos_attr = &attr;
+            break;
+        }
+    }
+    if (!pos_attr || pos_attr->element_count == 0 || pos_attr->data.empty()) {
+        return false;
+    }
+
+    const usize vertex_count = pos_attr->element_count;
+    const usize pos_stride   = pos_attr->data.size() / vertex_count;
+    if (pos_stride < sizeof(Vector3)) {
+        return false;
+    }
+
+    const GPUIndexFormat base_index_format = base_indexed->index_format;
+    const Vector<uint>   base_indices      = decode_lod_indices(*base_indexed);
+    const usize          base_tris         = base_indices.size() / 3;
+    if (settings.max_lods <= 1 || base_tris < settings.min_triangles) {
+        return true;
+    }
+
+    const Vector<float>         base_positions = extract_lod_positions(*pos_attr, vertex_count, pos_stride);
+    const Vector<MeshSurface>   base_surfaces  = asset.lods[0].surfaces;
+    const Vector<MeshAttribute> base_attrs     = asset.lods[0].attributes;
+    const uint                  simp_options   = settings.lock_borders ? meshopt_SimplifyLockBorder : 0u;
+
+    usize prev_lod_tris = base_tris;
+    for (uint lod_idx = 1; lod_idx < settings.max_lods; ++lod_idx) {
+        const float ratio = std::pow(0.5f, static_cast<float>(lod_idx));
+
+        MeshLOD new_lod{};
+        new_lod.screen_size      = ratio;
+        Vector<uint> lod_indices = simplify_lod_geometry(
+            base_indices,
+            base_surfaces,
+            base_positions.data(),
+            vertex_count,
+            ratio,
+            settings.max_error,
+            simp_options,
+            new_lod.surfaces);
+
+        const usize new_tris = lod_indices.size() / 3;
+        if (new_tris < 4 || new_tris >= (prev_lod_tris * 85) / 100) {
+            break;
+        }
+        prev_lod_tris = new_tris;
+
+        const usize unique_verts = compact_lod_attributes(base_attrs, vertex_count, lod_indices, new_lod.attributes);
+        new_lod.topology         = encode_lod_indices(lod_indices, base_index_format, unique_verts);
+        asset.lods.push_back(std::move(new_lod));
+    }
+
+    return true;
 }

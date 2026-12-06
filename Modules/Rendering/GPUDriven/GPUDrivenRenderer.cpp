@@ -389,10 +389,10 @@ void GPUDrivenRenderer::init_visibility_pipelines()
         if (auto compiled = compiler.compile(desc)) {
             auto code = (*compiled)->get_shader_blob("cs_clear_buckets");
             if (code) {
-                auto sdesc  = GPUShaderModuleDescriptor{};
-                sdesc.label = "gpudriven_mat_classify_clear_cs";
-                sdesc.data  = code->data;
-                sdesc.size  = code->size;
+                auto sdesc    = GPUShaderModuleDescriptor{};
+                sdesc.label   = "gpudriven_mat_classify_clear_cs";
+                sdesc.data    = code->data;
+                sdesc.size    = code->size;
                 auto cs_clear = device.create_shader_module(sdesc);
                 if (cs_clear.valid()) {
                     Array<GPUBindGroupLayoutEntry, 2> bgl_entries{};
@@ -663,13 +663,13 @@ void GPUDrivenRenderer::init_visibility_pipelines()
                 pl_desc.bind_group_layouts                 = bgls;
                 vis_translucent_pl                         = device.create_pipeline_layout(pl_desc);
 
-                auto color_target                = GPUColorTargetState{};
-                color_target.format              = GPUTextureFormat::RGBA16FLOAT;
-                color_target.blend_enable        = true;
-                color_target.blend.color.operation = GPUBlendOperation::ADD;
+                auto color_target                   = GPUColorTargetState{};
+                color_target.format                 = GPUTextureFormat::RGBA16FLOAT;
+                color_target.blend_enable           = true;
+                color_target.blend.color.operation  = GPUBlendOperation::ADD;
                 color_target.blend.color.src_factor = GPUBlendFactor::SRC_ALPHA;
                 color_target.blend.color.dst_factor = GPUBlendFactor::ONE_MINUS_SRC_ALPHA;
-                color_target.blend.alpha.operation = GPUBlendOperation::ADD;
+                color_target.blend.alpha.operation  = GPUBlendOperation::ADD;
                 color_target.blend.alpha.src_factor = GPUBlendFactor::ONE;
                 color_target.blend.alpha.dst_factor = GPUBlendFactor::ONE_MINUS_SRC_ALPHA;
 
@@ -773,8 +773,8 @@ GPUComputePipeline GPUDrivenRenderer::get_or_create_vis_shading_compute_pipeline
     bundle.shaders.push_back(cs);
     bundle.pipeline = device.create_compute_pipeline(cpdesc);
     if (bundle.pipeline.valid()) {
-        auto pipe                                   = bundle.pipeline;
-        vis_shading_cs_pipelines[shading_model_id]  = std::move(bundle);
+        auto pipe                                  = bundle.pipeline;
+        vis_shading_cs_pipelines[shading_model_id] = std::move(bundle);
         return pipe;
     }
 
@@ -1623,13 +1623,13 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
             GPUBufferHandle vbuf_h = ctx.scene.scene_vbuffer.valid()
                                          ? ctx.scene.scene_vbuffer.buffer
                                          : ((!geometry_buffers.empty() && geometry_buffers[0].valid())
-                                                ? geometry_buffers[0]
-                                                : resources.dummy_storage_buffer.handle);
+                                                   ? geometry_buffers[0]
+                                                   : resources.dummy_storage_buffer.handle);
             GPUBufferHandle ibuf_h = ctx.scene.scene_ibuffer.valid()
                                          ? ctx.scene.scene_ibuffer.buffer
                                          : ((!geometry_buffers.empty() && geometry_buffers[0].valid())
-                                                ? geometry_buffers[0]
-                                                : resources.dummy_storage_buffer.handle);
+                                                   ? geometry_buffers[0]
+                                                   : resources.dummy_storage_buffer.handle);
 
             for (ShadingModelID model_id : active_shading_models) {
                 GPUComputePipeline pipe = get_or_create_vis_shading_compute_pipeline(model_id);
@@ -1823,7 +1823,7 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_translucent_forward_p
             cmd.set_pipeline(vis_translucent_pipeline.pipeline);
 
             for (const auto& item : translucent_meshes) {
-                const auto& mesh = ctx.scene.meshes[item.mesh_idx];
+                const auto&      mesh         = ctx.scene.meshes[item.mesh_idx];
                 GPUVisCameraData inst_cam     = base_cam;
                 inst_cam.screen_size_params.w = uint_bits_as_float(item.mesh_idx);
                 auto cam_slice                = fctx->create_uniform(inst_cam);

@@ -129,9 +129,10 @@ namespace lyra
      */
     struct MeshLOD
     {
-        Vector<MeshAttribute> attributes;                   ///< Vertex attribute streams for this LOD.
-        Vector<MeshSurface>   surfaces;                     ///< Mesh surfaces for this LOD.
-        MeshTopology          topology = IndexedTopology{}; ///< Pluggable inline topology variant.
+        Vector<MeshAttribute> attributes;                      ///< Vertex attribute streams for this LOD.
+        Vector<MeshSurface>   surfaces;                        ///< Mesh surfaces for this LOD.
+        MeshTopology          topology    = IndexedTopology{}; ///< Pluggable inline topology variant.
+        float                 screen_size = 1.0f;              ///< Minimum screen-height fraction for the previous LOD before switching to this LOD.
 
         const IndexedTopology* get_indexed() const
         {
@@ -171,6 +172,7 @@ namespace lyra
         static constexpr uint CHUNK_INDX = 0x58444E49; // 'INDX'
         static constexpr uint CHUNK_LODS = 0x53444F4C; // 'LODS'
         static constexpr uint CHUNK_MSHL = 0x4C48534D; // 'MSHL'
+        static constexpr uint CHUNK_LODI = 0x49444F4C; // 'LODI'
 
         static auto loader() -> AssetLoaderAPI;
         static auto saver() -> AssetSaverAPI;

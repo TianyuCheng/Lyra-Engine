@@ -191,23 +191,23 @@ private:
     bool                                          mesh_shader_supported = false;
 
     // Visibility Buffer & Deferred Material Shading pipelines
-    RenderPipelineBundle                          vis_buffer_pipeline;
-    RenderPipelineBundle                          vis_buffer_double_sided_pipeline;
-    RenderPipelineBundle                          vis_buffer_alpha_pipeline;
-    GPUBindGroupLayout                            vis_buffer_bgl;
-    GPUPipelineLayout                             vis_buffer_pl;
-    ComputePipelineBundle                         mat_classify_clear_pipeline;
-    GPUBindGroupLayout                            mat_classify_clear_bgl;
-    GPUPipelineLayout                             mat_classify_clear_pl;
-    ComputePipelineBundle                         mat_classify_pipeline;
-    GPUBindGroupLayout                            mat_classify_bgl;
-    GPUPipelineLayout                             mat_classify_pl;
-    GPUBindGroupLayout                            vis_shading_cs_bgl;
-    GPUPipelineLayout                             vis_shading_cs_pl;
+    RenderPipelineBundle                           vis_buffer_pipeline;
+    RenderPipelineBundle                           vis_buffer_double_sided_pipeline;
+    RenderPipelineBundle                           vis_buffer_alpha_pipeline;
+    GPUBindGroupLayout                             vis_buffer_bgl;
+    GPUPipelineLayout                              vis_buffer_pl;
+    ComputePipelineBundle                          mat_classify_clear_pipeline;
+    GPUBindGroupLayout                             mat_classify_clear_bgl;
+    GPUPipelineLayout                              mat_classify_clear_pl;
+    ComputePipelineBundle                          mat_classify_pipeline;
+    GPUBindGroupLayout                             mat_classify_bgl;
+    GPUPipelineLayout                              mat_classify_pl;
+    GPUBindGroupLayout                             vis_shading_cs_bgl;
+    GPUPipelineLayout                              vis_shading_cs_pl;
     HashMap<ShadingModelID, ComputePipelineBundle> vis_shading_cs_pipelines;
-    RenderPipelineBundle                          vis_translucent_pipeline;
-    GPUBindGroupLayout                            vis_translucent_bgl;
-    GPUPipelineLayout                             vis_translucent_pl;
+    RenderPipelineBundle                           vis_translucent_pipeline;
+    GPUBindGroupLayout                             vis_translucent_bgl;
+    GPUPipelineLayout                              vis_translucent_pl;
 
     // Persistent GPU buffers and temporal Hi-Z resources
     GPUDrivenResources resources;

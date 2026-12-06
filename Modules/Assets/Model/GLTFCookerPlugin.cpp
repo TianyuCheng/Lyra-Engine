@@ -459,6 +459,7 @@ static bool process_gltf(JSON& metadata, OSPath source_path, OSPath caches_root)
                 deps.set_path(mesh_id, "meshes/" + std::to_string(mesh_id) + ".mesh");
 
                 if (saved_meshes.insert(g_node.mesh).second) {
+                    MeshProcessor::generate_lods(mesh);
                     Path mesh_path = cache.meshes / (std::to_string(mesh_id) + ".mesh");
                     MeshAsset::saver().save(&mesh, mesh_path.c_str());
                 }

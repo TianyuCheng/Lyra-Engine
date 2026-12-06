@@ -205,3 +205,89 @@ TEST_CASE("geometry::meshlet_partitioning_and_flattening" * doctest::description
         CHECK(flat_indices[i] < positions.size());
     }
 }
+
+TEST_CASE("mesh_processor::generate_lods")
+{
+    constexpr uint  grid = 20; // 20x20 quads = 800 triangles (> min_triangles = 256)
+    Vector<Vector3> positions;
+    Vector<Vector3> normals;
+    positions.reserve((grid + 1) * (grid + 1));
+    normals.reserve((grid + 1) * (grid + 1));
+
+    for (uint y = 0; y <= grid; ++y) {
+        for (uint x = 0; x <= grid; ++x) {
+            positions.push_back(Vector3(static_cast<float>(x), static_cast<float>(y), 0.0f));
+            normals.push_back(Vector3(0.0f, 0.0f, 1.0f));
+        }
+    }
+
+    Vector<uint> indices;
+    indices.reserve(grid * grid * 6);
+    for (uint y = 0; y < grid; ++y) {
+        for (uint x = 0; x < grid; ++x) {
+            uint tl = y * (grid + 1) + x;
+            uint tr = tl + 1;
+            uint bl = (y + 1) * (grid + 1) + x;
+            uint br = bl + 1;
+            indices.insert(indices.end(), {tl, bl, tr, tr, bl, br});
+        }
+    }
+
+    MeshAsset mesh{};
+    mesh.min_bounds = Vector3(0.0f, 0.0f, 0.0f);
+    mesh.max_bounds = Vector3(static_cast<float>(grid), static_cast<float>(grid), 0.0f);
+
+    MeshLOD&      lod0 = mesh.lods.emplace_back();
+    MeshAttribute pos_attr{};
+    pos_attr.semantics     = MeshSemantics::POSITION;
+    pos_attr.format        = GPUVertexFormat::FLOAT32x3;
+    pos_attr.element_count = static_cast<uint>(positions.size());
+    pos_attr.data.resize(positions.size() * sizeof(Vector3));
+    std::memcpy(pos_attr.data.data(), positions.data(), pos_attr.data.size());
+
+    MeshAttribute norm_attr{};
+    norm_attr.semantics     = MeshSemantics::NORMAL;
+    norm_attr.format        = GPUVertexFormat::FLOAT32x3;
+    norm_attr.element_count = static_cast<uint>(normals.size());
+    norm_attr.data.resize(normals.size() * sizeof(Vector3));
+    std::memcpy(norm_attr.data.data(), normals.data(), norm_attr.data.size());
+
+    lod0.attributes.push_back(std::move(pos_attr));
+    lod0.attributes.push_back(std::move(norm_attr));
+
+    IndexedTopology topo{};
+    topo.index_format = GPUIndexFormat::UINT32;
+    topo.index_data.resize(indices.size() * sizeof(uint));
+    std::memcpy(topo.index_data.data(), indices.data(), topo.index_data.size());
+    lod0.topology = std::move(topo);
+
+    MeshLODGenerationSettings settings{};
+    settings.max_lods      = 4;
+    settings.min_triangles = 256;
+    settings.max_error     = 0.1f;
+
+    REQUIRE(MeshProcessor::generate_lods(mesh, settings));
+    REQUIRE(mesh.lods.size() >= 2);
+    REQUIRE(mesh.lods.size() <= 4);
+    CHECK(mesh.lods[0].screen_size == doctest::Approx(1.0f));
+
+    usize prev_tris = indices.size() / 3;
+    for (usize i = 1; i < mesh.lods.size(); ++i) {
+        const auto& lod     = mesh.lods[i];
+        const auto* indexed = lod.get_indexed();
+        REQUIRE(indexed != nullptr);
+        const usize tri_count = indexed->index_data.size() / (sizeof(uint) * 3);
+        CHECK(tri_count < prev_tris);
+        CHECK(lod.screen_size < mesh.lods[i - 1].screen_size);
+        prev_tris = tri_count;
+
+        REQUIRE(lod.attributes.size() == 2);
+        const usize vcount = lod.attributes[0].element_count;
+        CHECK(lod.attributes[1].element_count == vcount);
+
+        const auto* lod_idx = reinterpret_cast<const uint*>(indexed->index_data.data());
+        for (usize k = 0; k < indexed->index_data.size() / sizeof(uint); ++k) {
+            CHECK(lod_idx[k] < vcount);
+        }
+    }
+}

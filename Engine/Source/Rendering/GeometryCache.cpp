@@ -220,6 +220,7 @@ void GeometryCache::upload_forms(
         auto&       gpu_lod = entry.lods[i];
         const auto& lod     = asset.lods[i];
         gpu_lod.surfaces    = lod.surfaces;
+        gpu_lod.screen_size = lod.screen_size;
 
         // 1. Indexed Presentation
         if (requested.contains(GeometryForm::INDEXED) && !gpu_lod.indexed.has_value()) {

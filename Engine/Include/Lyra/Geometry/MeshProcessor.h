@@ -9,10 +9,28 @@
 namespace lyra
 {
     /**
-     * @brief Geometry processing algorithms for mesh assets (MikkTSpace tangents, meshletization, flattening).
+     * @brief Configuration for automatic mesh LOD simplification.
+     */
+    struct MeshLODGenerationSettings
+    {
+        uint  max_lods      = 4;     ///< Maximum total LODs including LOD 0.
+        uint  min_triangles = 256;   ///< Minimum LOD 0 triangle count required to generate lower LODs.
+        float max_error     = 0.05f; ///< Maximum normalized geometric error allowed during simplification.
+        bool  lock_borders  = true;  ///< Lock open mesh / UV seam borders to prevent cracks.
+    };
+
+    /**
+     * @brief Geometry processing algorithms for mesh assets (MikkTSpace tangents, meshletization, LODs, flattening).
      */
     struct MeshProcessor
     {
+        /**
+         * @brief Generate simplified discrete LODs (LOD 1..N) from LOD 0 using meshoptimizer.
+         * @param asset The mesh asset whose lods[0] will be simplified into additional LODs.
+         * @param settings Simplification parameters.
+         * @return True if LOD 0 is valid and LOD generation succeeded (including early-out for small meshes).
+         */
+        static bool generate_lods(MeshAsset& asset, const MeshLODGenerationSettings& settings = {});
         /**
          * @brief Generate tangent vectors with handedness using the MikkTSpace standard.
          *        Requires POSITION, NORMAL, and TEXCOORD0 attribute streams in the LOD.

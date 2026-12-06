@@ -235,8 +235,9 @@ static bool process_obj(JSON& metadata, OSPath source_path, OSPath caches_root)
         AssetID mesh_id = deps.resolve(model_id, "mesh/0", MeshAsset::type);
         deps.set_path(mesh_id, "meshes/" + std::to_string(mesh_id) + ".mesh");
 
-        MeshAsset mesh            = build_mesh_asset(geom, std::move(surfaces));
-        Path      mesh_cache_path = cache.meshes / (std::to_string(mesh_id) + ".mesh");
+        MeshAsset mesh = build_mesh_asset(geom, std::move(surfaces));
+        MeshProcessor::generate_lods(mesh);
+        Path mesh_cache_path = cache.meshes / (std::to_string(mesh_id) + ".mesh");
         MeshAsset::saver().save(&mesh, mesh_cache_path.c_str());
 
         ModelAsset model;
