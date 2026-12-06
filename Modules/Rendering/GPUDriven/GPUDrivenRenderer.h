@@ -85,7 +85,7 @@ private:
     void init_meshlet_pipeline();
     void init_visibility_pipelines();
     GPURenderPipeline get_or_create_meshlet_pipeline(ShadingModelID shading_model_id);
-    GPURenderPipeline get_or_create_vis_shading_pipeline(ShadingModelID shading_model_id);
+    GPUComputePipeline get_or_create_vis_shading_compute_pipeline(ShadingModelID shading_model_id);
 
     GPUCameraData build_camera_data(const RenderFrameContext& ctx, GPUExtent2D extent) const;
     void collect_scene_data(
@@ -132,17 +132,6 @@ private:
         const Vector<GPUBufferHandle>&      geometry_buffers,
         uint                                num_draws);
 
-    FrameGraphHandle<FrameGraphTexture> add_vis_shading_pass(
-        FrameGraphBuilder&                   builder,
-        const RenderFrameContext&            ctx,
-        GPUExtent2D                          extent,
-        FrameGraphHandle<FrameGraphTexture>  vis_buffer,
-        FrameGraphHandle<FrameGraphTexture>  hdr_color,
-        FrameGraphHandle<FrameGraphTexture>  shadow_map,
-        const Vector<GPUBufferHandle>&       geometry_buffers,
-        const Vector<ShadingModelID>&        active_shading_models,
-        const HashMap<ShadingModelID, uint>& shading_buckets);
-
     FrameGraphHandle<FrameGraphTexture> add_vis_shading_compute_pass(
         FrameGraphBuilder&                   builder,
         const RenderFrameContext&            ctx,
@@ -154,7 +143,13 @@ private:
         const Vector<ShadingModelID>&        active_shading_models,
         const HashMap<ShadingModelID, uint>& shading_buckets);
 
-    bool can_use_compute_vis_shading(const Vector<ShadingModelID>& active_shading_models) const;
+    FrameGraphHandle<FrameGraphTexture> add_translucent_forward_pass(
+        FrameGraphBuilder&                  builder,
+        const RenderFrameContext&           ctx,
+        GPUExtent2D                         extent,
+        FrameGraphHandle<FrameGraphTexture> hdr_color,
+        FrameGraphHandle<FrameGraphTexture> depth_target,
+        FrameGraphHandle<FrameGraphTexture> shadow_map);
 
     void add_meshlet_draw_pass(
         FrameGraphBuilder&                  builder,
@@ -201,19 +196,18 @@ private:
     RenderPipelineBundle                          vis_buffer_alpha_pipeline;
     GPUBindGroupLayout                            vis_buffer_bgl;
     GPUPipelineLayout                             vis_buffer_pl;
-    RenderPipelineBundle                          vis_shading_pipeline;
-    GPUShaderModule                               vis_shading_vs;
-    HashMap<String, GPUShaderModule>              vis_shading_builtin_frags;
-    HashMap<ShadingModelID, RenderPipelineBundle> vis_shading_variant_pipelines;
-    GPUBindGroupLayout                            vis_shading_bgl;
-    GPUPipelineLayout                             vis_shading_pl;
     ComputePipelineBundle                         mat_classify_clear_pipeline;
+    GPUBindGroupLayout                            mat_classify_clear_bgl;
+    GPUPipelineLayout                             mat_classify_clear_pl;
     ComputePipelineBundle                         mat_classify_pipeline;
     GPUBindGroupLayout                            mat_classify_bgl;
     GPUPipelineLayout                             mat_classify_pl;
     GPUBindGroupLayout                            vis_shading_cs_bgl;
     GPUPipelineLayout                             vis_shading_cs_pl;
     HashMap<ShadingModelID, ComputePipelineBundle> vis_shading_cs_pipelines;
+    RenderPipelineBundle                          vis_translucent_pipeline;
+    GPUBindGroupLayout                            vis_translucent_bgl;
+    GPUPipelineLayout                             vis_translucent_pl;
 
     // Persistent GPU buffers and temporal Hi-Z resources
     GPUDrivenResources resources;

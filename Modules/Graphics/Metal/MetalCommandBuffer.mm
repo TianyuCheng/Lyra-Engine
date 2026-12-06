@@ -49,7 +49,8 @@ void MetalCommandBuffer::reset()
     @autoreleasepool {
         command_buffer            = nil;
         bound_render_pso          = nil;
-        bound_compute_pso         = nil;
+        bound_compute_pso              = nil;
+        bound_compute_threadgroup_size = MTLSizeMake(0, 0, 0);
         bound_depth_stencil_state = nil;
         bound_index_buffer        = nil;
         wait_events.clear();
@@ -326,8 +327,9 @@ void cmd::set_compute_pipeline(GPUCommandEncoderHandle cmdbuffer, GPUComputePipe
     }
 
     [cmd.compute_encoder setComputePipelineState:pipeline.compute_pso];
-    cmd.bound_compute_pso = pipeline.compute_pso;
-    cmd.bound_layout      = pipeline.layout;
+    cmd.bound_compute_pso              = pipeline.compute_pso;
+    cmd.bound_compute_threadgroup_size = pipeline.compute_threadgroup_size;
+    cmd.bound_layout                   = pipeline.layout;
 }
 
 void cmd::set_raytracing_pipeline(GPUCommandEncoderHandle cmdbuffer, GPURayTracingPipelineHandle pipeline_handle)
@@ -600,6 +602,18 @@ void cmd::draw_mesh_tasks_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferH
 #endif
 }
 
+static MTLSize resolve_threads_per_group(const MetalCommandBuffer& cmd)
+{
+    if (cmd.bound_compute_threadgroup_size.width > 0 &&
+        cmd.bound_compute_threadgroup_size.height > 0 &&
+        cmd.bound_compute_threadgroup_size.depth > 0) {
+        return cmd.bound_compute_threadgroup_size;
+    }
+    NSUInteger width  = [cmd.bound_compute_pso threadExecutionWidth];
+    NSUInteger height = [cmd.bound_compute_pso maxTotalThreadsPerThreadgroup] / width;
+    return MTLSizeMake(width, height > 0 ? height : 1, 1);
+}
+
 void cmd::dispatch_workgroups(GPUCommandEncoderHandle cmdbuffer, GPUSize32 x, GPUSize32 y, GPUSize32 z)
 {
     auto  rhi = get_rhi();
@@ -607,12 +621,8 @@ void cmd::dispatch_workgroups(GPUCommandEncoderHandle cmdbuffer, GPUSize32 x, GP
 
     if (!cmd.compute_encoder || !cmd.bound_compute_pso) return;
 
-    MTLSize threadgroups = MTLSizeMake(x, y, z);
-
-    // Get optimal threadgroup size from pipeline
-    NSUInteger width             = [cmd.bound_compute_pso threadExecutionWidth];
-    NSUInteger height            = [cmd.bound_compute_pso maxTotalThreadsPerThreadgroup] / width;
-    MTLSize    threads_per_group = MTLSizeMake(width, height > 0 ? height : 1, 1);
+    MTLSize threadgroups      = MTLSizeMake(x, y, z);
+    MTLSize threads_per_group = resolve_threads_per_group(cmd);
 
     [cmd.compute_encoder dispatchThreadgroups:threadgroups
                         threadsPerThreadgroup:threads_per_group];
@@ -626,9 +636,7 @@ void cmd::dispatch_workgroups_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBuf
 
     if (!cmd.compute_encoder || !cmd.bound_compute_pso) return;
 
-    NSUInteger width             = [cmd.bound_compute_pso threadExecutionWidth];
-    NSUInteger height            = [cmd.bound_compute_pso maxTotalThreadsPerThreadgroup] / width;
-    MTLSize    threads_per_group = MTLSizeMake(width, height > 0 ? height : 1, 1);
+    MTLSize threads_per_group = resolve_threads_per_group(cmd);
 
     [cmd.compute_encoder dispatchThreadgroupsWithIndirectBuffer:indirect_buffer.buffer
                                            indirectBufferOffset:indirect_offset
@@ -1003,6 +1011,20 @@ void cmd::memory_barrier(GPUCommandEncoderHandle cmdbuffer, GPUMemoryBarriers ba
 
 void cmd::buffer_barrier(GPUCommandEncoderHandle cmdbuffer, GPUBufferBarriers barriers)
 {
+    auto  rhi = get_rhi();
+    auto& cmd = rhi->current_frame().command(cmdbuffer);
+
+    // Metal's dispatchThreadgroupsWithIndirectBuffer reads indirect args on the command processor;
+    // end the compute encoder when transitioning a buffer to INDIRECT_ARGUMENT so writes are visible.
+    if (cmd.compute_encoder) {
+        for (const auto& barrier : barriers) {
+            if (barrier.dst_access == GPUBarrierAccess::INDIRECT_ARGUMENT) {
+                cmd.end_current_encoder();
+                return;
+            }
+        }
+    }
+
     // buffer barriers handled through memory barrier
     memory_barrier(cmdbuffer, {});
 }

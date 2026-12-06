@@ -97,6 +97,44 @@ bool GPUDrivenResources::init(GPUDevice device, const GPUDrivenSettings& setting
     camera_buffer            = make_storage_buffer(device, sizeof(GPUCameraData), "gpudriven_camera_uniforms");
     dummy_storage_buffer     = make_storage_buffer(device, 64, "gpudriven_dummy_storage");
     vis_dispatch_args_buffer = make_storage_buffer(device, sizeof(GPUDispatchIndirectCommand) * 32, "gpudriven_vis_dispatch_args");
+
+    {
+        auto smp_desc           = GPUSamplerDescriptor{};
+        smp_desc.label          = "gpudriven_linear_sampler";
+        smp_desc.min_filter     = GPUFilterMode::LINEAR;
+        smp_desc.mag_filter     = GPUFilterMode::LINEAR;
+        smp_desc.mipmap_filter  = GPUMipmapFilterMode::LINEAR;
+        smp_desc.address_mode_u = GPUAddressMode::REPEAT;
+        smp_desc.address_mode_v = GPUAddressMode::REPEAT;
+        smp_desc.address_mode_w = GPUAddressMode::REPEAT;
+        linear_sampler          = device.create_sampler(smp_desc);
+
+        auto wtex_desc   = GPUTextureDescriptor{};
+        wtex_desc.label  = "gpudriven_default_white";
+        wtex_desc.size   = {1, 1, 1};
+        wtex_desc.format = GPUTextureFormat::RGBA8UNORM;
+        wtex_desc.usage  = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::COPY_DST;
+        default_white_texture = device.create_texture(wtex_desc);
+        if (default_white_texture.valid()) {
+            default_white_view = default_white_texture.create_view();
+        }
+
+        GPUResourceTableDescriptor table_desc{};
+        table_desc.label       = "gpudriven_material_texture_table";
+        table_desc.size        = 128;
+        material_texture_table = device.create_resource_table(table_desc);
+        if (material_texture_table.valid() && default_white_view.valid() && linear_sampler.valid()) {
+            Array<GPUResourceTableEntry, 2> entries{};
+            entries[0].index   = 0;
+            entries[0].type    = GPUResourceType::TEXTURE;
+            entries[0].texture = default_white_view.handle;
+            entries[1].index   = 1;
+            entries[1].type    = GPUResourceType::SAMPLER;
+            entries[1].sampler = linear_sampler.handle;
+            material_texture_table.update(entries);
+        }
+    }
+
     ensure_capacities(device, settings, settings.max_instances, settings.max_meshlets, settings.max_mesh_task_batches);
     return true;
 }
@@ -129,6 +167,22 @@ void GPUDrivenResources::destroy()
     }
     retired_staging.clear();
 
+    if (material_texture_table.valid()) {
+        material_texture_table.destroy();
+        material_texture_table = {};
+    }
+    if (default_white_view.valid()) {
+        default_white_view.destroy();
+        default_white_view = {};
+    }
+    if (default_white_texture.valid()) {
+        default_white_texture.destroy();
+        default_white_texture = {};
+    }
+    if (linear_sampler.valid()) {
+        linear_sampler.destroy();
+        linear_sampler = {};
+    }
     if (default_hiz_view.valid()) {
         default_hiz_view.destroy();
         default_hiz_view = {};

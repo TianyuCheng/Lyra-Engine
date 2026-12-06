@@ -22,6 +22,10 @@ public struct InstanceData
     public uint     index_stride;
     public uint     normal_byte_offset;
     public uint     uv_byte_offset;
+    public uint     albedo_tex_idx;
+    public uint     normal_tex_idx;
+    public uint     mr_tex_idx;
+    public uint     emissive_tex_idx;
 };
 
 /**

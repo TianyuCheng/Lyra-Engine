@@ -1,4 +1,5 @@
 #include "MetalUtils.h"
+#include <Lyra/Compiler/SLCUtils.h>
 
 using namespace lyra;
 
@@ -14,8 +15,19 @@ MetalShader::MetalShader(const GPUShaderModuleDescriptor& desc)
 
         auto rhi = get_rhi();
 
+        const void* lib_data = desc.data;
+        size_t      lib_size = desc.size;
+        if (desc.data && desc.size > sizeof(MetalShaderMetadata)) {
+            MetalShaderMetadata meta{};
+            std::memcpy(&meta, desc.data + desc.size - sizeof(MetalShaderMetadata), sizeof(MetalShaderMetadata));
+            if (meta.magic == METAL_META_MAGIC && meta.code_size == desc.size - sizeof(MetalShaderMetadata)) {
+                lib_size                 = meta.code_size;
+                compute_threadgroup_size = MTLSizeMake(meta.threadgroup_size[0], meta.threadgroup_size[1], meta.threadgroup_size[2]);
+            }
+        }
+
         // load from compiled metallib or compile from source
-        dispatch_data_t data = dispatch_data_create(desc.data, desc.size, nullptr, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+        dispatch_data_t data = dispatch_data_create(lib_data, lib_size, nullptr, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
         library              = [rhi->device newLibraryWithData:data error:&error];
 
         if (!library || error) {

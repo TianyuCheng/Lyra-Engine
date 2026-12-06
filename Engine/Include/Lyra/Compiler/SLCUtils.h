@@ -34,7 +34,15 @@ namespace lyra
     using ShaderAttributes       = Span<ShaderAttribute>;
     using CompileFlags           = BitFlags<CompileFlag>;
 
-    constexpr uint32_t HOST_MAGIC = 0x534C4843; // 'SLHC'
+    constexpr uint32_t HOST_MAGIC       = 0x534C4843; // 'SLHC'
+    constexpr uint32_t METAL_META_MAGIC = 0x534C4D54; // 'SLMT'
+
+    struct MetalShaderMetadata
+    {
+        uint32_t threadgroup_size[3] = {0, 0, 0};
+        uint32_t code_size           = 0;
+        uint32_t magic               = METAL_META_MAGIC;
+    };
 
     struct ShaderDefine
     {

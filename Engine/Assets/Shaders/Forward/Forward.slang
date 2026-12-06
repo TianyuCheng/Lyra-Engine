@@ -133,11 +133,7 @@ public float evaluate_shadow(float3 world_pos)
     if (light_clip.w <= 0.0) return 1.0;
     float3 shadow_coords = light_clip.xyz / light_clip.w;
 
-    #if defined(__spirv__) || defined(LYRA_VULKAN)
-    float2 shadow_uv = float2(shadow_coords.x * 0.5 + 0.5, shadow_coords.y * 0.5 + 0.5);
-    #else
     float2 shadow_uv = float2(shadow_coords.x * 0.5 + 0.5, 0.5 - shadow_coords.y * 0.5);
-    #endif
 
     if (shadow_uv.x < 0.0 || shadow_uv.x > 1.0 || shadow_uv.y < 0.0 || shadow_uv.y > 1.0) {
         return 1.0;

@@ -44,6 +44,12 @@ struct GPUDrivenResources
     GPUTexture     default_hiz_texture;
     GPUTextureView default_hiz_view;
 
+    // Bindless material texture table & fallback white texture
+    GPUResourceTable material_texture_table;
+    GPUTexture       default_white_texture;
+    GPUTextureView   default_white_view;
+    GPUSampler       linear_sampler;
+
     uint current_instance_capacity  = 0;
     uint current_meshlet_capacity   = 0;
     uint current_mesh_task_capacity = 0;

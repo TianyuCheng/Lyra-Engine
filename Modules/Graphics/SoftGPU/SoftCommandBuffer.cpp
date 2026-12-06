@@ -435,11 +435,15 @@ static void execute_draw(SoftDevice& device, ExecutionContext& ctx, uint vertex_
     SoftDrawParams p{};
     setup_draw_params(device, ctx, p);
 
-    auto run_vs = [&](uint vid, SoftShadedVertex& sv, const void* vptr) {
+    auto run_vs = [&](uint vid, uint iid, SoftShadedVertex& sv, const void* vptr) {
         if (ctx.render_pipeline && ctx.render_pipeline->vshader_func) {
             ShadedVertexOutput vs_out{};
-            uint               v_idx = vid;
-            invoke_vertex_shader(ctx.render_pipeline->vshader_func, vptr ? vptr : &v_idx, vs_out, p.r_ctx.uniform_state);
+            struct
+            {
+                uint vertex_id;
+                uint instance_id;
+            } vs_sys{vid, iid};
+            invoke_vertex_shader(ctx.render_pipeline->vshader_func, vptr ? vptr : &vs_sys, vs_out, p.r_ctx.uniform_state);
 
             sv.position = vs_out.position;
             std::memcpy(sv.varyings, vs_out.varyings, sizeof(sv.varyings));
@@ -458,9 +462,9 @@ static void execute_draw(SoftDevice& device, ExecutionContext& ctx, uint vertex_
                 for (uint t = 0; t < num_tris; ++t) {
                     SoftShadedVertex v0{}, v1{}, v2{};
                     v0.color = v1.color = v2.color = Vector4(1.0f);
-                    run_vs(first_vertex + t * 3 + 0, v0, nullptr);
-                    run_vs(first_vertex + t * 3 + 1, v1, nullptr);
-                    run_vs(first_vertex + t * 3 + 2, v2, nullptr);
+                    run_vs(first_vertex + t * 3 + 0, first_instance + inst, v0, nullptr);
+                    run_vs(first_vertex + t * 3 + 1, first_instance + inst, v1, nullptr);
+                    run_vs(first_vertex + t * 3 + 2, first_instance + inst, v2, nullptr);
 
                     SoftRasterizer::clip_and_project_triangle(v0, v1, v2, ctx.viewport, draw_tris);
                     if (draw_tris.size() >= 4096) {
@@ -612,9 +616,9 @@ static void execute_draw(SoftDevice& device, ExecutionContext& ctx, uint vertex_
                         }
                     }
                 }
-                run_vs(vert_idx, sv, assembled_v);
+                run_vs(vert_idx, first_instance, sv, assembled_v);
             } else {
-                run_vs(first_vertex + idx, sv, ptr);
+                run_vs(first_vertex + idx, first_instance, sv, ptr);
             }
             return sv;
         }

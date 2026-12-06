@@ -56,6 +56,31 @@ static uint get_shader_entry_point_index(slang::ProgramLayout* layout, slang::En
     return ~0u;
 }
 
+static void append_metal_shader_metadata(slang::IComponentType* linked_program, Vector<uint8_t>& cached)
+{
+    auto layout = linked_program ? linked_program->getLayout() : nullptr;
+    auto ep     = layout ? layout->getEntryPointByIndex(0) : nullptr;
+    if (!ep || ep->getStage() != SLANG_STAGE_COMPUTE) {
+        return;
+    }
+
+    SlangUInt tg[3] = {0, 0, 0};
+    ep->getComputeThreadGroupSize(3, tg);
+    if (tg[0] == 0 || tg[1] == 0 || tg[2] == 0) {
+        return;
+    }
+
+    const usize         code_size = cached.size();
+    MetalShaderMetadata meta{};
+    meta.threadgroup_size[0] = static_cast<uint32_t>(tg[0]);
+    meta.threadgroup_size[1] = static_cast<uint32_t>(tg[1]);
+    meta.threadgroup_size[2] = static_cast<uint32_t>(tg[2]);
+    meta.code_size           = static_cast<uint32_t>(code_size);
+    meta.magic               = METAL_META_MAGIC;
+    cached.resize(code_size + sizeof(MetalShaderMetadata));
+    std::memcpy(cached.data() + code_size, &meta, sizeof(MetalShaderMetadata));
+}
+
 #pragma region CompilerWrapper
 void CompilerWrapper::init()
 {
@@ -85,14 +110,6 @@ CompilerWrapper::CompilerWrapper(const CompilerDescriptor& descriptor)
         entry.value.stringValue1 = target == CompileTarget::MSL
                                        ? immediates_msl.c_str()
                                        : immediates_val.c_str();
-        options.push_back(entry);
-    }
-
-    // invert y-axis for spirv-based shaders
-    if (target == CompileTarget::SPIRV) {
-        auto entry            = slang::CompilerOptionEntry{};
-        entry.name            = slang::CompilerOptionName::VulkanInvertY;
-        entry.value.intValue0 = 1;
         options.push_back(entry);
     }
 
@@ -746,6 +763,10 @@ bool CompileResultInternal::get_shader_blob(CString entry, ShaderBlob& blob)
     auto& cached = compiled_blobs[entry];
     cached.resize(spirv_code->getBufferSize());
     std::memcpy(cached.data(), spirv_code->getBufferPointer(), cached.size());
+
+    if (target == CompileTarget::MSL) {
+        append_metal_shader_metadata(linked_program.get(), cached);
+    }
 
     blob.size = static_cast<uint32_t>(cached.size());
     blob.data = cached.data();

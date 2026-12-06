@@ -167,7 +167,8 @@ struct MetalQuerySet
 // shader module
 struct MetalShader
 {
-    id<MTLLibrary> library = nil;
+    id<MTLLibrary> library                  = nil;
+    MTLSize        compute_threadgroup_size = MTLSizeMake(0, 0, 0);
 
     // implementation in MetalShader.mm
     explicit MetalShader();
@@ -308,9 +309,10 @@ struct MetalPipeline
     uint                             max_recursion_depth         = 1;
 
     GPUPipelineLayoutHandle layout;
-    MTLPrimitiveType        primitive_type = MTLPrimitiveTypeTriangle;
-    MTLCullMode             cull_mode      = MTLCullModeNone;
-    MTLWinding              front_face     = MTLWindingCounterClockwise;
+    MTLPrimitiveType        primitive_type           = MTLPrimitiveTypeTriangle;
+    MTLCullMode             cull_mode                = MTLCullModeNone;
+    MTLWinding              front_face               = MTLWindingCounterClockwise;
+    MTLSize                 compute_threadgroup_size = MTLSizeMake(0, 0, 0);
 
     // Depth bias (not stored in PSO - must be set dynamically)
     float depth_bias       = 0.0f;
@@ -384,8 +386,9 @@ struct MetalCommandBuffer
     EncoderType active_encoder = NONE;
 
     // cached pipeline state
-    id<MTLRenderPipelineState>  bound_render_pso          = nil;
-    id<MTLComputePipelineState> bound_compute_pso         = nil;
+    id<MTLRenderPipelineState>  bound_render_pso               = nil;
+    id<MTLComputePipelineState> bound_compute_pso              = nil;
+    MTLSize                     bound_compute_threadgroup_size = MTLSizeMake(0, 0, 0);
     id<MTLDepthStencilState>    bound_depth_stencil_state = nil;
     GPUPipelineLayoutHandle     bound_layout;
 

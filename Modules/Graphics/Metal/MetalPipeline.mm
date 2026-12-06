@@ -224,11 +224,12 @@ MetalPipeline::MetalPipeline(const GPUComputePipelineDescriptor& desc)
     @autoreleasepool {
         auto rhi = get_rhi();
 
-        // store layout handle
+        // store layout handle and shader-reflected compute threadgroup size (if present)
         layout = desc.layout;
 
         // get shader
-        auto& shader = fetch_resource(rhi->shaders, desc.compute.module);
+        auto& shader             = fetch_resource(rhi->shaders, desc.compute.module);
+        compute_threadgroup_size = shader.compute_threadgroup_size;
 
         // get compute function
         NSString*       entry    = [NSString stringWithUTF8String:desc.compute.entry_point];

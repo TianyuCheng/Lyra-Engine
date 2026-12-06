@@ -71,8 +71,12 @@ struct alignas(16) GPUDrivenInstanceData
     uint      index_stride         = 4;
     uint      normal_byte_offset   = ~0u;
     uint      uv_byte_offset       = ~0u;
+    uint      albedo_tex_idx       = ~0u;
+    uint      normal_tex_idx       = ~0u;
+    uint      mr_tex_idx           = ~0u;
+    uint      emissive_tex_idx     = ~0u;
 };
-static_assert(sizeof(GPUDrivenInstanceData) == 144, "GPUDrivenInstanceData must be 144 bytes matching Culling.slang");
+static_assert(sizeof(GPUDrivenInstanceData) == 160, "GPUDrivenInstanceData must be 160 bytes matching GPUDrivenCommon.slang");
 
 /**
  * @brief Camera, lighting, and shading pass uniforms for VisibilityBuffer & VisibilityShading (272 bytes).
