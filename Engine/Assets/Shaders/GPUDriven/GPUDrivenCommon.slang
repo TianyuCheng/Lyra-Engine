@@ -8,6 +8,7 @@ import lyra;
 public struct InstanceData
 {
     public float4x4 model;
+    public float4x4 prev_model;
     public float4   aabb_min_pad;    // xyz: aabb_min
     public float4   aabb_max_radius; // xyz: aabb_max, w: bounding_radius
     public uint     draw_command_index;

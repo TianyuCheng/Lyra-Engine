@@ -57,6 +57,7 @@ static_assert(sizeof(GPUCameraData) == 224, "GPUCameraData must be 224 bytes mat
 struct alignas(16) GPUDrivenInstanceData
 {
     Matrix4x4 model;
+    Matrix4x4 prev_model;
     Vector4   aabb_min_pad{0.0f};                      ///< xyz: aabb_min
     Vector4   aabb_max_radius{0.0f, 0.0f, 0.0f, 1.0f}; ///< xyz: aabb_max, w: bounding_radius
     uint      draw_command_index   = 0;
@@ -76,7 +77,7 @@ struct alignas(16) GPUDrivenInstanceData
     uint      mr_tex_idx           = ~0u;
     uint      emissive_tex_idx     = ~0u;
 };
-static_assert(sizeof(GPUDrivenInstanceData) == 160, "GPUDrivenInstanceData must be 160 bytes matching GPUDrivenCommon.slang");
+static_assert(sizeof(GPUDrivenInstanceData) == 224, "GPUDrivenInstanceData must be 224 bytes matching GPUDrivenCommon.slang");
 
 /**
  * @brief Camera, lighting, and shading pass uniforms for VisibilityBuffer & VisibilityShading (272 bytes).
@@ -115,6 +116,19 @@ struct alignas(16) GPUTileShadeParams
     uint pad0          = 0;
 };
 static_assert(sizeof(GPUTileShadeParams) == 16, "GPUTileShadeParams must be 16 bytes matching VisibilityShadingCompute.slang");
+
+struct alignas(16) GPUMotionVectorParams
+{
+    Matrix4x4 unjittered_view_proj;
+    Matrix4x4 unjittered_inv_view_proj;
+    Matrix4x4 prev_view_proj;
+    Matrix4x4 view_proj;
+    uint      width  = 0;
+    uint      height = 0;
+    uint      pad0   = 0;
+    uint      pad1   = 0;
+};
+static_assert(sizeof(GPUMotionVectorParams) == 272, "GPUMotionVectorParams must be 272 bytes matching MotionVectors.slang");
 
 /**
  * @brief GPU camera, material, and lighting parameters matching MeshletCamera in sys://Shaders/GPUDriven/Meshlet.slang.

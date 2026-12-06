@@ -76,6 +76,7 @@ namespace lyra
         uint                index_count   = 0;
         MaterialAssetHandle material;
         Matrix4x4           transform          = Matrix4x4(1.0f);
+        Matrix4x4           prev_transform     = Matrix4x4(1.0f);
         Bounds3D            world_bounds       = {};
         uint                instance_id        = 0;
         uint                material_id        = 0;
@@ -95,6 +96,7 @@ namespace lyra
         uint                meshlet_count  = 0;
         MaterialAssetHandle material;
         Matrix4x4           transform          = Matrix4x4(1.0f);
+        Matrix4x4           prev_transform     = Matrix4x4(1.0f);
         Bounds3D            world_bounds       = {};
         uint                instance_id        = 0;
         uint                material_id        = 0;
@@ -114,6 +116,7 @@ namespace lyra
         Vector4             parameters = Vector4(1.0f); // e.g. radius, half-extents, smoothness
         MaterialAssetHandle material;
         Matrix4x4           transform          = Matrix4x4(1.0f);
+        Matrix4x4           prev_transform     = Matrix4x4(1.0f);
         Bounds3D            world_bounds       = {};
         uint                instance_id        = 0;
         uint                material_id        = 0;

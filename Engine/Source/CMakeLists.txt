@@ -152,6 +152,8 @@ target_sources(lyra-engine PRIVATE
   Rendering/Passes/AutoExposurePass.cpp
   Rendering/Passes/DepthOfFieldPass.cpp
   Rendering/Passes/FXAAPass.cpp
+  Rendering/Passes/MotionVectorPass.cpp
+  Rendering/Passes/TAAPass.cpp
   Rendering/Passes/TonemappingPass.cpp
   Rendering/Passes/SkyPass.cpp
   Rendering/Passes/LightCullingPass.cpp

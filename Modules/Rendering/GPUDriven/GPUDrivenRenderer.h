@@ -151,6 +151,14 @@ private:
         FrameGraphHandle<FrameGraphTexture> depth_target,
         FrameGraphHandle<FrameGraphTexture> shadow_map);
 
+    FrameGraphHandle<FrameGraphTexture> add_motion_vectors_pass(
+        FrameGraphBuilder&                  builder,
+        const RenderFrameContext&           ctx,
+        GPUExtent2D                         extent,
+        FrameGraphHandle<FrameGraphTexture> vis_buffer,
+        FrameGraphHandle<FrameGraphTexture> depth_target,
+        const Vector<GPUBufferHandle>&      geometry_buffers);
+
     void add_meshlet_draw_pass(
         FrameGraphBuilder&                  builder,
         const RenderFrameContext&           ctx,
@@ -208,6 +216,7 @@ private:
     RenderPipelineBundle                           vis_translucent_pipeline;
     GPUBindGroupLayout                             vis_translucent_bgl;
     GPUPipelineLayout                              vis_translucent_pl;
+    ComputePipelineBundle                          motion_vectors_pipeline;
 
     // Persistent GPU buffers and temporal Hi-Z resources
     GPUDrivenResources resources;
@@ -218,6 +227,7 @@ private:
     passes::LightCullingPass    light_culling_pass;
     passes::HiZPyramidPass      hiz_pass;
     passes::SkyPass             skybox_pass;
+    passes::TAAPass             taa_pass;
     passes::TonemappingPass     tonemap_pass;
     Ref<GeometryBindGroupCache> geometry_bind_group_cache;
 

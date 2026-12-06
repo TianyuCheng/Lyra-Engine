@@ -8,6 +8,7 @@
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Config.h>
 #include <Lyra/Rendering/RendererSettings.h>
+#include <Lyra/Rendering/Passes/TAAPass.h>
 #include <Lyra/UISystem/Widgets/UIProperty.h>
 #include <Lyra/UISystem/Widgets/UIIcons.h>
 
@@ -33,6 +34,8 @@ struct GPUDrivenSettings
 
     // Background & Post-Processing
     bool                enable_wireframe = false;
+    bool                enable_taa       = false;
+    passes::TAASettings taa;
     BackgroundSettings  background;
     TonemappingSettings tonemapping;
 
@@ -57,6 +60,7 @@ struct GPUDrivenSettings
         ui::section("Display", LYRA_ICON_CAMERA, [&]() {
             ui::properties([&]() {
                 ui::toggle("Wireframe Mode", enable_wireframe);
+                ui::toggle("Temporal Anti-Aliasing (TAA)", enable_taa);
             });
         });
     }
@@ -74,6 +78,7 @@ struct GPUDrivenSettings
         tbl.insert("max_draw_batches", static_cast<int64_t>(max_draw_batches));
         tbl.insert("hiz_mip_levels", static_cast<int64_t>(hiz_mip_levels));
         tbl.insert("enable_wireframe", enable_wireframe);
+        tbl.insert("enable_taa", enable_taa);
         tbl.insert("background", background.serialize());
         tonemapping.serialize(tbl);
         return tbl;
@@ -98,6 +103,7 @@ struct GPUDrivenSettings
         if (auto val = tbl["max_draw_batches"].value<int64_t>()) max_draw_batches = static_cast<uint>(*val);
         if (auto val = tbl["hiz_mip_levels"].value<int64_t>()) hiz_mip_levels = static_cast<uint>(*val);
         if (auto val = tbl["enable_wireframe"].value<bool>()) enable_wireframe = *val;
+        if (auto val = tbl["enable_taa"].value<bool>()) enable_taa = *val;
         background.deserialize(tbl);
         tonemapping.deserialize(tbl);
     }

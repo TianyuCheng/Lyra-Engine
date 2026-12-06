@@ -702,6 +702,17 @@ void GPUDrivenRenderer::init_visibility_pipelines()
             }
         }
     }
+
+    // 6. Compute Motion Vectors Pipeline
+    {
+        PipelineShaderDescriptor mv_desc{};
+        mv_desc.module        = "sys://Shaders/GPUDriven/MotionVectors.slang";
+        mv_desc.compute_entry = "csmain";
+        motion_vectors_pipeline = ComputePipelineBuilder(device, compiler)
+                                      .with_shader(mv_desc)
+                                      .with_label("gpudriven_motion_vectors_pipeline")
+                                      .build();
+    }
 }
 
 GPUComputePipeline GPUDrivenRenderer::get_or_create_vis_shading_compute_pipeline(ShadingModelID shading_model_id)
@@ -812,6 +823,7 @@ bool GPUDrivenRenderer::init(
     light_culling_pass.init(device, compiler);
     hiz_pass.init(device, compiler);
     skybox_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
+    taa_pass.init(device, compiler);
     tonemap_pass.init(device, compiler, cached_color_format);
 
     resources.init(device, settings);
@@ -839,7 +851,9 @@ void GPUDrivenRenderer::shutdown()
     }
     hiz_pass.destroy();
     skybox_pass.destroy();
+    taa_pass.destroy();
     tonemap_pass.destroy();
+    motion_vectors_pipeline.destroy();
     cull_instance_pipeline.destroy();
     cull_meshlet_pipeline.destroy();
     render_pipeline.destroy();
@@ -921,6 +935,7 @@ void GPUDrivenRenderer::resize(uint width, uint height)
 {
     descriptor.initial_extent = {width, height};
     resources.reset_hiz_history();
+    taa_pass.reset_history();
 }
 
 bool GPUDrivenRenderer::configure(const TOML& config)
@@ -1042,6 +1057,7 @@ void GPUDrivenRenderer::collect_scene_data(
 
         GPUDrivenInstanceData inst{};
         inst.model                = mesh.transform;
+        inst.prev_model           = mesh.prev_transform;
         inst.aabb_min_pad         = Vector4(mesh.world_bounds.min, 0.0f);
         inst.aabb_max_radius      = Vector4(mesh.world_bounds.max, glm::length(mesh.world_bounds.max - mesh.world_bounds.min) * 0.5f);
         inst.draw_command_index   = i;
@@ -2099,6 +2115,110 @@ void GPUDrivenRenderer::add_hiz_history_copy_pass(
         });
 }
 
+FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_motion_vectors_pass(
+    FrameGraphBuilder&                  builder,
+    const RenderFrameContext&           ctx,
+    GPUExtent2D                         extent,
+    FrameGraphHandle<FrameGraphTexture> vis_buffer,
+    FrameGraphHandle<FrameGraphTexture> depth_target,
+    const Vector<GPUBufferHandle>&      geometry_buffers)
+{
+    struct MotionVectorPassData
+    {
+        FrameGraphHandle<FrameGraphTexture> vis;
+        FrameGraphHandle<FrameGraphTexture> depth;
+        FrameGraphHandle<FrameGraphTexture> motion_vectors;
+    };
+
+    auto pass_data = builder.add_pass<MotionVectorPassData>(
+        "GPUDriven_MotionVectors",
+        [extent, vis_buffer, depth_target](MotionVectorPassData& data, FrameGraphPassBuilder& pass_builder) {
+            data.vis   = pass_builder.sample(vis_buffer);
+            data.depth = pass_builder.sample(depth_target);
+
+            auto mv_desc   = GPUTextureDescriptor{};
+            mv_desc.label  = "gpudriven_motion_vectors";
+            mv_desc.size   = {extent.width, extent.height, 1};
+            mv_desc.format = GPUTextureFormat::RG16FLOAT;
+            mv_desc.usage  = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
+            data.motion_vectors = pass_builder.create<FrameGraphTexture>(mv_desc);
+        },
+        [this, ctx, extent, geometry_buffers](
+            const MotionVectorPassData& data, FrameGraphResources& fg_resources, FrameGraphContext* fctx) {
+            if (!fctx || !fctx->cmdlist.handle.valid() || !motion_vectors_pipeline.valid()) {
+                return;
+            }
+
+            auto vis_tex   = fg_resources.get<FrameGraphTexture>(data.vis);
+            auto depth_tex = fg_resources.get<FrameGraphTexture>(data.depth);
+            auto mv_tex    = fg_resources.get<FrameGraphTexture>(data.motion_vectors);
+            if (!vis_tex || !depth_tex || !mv_tex) {
+                return;
+            }
+
+            GPUMotionVectorParams mv_params{};
+            mv_params.unjittered_view_proj     = ctx.view.unjittered_view_projection;
+            mv_params.unjittered_inv_view_proj = glm::inverse(ctx.view.unjittered_view_projection);
+            mv_params.prev_view_proj           = ctx.view.prev_view_projection;
+            mv_params.view_proj                = ctx.view.view_projection;
+            mv_params.width                    = extent.width;
+            mv_params.height                   = extent.height;
+            auto params_slice                  = fctx->create_uniform(mv_params);
+
+            GPUBufferHandle vbuf_h = ctx.scene.scene_vbuffer.valid()
+                                         ? ctx.scene.scene_vbuffer.buffer
+                                         : ((!geometry_buffers.empty() && geometry_buffers[0].valid())
+                                                ? geometry_buffers[0]
+                                                : resources.dummy_storage_buffer.handle);
+            GPUBufferHandle ibuf_h = ctx.scene.scene_ibuffer.valid()
+                                         ? ctx.scene.scene_ibuffer.buffer
+                                         : ((!geometry_buffers.empty() && geometry_buffers[0].valid())
+                                                ? geometry_buffers[0]
+                                                : resources.dummy_storage_buffer.handle);
+
+            Array<GPUBindGroupEntry, 7> entries{};
+            entries[0].type    = GPUResourceType::BUFFER;
+            entries[0].binding = 0;
+            entries[0].buffer  = params_slice;
+
+            entries[1].type    = GPUResourceType::TEXTURE;
+            entries[1].binding = 1;
+            entries[1].texture = vis_tex->view;
+
+            entries[2].type    = GPUResourceType::TEXTURE;
+            entries[2].binding = 2;
+            entries[2].texture = depth_tex->view;
+
+            entries[3].type          = GPUResourceType::BUFFER;
+            entries[3].binding       = 3;
+            entries[3].buffer.buffer = resources.instance_buffer.handle;
+
+            entries[4].type          = GPUResourceType::BUFFER;
+            entries[4].binding       = 4;
+            entries[4].buffer.buffer = vbuf_h;
+
+            entries[5].type          = GPUResourceType::BUFFER;
+            entries[5].binding       = 5;
+            entries[5].buffer.buffer = ibuf_h;
+
+            entries[6].type    = GPUResourceType::STORAGE_TEXTURE;
+            entries[6].binding = 6;
+            entries[6].texture = mv_tex->view;
+
+            auto bg_desc    = GPUBindGroupDescriptor{};
+            bg_desc.layout  = motion_vectors_pipeline.layout.get_bind_group_layout(0);
+            bg_desc.entries = entries;
+            auto bg         = fctx->allocate(bg_desc);
+
+            auto cmd = fctx->cmdlist;
+            cmd.set_pipeline(motion_vectors_pipeline);
+            cmd.set_bind_group(0, bg);
+            cmd.dispatch_workgroups((extent.width + 7u) / 8u, (extent.height + 7u) / 8u, 1u);
+        });
+
+    return pass_data.motion_vectors;
+}
+
 void GPUDrivenRenderer::add_telemetry_readback_pass(
     FrameGraphBuilder&                  builder,
     FrameGraphHandle<FrameGraphTexture> hdr_color,
@@ -2227,7 +2347,14 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
         add_telemetry_readback_pass(builder, hdr_color, num_draws);
     }
 
-    // 6. Tonemapping Pass (HDR -> display format)
+    // 7d. Motion Vectors & Temporal Anti-Aliasing (HDR space)
+    if (settings.enable_taa && taa_pass.valid() && motion_vectors_pipeline.valid() && depth_target.valid()) {
+        auto motion_vectors = add_motion_vectors_pass(builder, ctx, extent, vis_buffer, depth_target, geometry_buffers);
+        auto taa_data       = taa_pass.add(builder, hdr_color, depth_target, motion_vectors, extent, settings.taa);
+        hdr_color           = taa_data.color_output;
+    }
+
+    // 8. Tonemapping Pass (HDR -> display format)
     auto final_color = hdr_color;
     if (tonemap_pass.valid()) {
         auto tm_data = tonemap_pass.add(

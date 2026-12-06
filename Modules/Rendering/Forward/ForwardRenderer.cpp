@@ -46,7 +46,9 @@ bool ForwardRenderer::init(
     // 5. initialize atmospheric/cubemap skybox pass (linear HDR)
     skybox_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
 
-    // 6. initialize tonemapping pass (HDR -> display format)
+    // 6. initialize motion vectors, TAA, and tonemapping pass (HDR -> display format)
+    motion_vector_pass.init(device, compiler, cached_depth_format);
+    taa_pass.init(device, compiler);
     tonemap_pass.init(device, compiler, cached_color_format);
 
     initialized = forward_pass.valid();
@@ -61,6 +63,8 @@ void ForwardRenderer::shutdown()
         shadow_pass.destroy();
         light_culling_pass.destroy();
         skybox_pass.destroy();
+        motion_vector_pass.destroy();
+        taa_pass.destroy();
         tonemap_pass.destroy();
         if (geometry_bind_group_cache) {
             geometry_bind_group_cache->destroy();
@@ -72,7 +76,7 @@ void ForwardRenderer::shutdown()
 
 void ForwardRenderer::resize(uint width, uint height)
 {
-    // target dimensions updated dynamically per-frame from RenderFrameContext
+    taa_pass.reset_history();
 }
 
 FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameContext& ctx)
@@ -233,12 +237,20 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
 
     auto fp_data = forward_pass.add(builder, params);
 
+    // 5b. Motion Vectors & Temporal Anti-Aliasing (HDR space)
+    auto hdr_resolved = fp_data.color_target;
+    if (settings.enable_taa && motion_vector_pass.valid() && taa_pass.valid() && depth_h.valid()) {
+        auto mv_data  = motion_vector_pass.add(builder, view, ctx.scene, depth_h, extent);
+        auto taa_data = taa_pass.add(builder, hdr_resolved, depth_h, mv_data.motion_vectors, extent, settings.taa);
+        hdr_resolved  = taa_data.color_output;
+    }
+
     // 6. Tonemapping Pass (HDR -> LDR ctx.color_target)
-    auto final_color = fp_data.color_target;
+    auto final_color = hdr_resolved;
     if (tonemap_pass.valid()) {
         auto tm_data = tonemap_pass.add(
             builder,
-            fp_data.color_target,
+            hdr_resolved,
             extent,
             {},
             {},

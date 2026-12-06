@@ -8,6 +8,7 @@
 #include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/Passes/Pass.h>
+#include <Lyra/Rendering/Passes/MotionVectorPass.h>
 #include "ForwardSettings.h"
 
 using namespace lyra;
@@ -67,6 +68,8 @@ private:
     passes::ShadowMapPass       shadow_pass;
     passes::LightCullingPass    light_culling_pass;
     passes::SkyPass             skybox_pass;
+    passes::MotionVectorPass    motion_vector_pass;
+    passes::TAAPass             taa_pass;
     passes::TonemappingPass     tonemap_pass;
     Ref<GeometryBindGroupCache> geometry_bind_group_cache;
 

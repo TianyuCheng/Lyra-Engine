@@ -44,6 +44,9 @@ namespace lyra
         RenderView& get_view() { return view; }
 
         void set_asset_server(AssetServer* in_ams) { ams = in_ams; }
+        void set_taa_jitter(bool enabled) { taa_jitter_enabled = enabled; }
+        bool is_taa_jitter_enabled() const { return taa_jitter_enabled; }
+        void reset_temporal_history();
 
         /**
          * @brief Register an in-memory material asset directly with the RenderWorld.
@@ -72,6 +75,11 @@ namespace lyra
         HashMap<AssetID, MaterialAsset> registered_materials;
         RenderScene                     scene;
         RenderView                      view;
+        bool                            taa_jitter_enabled              = false;
+        bool                            has_prev_view                   = false;
+        uint                            frame_index                     = 0;
+        Matrix4x4                       prev_unjittered_view_projection = Matrix4x4(1.0f);
+        HashMap<Entity, Matrix4x4>      prev_entity_transforms;
     };
 } // namespace lyra
 

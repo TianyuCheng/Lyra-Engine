@@ -36,10 +36,37 @@ static Matrix4x4 get_entity_world_transform(const World& ecs_world, Entity entit
     return Matrix4x4(1.0f);
 }
 
+static float halton_sequence(uint index, uint base)
+{
+    float result = 0.0f;
+    float f      = 1.0f;
+    uint  i      = index;
+    while (i > 0u) {
+        f /= static_cast<float>(base);
+        result += f * static_cast<float>(i % base);
+        i /= base;
+    }
+    return result;
+}
+
+static Vector2 compute_taa_jitter_pixels(uint frame_index)
+{
+    const uint phase = (frame_index % 16u) + 1u;
+    return Vector2(halton_sequence(phase, 2u) - 0.5f, halton_sequence(phase, 3u) - 0.5f);
+}
+
 RenderWorld::RenderWorld(GeometryCache& geometry_cache, AssetServer* ams)
     : geometry_cache(geometry_cache), ams(ams)
 {
     // do nothing
+}
+
+void RenderWorld::reset_temporal_history()
+{
+    has_prev_view                   = false;
+    frame_index                     = 0;
+    prev_unjittered_view_projection = Matrix4x4(1.0f);
+    prev_entity_transforms.clear();
 }
 
 // todo: evolve full per-frame extraction to retained gpu scene:
@@ -78,16 +105,38 @@ void RenderWorld::extract_view(const World& ecs_world)
             }
         }
 
-        view.projection          = proj;
-        view.view                = glm::inverse(world_xform);
+        const Matrix4x4 inv_world_xform = glm::inverse(world_xform);
+        const Matrix4x4 unjittered_vp   = proj * inv_world_xform;
+
+        view.unjittered_view_projection = unjittered_vp;
+        view.prev_view_projection       = has_prev_view ? prev_unjittered_view_projection : unjittered_vp;
+        prev_unjittered_view_projection = unjittered_vp;
+        has_prev_view                   = true;
+
+        Matrix4x4 jittered_proj = proj;
+        if (taa_jitter_enabled && view.render_extent.width > 0 && view.render_extent.height > 0) {
+            const Vector2 jitter_px  = compute_taa_jitter_pixels(frame_index);
+            const Vector2 jitter_ndc = Vector2(
+                jitter_px.x * 2.0f / static_cast<float>(view.render_extent.width),
+                jitter_px.y * 2.0f / static_cast<float>(view.render_extent.height));
+            jittered_proj[2][0] += jitter_ndc.x;
+            jittered_proj[2][1] += jitter_ndc.y;
+            view.jitter_offset   = jitter_px;
+        } else {
+            view.jitter_offset = Vector2(0.0f);
+        }
+
+        view.projection          = jittered_proj;
+        view.view                = inv_world_xform;
         view.view_projection     = view.projection * view.view;
         view.inv_view            = world_xform;
-        view.inv_projection      = glm::inverse(proj);
+        view.inv_projection      = glm::inverse(jittered_proj);
         view.inv_view_projection = glm::inverse(view.view_projection);
         view.camera_position     = Vector3(world_xform[3]);
         view.near_plane          = cam.near_plane;
         view.far_plane           = cam.far_plane;
         view.fov                 = cam.fov;
+        view.frame_index         = frame_index++;
 
         if (auto exp = ecs_world.registry.try_get<CameraExposure>(entity)) {
             view.exposure_scale = get_camera_exposure_scale(*exp);
@@ -210,7 +259,8 @@ void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilit
         requested |= GeometryForm::RAY_TRACING;
     }
 
-    auto mesh_view = ecs_world.registry.view<Mesh>();
+    HashMap<Entity, Matrix4x4> next_prev_transforms;
+    auto                       mesh_view = ecs_world.registry.view<Mesh>();
     for (auto entity : mesh_view) {
         auto& mesh_comp = mesh_view.get<Mesh>(entity);
         if (!mesh_comp.mesh.valid()) {
@@ -218,6 +268,11 @@ void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilit
         }
 
         Matrix4x4 world_xform = get_entity_world_transform(ecs_world, entity);
+        Matrix4x4 prev_xform  = world_xform;
+        if (auto prev_it = prev_entity_transforms.find(entity); prev_it != prev_entity_transforms.end()) {
+            prev_xform = prev_it->second;
+        }
+        next_prev_transforms[entity] = world_xform;
 
         // resolve or acquire gpu geometry
         const MeshGeometryEntry* entry = geometry_cache.get(mesh_comp.mesh);
@@ -309,6 +364,7 @@ void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilit
                 prim.index_count        = geom.index_count;
                 prim.material           = mesh_comp.material;
                 prim.transform          = world_xform;
+                prim.prev_transform     = prev_xform;
                 prim.world_bounds       = entry->local_bounds.transformed(world_xform);
                 prim.instance_id        = static_cast<uint>(entt::to_integral(entity));
                 prim.material_id        = static_cast<uint>(prim.material.guid & 0xFFFFFFFF);
@@ -327,6 +383,7 @@ void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilit
                     prim.index_count   = surf.slice.index_count;
                     prim.material      = surf.material.valid() ? surf.material : mesh_comp.material;
                     prim.transform     = world_xform;
+                    prim.prev_transform = prev_xform;
                     prim.world_bounds  = Bounds3D(surf.min_bounds, surf.max_bounds).transformed(world_xform);
                     prim.instance_id   = static_cast<uint>(entt::to_integral(entity));
                     prim.material_id   = static_cast<uint>(prim.material.guid & 0xFFFFFFFF);
@@ -378,6 +435,8 @@ void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilit
             scene.bvh_instances.push_back(prim);
         }
     }
+
+    prev_entity_transforms = std::move(next_prev_transforms);
 }
 
 void RenderWorld::extract_sdfs(const World& ecs_world)

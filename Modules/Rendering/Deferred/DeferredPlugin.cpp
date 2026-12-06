@@ -44,6 +44,8 @@ struct DeferredRendererInstance
     passes::GBufferPass         gbuffer_pass;
     passes::ShadowMapPass       shadow_pass;
     passes::SkyPass             skybox_pass;
+    passes::MotionVectorPass    motion_vector_pass;
+    passes::TAAPass             taa_pass;
     passes::TonemappingPass     tonemap_pass;
     passes::LightCullingPass    light_culling_pass;
     Ref<GeometryBindGroupCache> geometry_bind_group_cache;
@@ -100,8 +102,10 @@ struct DeferredRendererInstance
         geometry_bind_group_cache = make_ref<GeometryBindGroupCache>();
         shadow_pass.init(device, compiler, cached_depth_format, "sys://Shaders", geometry_bind_group_cache);
 
-        // 3. Initialize skybox pass (linear HDR) and tonemapping pass
+        // 3. Initialize skybox pass (linear HDR), motion vectors, TAA, and tonemapping pass
         skybox_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
+        motion_vector_pass.init(device, compiler, cached_depth_format);
+        taa_pass.init(device, compiler);
         tonemap_pass.init(device, compiler, cached_color_format);
 
         // 4. Initialize clustered light culling pass
@@ -275,6 +279,8 @@ struct DeferredRendererInstance
         gbuffer_pass.destroy();
         shadow_pass.destroy();
         skybox_pass.destroy();
+        motion_vector_pass.destroy();
+        taa_pass.destroy();
         tonemap_pass.destroy();
         light_culling_pass.destroy();
         if (geometry_bind_group_cache) {
@@ -349,6 +355,7 @@ static void resize(RendererHandle handle, uint width, uint height)
 {
     if (auto ptr = handle.as_type<DeferredRendererInstance>()) {
         ptr->descriptor.initial_extent = {width, height};
+        ptr->taa_pass.reset_history();
     }
 }
 
@@ -661,6 +668,12 @@ static FrameGraph::TextureHandle render(
 
         auto sky_data = renderer->skybox_pass.add(ctx.builder, view, ctx.scene, sky_params);
         hdr_color     = sky_data.color_output;
+    }
+
+    if (renderer->settings.enable_taa && renderer->motion_vector_pass.valid() && renderer->taa_pass.valid() && gbuffer.depth_stencil.valid()) {
+        auto mv_data  = renderer->motion_vector_pass.add(ctx.builder, view, ctx.scene, gbuffer.depth_stencil, extent);
+        auto taa_data = renderer->taa_pass.add(ctx.builder, hdr_color, gbuffer.depth_stencil, mv_data.motion_vectors, extent, renderer->settings.taa);
+        hdr_color     = taa_data.color_output;
     }
 
     auto final_color = hdr_color;

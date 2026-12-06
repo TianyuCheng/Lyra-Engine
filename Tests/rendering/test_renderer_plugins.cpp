@@ -475,4 +475,45 @@ TEST_CASE("rendering::render_world" * doctest::description("Verify RenderWorld m
         REQUIRE_EQ(render_world.get_scene().meshes.size(), 1);
         CHECK_EQ(render_world.get_scene().meshes[0].index_count, 6);
     }
+
+    SUBCASE("TAA jitter and temporal transform tracking")
+    {
+        auto  cam_entity = ecs_world.create("TAACam");
+        auto& cam        = ecs_world.add_component<Camera>(cam_entity);
+        cam.fov          = 60.0f;
+        cam.aspect       = 1.0f;
+        cam.near_plane   = 0.1f;
+        cam.far_plane    = 500.0f;
+        auto& cam_xform  = ecs_world.add_component<TransformLocal>(cam_entity);
+        cam_xform.position = Vector3(0.0f, 0.0f, 5.0f);
+
+        auto  cube_entity = ecs_world.create("TAACube");
+        auto& cube_mesh   = ecs_world.add_component<Mesh>(cube_entity);
+        cube_mesh.mesh    = MeshAssetHandle(PROCEDURAL_CUBE_GUID);
+        auto& cube_xform  = ecs_world.add_component<TransformLocal>(cube_entity);
+        cube_xform.position = Vector3(0.0f, 0.0f, 0.0f);
+
+        RendererCapabilities caps{};
+        caps.supported_primitives = PrimitiveSupport::MESH;
+
+        render_world.reset_temporal_history();
+        render_world.set_taa_jitter(true);
+
+        // Frame 0: prev_view_projection == unjittered_view_projection, prev_transform == transform
+        render_world.extract(ecs_world, caps);
+        const Matrix4x4 frame0_unjittered_vp = render_world.get_view().unjittered_view_projection;
+        CHECK(render_world.get_view().jitter_offset != Vector2(0.0f));
+        CHECK(render_world.get_view().prev_view_projection == frame0_unjittered_vp);
+        REQUIRE_EQ(render_world.get_scene().meshes.size(), 1);
+        CHECK(render_world.get_scene().meshes[0].prev_transform == render_world.get_scene().meshes[0].transform);
+
+        // Frame 1: move camera and cube; verify previous matrices are preserved
+        cam_xform.position  = Vector3(1.0f, 0.0f, 5.0f);
+        cube_xform.position = Vector3(2.0f, 0.0f, 0.0f);
+        render_world.extract(ecs_world, caps);
+        CHECK(render_world.get_view().prev_view_projection == frame0_unjittered_vp);
+        REQUIRE_EQ(render_world.get_scene().meshes.size(), 1);
+        CHECK_EQ(render_world.get_scene().meshes[0].prev_transform[3][0], doctest::Approx(0.0f));
+        CHECK_EQ(render_world.get_scene().meshes[0].transform[3][0], doctest::Approx(2.0f));
+    }
 }

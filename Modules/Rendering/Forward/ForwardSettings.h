@@ -8,6 +8,7 @@
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Config.h>
 #include <Lyra/Rendering/RendererSettings.h>
+#include <Lyra/Rendering/Passes/TAAPass.h>
 #include <Lyra/UISystem/Widgets/UIProperty.h>
 #include <Lyra/UISystem/Widgets/UIIcons.h>
 
@@ -36,6 +37,8 @@ struct ForwardSettings
     TonemappingSettings tonemapping;
     bool                enable_bloom    = true;
     float               bloom_threshold = 1.0f;
+    bool                enable_taa      = false;
+    passes::TAASettings taa;
 
     // Debug visualization
     uint debug_mode = 0; // 0 = lit, 1 = normal, 2 = albedo, 3 = wireframe, 4 = heatmaps
@@ -89,6 +92,7 @@ struct ForwardSettings
         tonemapping.serialize(tbl);
         tbl.insert("enable_bloom", enable_bloom);
         tbl.insert("bloom_threshold", static_cast<double>(bloom_threshold));
+        tbl.insert("enable_taa", enable_taa);
         tbl.insert("debug_mode", static_cast<int64_t>(debug_mode));
         return tbl;
     }
@@ -113,6 +117,7 @@ struct ForwardSettings
         tonemapping.deserialize(tbl);
         if (auto val = tbl["enable_bloom"].value<bool>()) enable_bloom = *val;
         if (auto val = tbl["bloom_threshold"].value<double>()) bloom_threshold = static_cast<float>(*val);
+        if (auto val = tbl["enable_taa"].value<bool>()) enable_taa = *val;
         if (auto val = tbl["debug_mode"].value<int64_t>()) debug_mode = static_cast<uint>(*val);
     }
 
