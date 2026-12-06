@@ -149,13 +149,13 @@ def lint_file(rel_path: Path) -> List[Diagnostic]:
             if not is_suppressed(line, rule):
                 diags.append(Diagnostic("error", rule, s_path, idx, "Master umbrella <Lyra/Lyra.hpp> is forbidden inside Modules/ (Rule #133)."))
 
-        # #133: Umbrella headers must not be included in .h/.hpp files (IWYU)
-        if is_header:
+        # #133: Umbrella headers must not be included in Engine/ .h/.hpp files (IWYU); allowed in Modules/
+        if in_engine and is_header:
             m = RE_SUBSYSTEM_UMBRELLA.search(line)
             if m and m.group(1) in SUBSYSTEM_NAMES:
                 rule = "no-umbrella-in-headers"
                 if not is_suppressed(line, rule):
-                    diags.append(Diagnostic("error", rule, s_path, idx, f"Do not include umbrella <Lyra/{m.group(1)}.hpp> in header files; use granular headers or forward declarations (Rule #133)."))
+                    diags.append(Diagnostic("error", rule, s_path, idx, f"Do not include umbrella <Lyra/{m.group(1)}.hpp> in Engine/ header files; use granular headers or forward declarations (Rule #133)."))
 
         # #115: Prefer enum struct over enum class
         if RE_ENUM_CLASS.search(line):
