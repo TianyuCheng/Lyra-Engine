@@ -5,55 +5,52 @@
 using namespace lyra;
 using namespace lyra;
 
-namespace
+/**
+ * @brief Per-instance push constant layout matching Slang shader `InstanceData` in `sys://Shaders/Deferred/GBuffer.slang`.
+ */
+struct alignas(16) InstanceData
 {
-    /**
-     * @brief Per-instance push constant layout matching Slang shader `InstanceData` in `sys://Shaders/Deferred/GBuffer.slang`.
-     */
-    struct alignas(16) InstanceData
-    {
-        Matrix4x4 model;                         // 64 bytes (offset 0)
-        Vector4   base_color    = Vector4(1.0f); // 16 bytes (offset 64)
-        Vector4   emissive      = Vector4(0.0f); // 16 bytes (offset 80)
-        float     metallic      = 0.0f;          // 4 bytes  (offset 96)
-        float     roughness     = 0.5f;          // 4 bytes  (offset 100)
-        float     clear_coat    = 0.0f;          // 4 bytes  (offset 104)
-        float     occlusion     = 1.0f;          // 4 bytes  (offset 108)
-        uint      shading_model = 1;             // 4 bytes  (offset 112)
-        uint      material_id   = 0;             // 4 bytes  (offset 116)
-        uint      pad0          = 0;             // 4 bytes  (offset 120)
-        uint      pad1          = 0;             // 4 bytes  (offset 124)
-    };
+    Matrix4x4 model;                         // 64 bytes (offset 0)
+    Vector4   base_color    = Vector4(1.0f); // 16 bytes (offset 64)
+    Vector4   emissive      = Vector4(0.0f); // 16 bytes (offset 80)
+    float     metallic      = 0.0f;          // 4 bytes  (offset 96)
+    float     roughness     = 0.5f;          // 4 bytes  (offset 100)
+    float     clear_coat    = 0.0f;          // 4 bytes  (offset 104)
+    float     occlusion     = 1.0f;          // 4 bytes  (offset 108)
+    uint      shading_model = 1;             // 4 bytes  (offset 112)
+    uint      material_id   = 0;             // 4 bytes  (offset 116)
+    uint      pad0          = 0;             // 4 bytes  (offset 120)
+    uint      pad1          = 0;             // 4 bytes  (offset 124)
+};
 
-    static_assert(sizeof(InstanceData) == 128, "InstanceData must be 128 bytes");
-    static_assert(offsetof(InstanceData, model) == 0);
-    static_assert(offsetof(InstanceData, base_color) == 64);
-    static_assert(offsetof(InstanceData, emissive) == 80);
-    static_assert(offsetof(InstanceData, metallic) == 96);
-    static_assert(offsetof(InstanceData, roughness) == 100);
-    static_assert(offsetof(InstanceData, clear_coat) == 104);
-    static_assert(offsetof(InstanceData, occlusion) == 108);
-    static_assert(offsetof(InstanceData, shading_model) == 112);
-    static_assert(offsetof(InstanceData, material_id) == 116);
+static_assert(sizeof(InstanceData) == 128, "InstanceData must be 128 bytes");
+static_assert(offsetof(InstanceData, model) == 0);
+static_assert(offsetof(InstanceData, base_color) == 64);
+static_assert(offsetof(InstanceData, emissive) == 80);
+static_assert(offsetof(InstanceData, metallic) == 96);
+static_assert(offsetof(InstanceData, roughness) == 100);
+static_assert(offsetof(InstanceData, clear_coat) == 104);
+static_assert(offsetof(InstanceData, occlusion) == 108);
+static_assert(offsetof(InstanceData, shading_model) == 112);
+static_assert(offsetof(InstanceData, material_id) == 116);
 
-    uint to_g_buffer_shading_model(ShadingModel model)
-    {
-        switch (model) {
-            case ShadingModel::UNLIT:
-                return 0;
-            case ShadingModel::STANDARD:
-                return 1;
-            case ShadingModel::CLEARCOAT:
-                return 2;
-            case ShadingModel::SUBSURFACE:
-                return 3;
-            case ShadingModel::CUSTOM:
-                return 4;
-            default:
-                return 1;
-        }
+static uint to_g_buffer_shading_model(ShadingModel model)
+{
+    switch (model) {
+        case ShadingModel::UNLIT:
+            return 0;
+        case ShadingModel::STANDARD:
+            return 1;
+        case ShadingModel::CLEARCOAT:
+            return 2;
+        case ShadingModel::SUBSURFACE:
+            return 3;
+        case ShadingModel::CUSTOM:
+            return 4;
+        default:
+            return 1;
     }
-} // namespace
+}
 
 bool GBufferPass::init(
     GPUDevice        device,

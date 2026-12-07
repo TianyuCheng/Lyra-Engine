@@ -6,75 +6,72 @@
 
 using namespace lyra;
 
-namespace
+struct alignas(16) VolumetricFogUniform
 {
-    struct alignas(16) VolumetricFogUniform
-    {
-        Matrix4x4 inv_view_proj;
-        Matrix4x4 prev_view_proj;
-        Matrix4x4 view;
-        Matrix4x4 cloud_light_view_proj;
-        Vector4   camera_pos_and_time;
-        Vector4   screen_and_fog_planes;
-        uint      froxel_dim_and_counts[4];
-        Vector4   global_fog_params;
-        Vector4   global_fog_color_and_blend;
-        Vector4   sun_dir_and_intensity;
-        Vector4   sun_color_and_ambient;
-        Vector4   ambient_color_and_jitter;
-        uint      light_counts[4];
-    };
+    Matrix4x4 inv_view_proj;
+    Matrix4x4 prev_view_proj;
+    Matrix4x4 view;
+    Matrix4x4 cloud_light_view_proj;
+    Vector4   camera_pos_and_time;
+    Vector4   screen_and_fog_planes;
+    uint      froxel_dim_and_counts[4];
+    Vector4   global_fog_params;
+    Vector4   global_fog_color_and_blend;
+    Vector4   sun_dir_and_intensity;
+    Vector4   sun_color_and_ambient;
+    Vector4   ambient_color_and_jitter;
+    uint      light_counts[4];
+};
 
-    static_assert(sizeof(VolumetricFogUniform) == 400, "VolumetricFogUniform must be 400 bytes");
+static_assert(sizeof(VolumetricFogUniform) == 400, "VolumetricFogUniform must be 400 bytes");
 
-    static VolumetricFogUniform build_uniform(
-        const VolumetricFogPassParams& params,
-        const FroxelGridDesc&          froxel,
-        uint                           volume_count,
-        uint                           dir_light_count,
-        uint                           local_light_count,
-        bool                           prev_valid)
-    {
-        Vector3 sun_dir       = Vector3(0.0f, 1.0f, 0.0f);
-        Vector3 sun_color     = params.sun_color;
-        float   sun_intensity = params.sun_intensity;
+static VolumetricFogUniform build_uniform(
+    const VolumetricFogPassParams& params,
+    const FroxelGridDesc&          froxel,
+    uint                           volume_count,
+    uint                           dir_light_count,
+    uint                           local_light_count,
+    bool                           prev_valid)
+{
+    Vector3 sun_dir       = Vector3(0.0f, 1.0f, 0.0f);
+    Vector3 sun_color     = params.sun_color;
+    float   sun_intensity = params.sun_intensity;
 
-        for (const auto& light : params.scene.directional_lights) {
-            if (light.type == RenderLightType::DIRECTIONAL) {
-                sun_dir       = -glm::normalize(light.direction);
-                sun_color     = light.color;
-                sun_intensity = light.intensity > 1000.0f ? light.intensity / 1000.0f : light.intensity;
-                break;
-            }
+    for (const auto& light : params.scene.directional_lights) {
+        if (light.type == RenderLightType::DIRECTIONAL) {
+            sun_dir       = -glm::normalize(light.direction);
+            sun_color     = light.color;
+            sun_intensity = light.intensity > 1000.0f ? light.intensity / 1000.0f : light.intensity;
+            break;
         }
-
-        const float clamped_far = std::min(
-            std::max(params.view.near_plane + 1.0f, params.max_fog_distance),
-            std::max(params.view.near_plane + 1.0f, params.view.far_plane));
-
-        VolumetricFogUniform u{};
-        u.inv_view_proj              = params.view.inv_view_projection;
-        u.prev_view_proj             = params.view.prev_view_projection;
-        u.view                       = params.view.view;
-        u.cloud_light_view_proj      = params.cloud_light_view_proj;
-        u.camera_pos_and_time        = Vector4(params.view.camera_position, params.time);
-        u.screen_and_fog_planes      = Vector4(froxel.screen_resolution.x, froxel.screen_resolution.y, froxel.near_plane, clamped_far);
-        u.froxel_dim_and_counts[0]   = froxel.grid_x;
-        u.froxel_dim_and_counts[1]   = froxel.grid_y;
-        u.froxel_dim_and_counts[2]   = froxel.grid_z;
-        u.froxel_dim_and_counts[3]   = volume_count;
-        u.global_fog_params          = Vector4(params.global_density, params.height_falloff, params.base_height, params.anisotropy);
-        u.global_fog_color_and_blend = Vector4(params.global_albedo, std::clamp(params.temporal_blend, 0.0f, 0.98f));
-        u.sun_dir_and_intensity      = Vector4(sun_dir, sun_intensity);
-        u.sun_color_and_ambient      = Vector4(sun_color, params.scene.ambient_intensity);
-        u.ambient_color_and_jitter   = Vector4(params.scene.ambient_color, static_cast<float>(params.view.frame_index));
-        u.light_counts[0]            = dir_light_count;
-        u.light_counts[1]            = local_light_count;
-        u.light_counts[2]            = prev_valid ? 1u : 0u;
-        u.light_counts[3]            = params.cloud_shadow_map.valid() ? 1u : 0u;
-        return u;
     }
-} // namespace
+
+    const float clamped_far = std::min(
+        std::max(params.view.near_plane + 1.0f, params.max_fog_distance),
+        std::max(params.view.near_plane + 1.0f, params.view.far_plane));
+
+    VolumetricFogUniform u{};
+    u.inv_view_proj              = params.view.inv_view_projection;
+    u.prev_view_proj             = params.view.prev_view_projection;
+    u.view                       = params.view.view;
+    u.cloud_light_view_proj      = params.cloud_light_view_proj;
+    u.camera_pos_and_time        = Vector4(params.view.camera_position, params.time);
+    u.screen_and_fog_planes      = Vector4(froxel.screen_resolution.x, froxel.screen_resolution.y, froxel.near_plane, clamped_far);
+    u.froxel_dim_and_counts[0]   = froxel.grid_x;
+    u.froxel_dim_and_counts[1]   = froxel.grid_y;
+    u.froxel_dim_and_counts[2]   = froxel.grid_z;
+    u.froxel_dim_and_counts[3]   = volume_count;
+    u.global_fog_params          = Vector4(params.global_density, params.height_falloff, params.base_height, params.anisotropy);
+    u.global_fog_color_and_blend = Vector4(params.global_albedo, std::clamp(params.temporal_blend, 0.0f, 0.98f));
+    u.sun_dir_and_intensity      = Vector4(sun_dir, sun_intensity);
+    u.sun_color_and_ambient      = Vector4(sun_color, params.scene.ambient_intensity);
+    u.ambient_color_and_jitter   = Vector4(params.scene.ambient_color, static_cast<float>(params.view.frame_index));
+    u.light_counts[0]            = dir_light_count;
+    u.light_counts[1]            = local_light_count;
+    u.light_counts[2]            = prev_valid ? 1u : 0u;
+    u.light_counts[3]            = params.cloud_shadow_map.valid() ? 1u : 0u;
+    return u;
+}
 
 bool VolumetricFogPass::init(
     GPUDevice        in_device,

@@ -5,37 +5,34 @@
 
 using namespace lyra;
 
-namespace
+static std::atomic<ulong> g_handle_counter{1};
+
+template <typename T>
+static T make_mock_handle()
 {
-    std::atomic<ulong> g_handle_counter{1};
+    ulong id = g_handle_counter.fetch_add(1);
+    return T(id);
+}
 
-    template <typename T>
-    T make_mock_handle()
-    {
-        ulong id = g_handle_counter.fetch_add(1);
-        return T(id);
-    }
+struct MockBufferStorage
+{
+    GPUSize64       size = 0;
+    Vector<uint8_t> memory;
+    bool            mapped = false;
+};
 
-    struct MockBufferStorage
-    {
-        GPUSize64       size = 0;
-        Vector<uint8_t> memory;
-        bool            mapped = false;
-    };
+static HashMap<ulong, MockBufferStorage> g_buffers;
 
-    HashMap<ulong, MockBufferStorage> g_buffers;
+static ulong get_buffer_id(GPUBufferHandle handle)
+{
+    return handle.value;
+}
 
-    ulong get_buffer_id(GPUBufferHandle handle)
-    {
-        return handle.value;
-    }
-
-    Logger get_logger()
-    {
-        static Logger LOGGER = create_logger("MockGPU", LogLevel::info);
-        return LOGGER;
-    }
-} // namespace
+static Logger get_logger()
+{
+    static Logger LOGGER = create_logger("MockGPU", LogLevel::info);
+    return LOGGER;
+}
 
 namespace api
 {

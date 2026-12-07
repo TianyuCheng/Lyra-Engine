@@ -9,164 +9,161 @@ using namespace lyra::ui::node;
 
 namespace ed = ax::NodeEditor;
 
-namespace
+static ed::EditorContext* s_default_ctx = nullptr;
+static Vector2            s_panning     = {0.0f, 0.0f};
+
+static ed::EditorContext* get_default_context()
 {
-    ed::EditorContext* s_default_ctx = nullptr;
-    Vector2            s_panning     = {0.0f, 0.0f};
-
-    ed::EditorContext* get_default_context()
-    {
-        if (!s_default_ctx) {
-            ed::Config config;
-            config.SettingsFile = nullptr;
-            s_default_ctx       = ed::CreateEditor(&config);
-        }
-        return s_default_ctx;
+    if (!s_default_ctx) {
+        ed::Config config;
+        config.SettingsFile = nullptr;
+        s_default_ctx       = ed::CreateEditor(&config);
     }
+    return s_default_ctx;
+}
 
-    ed::EditorContext* ensure_context()
-    {
-        auto* cur = ed::GetCurrentEditor();
-        if (!cur) {
-            cur = get_default_context();
-            ed::SetCurrentEditor(cur);
-        }
-        return cur;
+static ed::EditorContext* ensure_context()
+{
+    auto* cur = ed::GetCurrentEditor();
+    if (!cur) {
+        cur = get_default_context();
+        ed::SetCurrentEditor(cur);
     }
+    return cur;
+}
 
-    struct FrameEventState
-    {
-        bool   link_created      = false;
-        PinId  created_start_pin = 0;
-        PinId  created_end_pin   = 0;
-        bool   link_destroyed    = false;
-        LinkId destroyed_link    = 0;
-    };
+struct FrameEventState
+{
+    bool   link_created      = false;
+    PinId  created_start_pin = 0;
+    PinId  created_end_pin   = 0;
+    bool   link_destroyed    = false;
+    LinkId destroyed_link    = 0;
+};
 
-    FrameEventState g_frame_event;
+static FrameEventState g_frame_event;
 
-    void process_events()
-    {
-        g_frame_event = {};
-        if (ed::BeginCreate()) {
-            ed::PinId start, end;
-            if (ed::QueryNewLink(&start, &end)) {
-                if (ed::AcceptNewItem()) {
-                    g_frame_event.link_created      = true;
-                    g_frame_event.created_start_pin = static_cast<PinId>(start.Get());
-                    g_frame_event.created_end_pin   = static_cast<PinId>(end.Get());
-                }
+static void process_events()
+{
+    g_frame_event = {};
+    if (ed::BeginCreate()) {
+        ed::PinId start, end;
+        if (ed::QueryNewLink(&start, &end)) {
+            if (ed::AcceptNewItem()) {
+                g_frame_event.link_created      = true;
+                g_frame_event.created_start_pin = static_cast<PinId>(start.Get());
+                g_frame_event.created_end_pin   = static_cast<PinId>(end.Get());
             }
         }
-        ed::EndCreate();
+    }
+    ed::EndCreate();
 
-        if (ed::BeginDelete()) {
-            ed::LinkId l;
-            if (ed::QueryDeletedLink(&l)) {
-                if (ed::AcceptDeletedItem()) {
-                    g_frame_event.link_destroyed = true;
-                    g_frame_event.destroyed_link = static_cast<LinkId>(l.Get());
-                }
+    if (ed::BeginDelete()) {
+        ed::LinkId l;
+        if (ed::QueryDeletedLink(&l)) {
+            if (ed::AcceptDeletedItem()) {
+                g_frame_event.link_destroyed = true;
+                g_frame_event.destroyed_link = static_cast<LinkId>(l.Get());
             }
         }
-        ed::EndDelete();
     }
+    ed::EndDelete();
+}
 
-    void draw_pin_icon(node::PinShape shape, float size = 10.0f)
-    {
-        auto* draw_list = ImGui::GetWindowDrawList();
-        auto  p         = ImGui::GetCursorScreenPos();
-        float half      = size * 0.5f;
-        auto  center    = ImVec2(p.x + half, p.y + half);
-        auto  color     = ImGui::GetColorU32(ImGuiCol_Text);
+static void draw_pin_icon(node::PinShape shape, float size = 10.0f)
+{
+    auto* draw_list = ImGui::GetWindowDrawList();
+    auto  p         = ImGui::GetCursorScreenPos();
+    float half      = size * 0.5f;
+    auto  center    = ImVec2(p.x + half, p.y + half);
+    auto  color     = ImGui::GetColorU32(ImGuiCol_Text);
 
-        switch (shape) {
-            case node::PinShape::Circle:
-                draw_list->AddCircle(center, half - 1.0f, color, 12, 1.5f);
-                break;
-            case node::PinShape::CircleFilled:
-                draw_list->AddCircleFilled(center, half, color, 12);
-                break;
-            case node::PinShape::Triangle:
-            {
-                ImVec2 p1(center.x + half, center.y);
-                ImVec2 p2(center.x - half, center.y - half);
-                ImVec2 p3(center.x - half, center.y + half);
-                draw_list->AddTriangle(p1, p2, p3, color, 1.5f);
-                break;
-            }
-            case node::PinShape::TriangleFilled:
-            {
-                ImVec2 p1(center.x + half, center.y);
-                ImVec2 p2(center.x - half, center.y - half);
-                ImVec2 p3(center.x - half, center.y + half);
-                draw_list->AddTriangleFilled(p1, p2, p3, color);
-                break;
-            }
-            case node::PinShape::Quad:
-                draw_list->AddRect(p, ImVec2(p.x + size, p.y + size), color, 0.0f, 0, 1.5f);
-                break;
-            case node::PinShape::QuadFilled:
-                draw_list->AddRectFilled(p, ImVec2(p.x + size, p.y + size), color);
-                break;
+    switch (shape) {
+        case node::PinShape::Circle:
+            draw_list->AddCircle(center, half - 1.0f, color, 12, 1.5f);
+            break;
+        case node::PinShape::CircleFilled:
+            draw_list->AddCircleFilled(center, half, color, 12);
+            break;
+        case node::PinShape::Triangle:
+        {
+            ImVec2 p1(center.x + half, center.y);
+            ImVec2 p2(center.x - half, center.y - half);
+            ImVec2 p3(center.x - half, center.y + half);
+            draw_list->AddTriangle(p1, p2, p3, color, 1.5f);
+            break;
         }
-        ImGui::Dummy(ImVec2(size, size));
-    }
-
-    ed::StyleColor to_ed_color(node::NodeColorSlot slot)
-    {
-        switch (slot) {
-            case node::NodeColorSlot::NodeBackground:
-            case node::NodeColorSlot::NodeBackgroundHovered:
-            case node::NodeColorSlot::NodeBackgroundSelected:
-            case node::NodeColorSlot::TitleBar:
-            case node::NodeColorSlot::TitleBarHovered:
-            case node::NodeColorSlot::TitleBarSelected:
-                return ed::StyleColor_NodeBg;
-            case node::NodeColorSlot::NodeOutline:
-                return ed::StyleColor_NodeBorder;
-            case node::NodeColorSlot::Pin:
-            case node::NodeColorSlot::PinHovered:
-                return ed::StyleColor_PinRect;
-            case node::NodeColorSlot::Link:
-            case node::NodeColorSlot::LinkHovered:
-                return ed::StyleColor_HovLinkBorder;
-            case node::NodeColorSlot::LinkSelected:
-                return ed::StyleColor_SelLinkBorder;
-            case node::NodeColorSlot::GridBackground:
-                return ed::StyleColor_Bg;
-            case node::NodeColorSlot::GridLine:
-            case node::NodeColorSlot::GridLinePrimary:
-                return ed::StyleColor_Grid;
+        case node::PinShape::TriangleFilled:
+        {
+            ImVec2 p1(center.x + half, center.y);
+            ImVec2 p2(center.x - half, center.y - half);
+            ImVec2 p3(center.x - half, center.y + half);
+            draw_list->AddTriangleFilled(p1, p2, p3, color);
+            break;
         }
-        return ed::StyleColor_NodeBg;
+        case node::PinShape::Quad:
+            draw_list->AddRect(p, ImVec2(p.x + size, p.y + size), color, 0.0f, 0, 1.5f);
+            break;
+        case node::PinShape::QuadFilled:
+            draw_list->AddRectFilled(p, ImVec2(p.x + size, p.y + size), color);
+            break;
     }
+    ImGui::Dummy(ImVec2(size, size));
+}
 
-    ed::StyleVar to_ed_style_var(node::NodeStyleVar var)
-    {
-        switch (var) {
-            case node::NodeStyleVar::GridSpacing:
-            case node::NodeStyleVar::LinkThickness:
-                return ed::StyleVar_LinkStrength;
-            case node::NodeStyleVar::NodeCornerRounding:
-                return ed::StyleVar_NodeRounding;
-            case node::NodeStyleVar::NodePadding:
-                return ed::StyleVar_NodePadding;
-            case node::NodeStyleVar::NodeBorderThickness:
-                return ed::StyleVar_NodeBorderWidth;
-            case node::NodeStyleVar::LinkLineSegmentsPerLength:
-                return ed::StyleVar_FlowMarkerDistance;
-            case node::NodeStyleVar::LinkHoverDistance:
-                return ed::StyleVar_HoveredNodeBorderWidth;
-            case node::NodeStyleVar::PinCircleRadius:
-            case node::NodeStyleVar::PinHoverRadius:
-                return ed::StyleVar_PinRadius;
-            case node::NodeStyleVar::PinOffset:
-                return ed::StyleVar_PinRounding;
-        }
-        return ed::StyleVar_NodeRounding;
+static ed::StyleColor to_ed_color(node::NodeColorSlot slot)
+{
+    switch (slot) {
+        case node::NodeColorSlot::NodeBackground:
+        case node::NodeColorSlot::NodeBackgroundHovered:
+        case node::NodeColorSlot::NodeBackgroundSelected:
+        case node::NodeColorSlot::TitleBar:
+        case node::NodeColorSlot::TitleBarHovered:
+        case node::NodeColorSlot::TitleBarSelected:
+            return ed::StyleColor_NodeBg;
+        case node::NodeColorSlot::NodeOutline:
+            return ed::StyleColor_NodeBorder;
+        case node::NodeColorSlot::Pin:
+        case node::NodeColorSlot::PinHovered:
+            return ed::StyleColor_PinRect;
+        case node::NodeColorSlot::Link:
+        case node::NodeColorSlot::LinkHovered:
+            return ed::StyleColor_HovLinkBorder;
+        case node::NodeColorSlot::LinkSelected:
+            return ed::StyleColor_SelLinkBorder;
+        case node::NodeColorSlot::GridBackground:
+            return ed::StyleColor_Bg;
+        case node::NodeColorSlot::GridLine:
+        case node::NodeColorSlot::GridLinePrimary:
+            return ed::StyleColor_Grid;
     }
-} // namespace
+    return ed::StyleColor_NodeBg;
+}
+
+static ed::StyleVar to_ed_style_var(node::NodeStyleVar var)
+{
+    switch (var) {
+        case node::NodeStyleVar::GridSpacing:
+        case node::NodeStyleVar::LinkThickness:
+            return ed::StyleVar_LinkStrength;
+        case node::NodeStyleVar::NodeCornerRounding:
+            return ed::StyleVar_NodeRounding;
+        case node::NodeStyleVar::NodePadding:
+            return ed::StyleVar_NodePadding;
+        case node::NodeStyleVar::NodeBorderThickness:
+            return ed::StyleVar_NodeBorderWidth;
+        case node::NodeStyleVar::LinkLineSegmentsPerLength:
+            return ed::StyleVar_FlowMarkerDistance;
+        case node::NodeStyleVar::LinkHoverDistance:
+            return ed::StyleVar_HoveredNodeBorderWidth;
+        case node::NodeStyleVar::PinCircleRadius:
+        case node::NodeStyleVar::PinHoverRadius:
+            return ed::StyleVar_PinRadius;
+        case node::NodeStyleVar::PinOffset:
+            return ed::StyleVar_PinRounding;
+    }
+    return ed::StyleVar_NodeRounding;
+}
 
 node::NodeEditorContext::NodeEditorContext()
 {

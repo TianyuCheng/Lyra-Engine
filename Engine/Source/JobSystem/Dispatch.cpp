@@ -5,19 +5,16 @@
 
 using namespace lyra;
 
-namespace
+struct PendingFence
 {
-    struct PendingFence
-    {
-        GPUFence         fence;
-        JobPromise<void> promise;
-    };
+    GPUFence         fence;
+    JobPromise<void> promise;
+};
 
-    Mutex                g_pending_mutex;
-    Vector<PendingFence> g_pending_fences;
-    Atomic<usize>        g_pending_count{0};
-    Atomic<bool>         g_monitor_initialized{false};
-} // namespace
+static Mutex                g_pending_mutex;
+static Vector<PendingFence> g_pending_fences;
+static Atomic<usize>        g_pending_count{0};
+static Atomic<bool>         g_monitor_initialized{false};
 
 void GPUCompletionMonitor::init()
 {

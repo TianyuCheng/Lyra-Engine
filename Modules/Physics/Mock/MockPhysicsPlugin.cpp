@@ -4,54 +4,50 @@
 
 using namespace lyra;
 
-namespace
+static Atomic<uint> g_handle_counter{1};
+
+template <typename T>
+static T make_mock_handle()
 {
-    Atomic<uint> g_handle_counter{1};
+    uint id = g_handle_counter.fetch_add(1);
+    return T(id);
+}
 
-    template <typename T>
-    T make_mock_handle()
-    {
-        uint id = g_handle_counter.fetch_add(1);
-        return T(id);
-    }
+static Logger get_logger()
+{
+    static Logger LOGGER = create_logger("MockPhysics", LogLevel::info);
+    return LOGGER;
+}
 
-    Logger get_logger()
-    {
-        static Logger LOGGER = create_logger("MockPhysics", LogLevel::info);
-        return LOGGER;
-    }
+struct MockShapeData
+{
+    ShapeType shape_type   = ShapeType::Box;
+    Vector3   half_extents = Vector3(0.5f);
+    float     radius       = 0.5f;
+    float     height       = 1.0f;
+};
 
-    struct MockShapeData
-    {
-        ShapeType shape_type   = ShapeType::Box;
-        Vector3   half_extents = Vector3(0.5f);
-        float     radius       = 0.5f;
-        float     height       = 1.0f;
-    };
+struct MockBodyData
+{
+    RigidBodyDescriptor desc;
+    Vector3             position         = Vector3(0.0f);
+    Quaternion          rotation         = glm::identity<Quaternion>();
+    Vector3             linear_velocity  = Vector3(0.0f);
+    Vector3             angular_velocity = Vector3(0.0f);
+    bool                active           = true;
+};
 
-    struct MockBodyData
-    {
-        RigidBodyDescriptor desc;
-        Vector3             position         = Vector3(0.0f);
-        Quaternion          rotation         = glm::identity<Quaternion>();
-        Vector3             linear_velocity  = Vector3(0.0f);
-        Vector3             angular_velocity = Vector3(0.0f);
-        bool                active           = true;
-    };
+struct MockWorldData
+{
+    PhysicsWorldDescriptor       desc;
+    HashMap<uint, MockBodyData>  bodies;
+    HashMap<uint, MockShapeData> shapes;
+    Vector<ContactEvent>         contacts;
+    Vector<TriggerEvent>         triggers;
+};
 
-    struct MockWorldData
-    {
-        PhysicsWorldDescriptor       desc;
-        HashMap<uint, MockBodyData>  bodies;
-        HashMap<uint, MockShapeData> shapes;
-        Vector<ContactEvent>         contacts;
-        Vector<TriggerEvent>         triggers;
-    };
-
-    HashMap<uint, MockWorldData> g_worlds;
-    HashMap<uint, MockShapeData> g_global_shapes;
-
-} // namespace
+static HashMap<uint, MockWorldData> g_worlds;
+static HashMap<uint, MockShapeData> g_global_shapes;
 
 CString lyra::mockphysics::get_api_name()
 {

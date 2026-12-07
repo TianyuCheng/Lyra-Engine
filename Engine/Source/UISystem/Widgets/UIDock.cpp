@@ -7,36 +7,33 @@ using namespace lyra;
 using namespace lyra::ui;
 using namespace lyra::ui::workspace;
 
-namespace
+struct WorkspaceNodes
 {
-    struct WorkspaceNodes
-    {
-        ImGuiID main   = 0;
-        ImGuiID left   = 0;
-        ImGuiID right  = 0;
-        ImGuiID top    = 0;
-        ImGuiID bottom = 0;
-    };
+    ImGuiID main   = 0;
+    ImGuiID left   = 0;
+    ImGuiID right  = 0;
+    ImGuiID top    = 0;
+    ImGuiID bottom = 0;
+};
 
-    WorkspaceNodes        g_nodes;
-    bool                  s_is_building_default_layout = false;
-    bool                  s_pending_reset              = false;
-    HashMap<String, Area> s_dock_registrations;
+static WorkspaceNodes        g_nodes;
+static bool                  s_is_building_default_layout = false;
+static bool                  s_pending_reset              = false;
+static HashMap<String, Area> s_dock_registrations;
 
-    ImGuiID get_area_node(Area area)
-    {
-        // clang-format off
-        switch (area) {
-            case Area::Main:   return g_nodes.main;
-            case Area::Left:   return g_nodes.left ? g_nodes.left : g_nodes.main;
-            case Area::Right:  return g_nodes.right ? g_nodes.right : g_nodes.main;
-            case Area::Top:    return g_nodes.top ? g_nodes.top : g_nodes.main;
-            case Area::Bottom: return g_nodes.bottom ? g_nodes.bottom : g_nodes.main;
-        }
-        // clang-format on
-        return g_nodes.main;
+static ImGuiID get_area_node(Area area)
+{
+    // clang-format off
+    switch (area) {
+        case Area::Main:   return g_nodes.main;
+        case Area::Left:   return g_nodes.left ? g_nodes.left : g_nodes.main;
+        case Area::Right:  return g_nodes.right ? g_nodes.right : g_nodes.main;
+        case Area::Top:    return g_nodes.top ? g_nodes.top : g_nodes.main;
+        case Area::Bottom: return g_nodes.bottom ? g_nodes.bottom : g_nodes.main;
     }
-} // namespace
+    // clang-format on
+    return g_nodes.main;
+}
 
 void lyra::ui::workspace::dockspace(DockSpaceFlags flags, const WorkspaceLayout& default_layout)
 {

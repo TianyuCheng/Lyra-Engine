@@ -7,178 +7,166 @@
 using namespace lyra;
 using namespace lyra::ui;
 
-namespace
+struct PaletteState
 {
-    struct PaletteState
-    {
-        bool is_open         = false;
-        bool focus_search    = false;
-        char search_buf[128] = {0};
-        int  selected_index  = 0;
-    };
+    bool is_open         = false;
+    bool focus_search    = false;
+    char search_buf[128] = {0};
+    int  selected_index  = 0;
+};
 
-    Vector<CommandDescriptor> g_commands;
-    PaletteState              g_palette;
-    int                       g_palette_action_frame = -1;
+static Vector<CommandDescriptor> g_commands;
+static PaletteState              g_palette;
+static int                       g_palette_action_frame = -1;
 
-    struct CategoryStyle
-    {
-        ImU32 icon_bg;
-        ImU32 icon_color;
-        ImU32 badge_bg;
-        ImU32 badge_border;
-        ImU32 badge_text;
-    };
+struct CategoryStyle
+{
+    ImU32 icon_bg;
+    ImU32 icon_color;
+    ImU32 badge_bg;
+    ImU32 badge_border;
+    ImU32 badge_text;
+};
 
-    CategoryStyle get_category_style(StringView cat)
-    {
-        if (cat == "Scene") {
-            return {
-                ImColor(16, 185, 129, 32),  // icon bg
-                ImColor(52, 211, 153, 255), // icon text
-                ImColor(16, 185, 129, 24),  // badge bg
-                ImColor(16, 185, 129, 75),  // badge border
-                ImColor(52, 211, 153, 240)  // badge text
-            };
-        } else if (cat == "Assets") {
-            return {
-                ImColor(245, 158, 11, 32),
-                ImColor(251, 191, 36, 255),
-                ImColor(245, 158, 11, 24),
-                ImColor(245, 158, 11, 75),
-                ImColor(251, 191, 36, 240)};
-        } else if (cat == "Window") {
-            return {
-                ImColor(168, 85, 247, 32),
-                ImColor(192, 132, 252, 255),
-                ImColor(168, 85, 247, 24),
-                ImColor(168, 85, 247, 75),
-                ImColor(192, 132, 252, 240)};
-        } else if (cat == "Entity") {
-            return {
-                ImColor(56, 189, 248, 32),
-                ImColor(56, 189, 248, 255),
-                ImColor(56, 189, 248, 24),
-                ImColor(56, 189, 248, 75),
-                ImColor(56, 189, 248, 240)};
-        } else if (cat == "Console") {
-            return {
-                ImColor(244, 63, 94, 32),
-                ImColor(251, 113, 133, 255),
-                ImColor(244, 63, 94, 24),
-                ImColor(244, 63, 94, 75),
-                ImColor(251, 113, 133, 240)};
-        }
+static CategoryStyle get_category_style(StringView cat)
+{
+    if (cat == "Scene") {
         return {
-            ImColor(148, 163, 184, 28),
-            ImColor(148, 163, 184, 255),
-            ImColor(148, 163, 184, 20),
-            ImColor(148, 163, 184, 65),
-            ImColor(148, 163, 184, 220)};
+            ImColor(16, 185, 129, 32),  // icon bg
+            ImColor(52, 211, 153, 255), // icon text
+            ImColor(16, 185, 129, 24),  // badge bg
+            ImColor(16, 185, 129, 75),  // badge border
+            ImColor(52, 211, 153, 240)  // badge text
+        };
+    } else if (cat == "Assets") {
+        return {
+            ImColor(245, 158, 11, 32),
+            ImColor(251, 191, 36, 255),
+            ImColor(245, 158, 11, 24),
+            ImColor(245, 158, 11, 75),
+            ImColor(251, 191, 36, 240)};
+    } else if (cat == "Window") {
+        return {
+            ImColor(168, 85, 247, 32),
+            ImColor(192, 132, 252, 255),
+            ImColor(168, 85, 247, 24),
+            ImColor(168, 85, 247, 75),
+            ImColor(192, 132, 252, 240)};
+    } else if (cat == "Entity") {
+        return {
+            ImColor(56, 189, 248, 32),
+            ImColor(56, 189, 248, 255),
+            ImColor(56, 189, 248, 24),
+            ImColor(56, 189, 248, 75),
+            ImColor(56, 189, 248, 240)};
+    } else if (cat == "Console") {
+        return {
+            ImColor(244, 63, 94, 32),
+            ImColor(251, 113, 133, 255),
+            ImColor(244, 63, 94, 24),
+            ImColor(244, 63, 94, 75),
+            ImColor(251, 113, 133, 240)};
     }
+    return {
+        ImColor(148, 163, 184, 28),
+        ImColor(148, 163, 184, 255),
+        ImColor(148, 163, 184, 20),
+        ImColor(148, 163, 184, 65),
+        ImColor(148, 163, 184, 220)};
+}
 
-    Vector<String> split_shortcut(StringView shortcut)
-    {
-        Vector<String> keys;
-        usize          start = 0;
-        while (start < shortcut.size()) {
-            usize plus = shortcut.find('+', start);
-            if (plus == StringView::npos) {
-                keys.push_back(String(shortcut.substr(start)));
-                break;
-            }
-            keys.push_back(String(shortcut.substr(start, plus - start)));
-            start = plus + 1;
+static Vector<String> split_shortcut(StringView shortcut)
+{
+    Vector<String> keys;
+    usize          start = 0;
+    while (start < shortcut.size()) {
+        usize plus = shortcut.find('+', start);
+        if (plus == StringView::npos) {
+            keys.push_back(String(shortcut.substr(start)));
+            break;
         }
-        return keys;
+        keys.push_back(String(shortcut.substr(start, plus - start)));
+        start = plus + 1;
     }
+    return keys;
+}
 
-    String to_lower(StringView str)
-    {
-        String res(str);
-        std::transform(res.begin(), res.end(), res.begin(), [](unsigned char c) {
-            return static_cast<char>(std::tolower(c));
-        });
-        return res;
-    }
-
-    bool fuzzy_subsequence(StringView pattern, StringView text)
-    {
-        if (pattern.empty()) return true;
-        usize pi = 0;
-        for (usize ti = 0; ti < text.size() && pi < pattern.size(); ++ti) {
-            if (std::tolower(static_cast<unsigned char>(text[ti])) ==
-                std::tolower(static_cast<unsigned char>(pattern[pi]))) {
-                ++pi;
-            }
+static bool fuzzy_subsequence(StringView pattern, StringView text)
+{
+    if (pattern.empty()) return true;
+    usize pi = 0;
+    for (usize ti = 0; ti < text.size() && pi < pattern.size(); ++ti) {
+        if (std::tolower(static_cast<unsigned char>(text[ti])) ==
+            std::tolower(static_cast<unsigned char>(pattern[pi]))) {
+            ++pi;
         }
-        return pi == pattern.size();
+    }
+    return pi == pattern.size();
+}
+
+static int compute_score(const CommandDescriptor& cmd, StringView query)
+{
+    if (query.empty()) return 1;
+
+    String q_lower   = to_lower(query);
+    String cat_lower = to_lower(cmd.category);
+    String tit_lower = to_lower(cmd.title);
+    String full      = cat_lower + " " + tit_lower;
+
+    // split query into whitespace-separated tokens
+    Vector<String> tokens;
+    usize          start = 0;
+    while (start < q_lower.size()) {
+        while (start < q_lower.size() && std::isspace(static_cast<unsigned char>(q_lower[start])))
+            ++start;
+        if (start >= q_lower.size()) break;
+        usize end = start;
+        while (end < q_lower.size() && !std::isspace(static_cast<unsigned char>(q_lower[end])))
+            ++end;
+        tokens.push_back(q_lower.substr(start, end - start));
+        start = end;
     }
 
-    int compute_score(const CommandDescriptor& cmd, StringView query)
-    {
-        if (query.empty()) return 1;
+    if (tokens.empty()) return 1;
 
-        String q_lower   = to_lower(query);
-        String cat_lower = to_lower(cmd.category);
-        String tit_lower = to_lower(cmd.title);
-        String full      = cat_lower + " " + tit_lower;
-
-        // split query into whitespace-separated tokens
-        Vector<String> tokens;
-        usize          start = 0;
-        while (start < q_lower.size()) {
-            while (start < q_lower.size() && std::isspace(static_cast<unsigned char>(q_lower[start])))
-                ++start;
-            if (start >= q_lower.size()) break;
-            usize end = start;
-            while (end < q_lower.size() && !std::isspace(static_cast<unsigned char>(q_lower[end])))
-                ++end;
-            tokens.push_back(q_lower.substr(start, end - start));
-            start = end;
+    // all tokens must match either as substring or fuzzy subsequence
+    int score = 0;
+    for (const auto& token : tokens) {
+        if (full.find(token) != String::npos) {
+            score += 100;
+            if (tit_lower.starts_with(token))
+                score += 300;
+            else if (tit_lower.find(token) != String::npos)
+                score += 150;
+        } else if (fuzzy_subsequence(token, full)) {
+            score += 40;
+        } else {
+            return 0; // rejected: token not matched
         }
-
-        if (tokens.empty()) return 1;
-
-        // all tokens must match either as substring or fuzzy subsequence
-        int score = 0;
-        for (const auto& token : tokens) {
-            if (full.find(token) != String::npos) {
-                score += 100;
-                if (tit_lower.starts_with(token))
-                    score += 300;
-                else if (tit_lower.find(token) != String::npos)
-                    score += 150;
-            } else if (fuzzy_subsequence(token, full)) {
-                score += 40;
-            } else {
-                return 0; // rejected: token not matched
-            }
-        }
-
-        // exact and prefix bonuses
-        if (tit_lower == q_lower)
-            score += 2000;
-        else if (tit_lower.starts_with(q_lower))
-            score += 1000;
-        else if (full.starts_with(q_lower))
-            score += 500;
-
-        return score;
     }
 
-    struct ScoredItem
-    {
-        const CommandDescriptor* cmd   = nullptr;
-        int                      score = 0;
-    };
+    // exact and prefix bonuses
+    if (tit_lower == q_lower)
+        score += 2000;
+    else if (tit_lower.starts_with(q_lower))
+        score += 1000;
+    else if (full.starts_with(q_lower))
+        score += 500;
 
-    struct InputCallbackData
-    {
-        int* selected_index = nullptr;
-        int  matched_count  = 0;
-    };
-} // namespace
+    return score;
+}
+
+struct ScoredItem
+{
+    const CommandDescriptor* cmd   = nullptr;
+    int                      score = 0;
+};
+
+struct InputCallbackData
+{
+    int* selected_index = nullptr;
+    int  matched_count  = 0;
+};
 
 void lyra::ui::command::register_command(CommandDescriptor desc)
 {

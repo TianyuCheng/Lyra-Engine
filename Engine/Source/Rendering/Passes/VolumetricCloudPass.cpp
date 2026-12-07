@@ -5,44 +5,41 @@
 using namespace lyra;
 using namespace lyra;
 
-namespace
+struct alignas(16) VolumetricCloudUniform
 {
-    struct alignas(16) VolumetricCloudUniform
-    {
-        Matrix4x4 proj;
-        Matrix4x4 view;
-        Matrix4x4 inv_proj;
-        Matrix4x4 inv_view;
-        Vector4   camera_pos_and_time;
-        Vector4   sun_dir_and_intensity;
-        Vector4   sun_color_and_powder;
-        Vector4   cloud_altitudes;
-        Vector4   cloud_density_and_shape;
-        Vector4   cloud_detail_and_wind;
-        Vector4   cloud_wind_dir_and_shear;
-        Vector4   cloud_lighting_params;
-        Vector4   ambient_sky_color;
-        Vector4   ambient_ground_color_and_intensity;
-        uint      max_steps;
-        uint      enable_tonemap;
-        float     horizon_fade_distance;
-        float     aerial_perspective;
-    };
+    Matrix4x4 proj;
+    Matrix4x4 view;
+    Matrix4x4 inv_proj;
+    Matrix4x4 inv_view;
+    Vector4   camera_pos_and_time;
+    Vector4   sun_dir_and_intensity;
+    Vector4   sun_color_and_powder;
+    Vector4   cloud_altitudes;
+    Vector4   cloud_density_and_shape;
+    Vector4   cloud_detail_and_wind;
+    Vector4   cloud_wind_dir_and_shear;
+    Vector4   cloud_lighting_params;
+    Vector4   ambient_sky_color;
+    Vector4   ambient_ground_color_and_intensity;
+    uint      max_steps;
+    uint      enable_tonemap;
+    float     horizon_fade_distance;
+    float     aerial_perspective;
+};
 
-    static_assert(sizeof(VolumetricCloudUniform) == 432, "VolumetricCloudUniform must be 432 bytes");
+static_assert(sizeof(VolumetricCloudUniform) == 432, "VolumetricCloudUniform must be 432 bytes");
 
-    struct alignas(16) CloudShadowUniform
-    {
-        Matrix4x4 inv_light_view_proj;
-        Vector4   sun_dir_and_strength;
-        Vector4   cloud_altitudes;
-        Vector4   cloud_density_and_shape;
-        Vector4   cloud_wind_and_time;
-        Vector4   cloud_wind_params;
-    };
+struct alignas(16) CloudShadowUniform
+{
+    Matrix4x4 inv_light_view_proj;
+    Vector4   sun_dir_and_strength;
+    Vector4   cloud_altitudes;
+    Vector4   cloud_density_and_shape;
+    Vector4   cloud_wind_and_time;
+    Vector4   cloud_wind_params;
+};
 
-    static_assert(sizeof(CloudShadowUniform) == 144, "CloudShadowUniform must be 144 bytes");
-} // namespace
+static_assert(sizeof(CloudShadowUniform) == 144, "CloudShadowUniform must be 144 bytes");
 
 bool VolumetricCloudPass::init(
     GPUDevice        device,

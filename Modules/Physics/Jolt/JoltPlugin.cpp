@@ -39,151 +39,147 @@ namespace BroadPhaseLayers
 
 using namespace lyra;
 
-namespace
+static Logger get_logger()
 {
-    static Logger get_logger()
+    static Logger LOGGER = create_logger("JoltPhysics", LogLevel::info);
+    return LOGGER;
+}
+
+static Atomic<uint> g_handle_counter{1};
+
+template <typename T>
+static T make_handle()
+{
+    uint id = g_handle_counter.fetch_add(1);
+    return T(id);
+}
+
+// math conversions
+static FORCE_INLINE JPH::Vec3 to_jph_vec3(const Vector3& v)
+{
+    return JPH::Vec3(v.x, v.y, v.z);
+}
+
+static FORCE_INLINE JPH::RVec3 to_jph_rvec3(const Vector3& v)
+{
+    return JPH::RVec3(v.x, v.y, v.z);
+}
+
+static FORCE_INLINE Vector3 to_lyra_vec3(const JPH::Vec3& v)
+{
+    return Vector3(static_cast<float>(v.GetX()), static_cast<float>(v.GetY()), static_cast<float>(v.GetZ()));
+}
+
+static FORCE_INLINE JPH::Quat to_jph_quat(const Quaternion& q)
+{
+    return JPH::Quat(q.x, q.y, q.z, q.w);
+}
+
+static FORCE_INLINE Quaternion to_lyra_quat(const JPH::Quat& q)
+{
+    return Quaternion(q.GetW(), q.GetX(), q.GetY(), q.GetZ());
+}
+
+class BPLayerInterfaceImpl final : public JPH::BroadPhaseLayerInterface
+{
+public:
+    BPLayerInterfaceImpl()
     {
-        static Logger LOGGER = create_logger("JoltPhysics", LogLevel::info);
-        return LOGGER;
+        m_object_to_broadphase[static_cast<ushort>(CollisionLayer::NonMoving)] = BroadPhaseLayers::NON_MOVING;
+        m_object_to_broadphase[static_cast<ushort>(CollisionLayer::Moving)]    = BroadPhaseLayers::MOVING;
+        m_object_to_broadphase[static_cast<ushort>(CollisionLayer::Trigger)]   = BroadPhaseLayers::TRIGGER;
+        m_object_to_broadphase[static_cast<ushort>(CollisionLayer::Character)] = BroadPhaseLayers::MOVING;
+        m_object_to_broadphase[static_cast<ushort>(CollisionLayer::Debris)]    = BroadPhaseLayers::MOVING;
     }
 
-    Atomic<uint> g_handle_counter{1};
-
-    template <typename T>
-    static T make_handle()
+    uint GetNumBroadPhaseLayers() const override
     {
-        uint id = g_handle_counter.fetch_add(1);
-        return T(id);
+        return BroadPhaseLayers::NUM_LAYERS;
     }
 
-    // math conversions
-    static FORCE_INLINE JPH::Vec3 to_jph_vec3(const Vector3& v)
+    JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer inLayer) const override
     {
-        return JPH::Vec3(v.x, v.y, v.z);
-    }
-
-    static FORCE_INLINE JPH::RVec3 to_jph_rvec3(const Vector3& v)
-    {
-        return JPH::RVec3(v.x, v.y, v.z);
-    }
-
-    static FORCE_INLINE Vector3 to_lyra_vec3(const JPH::Vec3& v)
-    {
-        return Vector3(static_cast<float>(v.GetX()), static_cast<float>(v.GetY()), static_cast<float>(v.GetZ()));
-    }
-
-    static FORCE_INLINE JPH::Quat to_jph_quat(const Quaternion& q)
-    {
-        return JPH::Quat(q.x, q.y, q.z, q.w);
-    }
-
-    static FORCE_INLINE Quaternion to_lyra_quat(const JPH::Quat& q)
-    {
-        return Quaternion(q.GetW(), q.GetX(), q.GetY(), q.GetZ());
-    }
-
-    class BPLayerInterfaceImpl final : public JPH::BroadPhaseLayerInterface
-    {
-    public:
-        BPLayerInterfaceImpl()
-        {
-            m_object_to_broadphase[static_cast<ushort>(CollisionLayer::NonMoving)] = BroadPhaseLayers::NON_MOVING;
-            m_object_to_broadphase[static_cast<ushort>(CollisionLayer::Moving)]    = BroadPhaseLayers::MOVING;
-            m_object_to_broadphase[static_cast<ushort>(CollisionLayer::Trigger)]   = BroadPhaseLayers::TRIGGER;
-            m_object_to_broadphase[static_cast<ushort>(CollisionLayer::Character)] = BroadPhaseLayers::MOVING;
-            m_object_to_broadphase[static_cast<ushort>(CollisionLayer::Debris)]    = BroadPhaseLayers::MOVING;
+        if (inLayer < 32) {
+            return m_object_to_broadphase[inLayer];
         }
-
-        uint GetNumBroadPhaseLayers() const override
-        {
-            return BroadPhaseLayers::NUM_LAYERS;
-        }
-
-        JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer inLayer) const override
-        {
-            if (inLayer < 32) {
-                return m_object_to_broadphase[inLayer];
-            }
-            return BroadPhaseLayers::MOVING;
-        }
+        return BroadPhaseLayers::MOVING;
+    }
 
 #if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
-        const char* GetBroadPhaseLayerName(JPH::BroadPhaseLayer inLayer) const override
-        {
-            switch ((JPH::BroadPhaseLayer::Type)inLayer) {
-                case (JPH::BroadPhaseLayer::Type)BroadPhaseLayers::NON_MOVING:
-                    return "NON_MOVING";
-                case (JPH::BroadPhaseLayer::Type)BroadPhaseLayers::MOVING:
-                    return "MOVING";
-                case (JPH::BroadPhaseLayer::Type)BroadPhaseLayers::TRIGGER:
-                    return "TRIGGER";
-                default:
-                    return "INVALID";
-            }
-        }
-#endif
-
-    private:
-        JPH::BroadPhaseLayer m_object_to_broadphase[32] = {BroadPhaseLayers::MOVING};
-    };
-
-    class ObjectVsBroadPhaseLayerFilterImpl final : public JPH::ObjectVsBroadPhaseLayerFilter
+    const char* GetBroadPhaseLayerName(JPH::BroadPhaseLayer inLayer) const override
     {
-    public:
-        bool ShouldCollide(JPH::ObjectLayer inLayer1, JPH::BroadPhaseLayer inLayer2) const override
-        {
-            if (inLayer1 == static_cast<ushort>(CollisionLayer::NonMoving)) {
-                return inLayer2 == BroadPhaseLayers::MOVING;
-            }
-            if (inLayer1 == static_cast<ushort>(CollisionLayer::Trigger)) {
-                return inLayer2 == BroadPhaseLayers::MOVING;
-            }
-            return true;
-        }
-    };
-
-    class ObjectLayerPairFilterImpl final : public JPH::ObjectLayerPairFilter
-    {
-    public:
-        bool ShouldCollide(JPH::ObjectLayer inObject1, JPH::ObjectLayer inObject2) const override
-        {
-            return m_matrix.can_collide(inObject1, inObject2) || m_matrix.can_trigger(inObject1, inObject2);
-        }
-
-        CollisionMatrix m_matrix;
-    };
-
-    struct WorldContext
-    {
-        PhysicsWorldDescriptor            desc;
-        Own<JPH::PhysicsSystem>           physics_system;
-        Own<JPH::TempAllocatorImpl>       temp_allocator;
-        Own<JPH::JobSystemThreadPool>     job_system;
-        BPLayerInterfaceImpl              bp_layer_interface;
-        ObjectVsBroadPhaseLayerFilterImpl object_vs_bp_filter;
-        ObjectLayerPairFilterImpl         object_layer_pair_filter;
-
-        HashMap<uint, JPH::BodyID> handle_to_body;
-        HashMap<uint, uint>        body_to_handle;
-        HashMap<uint, ulong>       body_user_data;
-    };
-
-    HashMap<uint, Own<WorldContext>>    g_worlds;
-    HashMap<uint, JPH::Ref<JPH::Shape>> g_shapes;
-
-    static void ensure_jolt_initialized()
-    {
-        static bool s_initialized = false;
-        if (!s_initialized) {
-            JPH::RegisterDefaultAllocator();
-            JPH::Factory::sInstance = new JPH::Factory();
-            JPH::RegisterTypes();
-            s_initialized = true;
-            get_logger()->info("Jolt Physics 5.x runtime initialized successfully");
+        switch ((JPH::BroadPhaseLayer::Type)inLayer) {
+            case (JPH::BroadPhaseLayer::Type)BroadPhaseLayers::NON_MOVING:
+                return "NON_MOVING";
+            case (JPH::BroadPhaseLayer::Type)BroadPhaseLayers::MOVING:
+                return "MOVING";
+            case (JPH::BroadPhaseLayer::Type)BroadPhaseLayers::TRIGGER:
+                return "TRIGGER";
+            default:
+                return "INVALID";
         }
     }
+#endif
 
-} // namespace
+private:
+    JPH::BroadPhaseLayer m_object_to_broadphase[32] = {BroadPhaseLayers::MOVING};
+};
+
+class ObjectVsBroadPhaseLayerFilterImpl final : public JPH::ObjectVsBroadPhaseLayerFilter
+{
+public:
+    bool ShouldCollide(JPH::ObjectLayer inLayer1, JPH::BroadPhaseLayer inLayer2) const override
+    {
+        if (inLayer1 == static_cast<ushort>(CollisionLayer::NonMoving)) {
+            return inLayer2 == BroadPhaseLayers::MOVING;
+        }
+        if (inLayer1 == static_cast<ushort>(CollisionLayer::Trigger)) {
+            return inLayer2 == BroadPhaseLayers::MOVING;
+        }
+        return true;
+    }
+};
+
+class ObjectLayerPairFilterImpl final : public JPH::ObjectLayerPairFilter
+{
+public:
+    bool ShouldCollide(JPH::ObjectLayer inObject1, JPH::ObjectLayer inObject2) const override
+    {
+        return m_matrix.can_collide(inObject1, inObject2) || m_matrix.can_trigger(inObject1, inObject2);
+    }
+
+    CollisionMatrix m_matrix;
+};
+
+struct WorldContext
+{
+    PhysicsWorldDescriptor            desc;
+    Own<JPH::PhysicsSystem>           physics_system;
+    Own<JPH::TempAllocatorImpl>       temp_allocator;
+    Own<JPH::JobSystemThreadPool>     job_system;
+    BPLayerInterfaceImpl              bp_layer_interface;
+    ObjectVsBroadPhaseLayerFilterImpl object_vs_bp_filter;
+    ObjectLayerPairFilterImpl         object_layer_pair_filter;
+
+    HashMap<uint, JPH::BodyID> handle_to_body;
+    HashMap<uint, uint>        body_to_handle;
+    HashMap<uint, ulong>       body_user_data;
+};
+
+static HashMap<uint, Own<WorldContext>>    g_worlds;
+static HashMap<uint, JPH::Ref<JPH::Shape>> g_shapes;
+
+static void ensure_jolt_initialized()
+{
+    static bool s_initialized = false;
+    if (!s_initialized) {
+        JPH::RegisterDefaultAllocator();
+        JPH::Factory::sInstance = new JPH::Factory();
+        JPH::RegisterTypes();
+        s_initialized = true;
+        get_logger()->info("Jolt Physics 5.x runtime initialized successfully");
+    }
+}
 
 namespace api
 {

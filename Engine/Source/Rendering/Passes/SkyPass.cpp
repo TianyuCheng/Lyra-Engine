@@ -4,76 +4,73 @@
 using namespace lyra;
 using namespace lyra;
 
-namespace
+struct AtmosphereSkyUniform
 {
-    struct AtmosphereSkyUniform
-    {
-        Matrix4x4 proj;
-        Matrix4x4 view;
-        Matrix4x4 inv_proj;
-        Matrix4x4 inv_view;
-        Vector4   camera_pos_and_sun_intensity;
-        Vector4   sun_dir_and_angular_radius;
-        Vector4   sun_color_and_exposure_scale;
-        Vector4   sky_params;
-        Vector4   ground_albedo = Vector4(0.12f, 0.12f, 0.14f, 1.0f);
-    };
+    Matrix4x4 proj;
+    Matrix4x4 view;
+    Matrix4x4 inv_proj;
+    Matrix4x4 inv_view;
+    Vector4   camera_pos_and_sun_intensity;
+    Vector4   sun_dir_and_angular_radius;
+    Vector4   sun_color_and_exposure_scale;
+    Vector4   sky_params;
+    Vector4   ground_albedo = Vector4(0.12f, 0.12f, 0.14f, 1.0f);
+};
 
-    struct CubemapSkyboxUniform
-    {
-        Matrix4x4 inv_proj;
-        Matrix4x4 inv_view;
-        Vector4   camera_pos_and_exposure;
-        Vector4   rotation_and_pad;
-    };
+struct CubemapSkyboxUniform
+{
+    Matrix4x4 inv_proj;
+    Matrix4x4 inv_view;
+    Vector4   camera_pos_and_exposure;
+    Vector4   rotation_and_pad;
+};
 
-    AtmosphereSkyUniform make_atmosphere_uniform(const RenderView& view, const RenderScene& scene)
-    {
-        AtmosphereSkyUniform u{};
-        float                exposure_scale     = (view.exposure_scale > 0.0f) ? view.exposure_scale : (1.0f / (1.2f * 8192.0f));
-        Vector3              sun_dir            = Vector3(0.2f, -0.6f, -0.7f);
-        Vector3              sun_color          = Vector3(1.0f, 0.98f, 0.94f);
-        float                sun_intensity      = 60000.0f;
-        float                sun_angular_radius = 0.004675f;
-        float                halo_size          = 12.0f;
-        float                halo_falloff       = 80.0f;
-        float                limb_darkening     = 0.6f;
+static AtmosphereSkyUniform make_atmosphere_uniform(const RenderView& view, const RenderScene& scene)
+{
+    AtmosphereSkyUniform u{};
+    float                exposure_scale     = (view.exposure_scale > 0.0f) ? view.exposure_scale : (1.0f / (1.2f * 8192.0f));
+    Vector3              sun_dir            = Vector3(0.2f, -0.6f, -0.7f);
+    Vector3              sun_color          = Vector3(1.0f, 0.98f, 0.94f);
+    float                sun_intensity      = 60000.0f;
+    float                sun_angular_radius = 0.004675f;
+    float                halo_size          = 12.0f;
+    float                halo_falloff       = 80.0f;
+    float                limb_darkening     = 0.6f;
 
-        if (!scene.directional_lights.empty()) {
-            const auto& light = scene.directional_lights[0];
-            if (glm::length2(light.direction) > 1e-4f) {
-                sun_dir = -glm::normalize(light.direction);
-            }
-            sun_color          = light.color;
-            sun_intensity      = light.intensity;
-            sun_angular_radius = light.angular_radius;
-            halo_size          = light.halo_size;
-            halo_falloff       = light.halo_falloff;
-            limb_darkening     = light.limb_darkening;
+    if (!scene.directional_lights.empty()) {
+        const auto& light = scene.directional_lights[0];
+        if (glm::length2(light.direction) > 1e-4f) {
+            sun_dir = -glm::normalize(light.direction);
         }
-
-        u.proj                         = view.projection;
-        u.view                         = view.view;
-        u.inv_proj                     = view.inv_projection;
-        u.inv_view                     = view.inv_view;
-        u.camera_pos_and_sun_intensity = Vector4(view.camera_position, sun_intensity);
-        u.sun_dir_and_angular_radius   = Vector4(sun_dir, sun_angular_radius);
-        u.sun_color_and_exposure_scale = Vector4(sun_color, exposure_scale);
-        u.sky_params                   = Vector4(halo_size, halo_falloff, limb_darkening, 0.8f);
-        u.ground_albedo                = Vector4(0.12f, 0.12f, 0.14f, 1.0f);
-        return u;
+        sun_color          = light.color;
+        sun_intensity      = light.intensity;
+        sun_angular_radius = light.angular_radius;
+        halo_size          = light.halo_size;
+        halo_falloff       = light.halo_falloff;
+        limb_darkening     = light.limb_darkening;
     }
 
-    CubemapSkyboxUniform make_cubemap_uniform(const RenderView& view, float exposure, float rotation)
-    {
-        CubemapSkyboxUniform u{};
-        u.inv_proj                = view.inv_projection;
-        u.inv_view                = view.inv_view;
-        u.camera_pos_and_exposure = Vector4(view.camera_position, exposure);
-        u.rotation_and_pad        = Vector4(rotation, 0.0f, 0.0f, 0.0f);
-        return u;
-    }
-} // namespace
+    u.proj                         = view.projection;
+    u.view                         = view.view;
+    u.inv_proj                     = view.inv_projection;
+    u.inv_view                     = view.inv_view;
+    u.camera_pos_and_sun_intensity = Vector4(view.camera_position, sun_intensity);
+    u.sun_dir_and_angular_radius   = Vector4(sun_dir, sun_angular_radius);
+    u.sun_color_and_exposure_scale = Vector4(sun_color, exposure_scale);
+    u.sky_params                   = Vector4(halo_size, halo_falloff, limb_darkening, 0.8f);
+    u.ground_albedo                = Vector4(0.12f, 0.12f, 0.14f, 1.0f);
+    return u;
+}
+
+static CubemapSkyboxUniform make_cubemap_uniform(const RenderView& view, float exposure, float rotation)
+{
+    CubemapSkyboxUniform u{};
+    u.inv_proj                = view.inv_projection;
+    u.inv_view                = view.inv_view;
+    u.camera_pos_and_exposure = Vector4(view.camera_position, exposure);
+    u.rotation_and_pad        = Vector4(rotation, 0.0f, 0.0f, 0.0f);
+    return u;
+}
 
 bool SkyPass::init(
     GPUDevice        device,

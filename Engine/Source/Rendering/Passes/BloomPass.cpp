@@ -73,21 +73,18 @@ void BloomPass::destroy()
     initialized = false;
 }
 
-namespace
+struct BloomDownsamplePassData
 {
-    struct BloomDownsamplePassData
-    {
-        FrameGraphHandle<FrameGraphTexture> src;
-        FrameGraphHandle<FrameGraphTexture> dst;
-    };
+    FrameGraphHandle<FrameGraphTexture> src;
+    FrameGraphHandle<FrameGraphTexture> dst;
+};
 
-    struct BloomUpsamplePassData
-    {
-        FrameGraphHandle<FrameGraphTexture> src;
-        FrameGraphHandle<FrameGraphTexture> curr;
-        FrameGraphHandle<FrameGraphTexture> dst;
-    };
-} // namespace
+struct BloomUpsamplePassData
+{
+    FrameGraphHandle<FrameGraphTexture> src;
+    FrameGraphHandle<FrameGraphTexture> curr;
+    FrameGraphHandle<FrameGraphTexture> dst;
+};
 
 BloomData BloomPass::add(
     FrameGraphBuilder&                  builder,

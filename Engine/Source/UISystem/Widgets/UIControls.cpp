@@ -5,74 +5,149 @@
 using namespace lyra;
 using namespace lyra::ui;
 
-namespace
+static ImGuiID draw_card_frame(CString id, bool is_selected, float size)
 {
-    ImVec4 to_status_color(StatusRole role)
-    {
-        switch (role) {
-            case StatusRole::Muted:
-                return ImVec4(0.5f, 0.5f, 0.5f, 1.0f);
-            case StatusRole::Trace:
-                return ImVec4(0.6f, 0.6f, 0.6f, 1.0f);
-            case StatusRole::Debug:
-                return ImVec4(0.3f, 0.7f, 1.0f, 1.0f);
-            case StatusRole::Info:
-                return ImVec4(0.2f, 0.7f, 1.0f, 1.0f);
-            case StatusRole::Success:
-                return ImVec4(0.2f, 0.9f, 0.2f, 1.0f);
-            case StatusRole::Warning:
-                return ImVec4(1.0f, 0.8f, 0.2f, 1.0f);
-            case StatusRole::Error:
-                return ImVec4(1.0f, 0.25f, 0.25f, 1.0f);
-            case StatusRole::Critical:
-                return ImVec4(1.0f, 0.0f, 0.8f, 1.0f);
-            case StatusRole::Default:
-            default:
-                return ImGui::GetStyle().Colors[ImGuiCol_Text];
+    ImGuiID card_id = ImGui::GetID(id);
+    ImGui::PushID(card_id);
+    ImGui::BeginGroup();
+
+    if (is_selected) {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyle().Colors[ImGuiCol_Header]);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetStyle().Colors[ImGuiCol_HeaderHovered]);
+    } else {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+    }
+
+    ImGui::Button("##card_bg", ImVec2(size, size));
+    ImGuiID button_id = ImGui::GetItemID();
+
+    ImGui::PopStyleColor(is_selected ? 2 : 1);
+    return button_id;
+}
+
+static void finish_card(const ImVec2& pos, float size, CString label, bool is_selected, ActionRef on_click, const ActionRef* on_double_click, ImGuiID card_id)
+{
+    if (label && label[0] != '\0') {
+        const char* text_begin = label;
+        const char* text_end   = label + strlen(label);
+        float       line_y     = pos.y + size + 4.0f;
+        ImFont*     font       = ImGui::GetFont();
+        float       font_size  = ImGui::GetFontSize();
+
+        while (text_begin < text_end) {
+            const char* line_end = font->CalcWordWrapPosition(font_size, text_begin, text_end, size);
+            if (line_end == text_begin) {
+                line_end = text_begin + 1;
+            }
+            ImVec2 line_sz = font->CalcTextSizeA(font_size, FLT_MAX, -1.0f, text_begin, line_end);
+            float  line_x  = pos.x + std::max(0.0f, (size - line_sz.x) * 0.5f);
+            ImGui::SetCursorScreenPos(ImVec2(line_x, line_y));
+            ImGui::TextUnformatted(text_begin, line_end);
+            line_y += font_size + ImGui::GetStyle().ItemSpacing.y;
+            text_begin = line_end;
+            while (text_begin < text_end && (*text_begin == ' ' || *text_begin == '\t' || *text_begin == '\n' || *text_begin == '\r')) {
+                text_begin++;
+            }
         }
     }
 
-    void apply_button_role(ButtonRole role)
-    {
-        switch (role) {
-            case ButtonRole::Primary:
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.5f, 0.8f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.6f, 0.9f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.15f, 0.45f, 0.75f, 1.0f));
-                break;
-            case ButtonRole::Success:
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.7f, 0.2f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.8f, 0.3f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.15f, 0.6f, 0.15f, 1.0f));
-                break;
-            case ButtonRole::Warning:
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.8f, 0.6f, 0.1f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.9f, 0.7f, 0.2f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.7f, 0.5f, 0.05f, 1.0f));
-                break;
-            case ButtonRole::Danger:
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.8f, 0.2f, 0.2f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.9f, 0.3f, 0.3f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.7f, 0.15f, 0.15f, 1.0f));
-                break;
-            case ButtonRole::Ghost:
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.0f, 1.0f, 1.0f, 0.1f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(1.0f, 1.0f, 1.0f, 0.2f));
-                break;
-            case ButtonRole::Standard:
-            default:
-                break;
-        }
+    ImGui::EndGroup();
+    ImGui::PopID();
+
+    // clicking anywhere on the card group (icon or label) triggers selection / double click
+    if (on_double_click && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        (*on_double_click)();
+    } else if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+        on_click();
+        GImGui->ActiveId = card_id;
     }
 
-    void unapply_button_role(ButtonRole role)
-    {
-        if (role != ButtonRole::Standard) {
-            ImGui::PopStyleColor(3);
-        }
+    GImGui->LastItemData.ID = card_id;
+}
+
+static void draw_card_icon(const ImVec2& pos, float size, CString icon, const Vector4& icon_color)
+{
+    float base_font_size = ImGui::GetFontSize();
+    float icon_scale     = base_font_size > 0.0f ? std::max(1.0f, (size * 0.72f) / base_font_size) : 4.5f;
+
+    if (icon_color.w > 0.0f) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(icon_color.x, icon_color.y, icon_color.z, icon_color.w));
     }
-} // namespace
+    ImGui::SetWindowFontScale(icon_scale);
+    const ImVec2 icon_size = ImGui::CalcTextSize(icon);
+    ImGui::SetCursorScreenPos(ImVec2(pos.x + (size - icon_size.x) * 0.5f, pos.y + (size - icon_size.y) * 0.5f));
+    ImGui::TextUnformatted(icon);
+    ImGui::SetWindowFontScale(1.0f);
+    if (icon_color.w > 0.0f) {
+        ImGui::PopStyleColor();
+    }
+}
+
+static ImVec4 to_status_color(StatusRole role)
+{
+    switch (role) {
+        case StatusRole::Muted:
+            return ImVec4(0.5f, 0.5f, 0.5f, 1.0f);
+        case StatusRole::Trace:
+            return ImVec4(0.6f, 0.6f, 0.6f, 1.0f);
+        case StatusRole::Debug:
+            return ImVec4(0.3f, 0.7f, 1.0f, 1.0f);
+        case StatusRole::Info:
+            return ImVec4(0.2f, 0.7f, 1.0f, 1.0f);
+        case StatusRole::Success:
+            return ImVec4(0.2f, 0.9f, 0.2f, 1.0f);
+        case StatusRole::Warning:
+            return ImVec4(1.0f, 0.8f, 0.2f, 1.0f);
+        case StatusRole::Error:
+            return ImVec4(1.0f, 0.25f, 0.25f, 1.0f);
+        case StatusRole::Critical:
+            return ImVec4(1.0f, 0.0f, 0.8f, 1.0f);
+        case StatusRole::Default:
+        default:
+            return ImGui::GetStyle().Colors[ImGuiCol_Text];
+    }
+}
+
+static void apply_button_role(ButtonRole role)
+{
+    switch (role) {
+        case ButtonRole::Primary:
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.5f, 0.8f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.6f, 0.9f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.15f, 0.45f, 0.75f, 1.0f));
+            break;
+        case ButtonRole::Success:
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.7f, 0.2f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.8f, 0.3f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.15f, 0.6f, 0.15f, 1.0f));
+            break;
+        case ButtonRole::Warning:
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.8f, 0.6f, 0.1f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.9f, 0.7f, 0.2f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.7f, 0.5f, 0.05f, 1.0f));
+            break;
+        case ButtonRole::Danger:
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.8f, 0.2f, 0.2f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.9f, 0.3f, 0.3f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.7f, 0.15f, 0.15f, 1.0f));
+            break;
+        case ButtonRole::Ghost:
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.0f, 1.0f, 1.0f, 0.1f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(1.0f, 1.0f, 1.0f, 0.2f));
+            break;
+        case ButtonRole::Standard:
+        default:
+            break;
+    }
+}
+
+static void unapply_button_role(ButtonRole role)
+{
+    if (role != ButtonRole::Standard) {
+        ImGui::PopStyleColor(3);
+    }
+}
 
 // =============================================================================
 // 1. Action & Icon Buttons
@@ -494,87 +569,6 @@ void lyra::ui::tooltip(CString text)
 // =============================================================================
 // 5. Selectable Cards
 // =============================================================================
-
-namespace
-{
-    ImGuiID draw_card_frame(CString id, bool is_selected, float size)
-    {
-        ImGuiID card_id = ImGui::GetID(id);
-        ImGui::PushID(card_id);
-        ImGui::BeginGroup();
-
-        if (is_selected) {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyle().Colors[ImGuiCol_Header]);
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetStyle().Colors[ImGuiCol_HeaderHovered]);
-        } else {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
-        }
-
-        ImGui::Button("##card_bg", ImVec2(size, size));
-        ImGuiID button_id = ImGui::GetItemID();
-
-        ImGui::PopStyleColor(is_selected ? 2 : 1);
-        return button_id;
-    }
-
-    void finish_card(const ImVec2& pos, float size, CString label, bool is_selected, ActionRef on_click, const ActionRef* on_double_click, ImGuiID card_id)
-    {
-        if (label && label[0] != '\0') {
-            const char* text_begin = label;
-            const char* text_end   = label + strlen(label);
-            float       line_y     = pos.y + size + 4.0f;
-            ImFont*     font       = ImGui::GetFont();
-            float       font_size  = ImGui::GetFontSize();
-
-            while (text_begin < text_end) {
-                const char* line_end = font->CalcWordWrapPosition(font_size, text_begin, text_end, size);
-                if (line_end == text_begin) {
-                    line_end = text_begin + 1;
-                }
-                ImVec2 line_sz = font->CalcTextSizeA(font_size, FLT_MAX, -1.0f, text_begin, line_end);
-                float  line_x  = pos.x + std::max(0.0f, (size - line_sz.x) * 0.5f);
-                ImGui::SetCursorScreenPos(ImVec2(line_x, line_y));
-                ImGui::TextUnformatted(text_begin, line_end);
-                line_y += font_size + ImGui::GetStyle().ItemSpacing.y;
-                text_begin = line_end;
-                while (text_begin < text_end && (*text_begin == ' ' || *text_begin == '\t' || *text_begin == '\n' || *text_begin == '\r')) {
-                    text_begin++;
-                }
-            }
-        }
-
-        ImGui::EndGroup();
-        ImGui::PopID();
-
-        // clicking anywhere on the card group (icon or label) triggers selection / double click
-        if (on_double_click && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-            (*on_double_click)();
-        } else if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
-            on_click();
-            GImGui->ActiveId = card_id;
-        }
-
-        GImGui->LastItemData.ID = card_id;
-    }
-
-    void draw_card_icon(const ImVec2& pos, float size, CString icon, const Vector4& icon_color)
-    {
-        float base_font_size = ImGui::GetFontSize();
-        float icon_scale     = base_font_size > 0.0f ? std::max(1.0f, (size * 0.72f) / base_font_size) : 4.5f;
-
-        if (icon_color.w > 0.0f) {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(icon_color.x, icon_color.y, icon_color.z, icon_color.w));
-        }
-        ImGui::SetWindowFontScale(icon_scale);
-        const ImVec2 icon_size = ImGui::CalcTextSize(icon);
-        ImGui::SetCursorScreenPos(ImVec2(pos.x + (size - icon_size.x) * 0.5f, pos.y + (size - icon_size.y) * 0.5f));
-        ImGui::TextUnformatted(icon);
-        ImGui::SetWindowFontScale(1.0f);
-        if (icon_color.w > 0.0f) {
-            ImGui::PopStyleColor();
-        }
-    }
-} // namespace
 
 void lyra::ui::card(CString id, CString icon, CString label, bool is_selected, ActionRef on_click, Vector4 icon_color, float size)
 {

@@ -2,7 +2,7 @@
 
 import re
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 from .common import SUBSYSTEM_NAMES, Diagnostic, is_suppressed
 
@@ -56,6 +56,8 @@ def check_style_rules(rel_path: Path, lines: List[str]) -> List[Diagnostic]:
     seen_non_static_fn = False
     type_brace_depths: List[int] = []
     pending_type_decl = False
+    fn_brace_depth: Optional[int] = None
+    pending_fn_decl = False
 
     for idx, line in enumerate(lines, start=1):
         stripped = line.strip()
@@ -155,7 +157,7 @@ def check_style_rules(rel_path: Path, lines: List[str]) -> List[Diagnostic]:
             if is_type_decl and not stripped.endswith(";"):
                 pending_type_decl = True
 
-            if not type_brace_depths and not pending_type_decl and brace_depth <= 1:
+            if not type_brace_depths and not pending_type_decl and fn_brace_depth is None and not pending_fn_decl and brace_depth <= 1:
                 def _has_body_brace() -> bool:
                     if "{" in stripped:
                         return True
@@ -167,11 +169,13 @@ def check_style_rules(rel_path: Path, lines: List[str]) -> List[Diagnostic]:
                     return False
 
                 if RE_STATIC_FN_DEF.match(stripped) and not stripped.endswith(";") and "=" not in stripped.split("(")[0] and _has_body_brace():
+                    pending_fn_decl = True
                     if seen_non_static_fn:
                         rule = "cpp-static-helpers-top"
                         if not is_suppressed(line, rule):
                             diags.append(Diagnostic("warning", rule, s_path, idx, "Place file-local static helper functions in the top section of .cpp files before non-static implementations (Rule #156)."))
                 elif RE_NON_STATIC_FN_DEF.match(stripped) and not stripped.endswith(";") and _has_body_brace():
+                    pending_fn_decl = True
                     seen_non_static_fn = True
 
         # Update brace depth (approximate, outside single-line comments)
@@ -181,6 +185,11 @@ def check_style_rules(rel_path: Path, lines: List[str]) -> List[Diagnostic]:
         if pending_type_decl and brace_depth > prev_depth:
             type_brace_depths.append(prev_depth + 1)
             pending_type_decl = False
+        if pending_fn_decl and brace_depth > prev_depth:
+            fn_brace_depth = prev_depth + 1
+            pending_fn_decl = False
+        if fn_brace_depth is not None and brace_depth < fn_brace_depth:
+            fn_brace_depth = None
         while type_brace_depths and brace_depth < type_brace_depths[-1]:
             type_brace_depths.pop()
 

@@ -4,18 +4,15 @@
 using namespace lyra;
 using namespace lyra;
 
-namespace
+struct TonemapPushConstants
 {
-    struct TonemapPushConstants
-    {
-        float exposure          = 1.0f;
-        float bloom_intensity   = 1.0f;
-        uint  use_auto_exposure = 0;
-        uint  _pad              = 0;
-    };
+    float exposure          = 1.0f;
+    float bloom_intensity   = 1.0f;
+    uint  use_auto_exposure = 0;
+    uint  _pad              = 0;
+};
 
-    static_assert(sizeof(TonemapPushConstants) == 16, "TonemapPushConstants must be 16 bytes");
-} // namespace
+static_assert(sizeof(TonemapPushConstants) == 16, "TonemapPushConstants must be 16 bytes");
 
 bool TonemappingPass::init(
     GPUDevice        dev,

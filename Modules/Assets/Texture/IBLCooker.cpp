@@ -9,109 +9,106 @@
 using namespace lyra;
 using namespace lyra::texture;
 
-namespace
+static constexpr float PI = 3.14159265358979323846f;
+
+// Hammersley 2D low-discrepancy sequence
+static inline float radical_inverse_vdc(uint bits)
 {
-    constexpr float PI = 3.14159265358979323846f;
+    bits = (bits << 16u) | (bits >> 16u);
+    bits = ((bits & 0x55555555u) << 1u) | ((bits & 0xAAAAAAAAu) >> 1u);
+    bits = ((bits & 0x33333333u) << 2u) | ((bits & 0xCCCCCCCCu) >> 2u);
+    bits = ((bits & 0x0F0F0F0Fu) << 4u) | ((bits & 0xF0F0F0F0u) >> 4u);
+    bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);
+    return static_cast<float>(bits) * 2.3283064365386963e-10f; // / 0x100000000
+}
 
-    // Hammersley 2D low-discrepancy sequence
-    inline float radical_inverse_vdc(uint bits)
-    {
-        bits = (bits << 16u) | (bits >> 16u);
-        bits = ((bits & 0x55555555u) << 1u) | ((bits & 0xAAAAAAAAu) >> 1u);
-        bits = ((bits & 0x33333333u) << 2u) | ((bits & 0xCCCCCCCCu) >> 2u);
-        bits = ((bits & 0x0F0F0F0Fu) << 4u) | ((bits & 0xF0F0F0F0u) >> 4u);
-        bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);
-        return static_cast<float>(bits) * 2.3283064365386963e-10f; // / 0x100000000
+static inline Vector2 hammersley_2d(uint i, uint n)
+{
+    return Vector2(static_cast<float>(i) / static_cast<float>(n), radical_inverse_vdc(i));
+}
+
+// Direction vector for face f in [0..5] and normalized cube coords u, v in [-1, 1]
+static inline Vector3 get_cube_direction(int face, float u, float v)
+{
+    Vector3 dir(0.0f);
+    // clang-format off
+    switch (face) {
+        case 0: dir = Vector3(1.0f, -v, -u); break;  // +X
+        case 1: dir = Vector3(-1.0f, -v, u); break;  // -X
+        case 2: dir = Vector3(u, 1.0f, v); break;   // +Y
+        case 3: dir = Vector3(u, -1.0f, -v); break;  // -Y
+        case 4: dir = Vector3(u, -v, 1.0f); break;   // +Z
+        case 5: dir = Vector3(-u, -v, -1.0f); break; // -Z
+        default: break;
+    }
+    // clang-format on
+    return glm::normalize(dir);
+}
+
+// Bilinear sample from equirectangular HDR image
+static inline Vector4 sample_equirectangular(const float* hdr_rgba, int width, int height, const Vector3& dir)
+{
+    if (!hdr_rgba || width <= 0 || height <= 0) {
+        return Vector4(0.0f);
     }
 
-    inline Vector2 hammersley_2d(uint i, uint n)
-    {
-        return Vector2(static_cast<float>(i) / static_cast<float>(n), radical_inverse_vdc(i));
-    }
+    float phi   = std::atan2(dir.z, dir.x);
+    float theta = std::asin(std::clamp(dir.y, -1.0f, 1.0f));
 
-    // Direction vector for face f in [0..5] and normalized cube coords u, v in [-1, 1]
-    inline Vector3 get_cube_direction(int face, float u, float v)
-    {
-        Vector3 dir(0.0f);
-        // clang-format off
-        switch (face) {
-            case 0: dir = Vector3(1.0f, -v, -u); break;  // +X
-            case 1: dir = Vector3(-1.0f, -v, u); break;  // -X
-            case 2: dir = Vector3(u, 1.0f, v); break;   // +Y
-            case 3: dir = Vector3(u, -1.0f, -v); break;  // -Y
-            case 4: dir = Vector3(u, -v, 1.0f); break;   // +Z
-            case 5: dir = Vector3(-u, -v, -1.0f); break; // -Z
-            default: break;
-        }
-        // clang-format on
-        return glm::normalize(dir);
-    }
+    float u = phi / (2.0f * PI) + 0.5f;
+    float v = theta / PI + 0.5f;
 
-    // Bilinear sample from equirectangular HDR image
-    inline Vector4 sample_equirectangular(const float* hdr_rgba, int width, int height, const Vector3& dir)
-    {
-        if (!hdr_rgba || width <= 0 || height <= 0) {
-            return Vector4(0.0f);
-        }
+    u = u - std::floor(u);
+    v = std::clamp(v, 0.0f, 1.0f);
 
-        float phi   = std::atan2(dir.z, dir.x);
-        float theta = std::asin(std::clamp(dir.y, -1.0f, 1.0f));
+    float fx = u * static_cast<float>(width) - 0.5f;
+    float fy = v * static_cast<float>(height) - 0.5f;
 
-        float u = phi / (2.0f * PI) + 0.5f;
-        float v = theta / PI + 0.5f;
+    int x0 = static_cast<int>(std::floor(fx));
+    int y0 = static_cast<int>(std::floor(fy));
+    int x1 = x0 + 1;
+    int y1 = y0 + 1;
 
-        u = u - std::floor(u);
-        v = std::clamp(v, 0.0f, 1.0f);
+    float wx = fx - static_cast<float>(x0);
+    float wy = fy - static_cast<float>(y0);
 
-        float fx = u * static_cast<float>(width) - 0.5f;
-        float fy = v * static_cast<float>(height) - 0.5f;
+    x0 = (x0 % width + width) % width;
+    x1 = (x1 % width + width) % width;
+    y0 = std::clamp(y0, 0, height - 1);
+    y1 = std::clamp(y1, 0, height - 1);
 
-        int x0 = static_cast<int>(std::floor(fx));
-        int y0 = static_cast<int>(std::floor(fy));
-        int x1 = x0 + 1;
-        int y1 = y0 + 1;
+    auto fetch = [&](int x, int y) -> Vector4 {
+        const float* p = &hdr_rgba[(y * width + x) * 4];
+        return Vector4(p[0], p[1], p[2], p[3]);
+    };
 
-        float wx = fx - static_cast<float>(x0);
-        float wy = fy - static_cast<float>(y0);
+    Vector4 c00 = fetch(x0, y0);
+    Vector4 c10 = fetch(x1, y0);
+    Vector4 c01 = fetch(x0, y1);
+    Vector4 c11 = fetch(x1, y1);
 
-        x0 = (x0 % width + width) % width;
-        x1 = (x1 % width + width) % width;
-        y0 = std::clamp(y0, 0, height - 1);
-        y1 = std::clamp(y1, 0, height - 1);
+    Vector4 c0 = glm::mix(c00, c10, wx);
+    Vector4 c1 = glm::mix(c01, c11, wx);
+    return glm::mix(c0, c1, wy);
+}
 
-        auto fetch = [&](int x, int y) -> Vector4 {
-            const float* p = &hdr_rgba[(y * width + x) * 4];
-            return Vector4(p[0], p[1], p[2], p[3]);
-        };
+// Importance sample GGX direction
+static inline Vector3 importance_sample_ggx(const Vector2& xi, const Vector3& N, float roughness)
+{
+    float a = roughness * roughness;
 
-        Vector4 c00 = fetch(x0, y0);
-        Vector4 c10 = fetch(x1, y0);
-        Vector4 c01 = fetch(x0, y1);
-        Vector4 c11 = fetch(x1, y1);
+    float phi       = 2.0f * PI * xi.x;
+    float cos_theta = std::sqrt((1.0f - xi.y) / (1.0f + (a * a - 1.0f) * xi.y));
+    float sin_theta = std::sqrt(std::max(0.0f, 1.0f - cos_theta * cos_theta));
 
-        Vector4 c0 = glm::mix(c00, c10, wx);
-        Vector4 c1 = glm::mix(c01, c11, wx);
-        return glm::mix(c0, c1, wy);
-    }
+    Vector3 H_local(std::cos(phi) * sin_theta, std::sin(phi) * sin_theta, cos_theta);
 
-    // Importance sample GGX direction
-    inline Vector3 importance_sample_ggx(const Vector2& xi, const Vector3& N, float roughness)
-    {
-        float a = roughness * roughness;
+    Vector3 up        = std::abs(N.y) < 0.999f ? Vector3(0.0f, 1.0f, 0.0f) : Vector3(0.0f, 0.0f, 1.0f);
+    Vector3 tangent   = glm::normalize(glm::cross(up, N));
+    Vector3 bitangent = glm::cross(N, tangent);
 
-        float phi       = 2.0f * PI * xi.x;
-        float cos_theta = std::sqrt((1.0f - xi.y) / (1.0f + (a * a - 1.0f) * xi.y));
-        float sin_theta = std::sqrt(std::max(0.0f, 1.0f - cos_theta * cos_theta));
-
-        Vector3 H_local(std::cos(phi) * sin_theta, std::sin(phi) * sin_theta, cos_theta);
-
-        Vector3 up        = std::abs(N.y) < 0.999f ? Vector3(0.0f, 1.0f, 0.0f) : Vector3(0.0f, 0.0f, 1.0f);
-        Vector3 tangent   = glm::normalize(glm::cross(up, N));
-        Vector3 bitangent = glm::cross(N, tangent);
-
-        return glm::normalize(tangent * H_local.x + bitangent * H_local.y + N * H_local.z);
-    }
-} // namespace
+    return glm::normalize(tangent * H_local.x + bitangent * H_local.y + N * H_local.z);
+}
 
 void lyra::texture::compute_sh9_from_equirectangular(
     const float*       hdr_rgba,

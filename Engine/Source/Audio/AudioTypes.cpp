@@ -15,32 +15,29 @@ FORWARD_DECLARE_API(lyra::miniaudio, AudioAPI)
 using AudioPlugin        = Plugin<AudioAPI>;
 using BuiltinAudioPlugin = BuiltinPlugin<AudioAPI>;
 
-namespace
+static Logger get_logger()
 {
-    Logger get_logger()
-    {
-        static Logger LOGGER = create_logger("Audio", LogLevel::info);
-        return LOGGER;
-    }
+    static Logger LOGGER = create_logger("Audio", LogLevel::info);
+    return LOGGER;
+}
 
-    struct AudioSlot
-    {
-        Own<AudioPlugin>        plugin;
-        Own<BuiltinAudioPlugin> builtin_plugin;
-        AudioAPI*               api          = nullptr;
-        Optional<AudioBackend>  backend_type = std::nullopt;
-        bool                    active       = false;
-    };
+struct AudioSlot
+{
+    Own<AudioPlugin>        plugin;
+    Own<BuiltinAudioPlugin> builtin_plugin;
+    AudioAPI*               api          = nullptr;
+    Optional<AudioBackend>  backend_type = std::nullopt;
+    bool                    active       = false;
+};
 
-    auto& get_slot_mutex()
-    {
-        static Mutex s_mtx;
-        return s_mtx;
-    }
+static auto& get_slot_mutex()
+{
+    static Mutex s_mtx;
+    return s_mtx;
+}
 
-    AudioSlot    g_slot;
-    AudioBackend g_active_backend = AudioBackend::Mock;
-} // namespace
+static AudioSlot    g_slot;
+static AudioBackend g_active_backend = AudioBackend::Mock;
 
 #pragma region Sound Methods
 

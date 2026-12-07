@@ -9,21 +9,18 @@
 
 using namespace lyra;
 
-namespace
+static void destroy_buffer_if_valid(GPUBuffer& buf)
 {
-    void destroy_buffer_if_valid(GPUBuffer& buf)
-    {
-        if (buf.valid()) {
-            buf.destroy();
-            buf = {};
-        }
+    if (buf.valid()) {
+        buf.destroy();
+        buf = {};
     }
+}
 
-    uint compute_grown_capacity(uint current, uint target)
-    {
-        return current == 0 ? target : std::max(current * 2, target);
-    }
-} // namespace
+static uint compute_grown_capacity(uint current, uint target)
+{
+    return current == 0 ? target : std::max(current * 2, target);
+}
 
 GPUBuffer GPUDrivenResources::make_storage_buffer(GPUDevice device, usize size, CString label) const
 {

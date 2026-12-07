@@ -122,28 +122,25 @@ static FORCE_INLINE ImU32 to_imgui_color(Vector4 color)
     return ImGui::ColorConvertFloat4ToU32(ImVec4(color.x, color.y, color.z, color.w));
 }
 
+static ImGuiWindowFlags to_imgui_window_flags(PanelFlags flags)
+{
+    ImGuiWindowFlags imgui_flags = ImGuiWindowFlags_None;
+    if (flags.contains(PanelFlag::NoScrollbar)) {
+        imgui_flags |= ImGuiWindowFlags_NoScrollbar;
+    }
+    if (flags.contains(PanelFlag::NoScrollWithMouse)) {
+        imgui_flags |= ImGuiWindowFlags_NoScrollWithMouse;
+    }
+    if (flags.contains(PanelFlag::MenuBar)) {
+        imgui_flags |= ImGuiWindowFlags_MenuBar;
+    }
+    return imgui_flags;
+}
+
 void lyra::ui::set_context(void* context)
 {
     ImGui::SetCurrentContext(reinterpret_cast<ImGuiContext*>(context));
 }
-
-namespace
-{
-    ImGuiWindowFlags to_imgui_window_flags(PanelFlags flags)
-    {
-        ImGuiWindowFlags imgui_flags = ImGuiWindowFlags_None;
-        if (flags.contains(PanelFlag::NoScrollbar)) {
-            imgui_flags |= ImGuiWindowFlags_NoScrollbar;
-        }
-        if (flags.contains(PanelFlag::NoScrollWithMouse)) {
-            imgui_flags |= ImGuiWindowFlags_NoScrollWithMouse;
-        }
-        if (flags.contains(PanelFlag::MenuBar)) {
-            imgui_flags |= ImGuiWindowFlags_MenuBar;
-        }
-        return imgui_flags;
-    }
-} // namespace
 
 void lyra::ui::panel(CString title, ActionRef content)
 {

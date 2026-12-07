@@ -16,33 +16,30 @@ FORWARD_DECLARE_API(lyra::jolt, PhysicsAPI)
 using PhysicsPlugin        = Plugin<PhysicsAPI>;
 using BuiltinPhysicsPlugin = BuiltinPlugin<PhysicsAPI>;
 
-namespace
+static Logger get_logger()
 {
-    Logger get_logger()
-    {
-        static Logger LOGGER = create_logger("Physics", LogLevel::info);
-        return LOGGER;
-    }
+    static Logger LOGGER = create_logger("Physics", LogLevel::info);
+    return LOGGER;
+}
 
-    struct PhysicsSlot
-    {
-        Own<PhysicsPlugin>        plugin;
-        Own<BuiltinPhysicsPlugin> builtin_plugin;
-        PhysicsAPI*               api          = nullptr;
-        Optional<PhysicsBackend>  backend_type = std::nullopt;
-        bool                      active       = false;
-    };
+struct PhysicsSlot
+{
+    Own<PhysicsPlugin>        plugin;
+    Own<BuiltinPhysicsPlugin> builtin_plugin;
+    PhysicsAPI*               api          = nullptr;
+    Optional<PhysicsBackend>  backend_type = std::nullopt;
+    bool                      active       = false;
+};
 
-    auto& get_slot_mutex()
-    {
-        static Mutex s_mtx;
-        return s_mtx;
-    }
+static auto& get_slot_mutex()
+{
+    static Mutex s_mtx;
+    return s_mtx;
+}
 
-    PhysicsSlot    g_slot;
-    PhysicsBackend g_active_backend = PhysicsBackend::Jolt;
-    PhysicsWorld   g_active_world;
-} // namespace
+static PhysicsSlot    g_slot;
+static PhysicsBackend g_active_backend = PhysicsBackend::Jolt;
+static PhysicsWorld   g_active_world;
 
 #pragma region Physics Subsystem Manager
 

@@ -7,29 +7,26 @@
 
 using namespace lyra;
 
-namespace
+/**
+ * @brief Camera and lighting environment uniforms matching `CameraUniforms` in `sys://Shaders/Deferred/DeferredLighting.slang`.
+ */
+struct alignas(16) DeferredCameraUniforms
 {
-    /**
-     * @brief Camera and lighting environment uniforms matching `CameraUniforms` in `sys://Shaders/Deferred/DeferredLighting.slang`.
-     */
-    struct alignas(16) DeferredCameraUniforms
-    {
-        Matrix4x4 proj;
-        Matrix4x4 view;
-        Matrix4x4 inv_proj;
-        Matrix4x4 inv_view;
-        Vector4   pos_and_intensity;
-        Vector4   sun_dir_and_pad;
-        Vector4   sun_color_and_pad;
-        Matrix4x4 light_view_proj = Matrix4x4(1.0f);
-        Vector4   cluster_params;
-        Vector4   cluster_dims;
-        Vector4   env_sh[9];
-    };
+    Matrix4x4 proj;
+    Matrix4x4 view;
+    Matrix4x4 inv_proj;
+    Matrix4x4 inv_view;
+    Vector4   pos_and_intensity;
+    Vector4   sun_dir_and_pad;
+    Vector4   sun_color_and_pad;
+    Matrix4x4 light_view_proj = Matrix4x4(1.0f);
+    Vector4   cluster_params;
+    Vector4   cluster_dims;
+    Vector4   env_sh[9];
+};
 
-    static_assert(sizeof(DeferredCameraUniforms) == 544, "DeferredCameraUniforms must be 544 bytes");
-    static_assert(alignof(DeferredCameraUniforms) == 16, "DeferredCameraUniforms must be 16-byte aligned");
-} // namespace
+static_assert(sizeof(DeferredCameraUniforms) == 544, "DeferredCameraUniforms must be 544 bytes");
+static_assert(alignof(DeferredCameraUniforms) == 16, "DeferredCameraUniforms must be 16-byte aligned");
 
 struct DeferredRendererInstance
 {
@@ -307,12 +304,12 @@ struct DeferredRendererInstance
     }
 };
 
-static CString get_name()
+CString get_name()
 {
     return "Deferred Renderer";
 }
 
-static RendererCapabilities get_capabilities()
+RendererCapabilities get_capabilities()
 {
     RendererCapabilities caps{};
     caps.features               = RendererFeature::RASTERIZATION |
@@ -326,7 +323,7 @@ static RendererCapabilities get_capabilities()
     return caps;
 }
 
-static bool create_renderer(RendererHandle& out_handle, const RendererDescriptor& descriptor)
+bool create_renderer(RendererHandle& out_handle, const RendererDescriptor& descriptor)
 {
     auto instance        = std::make_unique<DeferredRendererInstance>();
     instance->descriptor = descriptor;
@@ -343,7 +340,7 @@ static bool create_renderer(RendererHandle& out_handle, const RendererDescriptor
     return true;
 }
 
-static void delete_renderer(RendererHandle handle)
+void delete_renderer(RendererHandle handle)
 {
     if (auto ptr = handle.as_type<DeferredRendererInstance>()) {
         ptr->shutdown();
@@ -351,7 +348,7 @@ static void delete_renderer(RendererHandle handle)
     }
 }
 
-static void resize(RendererHandle handle, uint width, uint height)
+void resize(RendererHandle handle, uint width, uint height)
 {
     if (auto ptr = handle.as_type<DeferredRendererInstance>()) {
         ptr->descriptor.initial_extent = {width, height};
@@ -359,7 +356,7 @@ static void resize(RendererHandle handle, uint width, uint height)
     }
 }
 
-static bool configure(RendererHandle handle, const TOML& config)
+bool configure(RendererHandle handle, const TOML& config)
 {
     if (auto ptr = handle.as_type<DeferredRendererInstance>()) {
         ptr->settings.from_toml(config);
@@ -368,7 +365,7 @@ static bool configure(RendererHandle handle, const TOML& config)
     return false;
 }
 
-static TOML serialize(RendererHandle handle)
+TOML serialize(RendererHandle handle)
 {
     if (auto ptr = handle.as_type<DeferredRendererInstance>()) {
         return ptr->settings.to_toml();
@@ -376,7 +373,7 @@ static TOML serialize(RendererHandle handle)
     return {};
 }
 
-static void inspect(RendererHandle handle)
+void inspect(RendererHandle handle)
 {
     if (auto ptr = handle.as_type<DeferredRendererInstance>()) {
         ptr->settings.draw_inspector();
@@ -389,14 +386,14 @@ static void inspect(RendererHandle handle)
     }
 }
 
-static void get_statistics(RendererHandle handle, RendererStats& out_stats)
+void get_statistics(RendererHandle handle, RendererStats& out_stats)
 {
     if (auto ptr = handle.as_type<DeferredRendererInstance>()) {
         out_stats = ptr->stats;
     }
 }
 
-static FrameGraph::TextureHandle render(
+FrameGraph::TextureHandle render(
     RendererHandle            handle,
     const RenderFrameContext& ctx)
 {
