@@ -3,10 +3,49 @@
 // global module headers
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Plugin.h>
+#include <Lyra/Graphics/RHIInterop.h>
 
 using namespace lyra;
 
-CString get_api_name() { return "D3D12"; }
+static void* get_native_buffer(GPUBufferHandle buffer)
+{
+    return buffer.valid()
+               ? static_cast<void*>(fetch_resource(get_rhi()->buffers, buffer).buffer)
+               : nullptr;
+}
+
+static void* get_native_texture(GPUTextureHandle texture)
+{
+    return texture.valid()
+               ? static_cast<void*>(fetch_resource(get_rhi()->textures, texture).texture)
+               : nullptr;
+}
+
+static void* get_native_command_buffer(GPUCommandEncoderHandle cmd)
+{
+    return cmd.valid()
+               ? static_cast<void*>(fetch_resource(get_rhi()->command_buffers, cmd).command_buffer)
+               : nullptr;
+}
+
+CString get_api_name()
+{
+    return "D3D12";
+}
+
+bool get_interop(RHIInterop& out)
+{
+    auto rhi = get_rhi();
+    if (!rhi || rhi->device == nullptr)
+        return false;
+
+    out.adapter            = static_cast<void*>(rhi->adapter);
+    out.device             = static_cast<void*>(rhi->device);
+    out.get_buffer         = get_native_buffer;
+    out.get_texture        = get_native_texture;
+    out.get_command_buffer = get_native_command_buffer;
+    return true;
+}
 
 bool api::get_surface_extent(GPUSurfaceHandle surface, GPUExtent2D& extent)
 {
@@ -558,6 +597,7 @@ LYRA_EXPORT auto create() -> RenderAPI
 {
     auto api                                = RenderAPI{};
     api.get_api_name                        = get_api_name;
+    api.get_interop                         = get_interop;
     api.create_instance                     = api::create_instance;
     api.delete_instance                     = api::delete_instance;
     api.create_adapter                      = api::create_adapter;

@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 #include <cstring>
 #include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Graphics/RHIAPI.h>
+#include <Lyra/Graphics/RHIInterop.h>
 
 using namespace lyra;
 
@@ -446,4 +448,70 @@ TEST_CASE("graphics::multi_backend" * doctest::description("Verify concurrent mu
     REQUIRE(mock_buffer2.valid());
     CHECK(mock_buffer2.handle.rhi() == 0);
     mock_buffer2.destroy();
+}
+
+TEST_CASE("graphics::rhi_interop" * doctest::description("RHIInterop native handle retrieval"))
+{
+    SUBCASE("MockGPU does not expose native interop")
+    {
+        auto* api = RHI::api(0u);
+        REQUIRE(api != nullptr);
+        CHECK(api->get_interop == nullptr);
+    }
+
+    auto verify_backend_interop = [](RHIBackend backend) {
+        RHIDescriptor rhi_desc{};
+        rhi_desc.backend = backend;
+        auto rhi         = RHI::init(rhi_desc);
+        if (!rhi) return;
+
+        auto adapter = rhi->request_adapter({});
+        auto device  = adapter.request_device({});
+        if (!device.valid()) return;
+
+        auto* api = RHI::api(rhi->id);
+        REQUIRE(api != nullptr);
+        REQUIRE(api->get_interop != nullptr);
+
+        RHIInterop interop{};
+        REQUIRE(api->get_interop(interop));
+        CHECK(interop.adapter != nullptr);
+        CHECK(interop.device != nullptr);
+        REQUIRE(interop.get_buffer != nullptr);
+        REQUIRE(interop.get_texture != nullptr);
+        REQUIRE(interop.get_command_buffer != nullptr);
+
+        CHECK(interop.get_buffer(GPUBufferHandle{}) == nullptr);
+        CHECK(interop.get_texture(GPUTextureHandle{}) == nullptr);
+        CHECK(interop.get_command_buffer(GPUCommandEncoderHandle{}) == nullptr);
+
+        GPUBufferDescriptor buf_desc{};
+        buf_desc.size  = 256;
+        buf_desc.usage = GPUBufferUsage::STORAGE;
+        auto buf       = device.create_buffer(buf_desc);
+        REQUIRE(buf.valid());
+        CHECK(interop.get_buffer(buf.handle) != nullptr);
+        buf.destroy();
+
+        GPUTextureDescriptor tex_desc{};
+        tex_desc.size   = {16, 16, 1};
+        tex_desc.format = GPUTextureFormat::RGBA8UNORM;
+        tex_desc.usage  = GPUTextureUsage::TEXTURE_BINDING;
+        auto tex        = device.create_texture(tex_desc);
+        REQUIRE(tex.valid());
+        CHECK(interop.get_texture(tex.handle) != nullptr);
+        tex.destroy();
+
+        auto cmd = device.create_command_buffer({});
+        REQUIRE(cmd.valid());
+        CHECK(interop.get_command_buffer(cmd.handle) != nullptr);
+        cmd.submit();
+    };
+
+#if defined(__APPLE__)
+    SUBCASE("Metal exposes native interop")
+    {
+        verify_backend_interop(RHIBackend::METAL);
+    }
+#endif
 }

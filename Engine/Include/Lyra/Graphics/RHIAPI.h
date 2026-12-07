@@ -9,10 +9,16 @@
 
 namespace lyra
 {
+    struct RHIInterop;
+
     struct RenderAPI
     {
         // api name
         CString (*get_api_name)();
+
+        // NOTE: a fallback to retrieve native handles.
+        // Never use it unless we are using third-party framework integration that requires native handles.
+        bool (*get_interop)(RHIInterop& out);
 
         bool (*create_instance)(const RHIDescriptor& descriptor);
         void (*delete_instance)();
@@ -124,9 +130,6 @@ namespace lyra
         void (*cmd_draw_indexed)(GPUCommandEncoderHandle cmdbuffer, GPUSize32 index_count, GPUSize32 instance_count, GPUSize32 first_index, GPUSignedOffset32 base_vertex, GPUSize32 first_instance);
         void (*cmd_draw_indirect)(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count);
         void (*cmd_draw_indexed_indirect)(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count);
-
-        // NOTE: Non-WebGPU standard API (Experimental Mesh Shader Extension)
-        // Matches wgpu::RenderPass::draw_mesh_tasks (W3C WebGPU Issue #3015)
         void (*cmd_draw_mesh_tasks)(GPUCommandEncoderHandle cmdbuffer, GPUSize32 group_count_x, GPUSize32 group_count_y, GPUSize32 group_count_z);
         void (*cmd_draw_mesh_tasks_indirect)(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset);
         void (*cmd_dispatch_workgroups)(GPUCommandEncoderHandle cmdbuffer, GPUSize32 x, GPUSize32 y, GPUSize32 z);

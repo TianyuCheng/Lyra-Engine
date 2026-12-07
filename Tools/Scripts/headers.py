@@ -50,7 +50,7 @@ SUBSYSTEMS: List[Tuple[str, str]] = [
 def is_detail_or_internal(rel_path: str) -> bool:
     """Return True if header is an internal detail header."""
     parts = rel_path.replace("\\", "/").split("/")
-    return "Detail" in parts or rel_path.endswith("Detail.h")
+    return "Detail" in parts or rel_path.endswith("Detail.h") or rel_path == "RHIInterop.h"
 
 
 def is_umbrella(rel_path: str) -> bool:

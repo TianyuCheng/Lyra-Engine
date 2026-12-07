@@ -451,7 +451,7 @@ struct MetalFrame
     // shortcut for cmd buffer access
     auto& command(GPUCommandEncoderHandle handle)
     {
-        return allocated_command_buffers.at(handle.value);
+        return allocated_command_buffers.at(handle.raw().value);
     }
 
     // implementation in MetalFrame.mm
