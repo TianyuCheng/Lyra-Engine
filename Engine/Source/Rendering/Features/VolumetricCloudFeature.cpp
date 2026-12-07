@@ -1,26 +1,26 @@
 #include <algorithm>
 #include <Lyra/Rendering/Features/VolumetricCloudFeature.h>
-#include <Lyra/Rendering/RendererManager.h>
 #include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/UISystem/Widgets/UIProperty.h>
 
 using namespace lyra;
 
-void VolumetricCloudFeature::bind(RendererManager& manager)
+void VolumetricCloudFeature::bind(RenderFeatureSet& features)
 {
-    manager.bind<RenderEvent::OPAQUE_POST, &VolumetricCloudFeature::execute>(*this);
+    features.bind<RenderEvent::OPAQUE_POST, &VolumetricCloudFeature::execute>(*this);
 }
 
-bool VolumetricCloudFeature::init(GPUDevice in_device, Compiler in_compiler)
+bool VolumetricCloudFeature::init(GPUDevice in_device, Compiler in_compiler, ShaderCache* in_shader_cache)
 {
-    device   = in_device;
-    compiler = in_compiler;
+    device       = in_device;
+    compiler     = in_compiler;
+    shader_cache = in_shader_cache;
 
     if (!device.valid()) {
         return false;
     }
 
-    if (!pass.init(device, compiler, cached_color_format)) {
+    if (!pass.init(device, compiler, cached_color_format, shader_cache)) {
         return false;
     }
 

@@ -34,7 +34,8 @@ bool OceanPass::init(
     uint             grid_subdivs_x,
     uint             grid_subdivs_z,
     float            grid_width,
-    float            grid_depth)
+    float            grid_depth,
+    ShaderCache*     shader_cache)
 {
     if (initialized) {
         if (cached_color_format == color_format && cached_depth_format == depth_format) {
@@ -146,6 +147,7 @@ bool OceanPass::init(
     rstates.push_back(color_state);
 
     pipeline = RenderPipelineBuilder(device, compiler)
+                   .with_shader_cache(shader_cache)
                    .with_shader(shader_desc)
                    .with_vertex_layouts(vlayouts)
                    .with_cull_mode(GPUCullMode::NONE)

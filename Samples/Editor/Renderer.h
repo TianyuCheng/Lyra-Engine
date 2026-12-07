@@ -4,7 +4,7 @@
 #define LYRA_SAMPLES_EDITOR_RENDERER_H
 
 #include <Lyra/Lyra.hpp>
-#include <Lyra/Rendering/Passes/EditorGridPass.h>
+#include <Lyra/Rendering/RenderFeature.h>
 
 namespace lyra
 {
@@ -20,7 +20,7 @@ namespace lyra
         void destroy(AppContext& context);
 
     private:
-        EditorGridPass      grid_pass;
+        RenderFeatureSet    features;
         FrameGraphAllocator fg_allocator;
 
         GPUTexture     depth_texture;

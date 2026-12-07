@@ -1,5 +1,12 @@
 #include <Lyra/UISystem.hpp>
 #include <Lyra/Utilities.hpp>
+#include <Lyra/Rendering/Features/AutoExposureFeature.h>
+#include <Lyra/Rendering/Features/BloomFeature.h>
+#include <Lyra/Rendering/Features/DepthOfFieldFeature.h>
+#include <Lyra/Rendering/Features/FXAAFeature.h>
+#include <Lyra/Rendering/Features/OceanFeature.h>
+#include <Lyra/Rendering/Features/TAAFeature.h>
+#include <Lyra/Rendering/Features/VolumetricCloudFeature.h>
 
 #include "ForwardRenderer.h"
 
@@ -9,7 +16,8 @@ bool ForwardRenderer::init(
     GPUDevice        in_device,
     Compiler         in_compiler,
     GPUTextureFormat in_color_format,
-    GPUTextureFormat in_depth_format)
+    GPUTextureFormat in_depth_format,
+    ShaderCache*     shader_cache)
 {
     if (initialized) {
         if (cached_color_format == in_color_format && cached_depth_format == in_depth_format) {
@@ -51,6 +59,18 @@ bool ForwardRenderer::init(
     taa_pass.init(device, compiler);
     tonemap_pass.init(device, compiler, cached_color_format);
 
+    // 7. register and initialize pluggable features
+    if (features.get_features().empty()) {
+        features.add_feature<VolumetricCloudFeature>()->enabled = false;
+        features.add_feature<OceanFeature>()->enabled           = false;
+        features.add_feature<TAAFeature>()->enabled             = false;
+        features.add_feature<AutoExposureFeature>()->enabled    = false;
+        features.add_feature<BloomFeature>()->enabled           = false;
+        features.add_feature<DepthOfFieldFeature>()->enabled    = false;
+        features.add_feature<FXAAFeature>()->enabled            = false;
+    }
+    features.init(device, compiler, shader_cache);
+
     initialized = forward_pass.valid();
     return initialized;
 }
@@ -58,6 +78,7 @@ bool ForwardRenderer::init(
 void ForwardRenderer::shutdown()
 {
     if (initialized) {
+        features.shutdown();
         forward_pass.destroy();
         depth_prepass.destroy();
         shadow_pass.destroy();
@@ -77,6 +98,7 @@ void ForwardRenderer::shutdown()
 void ForwardRenderer::resize(uint width, uint height)
 {
     taa_pass.reset_history();
+    features.resize(width, height);
 }
 
 FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameContext& ctx)
@@ -237,30 +259,21 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
 
     auto fp_data = forward_pass.add(builder, params);
 
-    // 5b. Publish active scene targets and invoke post-opaque / upscale / post-process RenderEvents
-    auto hdr_resolved = fp_data.color_target;
-    if (ctx.frame_data) {
-        auto* targets = ctx.frame_data->try_get<SceneTargets>();
-        if (!targets) {
-            targets = ctx.publish<SceneTargets>(hdr_resolved, depth_h);
-        } else {
-            targets->color = hdr_resolved;
-            targets->depth = depth_h;
-        }
+    // 5b. Prepare per-frame Services & RenderEvent context and invoke post-opaque / upscale / post-process events
+    Services           frame_data{};
+    RenderFrameContext exec_ctx     = features.prepare_context(ctx, frame_data);
+    auto               hdr_resolved = fp_data.color_target;
+    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+        targets->color = hdr_resolved;
+        targets->depth = depth_h;
     }
 
-    if (ctx.invoke_event) {
-        ctx.invoke<RenderEvent::OPAQUE_POST>();
-        ctx.invoke<RenderEvent::TRANSPARENT>();
-        ctx.invoke<RenderEvent::UPSCALE>();
-        ctx.invoke<RenderEvent::POST_PROCESS>();
-        if (auto* targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr) {
-            hdr_resolved = targets->color;
-        }
-    } else if (settings.enable_taa && motion_vector_pass.valid() && taa_pass.valid() && depth_h.valid()) {
-        auto mv_data  = motion_vector_pass.add(builder, view, ctx.scene, depth_h, extent);
-        auto taa_data = taa_pass.add(builder, hdr_resolved, depth_h, mv_data.motion_vectors, extent, settings.taa);
-        hdr_resolved  = taa_data.color_output;
+    exec_ctx.invoke<RenderEvent::OPAQUE_POST>();
+    exec_ctx.invoke<RenderEvent::TRANSPARENT>();
+    exec_ctx.invoke<RenderEvent::UPSCALE>();
+    exec_ctx.invoke<RenderEvent::POST_PROCESS>();
+    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+        hdr_resolved = targets->color;
     }
 
     // 6. Tonemapping Pass (HDR -> LDR ctx.color_target)
@@ -268,11 +281,11 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
     if (tonemap_pass.valid()) {
         FrameGraphHandle<FrameGraphTexture> bloom_h{};
         FrameGraphHandle<FrameGraphTexture> exposure_h{};
-        if (ctx.frame_data) {
-            if (auto* bloom = ctx.frame_data->try_get<BloomTarget>()) {
+        if (exec_ctx.frame_data) {
+            if (auto* bloom = exec_ctx.frame_data->try_get<BloomTarget>()) {
                 bloom_h = bloom->bloom_output;
             }
-            if (auto* exp = ctx.frame_data->try_get<AutoExposureTarget>()) {
+            if (auto* exp = exec_ctx.frame_data->try_get<AutoExposureTarget>()) {
                 exposure_h = exp->exposure_data;
             }
         }
@@ -288,15 +301,13 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
         final_color = tm_data.ldr_output;
     }
 
-    if (ctx.invoke_event) {
-        if (auto* targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr) {
-            targets->color = final_color;
-        }
-        ctx.invoke<RenderEvent::OVERLAY>();
-        ctx.invoke<RenderEvent::FRAME_POST>();
-        if (auto* targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr) {
-            final_color = targets->color;
-        }
+    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+        targets->color = final_color;
+    }
+    exec_ctx.invoke<RenderEvent::OVERLAY>();
+    exec_ctx.invoke<RenderEvent::FRAME_POST>();
+    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+        final_color = targets->color;
     }
 
     // 7. Update telemetry stats
@@ -314,6 +325,7 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
 void ForwardRenderer::draw_inspector()
 {
     settings.draw_inspector();
+    features.inspect();
     ui::section("Telemetry", LYRA_ICON_INFO, [&]() {
         ui::properties([&]() {
             ui::integer("Draw Calls", (int&)stats.draw_calls);

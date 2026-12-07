@@ -2,6 +2,7 @@
 #include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/RendererManager.h>
+#include <Lyra/Rendering/RenderFeature.h>
 #include <Lyra/Runtime/AppTypes.h>
 #include <Lyra/Rendering/ProceduralMesh.h>
 #include <Lyra/Rendering/RenderWorld.h>
@@ -539,9 +540,9 @@ TEST_CASE("rendering::render_events_and_features" * doctest::description("Render
         StringView get_name() const override { return "TestFeature"; }
         int priority(RenderEvent) const override { return prio; }
 
-        void bind(RendererManager& manager) override
+        void bind(RenderFeatureSet& feature_set) override
         {
-            manager.bind<RenderEvent::OPAQUE_POST, &TestFeature::on_opaque_post>(*this);
+            feature_set.bind<RenderEvent::OPAQUE_POST, &TestFeature::on_opaque_post>(*this);
         }
 
         void on_opaque_post(const RenderFrameContext& ctx)
@@ -553,12 +554,12 @@ TEST_CASE("rendering::render_events_and_features" * doctest::description("Render
         }
     };
 
-    RendererManager manager;
-    Vector<int>     call_log;
+    RenderFeatureSet feature_set;
+    Vector<int>      call_log;
 
-    auto* f_late  = manager.add_feature<TestFeature>(call_log, 100, 3);
-    auto* f_early = manager.add_feature<TestFeature>(call_log, -50, 1);
-    auto* f_mid   = manager.add_feature<TestFeature>(call_log, 0, 2);
+    auto* f_late  = feature_set.add_feature<TestFeature>(call_log, 100, 3);
+    auto* f_early = feature_set.add_feature<TestFeature>(call_log, -50, 1);
+    auto* f_mid   = feature_set.add_feature<TestFeature>(call_log, 0, 2);
     REQUIRE(f_late != nullptr);
     REQUIRE(f_early != nullptr);
     REQUIRE(f_mid != nullptr);
@@ -567,18 +568,12 @@ TEST_CASE("rendering::render_events_and_features" * doctest::description("Render
     RenderView         view{};
     RenderScene        scene{};
     Services           frame_data{};
-    MemoryArena        frame_arena{1024};
-    RenderFrameContext ctx{
-        .builder      = builder,
-        .view         = view,
-        .scene        = scene,
-        .frame_data   = &frame_data,
-        .frame_arena  = &frame_arena,
-        .invoke_event = [](void* ud, RenderEvent ev, const RenderFrameContext& c) {
-            static_cast<const RendererManager*>(ud)->invoke(ev, c);
-        },
-        .event_user_data = &manager,
+    RenderFrameContext base_ctx{
+        .builder = builder,
+        .view    = view,
+        .scene   = scene,
     };
+    RenderFrameContext ctx = feature_set.prepare_context(base_ctx, frame_data);
 
     ctx.publish<DummyPayload>(10);
     ctx.invoke<RenderEvent::OPAQUE_POST>();

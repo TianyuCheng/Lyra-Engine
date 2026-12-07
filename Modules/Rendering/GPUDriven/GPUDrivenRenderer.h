@@ -7,6 +7,7 @@
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RendererTypes.h>
+#include <Lyra/Rendering/RenderFeature.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/GeometryBindGroupCache.h>
@@ -36,8 +37,9 @@ struct GPUDrivenRenderer
     bool init(
         GPUDevice        in_device,
         Compiler         in_compiler,
-        GPUTextureFormat color_fmt = GPUTextureFormat::RGBA8UNORM,
-        GPUTextureFormat depth_fmt = GPUTextureFormat::DEPTH32FLOAT);
+        GPUTextureFormat color_fmt    = GPUTextureFormat::RGBA8UNORM,
+        GPUTextureFormat depth_fmt    = GPUTextureFormat::DEPTH32FLOAT,
+        ShaderCache*     shader_cache = nullptr);
 
     /**
      * @brief Release all owned GPU resources and pipelines.
@@ -230,6 +232,7 @@ private:
     TAAPass                     taa_pass;
     TonemappingPass             tonemap_pass;
     Ref<GeometryBindGroupCache> geometry_bind_group_cache;
+    RenderFeatureSet            features;
 
     GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;
     GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;

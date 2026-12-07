@@ -48,7 +48,7 @@ namespace lyra
         DepthOfFieldPass(DepthOfFieldPass&&) noexcept            = default;
         DepthOfFieldPass& operator=(DepthOfFieldPass&&) noexcept = default;
 
-        bool init(GPUDevice device, Compiler compiler);
+        bool init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr);
         void destroy();
 
         bool valid() const { return initialized && pipeline.valid(); }

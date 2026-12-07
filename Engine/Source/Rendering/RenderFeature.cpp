@@ -1,0 +1,195 @@
+#include <algorithm>
+#include <Lyra/Rendering/RenderFeature.h>
+#include <Lyra/UISystem/Widgets/UIProperty.h>
+#include <Lyra/UISystem/Widgets/UIIcons.h>
+
+using namespace lyra;
+
+namespace
+{
+void invoke_feature_set_event(void* user_data, RenderEvent event, const RenderFrameContext& ctx)
+{
+    if (auto* set = static_cast<const RenderFeatureSet*>(user_data)) {
+        set->invoke(event, ctx);
+    }
+}
+} // namespace
+
+void RenderFeatureSet::init(GPUDevice in_device, Compiler in_compiler, ShaderCache* in_shader_cache)
+{
+    device       = in_device;
+    compiler     = in_compiler;
+    shader_cache = in_shader_cache;
+    initialized  = true;
+
+    for (auto& feature : features) {
+        if (feature) {
+            feature->init(device, compiler, shader_cache);
+        }
+    }
+}
+
+void RenderFeatureSet::shutdown()
+{
+    for (auto& feature : features) {
+        if (feature) {
+            feature->shutdown();
+        }
+    }
+    features.clear();
+    for (auto& hook_list : event_hooks) {
+        hook_list.clear();
+    }
+    next_hook_order = 0;
+    frame_cpu_arena.destroy();
+    initialized = false;
+}
+
+void RenderFeatureSet::resize(uint width, uint height)
+{
+    for (auto& feature : features) {
+        if (feature) {
+            feature->resize(width, height);
+        }
+    }
+}
+
+RenderFeature* RenderFeatureSet::register_feature(Own<RenderFeature> feature)
+{
+    if (!feature) {
+        return nullptr;
+    }
+
+    RenderFeature* ptr = feature.get();
+    if (initialized) {
+        ptr->init(device, compiler, shader_cache);
+    }
+    ptr->bind(*this);
+    features.push_back(std::move(feature));
+    return ptr;
+}
+
+RenderFeature* RenderFeatureSet::find_feature(StringView name)
+{
+    for (auto& feature : features) {
+        if (feature && feature->get_name() == name) {
+            return feature.get();
+        }
+    }
+    return nullptr;
+}
+
+const RenderFeature* RenderFeatureSet::find_feature(StringView name) const
+{
+    for (const auto& feature : features) {
+        if (feature && feature->get_name() == name) {
+            return feature.get();
+        }
+    }
+    return nullptr;
+}
+
+void RenderFeatureSet::add_hook(RenderEvent event, RenderEventCallback callback, int priority, const bool* enabled)
+{
+    const auto idx = static_cast<usize>(event);
+    if (idx >= EVENT_COUNT) {
+        return;
+    }
+
+    auto& list = event_hooks[idx];
+    list.push_back(RenderEventHook{
+        .callback = std::move(callback),
+        .priority = priority,
+        .order    = next_hook_order++,
+        .enabled  = enabled,
+    });
+
+    std::stable_sort(list.begin(), list.end(), [](const RenderEventHook& a, const RenderEventHook& b) {
+        if (a.priority != b.priority) {
+            return a.priority < b.priority;
+        }
+        return a.order < b.order;
+    });
+}
+
+RenderFrameContext RenderFeatureSet::prepare_context(const RenderFrameContext& ctx, Services& frame_data)
+{
+    frame_cpu_arena.reset();
+    if (auto* targets = frame_cpu_arena.allocate<SceneTargets>(SceneTargets{ctx.color_target, ctx.depth_target})) {
+        frame_data.set(*targets);
+    }
+
+    RenderFrameContext exec_ctx = ctx;
+    exec_ctx.frame_data         = ctx.frame_data ? ctx.frame_data : &frame_data;
+    exec_ctx.frame_arena        = ctx.frame_arena ? ctx.frame_arena : &frame_cpu_arena;
+    exec_ctx.invoke_event       = &invoke_feature_set_event;
+    exec_ctx.event_user_data    = this;
+    return exec_ctx;
+}
+
+void RenderFeatureSet::invoke(RenderEvent event, const RenderFrameContext& ctx) const
+{
+    const auto idx = static_cast<usize>(event);
+    if (idx >= EVENT_COUNT) {
+        return;
+    }
+
+    for (const auto& hook : event_hooks[idx]) {
+        if (hook.enabled && !*hook.enabled) {
+            continue;
+        }
+        hook.callback(ctx);
+    }
+}
+
+void RenderFeatureSet::inspect()
+{
+    if (features.empty()) {
+        return;
+    }
+
+    ui::section("Render Features", LYRA_ICON_SETTINGS, [&]() {
+        for (auto& feature : features) {
+            if (!feature) {
+                continue;
+            }
+            String label(feature->get_name());
+            ui::properties([&]() {
+                ui::toggle(label.c_str(), feature->enabled);
+            });
+            if (feature->enabled) {
+                feature->inspect();
+            }
+        }
+    });
+}
+
+void RenderFeatureSet::configure(const TOML& config)
+{
+    if (const auto* features_tbl = config["features"].as_table()) {
+        for (auto& feature : features) {
+            if (!feature) {
+                continue;
+            }
+            if (const auto* ftbl = (*features_tbl)[feature->get_name()].as_table()) {
+                feature->configure(*ftbl);
+            }
+        }
+    }
+}
+
+void RenderFeatureSet::serialize(TOML& out) const
+{
+    if (features.empty()) {
+        return;
+    }
+
+    TOML features_tbl;
+    for (const auto& feature : features) {
+        if (!feature) {
+            continue;
+        }
+        features_tbl.insert_or_assign(String(feature->get_name()), feature->serialize());
+    }
+    out.insert_or_assign("features", std::move(features_tbl));
+}

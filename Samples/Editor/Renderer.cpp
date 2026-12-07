@@ -5,6 +5,7 @@
 #include <Lyra/Components/Transform.h>
 #include <Lyra/Rendering/RendererManager.h>
 #include <Lyra/Rendering/RenderWorld.h>
+#include <Lyra/Rendering/Features/EditorGridFeature.h>
 
 #include "Panels/SceneView.h"
 
@@ -21,13 +22,14 @@ void EditorRenderer::bind(Application& app)
 
 void EditorRenderer::init(AppContext& context)
 {
-    auto device   = context.services.get<GPUDevice*>();
-    auto compiler = context.services.get<Compiler*>();
+    auto device       = context.services.get<GPUDevice*>();
+    auto compiler     = context.services.get<Compiler*>();
+    auto shader_cache = context.services.try_get<ShaderCache*>();
 
-    // initialize composable editor grid pass
-    grid_pass.init(*device, *compiler, GPUTextureFormat::RGBA8UNORM, GPUTextureFormat::DEPTH32FLOAT);
+    features.add_feature<EditorGridFeature>();
+    features.init(*device, *compiler, shader_cache);
 
-    // automatically load the forward renderer plugin if no active renderer
+    // load forward renderer if none active
     if (auto rm = context.services.try_get<RendererManager*>()) {
         if (!rm->has_active_renderer()) {
             (void)rm->load_renderer(context, RendererBackend::FORWARD);
@@ -40,7 +42,7 @@ void EditorRenderer::destroy(AppContext& context)
     auto device = context.services.get<GPUDevice*>();
     device->wait();
 
-    grid_pass.destroy();
+    features.shutdown();
 
     if (depth_texture.handle.valid()) {
         depth_texture.destroy();
@@ -224,9 +226,18 @@ void EditorRenderer::render(const GPUSurfaceTexture& swapchain, AppContext& cont
         auto current_color = render_manager->render(ctx);
         auto current_depth = outputs.depth.valid() ? outputs.depth : depth_target;
 
-        // pass 2: composable editor grid pass (depth-tests ground plane against rendered scene depth)
-        auto grid_data    = grid_pass.add(builder, current_color, current_depth, view);
-        final_scene_color = grid_data.color_output;
+        Services           overlay_data{};
+        RenderFrameContext overlay_ctx = features.prepare_context(ctx, overlay_data);
+        if (auto* targets = overlay_ctx.frame_data ? overlay_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+            targets->color = current_color;
+            targets->depth = current_depth;
+        }
+        overlay_ctx.invoke<RenderEvent::OVERLAY>();
+        if (auto* targets = overlay_ctx.frame_data ? overlay_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+            final_scene_color = targets->color;
+        } else {
+            final_scene_color = current_color;
+        }
     }
 
     // pass 3: ImGui pass (renders UI to swapchain target and samples the scene color output if available)

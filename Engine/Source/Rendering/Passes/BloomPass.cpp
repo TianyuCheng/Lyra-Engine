@@ -6,7 +6,7 @@
 using namespace lyra;
 using namespace lyra;
 
-bool BloomPass::init(GPUDevice dev, Compiler compiler)
+bool BloomPass::init(GPUDevice dev, Compiler compiler, ShaderCache* shader_cache)
 {
     if (initialized) {
         return true;
@@ -20,6 +20,7 @@ bool BloomPass::init(GPUDevice dev, Compiler compiler)
     down_desc.compute_entry = "cs_downsample";
 
     downsample_pipeline = ComputePipelineBuilder(device, compiler)
+                              .with_shader_cache(shader_cache)
                               .with_shader(down_desc)
                               .with_label("bloom_downsample_pipeline")
                               .build();
@@ -33,6 +34,7 @@ bool BloomPass::init(GPUDevice dev, Compiler compiler)
     up_desc.compute_entry = "cs_upsample";
 
     upsample_pipeline = ComputePipelineBuilder(device, compiler)
+                            .with_shader_cache(shader_cache)
                             .with_shader(up_desc)
                             .with_label("bloom_upsample_pipeline")
                             .build();

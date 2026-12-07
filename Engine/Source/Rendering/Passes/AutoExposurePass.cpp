@@ -4,7 +4,7 @@
 using namespace lyra;
 using namespace lyra;
 
-bool AutoExposurePass::init(GPUDevice dev, Compiler compiler)
+bool AutoExposurePass::init(GPUDevice dev, Compiler compiler, ShaderCache* shader_cache)
 {
     if (initialized) {
         return true;
@@ -18,6 +18,7 @@ bool AutoExposurePass::init(GPUDevice dev, Compiler compiler)
     hist_desc.compute_entry = "cs_build_histogram";
 
     histogram_pipeline = ComputePipelineBuilder(device, compiler)
+                             .with_shader_cache(shader_cache)
                              .with_shader(hist_desc)
                              .with_label("auto_exposure_histogram_pipeline")
                              .build();
@@ -31,6 +32,7 @@ bool AutoExposurePass::init(GPUDevice dev, Compiler compiler)
     adapt_desc.compute_entry = "cs_adapt_exposure";
 
     adapt_pipeline = ComputePipelineBuilder(device, compiler)
+                         .with_shader_cache(shader_cache)
                          .with_shader(adapt_desc)
                          .with_label("auto_exposure_adapt_pipeline")
                          .build();

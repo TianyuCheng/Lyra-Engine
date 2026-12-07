@@ -9,6 +9,7 @@
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Rendering/RendererTypes.h>
+#include <Lyra/Rendering/RenderFeature.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/Passes/SkyPass.h>
@@ -128,6 +129,7 @@ struct PathTracerRenderer
     ComputePipelineBundle atrous_pipeline;
     SkyPass               skybox_pass;
     TonemappingPass       tonemap_pass;
+    RenderFeatureSet      features;
     GPUTextureFormat      cached_color_format = GPUTextureFormat::RGBA8UNORM;
     GPUTexture            fallback_env_tex;
     GPUTextureView        fallback_env_view;

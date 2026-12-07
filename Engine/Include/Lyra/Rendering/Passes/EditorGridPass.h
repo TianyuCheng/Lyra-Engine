@@ -63,7 +63,8 @@ namespace lyra
             GPUDevice        device,
             Compiler         compiler,
             GPUTextureFormat color_format,
-            GPUTextureFormat depth_format = GPUTextureFormat::DEPTH32FLOAT);
+            GPUTextureFormat depth_format = GPUTextureFormat::DEPTH32FLOAT,
+            ShaderCache*     shader_cache = nullptr);
 
         /**
          * @brief safely destroys pipeline, layout, shader modules, and GPU buffers.

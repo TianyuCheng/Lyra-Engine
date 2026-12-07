@@ -5,7 +5,7 @@
 using namespace lyra;
 using namespace lyra;
 
-bool FXAAPass::init(GPUDevice dev, Compiler compiler, GPUTextureFormat output_format)
+bool FXAAPass::init(GPUDevice dev, Compiler compiler, GPUTextureFormat output_format, ShaderCache* shader_cache)
 {
     if (initialized) {
         if (cached_output_format == output_format) {
@@ -38,6 +38,7 @@ bool FXAAPass::init(GPUDevice dev, Compiler compiler, GPUTextureFormat output_fo
 
     // 3. construct render pipeline via fluent builder
     pipeline = RenderPipelineBuilder(device, compiler)
+                   .with_shader_cache(shader_cache)
                    .with_shader(shader_desc)
                    .with_cull_mode(GPUCullMode::NONE)
                    .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)

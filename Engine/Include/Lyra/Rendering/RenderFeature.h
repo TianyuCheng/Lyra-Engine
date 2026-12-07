@@ -6,19 +6,24 @@
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Config.h>
+#include <Lyra/Utilities/Enums.h>
+#include <Lyra/Utilities/Memory.h>
+#include <Lyra/Utilities/Pointer.h>
+#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Rendering/RenderEvent.h>
+#include <Lyra/Rendering/RendererAPI.h>
 
 namespace lyra
 {
-    struct RendererManager;
+    struct RenderFeatureSet;
 
     /**
-     * @brief Base interface for pluggable, cross-renderer rendering features.
+     * @brief Base interface for pluggable rendering features.
      *
-     * Features compose one or more low-level passes, own their settings/UI/serialization,
-     * and bind callbacks to RenderEvent hook points on RendererManager.
+     * Features compose one or more low-level passes, own their settings/UI/TOML serialization,
+     * and bind callbacks to RenderEvent hook points on a RenderFeatureSet.
      */
     struct RenderFeature
     {
@@ -35,14 +40,14 @@ namespace lyra
         virtual int priority(RenderEvent event) const { return 0; }
 
         /**
-         * @brief Bind feature callbacks to RenderEvent hook points on RendererManager.
+         * @brief Bind feature callbacks to RenderEvent hook points on a RenderFeatureSet.
          */
-        virtual auto bind(RendererManager& manager) -> void = 0;
+        virtual auto bind(RenderFeatureSet& features) -> void = 0;
 
         /**
          * @brief Initialize GPU resources and pipelines for this feature.
          */
-        virtual bool init(GPUDevice device, Compiler compiler) { return true; }
+        virtual bool init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr) { return true; }
 
         /**
          * @brief Release all owned GPU resources.
@@ -70,6 +75,168 @@ namespace lyra
         virtual TOML serialize() const { return TOML{}; }
 
         bool enabled = true;
+    };
+
+    /**
+     * @brief Composable collection of RenderFeatures and RenderEvent hooks owned by a renderer.
+     */
+    struct RenderFeatureSet
+    {
+    public:
+        static constexpr usize EVENT_COUNT = enum_count_v<RenderEvent>;
+
+        struct RenderEventHook
+        {
+            RenderEventCallback callback;
+            int                 priority = 0;
+            uint                order    = 0;
+            const bool*         enabled  = nullptr;
+        };
+
+        RenderFeatureSet()  = default;
+        ~RenderFeatureSet() = default;
+
+        RenderFeatureSet(const RenderFeatureSet&)            = delete;
+        RenderFeatureSet& operator=(const RenderFeatureSet&) = delete;
+
+        RenderFeatureSet(RenderFeatureSet&&) noexcept            = default;
+        RenderFeatureSet& operator=(RenderFeatureSet&&) noexcept = default;
+
+        /**
+         * @brief Initialize all registered features with the given device, compiler, and optional shader cache.
+         */
+        void init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr);
+
+        /**
+         * @brief Shut down and release all registered features and hooks.
+         */
+        void shutdown();
+
+        /**
+         * @brief Forward viewport resize to all registered features.
+         */
+        void resize(uint width, uint height);
+
+        /**
+         * @brief Register and own a RenderFeature, initializing it if already initialized,
+         *        and binding its RenderEvent hooks.
+         */
+        auto register_feature(Own<RenderFeature> feature) -> RenderFeature*;
+
+        /**
+         * @brief Construct, register, and bind a RenderFeature of type T.
+         */
+        template <typename T, typename... Args>
+        T* add_feature(Args&&... args)
+        {
+            auto owned = make_own<T>(std::forward<Args>(args)...);
+            T*   ptr   = owned.get();
+            register_feature(std::move(owned));
+            return ptr;
+        }
+
+        /**
+         * @brief Find a registered RenderFeature by name.
+         */
+        auto find_feature(StringView name) -> RenderFeature*;
+        auto find_feature(StringView name) const -> const RenderFeature*;
+        const Vector<Own<RenderFeature>>& get_features() const { return features; }
+
+        /**
+         * @brief Bind a feature/bundle that implements `bind(RenderFeatureSet&)`.
+         */
+        template <typename T>
+        void bind(T& feature)
+        {
+            feature.bind(*this);
+        }
+
+        /**
+         * @brief Bind a callback to a RenderEvent with an explicit priority and optional enable flag.
+         */
+        template <RenderEvent E>
+        void bind(RenderEventCallback callback, int priority = 0, const bool* enabled = nullptr)
+        {
+            add_hook(E, std::move(callback), priority, enabled);
+        }
+
+        /**
+         * @brief Bind a static or free function to a RenderEvent.
+         */
+        template <RenderEvent E, auto F>
+        void bind(int priority = 0, const bool* enabled = nullptr)
+        {
+            auto cb = RenderEventCallback::create<F>();
+            add_hook(E, std::move(cb), priority, enabled);
+        }
+
+        /**
+         * @brief Bind a member function of a class instance to a RenderEvent with explicit priority.
+         */
+        template <RenderEvent E, auto F, typename Class>
+        void bind(Class& instance, int priority, const bool* enabled = nullptr)
+        {
+            auto cb = RenderEventCallback::create<Class, F>(instance);
+            add_hook(E, std::move(cb), priority, enabled);
+        }
+
+        /**
+         * @brief Bind a member function of a class instance to a RenderEvent.
+         *        If Class derives from RenderFeature, automatically uses instance.priority(E) and &instance.enabled.
+         */
+        template <RenderEvent E, auto F, typename Class>
+        void bind(Class& instance)
+        {
+            auto cb = RenderEventCallback::create<Class, F>(instance);
+            if constexpr (std::is_base_of_v<RenderFeature, Class>) {
+                add_hook(E, std::move(cb), instance.priority(E), &instance.enabled);
+            } else {
+                add_hook(E, std::move(cb), 0, nullptr);
+            }
+        }
+
+        /**
+         * @brief Prepare a RenderFrameContext wired to this feature set's event dispatcher and per-frame Services.
+         */
+        auto prepare_context(const RenderFrameContext& ctx, Services& frame_data) -> RenderFrameContext;
+
+        /**
+         * @brief Invoke all enabled hooks bound to the given RenderEvent in priority order.
+         */
+        void invoke(RenderEvent event, const RenderFrameContext& ctx) const;
+
+        template <RenderEvent E>
+        void invoke(const RenderFrameContext& ctx) const
+        {
+            invoke(E, ctx);
+        }
+
+        /**
+         * @brief Draw ImGui inspector controls for all registered features.
+         */
+        void inspect();
+
+        /**
+         * @brief Configure registered features from a TOML table ([features.<name>]).
+         */
+        void configure(const TOML& config);
+
+        /**
+         * @brief Serialize registered features into a TOML table under [features.<name>].
+         */
+        void serialize(TOML& out) const;
+
+    private:
+        void add_hook(RenderEvent event, RenderEventCallback callback, int priority, const bool* enabled);
+
+        GPUDevice                                   device;
+        Compiler                                    compiler;
+        ShaderCache*                                shader_cache = nullptr;
+        MemoryArena                                 frame_cpu_arena{4096};
+        Vector<Own<RenderFeature>>                  features;
+        Array<Vector<RenderEventHook>, EVENT_COUNT> event_hooks;
+        uint                                        next_hook_order = 0;
+        bool                                        initialized     = false;
     };
 
 } // namespace lyra

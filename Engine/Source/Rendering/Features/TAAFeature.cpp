@@ -1,18 +1,17 @@
 #include <algorithm>
 #include <Lyra/Rendering/Features/TAAFeature.h>
-#include <Lyra/Rendering/RendererManager.h>
 #include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/UISystem/Widgets/UIProperty.h>
 #include <Lyra/UISystem/Widgets/UIIcons.h>
 
 using namespace lyra;
 
-void TAAFeature::bind(RendererManager& manager)
+void TAAFeature::bind(RenderFeatureSet& features)
 {
-    manager.bind<RenderEvent::UPSCALE, &TAAFeature::execute>(*this);
+    features.bind<RenderEvent::UPSCALE, &TAAFeature::execute>(*this);
 }
 
-bool TAAFeature::init(GPUDevice in_device, Compiler in_compiler)
+bool TAAFeature::init(GPUDevice in_device, Compiler in_compiler, ShaderCache* shader_cache)
 {
     device   = in_device;
     compiler = in_compiler;
@@ -21,11 +20,11 @@ bool TAAFeature::init(GPUDevice in_device, Compiler in_compiler)
         return false;
     }
 
-    if (!motion_vector_pass.init(device, compiler)) {
+    if (!motion_vector_pass.init(device, compiler, GPUTextureFormat::DEPTH32FLOAT, shader_cache)) {
         return false;
     }
 
-    if (!taa_pass.init(device, compiler)) {
+    if (!taa_pass.init(device, compiler, shader_cache)) {
         motion_vector_pass.destroy();
         return false;
     }

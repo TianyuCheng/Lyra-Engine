@@ -9,7 +9,8 @@ bool EditorGridPass::init(
     GPUDevice        device,
     Compiler         compiler,
     GPUTextureFormat color_format,
-    GPUTextureFormat depth_format)
+    GPUTextureFormat depth_format,
+    ShaderCache*     shader_cache)
 {
     // check idempotency and handle format updates
     if (initialized) {
@@ -30,6 +31,7 @@ bool EditorGridPass::init(
     shader_desc.fragment_entry = "fsmain";
 
     pipeline = RenderPipelineBuilder(device, compiler)
+                   .with_shader_cache(shader_cache)
                    .with_shader(shader_desc)
                    .with_cull_mode(GPUCullMode::NONE)
                    .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)

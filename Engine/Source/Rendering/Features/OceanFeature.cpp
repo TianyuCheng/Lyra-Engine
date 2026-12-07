@@ -1,26 +1,26 @@
 #include <algorithm>
 #include <Lyra/Rendering/Features/OceanFeature.h>
-#include <Lyra/Rendering/RendererManager.h>
 #include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/UISystem/Widgets/UIProperty.h>
 
 using namespace lyra;
 
-void OceanFeature::bind(RendererManager& manager)
+void OceanFeature::bind(RenderFeatureSet& features)
 {
-    manager.bind<RenderEvent::TRANSPARENT, &OceanFeature::execute>(*this);
+    features.bind<RenderEvent::TRANSPARENT, &OceanFeature::execute>(*this);
 }
 
-bool OceanFeature::init(GPUDevice in_device, Compiler in_compiler)
+bool OceanFeature::init(GPUDevice in_device, Compiler in_compiler, ShaderCache* in_shader_cache)
 {
-    device   = in_device;
-    compiler = in_compiler;
+    device       = in_device;
+    compiler     = in_compiler;
+    shader_cache = in_shader_cache;
 
     if (!device.valid()) {
         return false;
     }
 
-    if (!pass.init(device, compiler, cached_color_format, cached_depth_format)) {
+    if (!pass.init(device, compiler, cached_color_format, cached_depth_format, 128, 128, 80.0f, 80.0f, shader_cache)) {
         return false;
     }
 
@@ -47,7 +47,7 @@ void OceanFeature::execute(const RenderFrameContext& ctx)
 
     if (ctx.depth_format != cached_depth_format) {
         cached_depth_format = ctx.depth_format;
-        pass.init(device, compiler, cached_color_format, cached_depth_format);
+        pass.init(device, compiler, cached_color_format, cached_depth_format, 128, 128, 80.0f, 80.0f, shader_cache);
     }
 
     if (!pass.valid()) {

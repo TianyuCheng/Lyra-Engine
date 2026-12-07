@@ -5,7 +5,7 @@
 using namespace lyra;
 using namespace lyra;
 
-bool DepthOfFieldPass::init(GPUDevice dev, Compiler compiler)
+bool DepthOfFieldPass::init(GPUDevice dev, Compiler compiler, ShaderCache* shader_cache)
 {
     if (initialized) {
         return true;
@@ -19,6 +19,7 @@ bool DepthOfFieldPass::init(GPUDevice dev, Compiler compiler)
     shader_desc.compute_entry = "cs_dof_bokeh";
 
     pipeline = ComputePipelineBuilder(device, compiler)
+                   .with_shader_cache(shader_cache)
                    .with_shader(shader_desc)
                    .with_label("dof_pipeline")
                    .build();

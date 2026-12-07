@@ -8,15 +8,6 @@
 
 using namespace lyra;
 
-namespace
-{
-    Logger get_logger()
-    {
-        static Logger LOGGER = create_logger("RenderLayer", LogLevel::info);
-        return LOGGER;
-    }
-} // namespace
-
 static void update_camera_projection(Camera& camera)
 {
     if (camera.type == ProjectionType::PERSPECTIVE) {
@@ -63,6 +54,7 @@ void RenderLayer::bind(Application& app)
         if (p_compiler) {
             desc.compiler = *p_compiler;
         }
+        desc.shader_cache    = app.get_services().try_get<ShaderCache*>();
         desc.system_textures = &system_textures;
 
         desc.color_format   = surface->get_current_format();

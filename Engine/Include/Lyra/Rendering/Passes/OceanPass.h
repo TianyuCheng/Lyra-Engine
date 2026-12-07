@@ -90,7 +90,8 @@ namespace lyra
             uint             grid_subdivs_x = 128,
             uint             grid_subdivs_z = 128,
             float            grid_width     = 80.0f,
-            float            grid_depth     = 80.0f);
+            float            grid_depth     = 80.0f,
+            ShaderCache*     shader_cache   = nullptr);
 
         void destroy();
 

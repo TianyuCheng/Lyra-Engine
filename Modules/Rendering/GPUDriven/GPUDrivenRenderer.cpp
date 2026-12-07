@@ -9,6 +9,13 @@
 #include <Lyra/Rendering/Passes/MotionVectorPass.h>
 #include <Lyra/Rendering/Passes/BloomPass.h>
 #include <Lyra/Rendering/Passes/AutoExposurePass.h>
+#include <Lyra/Rendering/Features/AutoExposureFeature.h>
+#include <Lyra/Rendering/Features/BloomFeature.h>
+#include <Lyra/Rendering/Features/DepthOfFieldFeature.h>
+#include <Lyra/Rendering/Features/FXAAFeature.h>
+#include <Lyra/Rendering/Features/OceanFeature.h>
+#include <Lyra/Rendering/Features/TAAFeature.h>
+#include <Lyra/Rendering/Features/VolumetricCloudFeature.h>
 
 using namespace lyra;
 
@@ -800,7 +807,8 @@ bool GPUDrivenRenderer::init(
     GPUDevice        in_device,
     Compiler         in_compiler,
     GPUTextureFormat color_fmt,
-    GPUTextureFormat depth_fmt)
+    GPUTextureFormat depth_fmt,
+    ShaderCache*     shader_cache)
 {
     if (initialized) {
         if (cached_color_format == color_fmt && cached_depth_format == depth_fmt) {
@@ -831,6 +839,17 @@ bool GPUDrivenRenderer::init(
 
     resources.init(device, settings);
 
+    if (features.get_features().empty()) {
+        features.add_feature<VolumetricCloudFeature>()->enabled = false;
+        features.add_feature<OceanFeature>()->enabled           = false;
+        features.add_feature<TAAFeature>()->enabled             = false;
+        features.add_feature<AutoExposureFeature>()->enabled    = false;
+        features.add_feature<BloomFeature>()->enabled           = false;
+        features.add_feature<DepthOfFieldFeature>()->enabled    = false;
+        features.add_feature<FXAAFeature>()->enabled            = false;
+    }
+    features.init(device, compiler, shader_cache);
+
     initialized = true;
     return true;
 }
@@ -843,6 +862,7 @@ void GPUDrivenRenderer::shutdown()
 
     device.wait();
 
+    features.shutdown();
     resources.destroy();
 
     forward_pass.destroy();
@@ -939,22 +959,27 @@ void GPUDrivenRenderer::resize(uint width, uint height)
     descriptor.initial_extent = {width, height};
     resources.reset_hiz_history();
     taa_pass.reset_history();
+    features.resize(width, height);
 }
 
 bool GPUDrivenRenderer::configure(const TOML& config)
 {
     settings.from_toml(config);
+    features.configure(config);
     return true;
 }
 
 TOML GPUDrivenRenderer::serialize() const
 {
-    return settings.to_toml();
+    TOML out = settings.to_toml();
+    features.serialize(out);
+    return out;
 }
 
 void GPUDrivenRenderer::draw_inspector()
 {
     settings.draw_inspector();
+    features.inspect();
     ui::section("GPU Culling Telemetry", LYRA_ICON_INFO, [&]() {
         ui::properties([&]() {
             ui::integer("Primitives Rendered", (int&)stats.primitives_count);
@@ -2350,33 +2375,24 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
         add_telemetry_readback_pass(builder, hdr_color, num_draws);
     }
 
-    // 7d. Motion Vectors & Temporal Anti-Aliasing (HDR space)
-    if (ctx.frame_data) {
-        auto* targets = ctx.frame_data->try_get<SceneTargets>();
-        if (!targets) {
-            targets = ctx.publish<SceneTargets>(hdr_color, depth_target);
-        } else {
-            targets->color = hdr_color;
-            targets->depth = depth_target;
-        }
+    // 7d. Prepare per-frame Services & RenderEvent context and invoke post-opaque / upscale / post-process events
+    Services           frame_data{};
+    RenderFrameContext exec_ctx = features.prepare_context(ctx, frame_data);
+    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+        targets->color = hdr_color;
+        targets->depth = depth_target;
     }
 
-    if (ctx.invoke_event) {
-        ctx.invoke<RenderEvent::OPAQUE_POST>();
-        ctx.invoke<RenderEvent::TRANSPARENT>();
-        if (motion_vectors_pipeline.valid() && depth_target.valid()) {
-            auto motion_vectors = add_motion_vectors_pass(builder, ctx, extent, vis_buffer, depth_target, geometry_buffers);
-            ctx.publish<MotionVectorTarget>(motion_vectors);
-        }
-        ctx.invoke<RenderEvent::UPSCALE>();
-        ctx.invoke<RenderEvent::POST_PROCESS>();
-        if (auto* targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr) {
-            hdr_color = targets->color;
-        }
-    } else if (settings.enable_taa && taa_pass.valid() && motion_vectors_pipeline.valid() && depth_target.valid()) {
-        auto motion_vectors = add_motion_vectors_pass(builder, ctx, extent, vis_buffer, depth_target, geometry_buffers);
-        auto taa_data       = taa_pass.add(builder, hdr_color, depth_target, motion_vectors, extent, settings.taa);
-        hdr_color           = taa_data.color_output;
+    exec_ctx.invoke<RenderEvent::OPAQUE_POST>();
+    exec_ctx.invoke<RenderEvent::TRANSPARENT>();
+    if (motion_vectors_pipeline.valid() && depth_target.valid()) {
+        auto motion_vectors = add_motion_vectors_pass(builder, exec_ctx, extent, vis_buffer, depth_target, geometry_buffers);
+        exec_ctx.publish<MotionVectorTarget>(motion_vectors);
+    }
+    exec_ctx.invoke<RenderEvent::UPSCALE>();
+    exec_ctx.invoke<RenderEvent::POST_PROCESS>();
+    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+        hdr_color = targets->color;
     }
 
     // 8. Tonemapping Pass (HDR -> display format)
@@ -2384,11 +2400,11 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
     if (tonemap_pass.valid()) {
         FrameGraphHandle<FrameGraphTexture> bloom_h{};
         FrameGraphHandle<FrameGraphTexture> exposure_h{};
-        if (ctx.frame_data) {
-            if (auto* bloom = ctx.frame_data->try_get<BloomTarget>()) {
+        if (exec_ctx.frame_data) {
+            if (auto* bloom = exec_ctx.frame_data->try_get<BloomTarget>()) {
                 bloom_h = bloom->bloom_output;
             }
-            if (auto* exp = ctx.frame_data->try_get<AutoExposureTarget>()) {
+            if (auto* exp = exec_ctx.frame_data->try_get<AutoExposureTarget>()) {
                 exposure_h = exp->exposure_data;
             }
         }
@@ -2404,15 +2420,13 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
         final_color = tm_data.ldr_output;
     }
 
-    if (ctx.invoke_event) {
-        if (auto* targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr) {
-            targets->color = final_color;
-        }
-        ctx.invoke<RenderEvent::OVERLAY>();
-        ctx.invoke<RenderEvent::FRAME_POST>();
-        if (auto* targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr) {
-            final_color = targets->color;
-        }
+    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+        targets->color = final_color;
+    }
+    exec_ctx.invoke<RenderEvent::OVERLAY>();
+    exec_ctx.invoke<RenderEvent::FRAME_POST>();
+    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+        final_color = targets->color;
     }
 
     if (ctx.outputs && ctx.depth_target.valid()) {

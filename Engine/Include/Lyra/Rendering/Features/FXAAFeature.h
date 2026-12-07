@@ -19,10 +19,10 @@ namespace lyra
         ~FXAAFeature() override = default;
 
         StringView get_name() const override { return "FXAA"; }
-        int        priority(RenderEvent event) const override { return -100; }
+        int priority(RenderEvent event) const override { return -100; }
 
-        auto bind(RendererManager& manager) -> void override;
-        auto init(GPUDevice device, Compiler compiler) -> bool override;
+        auto bind(RenderFeatureSet& features) -> void override;
+        auto init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr) -> bool override;
         auto shutdown() -> void override;
 
         auto inspect() -> void override;
@@ -40,6 +40,7 @@ namespace lyra
         FXAAPass         pass;
         GPUDevice        device;
         Compiler         compiler;
+        ShaderCache*     shader_cache  = nullptr;
         GPUTextureFormat cached_format = GPUTextureFormat::RGBA8UNORM;
         bool             initialized   = false;
     };

@@ -116,6 +116,24 @@ void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode 
         ui::label("No node selected", ui::StatusRole::Muted);
         ui::separator();
         if (auto* rm = context.services.try_get<RendererManager*>()) {
+            ui::section("Renderer", LYRA_ICON_SETTINGS, [&]() {
+                ui::properties([&]() {
+                    RendererBackend current_backend = rm->get_active_backend().value_or(RendererBackend::FORWARD);
+                    RendererBackend backend         = current_backend;
+                    ui::enumeration("Backend", backend);
+                    if (backend != current_backend) {
+                        (void)rm->switch_renderer(context, backend);
+                    }
+                });
+                ui::row([&]() {
+                    ui::button("Save Config", [&]() {
+                        (void)rm->save_config_file(Path("Renderer.toml"));
+                    });
+                    ui::button("Load Config", [&]() {
+                        (void)rm->load_config_file(Path("Renderer.toml"));
+                    });
+                });
+            });
             rm->inspect();
         }
         return;

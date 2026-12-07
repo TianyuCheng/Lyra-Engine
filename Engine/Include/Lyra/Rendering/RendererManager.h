@@ -7,14 +7,10 @@
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Result.h>
-#include <Lyra/Utilities/Enums.h>
-#include <Lyra/Utilities/Memory.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Runtime/AppTypes.h>
 #include <Lyra/Rendering/FrameArena.h>
 #include <Lyra/Rendering/FrameGraph.h>
-#include <Lyra/Rendering/RenderEvent.h>
-#include <Lyra/Rendering/RenderFeature.h>
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/RendererAPI.h>
 
@@ -28,16 +24,6 @@ namespace lyra
     struct RendererManager
     {
     public:
-        static constexpr usize EVENT_COUNT = enum_count_v<RenderEvent>;
-
-        struct RenderEventHook
-        {
-            RenderEventCallback callback;
-            int                 priority = 0;
-            uint                order    = 0;
-            const bool*         enabled  = nullptr;
-        };
-
         explicit RendererManager();
         virtual ~RendererManager();
 
@@ -161,111 +147,15 @@ namespace lyra
 
         const RendererStats& get_stats() const { return stats; }
 
-        /**
-         * @brief Register and own a RenderFeature, initializing it if the manager is already initialized,
-         *        and binding its RenderEvent hooks.
-         */
-        auto register_feature(Own<RenderFeature> feature) -> RenderFeature*;
-
-        /**
-         * @brief Construct, register, and bind a RenderFeature of type T.
-         */
-        template <typename T, typename... Args>
-        T* add_feature(Args&&... args)
-        {
-            auto owned = make_own<T>(std::forward<Args>(args)...);
-            T*   ptr   = owned.get();
-            register_feature(std::move(owned));
-            return ptr;
-        }
-
-        /**
-         * @brief Find a registered RenderFeature by name.
-         */
-        auto find_feature(StringView name) -> RenderFeature*;
-        auto find_feature(StringView name) const -> const RenderFeature*;
-        const Vector<Own<RenderFeature>>& get_features() const { return features; }
-
-        /**
-         * @brief Bind a feature/bundle that implements `bind(RendererManager&)`.
-         */
-        template <typename T>
-        void bind(T& feature)
-        {
-            feature.bind(*this);
-        }
-
-        /**
-         * @brief Bind a callback to a RenderEvent with an explicit priority and optional enable flag.
-         */
-        template <RenderEvent E>
-        void bind(RenderEventCallback callback, int priority = 0, const bool* enabled = nullptr)
-        {
-            add_hook(E, std::move(callback), priority, enabled);
-        }
-
-        /**
-         * @brief Bind a static or free function to a RenderEvent.
-         */
-        template <RenderEvent E, auto F>
-        void bind(int priority = 0, const bool* enabled = nullptr)
-        {
-            auto cb = RenderEventCallback::create<F>();
-            add_hook(E, std::move(cb), priority, enabled);
-        }
-
-        /**
-         * @brief Bind a member function of a class instance to a RenderEvent with explicit priority.
-         */
-        template <RenderEvent E, auto F, typename Class>
-        void bind(Class& instance, int priority, const bool* enabled = nullptr)
-        {
-            auto cb = RenderEventCallback::create<Class, F>(instance);
-            add_hook(E, std::move(cb), priority, enabled);
-        }
-
-        /**
-         * @brief Bind a member function of a class instance to a RenderEvent.
-         *        If Class derives from RenderFeature, automatically uses instance.priority(E) and &instance.enabled.
-         */
-        template <RenderEvent E, auto F, typename Class>
-        void bind(Class& instance)
-        {
-            auto cb = RenderEventCallback::create<Class, F>(instance);
-            if constexpr (std::is_base_of_v<RenderFeature, Class>) {
-                add_hook(E, std::move(cb), instance.priority(E), &instance.enabled);
-            } else {
-                add_hook(E, std::move(cb), 0, nullptr);
-            }
-        }
-
-        /**
-         * @brief Invoke all enabled hooks bound to the given RenderEvent in priority order.
-         */
-        void invoke(RenderEvent event, const RenderFrameContext& ctx) const;
-
-        template <RenderEvent E>
-        void invoke(const RenderFrameContext& ctx) const
-        {
-            invoke(E, ctx);
-        }
-
     private:
-        void add_hook(RenderEvent event, RenderEventCallback callback, int priority, const bool* enabled);
-
-        RendererPlugin                              current_plugin;
-        RendererHandle                              active_handle = {};
-        String                                      active_name;
-        Optional<RendererBackend>                   active_backend;
-        RendererDescriptor                          descriptor = {};
-        RendererStats                               stats      = {};
-        FrameGraphAllocator                         allocator;
-        FrameArena                                  arena;
-        MemoryArena                                 frame_cpu_arena{4096};
-        Vector<Own<RenderFeature>>                  features;
-        Array<Vector<RenderEventHook>, EVENT_COUNT> event_hooks;
-        uint                                        next_hook_order = 0;
-        bool                                        initialized     = false;
+        RendererPlugin            current_plugin;
+        RendererHandle            active_handle = {};
+        String                    active_name;
+        Optional<RendererBackend> active_backend;
+        RendererDescriptor        descriptor = {};
+        RendererStats             stats      = {};
+        FrameGraphAllocator       allocator;
+        FrameArena                arena;
     };
 
 } // namespace lyra

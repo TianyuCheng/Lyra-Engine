@@ -35,7 +35,8 @@ namespace
 bool VolumetricCloudPass::init(
     GPUDevice        device,
     Compiler         compiler,
-    GPUTextureFormat color_format)
+    GPUTextureFormat color_format,
+    ShaderCache*     shader_cache)
 {
     if (initialized) {
         if (cached_color_format == color_format) {
@@ -105,6 +106,7 @@ bool VolumetricCloudPass::init(
     rstates.push_back(color_state);
 
     pipeline = RenderPipelineBuilder(device, compiler)
+                   .with_shader_cache(shader_cache)
                    .with_shader(shader_desc)
                    .with_cull_mode(GPUCullMode::NONE)
                    .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)

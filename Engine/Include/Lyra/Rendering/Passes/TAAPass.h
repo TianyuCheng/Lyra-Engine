@@ -49,7 +49,7 @@ namespace lyra
         TAAPass(TAAPass&&) noexcept            = default;
         TAAPass& operator=(TAAPass&&) noexcept = default;
 
-        bool init(GPUDevice device, Compiler compiler);
+        bool init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr);
         void destroy();
         void reset_history();
 

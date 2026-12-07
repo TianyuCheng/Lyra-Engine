@@ -1,26 +1,26 @@
 #include <algorithm>
 #include <Lyra/Rendering/Features/EditorGridFeature.h>
-#include <Lyra/Rendering/RendererManager.h>
 #include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/UISystem/Widgets/UIProperty.h>
 
 using namespace lyra;
 
-void EditorGridFeature::bind(RendererManager& manager)
+void EditorGridFeature::bind(RenderFeatureSet& features)
 {
-    manager.bind<RenderEvent::OVERLAY, &EditorGridFeature::execute>(*this);
+    features.bind<RenderEvent::OVERLAY, &EditorGridFeature::execute>(*this);
 }
 
-bool EditorGridFeature::init(GPUDevice in_device, Compiler in_compiler)
+bool EditorGridFeature::init(GPUDevice in_device, Compiler in_compiler, ShaderCache* in_shader_cache)
 {
-    device   = in_device;
-    compiler = in_compiler;
+    device       = in_device;
+    compiler     = in_compiler;
+    shader_cache = in_shader_cache;
 
     if (!device.valid()) {
         return false;
     }
 
-    if (!pass.init(device, compiler, cached_color_format, cached_depth_format)) {
+    if (!pass.init(device, compiler, cached_color_format, cached_depth_format, shader_cache)) {
         return false;
     }
 
@@ -48,7 +48,7 @@ void EditorGridFeature::execute(const RenderFrameContext& ctx)
     if (ctx.color_format != cached_color_format || ctx.depth_format != cached_depth_format) {
         cached_color_format = ctx.color_format;
         cached_depth_format = ctx.depth_format;
-        pass.init(device, compiler, cached_color_format, cached_depth_format);
+        pass.init(device, compiler, cached_color_format, cached_depth_format, shader_cache);
     }
 
     if (!pass.valid()) {

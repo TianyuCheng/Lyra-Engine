@@ -90,7 +90,8 @@ namespace lyra
         bool init(
             GPUDevice        device,
             Compiler         compiler,
-            GPUTextureFormat color_format = GPUTextureFormat::RGBA8UNORM);
+            GPUTextureFormat color_format = GPUTextureFormat::RGBA8UNORM,
+            ShaderCache*     shader_cache = nullptr);
 
         void destroy();
 

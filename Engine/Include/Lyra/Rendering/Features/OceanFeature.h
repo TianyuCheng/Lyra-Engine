@@ -19,10 +19,10 @@ namespace lyra
         ~OceanFeature() override = default;
 
         StringView get_name() const override { return "Ocean"; }
-        int        priority(RenderEvent event) const override { return 0; }
+        int priority(RenderEvent event) const override { return 0; }
 
-        auto bind(RendererManager& manager) -> void override;
-        auto init(GPUDevice device, Compiler compiler) -> bool override;
+        auto bind(RenderFeatureSet& features) -> void override;
+        auto init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr) -> bool override;
         auto shutdown() -> void override;
 
         auto inspect() -> void override;
@@ -40,6 +40,7 @@ namespace lyra
         OceanPass        pass;
         GPUDevice        device;
         Compiler         compiler;
+        ShaderCache*     shader_cache        = nullptr;
         GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA16FLOAT;
         GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
         bool             initialized         = false;

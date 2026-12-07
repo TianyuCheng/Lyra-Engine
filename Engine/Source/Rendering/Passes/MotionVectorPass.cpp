@@ -28,7 +28,8 @@ static bool has_dynamic_meshes(const RenderScene& scene)
 bool MotionVectorPass::init(
     GPUDevice        dev,
     Compiler         compiler,
-    GPUTextureFormat depth_format)
+    GPUTextureFormat depth_format,
+    ShaderCache*     shader_cache)
 {
     if (initialized) {
         if (cached_depth_format == depth_format) {
@@ -45,6 +46,7 @@ bool MotionVectorPass::init(
     cam_desc.compute_entry = "cs_camera_motion";
 
     camera_pipeline = ComputePipelineBuilder(device, compiler)
+                          .with_shader_cache(shader_cache)
                           .with_shader(cam_desc)
                           .with_label("camera_motion_vectors_pipeline")
                           .build();
@@ -75,6 +77,7 @@ bool MotionVectorPass::init(
     rstates[0].blend_enable = false;
 
     object_pipeline = RenderPipelineBuilder(device, compiler)
+                          .with_shader_cache(shader_cache)
                           .with_shader(obj_desc)
                           .with_vertex_layouts(vlayouts)
                           .with_targets(rstates)

@@ -53,7 +53,8 @@ namespace lyra
         bool init(
             GPUDevice        device,
             Compiler         compiler,
-            GPUTextureFormat depth_format = GPUTextureFormat::DEPTH32FLOAT);
+            GPUTextureFormat depth_format = GPUTextureFormat::DEPTH32FLOAT,
+            ShaderCache*     shader_cache = nullptr);
 
         void destroy();
 

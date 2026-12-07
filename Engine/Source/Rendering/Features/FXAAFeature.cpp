@@ -1,26 +1,26 @@
 #include <algorithm>
 #include <Lyra/Rendering/Features/FXAAFeature.h>
-#include <Lyra/Rendering/RendererManager.h>
 #include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/UISystem/Widgets/UIProperty.h>
 
 using namespace lyra;
 
-void FXAAFeature::bind(RendererManager& manager)
+void FXAAFeature::bind(RenderFeatureSet& features)
 {
-    manager.bind<RenderEvent::OVERLAY, &FXAAFeature::execute>(*this);
+    features.bind<RenderEvent::OVERLAY, &FXAAFeature::execute>(*this);
 }
 
-bool FXAAFeature::init(GPUDevice in_device, Compiler in_compiler)
+bool FXAAFeature::init(GPUDevice in_device, Compiler in_compiler, ShaderCache* in_shader_cache)
 {
-    device   = in_device;
-    compiler = in_compiler;
+    device       = in_device;
+    compiler     = in_compiler;
+    shader_cache = in_shader_cache;
 
     if (!device.valid()) {
         return false;
     }
 
-    if (!pass.init(device, compiler, cached_format)) {
+    if (!pass.init(device, compiler, cached_format, shader_cache)) {
         return false;
     }
 
@@ -54,7 +54,7 @@ void FXAAFeature::execute(const RenderFrameContext& ctx)
 
     if (ctx.color_format != cached_format) {
         cached_format = ctx.color_format;
-        pass.init(device, compiler, cached_format);
+        pass.init(device, compiler, cached_format, shader_cache);
     }
 
     if (!pass.valid()) {

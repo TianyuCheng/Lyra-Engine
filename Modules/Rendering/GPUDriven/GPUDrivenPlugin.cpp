@@ -31,7 +31,7 @@ static bool create_renderer(RendererHandle& out_handle, const RendererDescriptor
     renderer->set_descriptor(descriptor);
 
     if (descriptor.device.valid() && descriptor.compiler.handle.valid()) {
-        renderer->init(descriptor.device, descriptor.compiler, descriptor.color_format, descriptor.depth_format);
+        renderer->init(descriptor.device, descriptor.compiler, descriptor.color_format, descriptor.depth_format, descriptor.shader_cache);
     }
 
     out_handle = RendererHandle(renderer.release());

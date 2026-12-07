@@ -1,4 +1,7 @@
 #include <Lyra/Rendering/Passes/ClearPass.h>
+#include <Lyra/Rendering/Features/AutoExposureFeature.h>
+#include <Lyra/Rendering/Features/BloomFeature.h>
+#include <Lyra/Rendering/Features/FXAAFeature.h>
 #include "PathTracerRenderer.h"
 
 #include <Lyra/Rendering.hpp>
@@ -36,6 +39,10 @@ static bool create_renderer(RendererHandle& out_handle, const RendererDescriptor
 
     if (RHI::api() && descriptor.compiler.handle.valid() && descriptor.device.valid()) {
         instance->init(descriptor.device, descriptor.compiler);
+        instance->features.add_feature<AutoExposureFeature>()->enabled = false;
+        instance->features.add_feature<BloomFeature>()->enabled        = false;
+        instance->features.add_feature<FXAAFeature>()->enabled         = false;
+        instance->features.init(descriptor.device, descriptor.compiler, descriptor.shader_cache);
     }
 
     out_handle = RendererHandle(instance.release());
@@ -45,6 +52,7 @@ static bool create_renderer(RendererHandle& out_handle, const RendererDescriptor
 static void delete_renderer(RendererHandle handle)
 {
     if (auto ptr = handle.as_type<PathTracerRenderer>()) {
+        ptr->features.shutdown();
         ptr->cleanup();
         delete ptr;
     }
@@ -61,6 +69,7 @@ static void resize(RendererHandle handle, uint width, uint height)
             ptr->destroy_restir_resources();
         }
         ptr->accumulated_frames = 0;
+        ptr->features.resize(width, height);
     }
 }
 
@@ -68,6 +77,7 @@ static bool configure(RendererHandle handle, const TOML& config)
 {
     if (auto ptr = handle.as_type<PathTracerRenderer>()) {
         ptr->settings.from_toml(config);
+        ptr->features.configure(config);
         ptr->accumulated_frames = 0;
         return true;
     }
@@ -77,7 +87,9 @@ static bool configure(RendererHandle handle, const TOML& config)
 static TOML serialize(RendererHandle handle)
 {
     if (auto ptr = handle.as_type<PathTracerRenderer>()) {
-        return ptr->settings.to_toml();
+        TOML out = ptr->settings.to_toml();
+        ptr->features.serialize(out);
+        return out;
     }
     return {};
 }
@@ -86,6 +98,7 @@ static void inspect(RendererHandle handle)
 {
     if (auto ptr = handle.as_type<PathTracerRenderer>()) {
         ptr->settings.draw_inspector();
+        ptr->features.inspect();
         ui::section("Telemetry", LYRA_ICON_INFO, [&]() {
             ui::properties([&]() {
                 ui::integer("Primitives Rendered", (int&)ptr->stats.primitives_count);
@@ -247,17 +260,51 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
     if (use_denoiser) {
         final_output = renderer->add_atrous_denoise_passes(ctx, extent, raw_desc, final_output);
     }
+
+    Services           frame_data{};
+    RenderFrameContext exec_ctx = renderer->features.prepare_context(ctx, frame_data);
+    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+        targets->color = final_output;
+        if (!targets->depth.valid()) {
+            targets->depth = ctx.depth_target;
+        }
+    }
+
+    exec_ctx.invoke<RenderEvent::POST_PROCESS>();
+    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+        final_output = targets->color;
+    }
+
     if (renderer->tonemap_pass.valid()) {
+        FrameGraphHandle<FrameGraphTexture> bloom_h{};
+        FrameGraphHandle<FrameGraphTexture> exposure_h{};
+        if (exec_ctx.frame_data) {
+            if (auto* bloom = exec_ctx.frame_data->try_get<BloomTarget>()) {
+                bloom_h = bloom->bloom_output;
+            }
+            if (auto* exp = exec_ctx.frame_data->try_get<AutoExposureTarget>()) {
+                exposure_h = exp->exposure_data;
+            }
+        }
         auto tm_data = renderer->tonemap_pass.add(
             ctx.builder,
             final_output,
             extent,
-            {},
-            {},
+            bloom_h,
+            exposure_h,
             renderer->settings.tonemapping,
             ctx.color_format,
             ctx.color_target);
         final_output = tm_data.ldr_output;
+    }
+
+    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+        targets->color = final_output;
+    }
+    exec_ctx.invoke<RenderEvent::OVERLAY>();
+    exec_ctx.invoke<RenderEvent::FRAME_POST>();
+    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+        final_output = targets->color;
     }
 
     uint triangles = 0;

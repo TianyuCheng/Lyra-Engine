@@ -1,23 +1,22 @@
 #include <algorithm>
 #include <Lyra/Rendering/Features/BloomFeature.h>
-#include <Lyra/Rendering/RendererManager.h>
 #include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/UISystem/Widgets/UIProperty.h>
 
 using namespace lyra;
 
-void BloomFeature::bind(RendererManager& manager)
+void BloomFeature::bind(RenderFeatureSet& features)
 {
-    manager.bind<RenderEvent::POST_PROCESS, &BloomFeature::execute>(*this);
+    features.bind<RenderEvent::POST_PROCESS, &BloomFeature::execute>(*this);
 }
 
-bool BloomFeature::init(GPUDevice device, Compiler compiler)
+bool BloomFeature::init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache)
 {
     if (!device.valid()) {
         return false;
     }
 
-    if (!pass.init(device, compiler)) {
+    if (!pass.init(device, compiler, shader_cache)) {
         return false;
     }
 

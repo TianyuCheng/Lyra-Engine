@@ -21,8 +21,8 @@ namespace lyra
         StringView get_name() const override { return "Bloom"; }
         int priority(RenderEvent event) const override { return 0; }
 
-        auto bind(RendererManager& manager) -> void override;
-        auto init(GPUDevice device, Compiler compiler) -> bool override;
+        auto bind(RenderFeatureSet& features) -> void override;
+        auto init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr) -> bool override;
         auto shutdown() -> void override;
 
         auto inspect() -> void override;

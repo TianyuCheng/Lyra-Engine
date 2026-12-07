@@ -7,6 +7,7 @@
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RendererTypes.h>
+#include <Lyra/Rendering/RenderFeature.h>
 #include <Lyra/Rendering/Passes/Pass.h>
 #include <Lyra/Rendering/Passes/MotionVectorPass.h>
 #include "ForwardSettings.h"
@@ -25,7 +26,8 @@ struct ForwardRenderer
         GPUDevice        device,
         Compiler         compiler,
         GPUTextureFormat color_format = GPUTextureFormat::RGBA8UNORM,
-        GPUTextureFormat depth_format = GPUTextureFormat::DEPTH32FLOAT) -> bool;
+        GPUTextureFormat depth_format = GPUTextureFormat::DEPTH32FLOAT,
+        ShaderCache*     shader_cache = nullptr) -> bool;
     auto shutdown() -> void;
 
     auto render(const RenderFrameContext& ctx) -> FrameGraphHandle<FrameGraphTexture>;
@@ -40,12 +42,15 @@ struct ForwardRenderer
     bool configure(const TOML& config)
     {
         settings.from_toml(config);
+        features.configure(config);
         return true;
     }
 
     TOML serialize() const
     {
-        return settings.to_toml();
+        TOML out = settings.to_toml();
+        features.serialize(out);
+        return out;
     }
 
     bool is_initialized() const { return initialized; }
@@ -72,6 +77,7 @@ private:
     TAAPass                     taa_pass;
     TonemappingPass             tonemap_pass;
     Ref<GeometryBindGroupCache> geometry_bind_group_cache;
+    RenderFeatureSet            features;
 
     bool initialized = false;
 };

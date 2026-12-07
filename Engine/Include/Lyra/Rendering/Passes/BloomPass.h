@@ -62,7 +62,7 @@ namespace lyra
         BloomPass(BloomPass&&) noexcept            = default;
         BloomPass& operator=(BloomPass&&) noexcept = default;
 
-        bool init(GPUDevice device, Compiler compiler);
+        bool init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr);
         void destroy();
 
         bool valid() const { return initialized && downsample_pipeline.valid() && upsample_pipeline.valid(); }
