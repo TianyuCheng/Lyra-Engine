@@ -1,6 +1,6 @@
+#include <Lyra/Compiler.hpp>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Compiler/SLCUtils.h>
 
 #include "SoftCommon.h"
 #include "SoftDevice.h"

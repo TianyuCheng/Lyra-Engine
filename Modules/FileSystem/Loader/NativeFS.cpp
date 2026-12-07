@@ -3,9 +3,9 @@
 #include <algorithm>
 
 // library headers
+#include <Lyra/FileSystem.hpp>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Utilities/Plugin.h>
-#include <Lyra/FileSystem/VFSAPI.h>
 
 // plugin headers
 #include "NativeFSUtils.h"

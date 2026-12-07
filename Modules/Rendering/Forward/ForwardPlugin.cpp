@@ -1,5 +1,5 @@
 #include "ForwardRenderer.h"
-#include <Lyra/Rendering/RendererAPI.h>
+#include <Lyra/Rendering.hpp>
 
 using namespace lyra;
 

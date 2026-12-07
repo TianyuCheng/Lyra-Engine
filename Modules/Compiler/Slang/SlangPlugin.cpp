@@ -1,5 +1,5 @@
 // global module headers
-#include <Lyra/Compiler/SLCAPI.h>
+#include <Lyra/Compiler.hpp>
 #include <Lyra/Utilities/Plugin.h>
 #include <Lyra/Utilities/String.h>
 

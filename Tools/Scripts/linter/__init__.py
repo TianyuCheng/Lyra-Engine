@@ -11,7 +11,11 @@ from .common import (
     is_owned_path,
     is_suppressed,
 )
-from .rules_includes import build_transitive_stdlib_map, check_include_rules
+from .rules_includes import (
+    build_transitive_stdlib_map,
+    build_umbrella_coverage_map,
+    check_include_rules,
+)
 from .rules_style import check_style_rules
 
 __all__ = [
@@ -22,6 +26,7 @@ __all__ = [
     "SUBSYSTEM_NAMES",
     "Diagnostic",
     "build_transitive_stdlib_map",
+    "build_umbrella_coverage_map",
     "check_include_rules",
     "check_style_rules",
     "collect_owned_files",

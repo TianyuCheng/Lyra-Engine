@@ -1,7 +1,7 @@
 // global module headers
+#include <Lyra/UISystem.hpp>
 #include <Lyra/Utilities/Plugin.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/UISystem/Renderer/GUIAPI.h>
 
 // local plugin header(s)
 #include "GUIRenderer.h"
@@ -13,57 +13,57 @@ static CString get_api_name() { return "ImGui"; }
 
 static bool create_gui(GUIHandle& gui, const GUIDescriptor& descriptor)
 {
-    auto renderer = std::make_unique<GUIRenderer>(descriptor);
+    auto renderer = std::make_unique<ImGuiRenderer>(descriptor);
     gui.pointer   = renderer.release();
     return true;
 }
 
 static void delete_gui(GUIHandle gui)
 {
-    auto renderer = gui.as_type<GUIRenderer>();
+    auto renderer = gui.as_type<ImGuiRenderer>();
     renderer->destroy();
     delete renderer;
 }
 
 static void new_frame(GUIHandle gui)
 {
-    gui.as_type<GUIRenderer>()->new_frame();
+    gui.as_type<ImGuiRenderer>()->new_frame();
 }
 
 static void end_frame(GUIHandle gui)
 {
-    gui.as_type<GUIRenderer>()->end_frame();
+    gui.as_type<ImGuiRenderer>()->end_frame();
 }
 
 static void update_gui(GUIHandle gui)
 {
-    gui.as_type<GUIRenderer>()->update();
+    gui.as_type<ImGuiRenderer>()->update();
 }
 
 static void resize_gui(GUIHandle gui)
 {
-    gui.as_type<GUIRenderer>()->resize();
+    gui.as_type<ImGuiRenderer>()->resize();
 }
 
 static void* get_context(GUIHandle gui)
 {
-    return gui.as_type<GUIRenderer>()->context();
+    return gui.as_type<ImGuiRenderer>()->context();
 }
 
 GUITextureHandle create_texture(GUIHandle gui, GPUTextureHandle texture, GPUTextureViewHandle view)
 {
-    return gui.as_type<GUIRenderer>()->create_texture(texture, view);
+    return gui.as_type<ImGuiRenderer>()->create_texture(texture, view);
 }
 
 void delete_texture(GUIHandle gui, GUITextureHandle texid)
 {
-    return gui.as_type<GUIRenderer>()->delete_texture(texid);
+    return gui.as_type<ImGuiRenderer>()->delete_texture(texid);
 }
 
 static void render_main_viewport(GUIHandle gui, GPUCommandEncoderHandle encoder, GPUTextureViewHandle backbuffer)
 {
     auto cmdbuffer = GPUCommandBuffer(encoder);
-    auto renderer  = gui.as_type<GUIRenderer>();
+    auto renderer  = gui.as_type<ImGuiRenderer>();
     renderer->reset();
     renderer->prepare(cmdbuffer);
     renderer->begin_render_pass(cmdbuffer, backbuffer);

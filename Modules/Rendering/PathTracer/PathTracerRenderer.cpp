@@ -5,7 +5,6 @@
 
 #include "PathTracerTypes.h"
 #include "PathTracerRenderer.h"
-#include <Lyra/Rendering/RenderVolume.h>
 
 static Logger get_logger()
 {

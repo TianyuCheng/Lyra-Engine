@@ -1,8 +1,4 @@
 #include "PathTracerRenderer.h"
-#include <Lyra/Rendering/Passes/ClearPass.h>
-#include <Lyra/Rendering/Features/FXAAFeature.h>
-#include <Lyra/Rendering/Features/BloomFeature.h>
-#include <Lyra/Rendering/Features/AutoExposureFeature.h>
 
 #include <Lyra/Graphics.hpp>
 #include <Lyra/UISystem.hpp>

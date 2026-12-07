@@ -1,7 +1,7 @@
 // library headers
+#include <Lyra/FileSystem.hpp>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Plugin.h>
-#include <Lyra/FileSystem/VFSAPI.h>
 
 // plugin headers
 #include "PakUtils.h"

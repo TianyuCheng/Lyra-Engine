@@ -100,6 +100,24 @@ def build_transitive_stdlib_map() -> Tuple[Dict[str, Path], Dict[str, Set[str]]]
 
     return proj_headers, memo
 
+
+def build_umbrella_coverage_map() -> Dict[str, Set[str]]:
+    """Map each subsystem name (e.g. 'Graphics') to headers re-exported by its generated .hpp umbrella."""
+    coverage: Dict[str, Set[str]] = {}
+    gen_dir = PROJECT_ROOT / "Scratch" / "generated" / "include" / "Lyra"
+    if not gen_dir.is_dir():
+        return coverage
+    for p in gen_dir.glob("*.hpp"):
+        if p.name == "Lyra.hpp":
+            continue
+        incs: Set[str] = set()
+        for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+            m = RE_INCLUDE.match(line)
+            if m:
+                incs.add(m.group(1)[1:-1])
+        coverage[p.stem] = incs
+    return coverage
+
 def _include_sort_key(line: str) -> Tuple[int, str]:
     s = line.strip()
     return (len(s), s.lower())
@@ -110,8 +128,9 @@ def check_include_rules(
     proj_headers: Dict[str, Path],
     trans_map: Dict[str, Set[str]],
     fix: bool = False,
+    umbrella_map: Optional[Dict[str, Set[str]]] = None,
 ) -> Tuple[List[Diagnostic], List[str], bool]:
-    """Check (and optionally auto-fix) Rule #146 include ordering and transitive stdlib includes."""
+    """Check (and optionally auto-fix) Rule #146 include ordering, transitive stdlib includes, and #133.1 umbrellas."""
     diags: List[Diagnostic] = []
     s_path = rel_path.as_posix()
 
@@ -139,8 +158,37 @@ def check_include_rules(
     if cur:
         blocks.append(cur)
 
-    # #146.3: Detect redundant direct C++ stdlib includes (skip Utilities/ foundation headers)
+    new_lines = list(lines)
+    changed = False
     remove_lines: Set[int] = set()
+    replaced_lines: Dict[int, str] = {}
+
+    # #133.1: Prefer subsystem umbrella <Lyra/Sub.hpp> over covered granular includes in Modules/ .cpp
+    if s_path.startswith("Modules/") and rel_path.suffix == ".cpp" and umbrella_map:
+        existing_umbrellas: Set[str] = {
+            inner
+            for _, _, _, inner in unguarded_incs
+            if inner.startswith("Lyra/") and inner.endswith(".hpp") and "/" not in inner[5:]
+        }
+        umb_rule = "prefer-subsystem-umbrella"
+        for idx, raw_line, inc, inner in unguarded_incs:
+            if inner.startswith("Lyra/") and "/" in inner[5:] and not inner.startswith("Lyra/Utilities/"):
+                sub = inner.split("/")[1]
+                if inner in umbrella_map.get(sub, set()) and not is_suppressed(raw_line, umb_rule):
+                    umb = f"Lyra/{sub}.hpp"
+                    if fix:
+                        if umb not in existing_umbrellas:
+                            existing_umbrellas.add(umb)
+                            rep = f"#include <{umb}>"
+                            new_lines[idx - 1] = rep
+                            replaced_lines[idx] = rep
+                        else:
+                            remove_lines.add(idx)
+                        changed = True
+                    else:
+                        diags.append(Diagnostic("warning", umb_rule, s_path, idx, f"Prefer subsystem umbrella <{umb}> over granular {inc} in Modules/ .cpp (Rule #133)."))
+
+    # #146.3: Detect redundant direct C++ stdlib includes (skip Utilities/ foundation headers)
     if not s_path.startswith("Engine/Include/Lyra/Utilities/"):
         proj_in_file = [inner for _, _, _, inner in unguarded_incs if inner in proj_headers]
         trans_from_proj: Set[str] = set()
@@ -159,12 +207,14 @@ def check_include_rules(
                         diags.append(Diagnostic("warning", rule, s_path, idx, f"Redundant stdlib include {inc}; already provided transitively by {prov_str} (Rule #146)."))
 
     # #146.2: Check / fix include ordering within each contiguous unguarded block
-    new_lines = list(lines)
-    changed = False
     order_rule = "include-order"
 
     for blk in blocks:
-        kept = [(idx, raw_line) for idx, raw_line, _, _ in blk if idx not in remove_lines]
+        kept = [
+            (idx, replaced_lines.get(idx, raw_line))
+            for idx, raw_line, _, _ in blk
+            if idx not in remove_lines
+        ]
         if len(kept) != len(blk):
             changed = True
 

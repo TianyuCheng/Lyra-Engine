@@ -1,18 +1,18 @@
+#pragma once
+
 #ifndef LYRA_MODULE_GRAPHICS_D3D12_SIMPLE_HEAP_H
 #define LYRA_MODULE_GRAPHICS_D3D12_SIMPLE_HEAP_H
 
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Collections.h>
 
-using namespace lyra;
-
 template <typename T>
 struct Heap
 {
-    Vector<T> data = {};
-    uint      tail = 0;
+    lyra::Vector<T> data = {};
+    lyra::uint      tail = 0;
 
-    uint allocate()
+    lyra::uint allocate()
     {
         if (tail >= data.size())
             data.resize(data.size() * 2 + 1);
@@ -30,12 +30,12 @@ struct Heap
         data.clear();
     }
 
-    T& at(uint i)
+    T& at(lyra::uint i)
     {
         return data.at(i);
     }
 
-    const T& at(uint i) const
+    const T& at(lyra::uint i) const
     {
         return data.at(i);
     }

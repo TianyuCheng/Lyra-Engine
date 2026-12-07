@@ -25,6 +25,7 @@ from linter import (
     SCRIPTS_DIR,
     Diagnostic,
     build_transitive_stdlib_map,
+    build_umbrella_coverage_map,
     check_include_rules,
     check_style_rules,
     collect_owned_files,
@@ -35,6 +36,7 @@ def lint_file(
     rel_path: Path,
     proj_headers: Optional[Dict[str, Path]] = None,
     trans_map: Optional[Dict[str, Set[str]]] = None,
+    umbrella_map: Optional[Dict[str, Set[str]]] = None,
     fix: bool = False,
 ) -> List[Diagnostic]:
     """Run all static coding-rule checks on a single owned C/C++ file."""
@@ -45,9 +47,11 @@ def lint_file(
 
     if proj_headers is None or trans_map is None:
         proj_headers, trans_map = build_transitive_stdlib_map()
+    if umbrella_map is None:
+        umbrella_map = build_umbrella_coverage_map()
 
     inc_diags, new_lines, changed = check_include_rules(
-        rel_path, lines, proj_headers, trans_map, fix=fix
+        rel_path, lines, proj_headers, trans_map, fix=fix, umbrella_map=umbrella_map
     )
     if fix and changed:
         new_text = "\n".join(new_lines) + ("\n" if had_trailing_nl else "")
@@ -107,10 +111,19 @@ def main() -> int:
     print("\n>>> [2/2] Running Lyra coding-rule checks on owned Engine/ & Modules/ files...")
     owned_files = collect_owned_files(["Engine", "Modules"])
     proj_headers, trans_map = build_transitive_stdlib_map()
+    umbrella_map = build_umbrella_coverage_map()
 
     all_diags: List[Diagnostic] = []
     for f in owned_files:
-        all_diags.extend(lint_file(f, proj_headers=proj_headers, trans_map=trans_map, fix=args.fix))
+        all_diags.extend(
+            lint_file(
+                f,
+                proj_headers=proj_headers,
+                trans_map=trans_map,
+                umbrella_map=umbrella_map,
+                fix=args.fix,
+            )
+        )
 
     errors = [d for d in all_diags if d.severity == "error"]
     warnings = [d for d in all_diags if d.severity == "warning"]

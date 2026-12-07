@@ -22,7 +22,7 @@ namespace lyra::imgui
 {
     Logger get_logger();
 
-    struct GUITexture
+    struct ImGuiTexture
     {
         GPUBindGroup   bindgroup;
         GPUTexture     texture;
@@ -31,46 +31,46 @@ namespace lyra::imgui
         bool valid() const { return texture.valid() || view.valid(); }
     };
 
-    struct GUIWindowContext
+    struct ImGuiWindowContext
     {
         WindowHandle     window;
         ImGuiContext*    context = nullptr;
         WindowInputQuery events;
     };
 
-    struct GUIPipelineData;
-    struct GUIRendererData;
-    struct GUIViewportData
+    struct ImGuiPipelineData;
+    struct ImGuiRendererData;
+    struct ImGuiViewportData
     {
-        GUIPipelineData* pipeline = nullptr;
-        GUIRendererData* renderer = nullptr;
+        ImGuiPipelineData* pipeline = nullptr;
+        ImGuiRendererData* renderer = nullptr;
         GPUSurfaceHandle surface;
         WindowHandle     window;
         bool             owned;
     };
 
-    struct GUIPlatformData
+    struct ImGuiPlatformData
     {
         WindowHandle             primary_window;
         ImGuiContext*            context           = nullptr;
         float                    elapsed           = 0.0f;
-        Vector<GUIWindowContext> window_contexts   = {};
-        Vector<GUIViewportData*> garbage_viewports = {};
+        Vector<ImGuiWindowContext> window_contexts   = {};
+        Vector<ImGuiViewportData*> garbage_viewports = {};
     };
 
-    struct GUITextureDeleter
+    struct ImGuiTextureDeleter
     {
         // deferred deletion, only reset the handles
-        void operator()(GUITexture* texture)
+        void operator()(ImGuiTexture* texture)
         {
             texture->texture.handle.reset();
             texture->view.handle.reset();
         }
     };
 
-    using GUITextureManager = Slotmap<GUITexture, GUITextureDeleter>;
+    using ImGuiTextureManager = Slotmap<ImGuiTexture, ImGuiTextureDeleter>;
 
-    struct GUIGarbageBuffer
+    struct ImGuiGarbageBuffer
     {
         GPUBuffer object;
         uint      unused = 0;
@@ -78,19 +78,19 @@ namespace lyra::imgui
         bool should_remove(uint threshold) { return unused++ >= threshold; }
     };
 
-    struct GUIGarbageTexture
+    struct ImGuiGarbageTexture
     {
-        GUITextureManager::handle texid;
-        GUITexture                object;
+        ImGuiTextureManager::handle texid;
+        ImGuiTexture                object;
         uint                      unused = 0;
 
         bool should_remove(uint threshold) { return unused++ >= threshold; }
     };
 
-    using GUIGarbageBuffers  = Vector<GUIGarbageBuffer>;
-    using GUIGarbageTextures = Vector<GUIGarbageTexture>;
+    using ImGuiGarbageBuffers  = Vector<ImGuiGarbageBuffer>;
+    using ImGuiGarbageTextures = Vector<ImGuiGarbageTexture>;
 
-    struct GUIPipelineData
+    struct ImGuiPipelineData
     {
         GPURenderPipeline                pipeline;
         GPUPipelineLayout                playout;
@@ -101,21 +101,21 @@ namespace lyra::imgui
         uint                             frame_index = 0;
     };
 
-    struct GUIRendererData
+    struct ImGuiRendererData
     {
         Vector<GPUBuffer>  vbuffers;
         Vector<GPUBuffer>  ibuffers;
         GPUBindGroupHeap   heap;
         GPUSampler         sampler;
-        GUITextureManager  textures;
-        GUIGarbageBuffers  garbage_buffers;
-        GUIGarbageTextures garbage_textures;
+        ImGuiTextureManager  textures;
+        ImGuiGarbageBuffers  garbage_buffers;
+        ImGuiGarbageTextures garbage_textures;
     };
 
-    struct GUIRenderer
+    struct ImGuiRenderer
     {
     public:
-        explicit GUIRenderer(const GUIDescriptor& descriptor);
+        explicit ImGuiRenderer(const GUIDescriptor& descriptor);
 
         void init(const GUIDescriptor& descriptor);
         void reset();
@@ -150,16 +150,16 @@ namespace lyra::imgui
 
         void setup_render_state(GPUCommandBuffer cmdbuffer, ImDrawData* draw_data, int width, int height);
 
-        void update_key_state(ImGuiIO& io, const GUIWindowContext& ctx);
-        void update_mouse_state(ImGuiIO& io, const GUIWindowContext& ctx);
-        void update_viewport_state(ImGuiIO& io, const GUIWindowContext& ctx);
+        void update_key_state(ImGuiIO& io, const ImGuiWindowContext& ctx);
+        void update_mouse_state(ImGuiIO& io, const ImGuiWindowContext& ctx);
+        void update_viewport_state(ImGuiIO& io, const ImGuiWindowContext& ctx);
         void update_monitor_state();
 
         GUIDescriptor        descriptor    = {};
         ImGuiContext*        imgui_context = nullptr;
-        Own<GUIPlatformData> platform_data = nullptr;
-        Own<GUIPipelineData> pipeline_data = nullptr;
-        Own<GUIRendererData> renderer_data = nullptr;
+        Own<ImGuiPlatformData> platform_data = nullptr;
+        Own<ImGuiPipelineData> pipeline_data = nullptr;
+        Own<ImGuiRendererData> renderer_data = nullptr;
         Vector<MonitorInfo>  monitors;
     };
 

@@ -1,5 +1,5 @@
 #include <atomic>
-#include <Lyra/Graphics/RHIAPI.h>
+#include <Lyra/Graphics.hpp>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Utilities/Plugin.h>
 

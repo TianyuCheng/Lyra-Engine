@@ -1,5 +1,5 @@
 #include <regex>
-#include <Lyra/Graphics/RHIUtils.h>
+#include <Lyra/Graphics.hpp>
 
 #include "SlangPreprocessor.h"
 
