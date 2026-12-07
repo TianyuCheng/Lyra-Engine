@@ -42,8 +42,10 @@ struct alignas(16) PathTracerPushConstants
     uint    radiance_cache_min_samples = 4;
     uint    background_mode            = 1;
     Vector4 clear_color                = Vector4(0.12f, 0.12f, 0.14f, 1.0f);
+    uint    volume_count               = 0;
+    uint    _volume_pad[3]             = {0u, 0u, 0u};
 };
-static_assert(sizeof(PathTracerPushConstants) == 80, "PathTracerPushConstants must be 80 bytes");
+static_assert(sizeof(PathTracerPushConstants) == 96, "PathTracerPushConstants must be 96 bytes");
 
 struct alignas(16) RadianceCachePushConstants
 {

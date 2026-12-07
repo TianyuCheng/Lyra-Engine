@@ -7,6 +7,7 @@
 #include <Lyra/Rendering/Features/OceanFeature.h>
 #include <Lyra/Rendering/Features/TAAFeature.h>
 #include <Lyra/Rendering/Features/VolumetricCloudFeature.h>
+#include <Lyra/Rendering/Features/VolumetricFogFeature.h>
 
 #include "ForwardRenderer.h"
 
@@ -61,6 +62,7 @@ bool ForwardRenderer::init(
 
     // 7. register and initialize pluggable features
     if (features.get_features().empty()) {
+        features.add_feature<VolumetricFogFeature>()->enabled   = false;
         features.add_feature<VolumetricCloudFeature>()->enabled = false;
         features.add_feature<OceanFeature>()->enabled           = false;
         features.add_feature<TAAFeature>()->enabled             = false;
@@ -265,7 +267,7 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
     auto               hdr_resolved = fp_data.color_target;
     if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         targets->color = hdr_resolved;
-        targets->depth = depth_h;
+        targets->depth = fp_data.depth_target.valid() ? fp_data.depth_target : depth_h;
     }
 
     exec_ctx.invoke<RenderEvent::OPAQUE_POST>();

@@ -30,6 +30,11 @@ namespace lyra
         auto serialize() const -> TOML override;
 
         /**
+         * @brief FrameGraph hook invoked at RenderEvent::SHADOW.
+         */
+        auto execute_shadow(const RenderFrameContext& ctx) -> void;
+
+        /**
          * @brief FrameGraph hook invoked at RenderEvent::OPAQUE_POST.
          */
         auto execute(const RenderFrameContext& ctx) -> void;

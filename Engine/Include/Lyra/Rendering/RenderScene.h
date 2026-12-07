@@ -9,6 +9,7 @@
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Rendering/RenderLight.h>
 #include <Lyra/Rendering/RenderPrimitive.h>
+#include <Lyra/Rendering/RenderVolume.h>
 
 namespace lyra
 {
@@ -22,6 +23,7 @@ namespace lyra
         Vector<MeshletPrimitive> meshlets;
         Vector<SDFPrimitive>     sdfs;
         Vector<BVHPrimitive>     bvh_instances;
+        Vector<VolumePrimitive>  volumes;
 
         // hardware acceleration structure (built when ray tracing is active)
         GPUTlasHandle scene_tlas;
@@ -51,6 +53,7 @@ namespace lyra
             meshlets.clear();
             sdfs.clear();
             bvh_instances.clear();
+            volumes.clear();
             directional_lights.clear();
             local_lights.clear();
             scene_tlas              = {};

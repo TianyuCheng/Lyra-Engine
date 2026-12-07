@@ -7,6 +7,8 @@ import Common.Material;
 import Common.Sampling;
 import Common.RayTracing;
 import Common.RadianceCache;
+import Common.Volumetric;
+using namespace lyra;
 
 // Hardware-accelerated Path Tracer (RayGen, ClosestHit, Miss, Compute)
 // Multi-bounce Monte Carlo global illumination with BSDF importance sampling and Next-Event Estimation
@@ -54,6 +56,8 @@ public struct PathTracerPushConstants
     public uint  radiance_cache_min_samples;
     public uint  background_mode;
     public float4 clear_color;
+    public uint  volume_count;
+    public uint3 _volume_pad;
 };
 
 [[lyra::immediates]]
@@ -103,6 +107,9 @@ TextureCube<float4> environment_cubemap;
 
 [[lyra::binding(14, 0)]]
 SamplerState env_sampler;
+
+[[lyra::binding(15, 0)]]
+StructuredBuffer<GPUVolumeMedium> scene_volumes;
 
 static const float3 SUN_DIRECTION      = normalize(float3(0.4, 0.8, 0.3));
 static const float3 SUN_EMISSION       = float3(12.0, 11.5, 10.0);
@@ -347,6 +354,131 @@ float3 trace_shadow_transmittance(float3 origin, float3 normal, float3 dir, floa
     return transmittance;
 }
 
+/**
+ * @brief Computes active ray interval [t_min, t_max] and combined majorant sigma_maj across scene volumes.
+ */
+bool compute_volume_interval_and_majorant(
+    float3    origin,
+    float3    dir,
+    float     max_dist,
+    out float out_t_min,
+    out float out_t_max,
+    out float out_majorant)
+{
+    out_t_min    = max_dist;
+    out_t_max    = 0.0;
+    out_majorant = 0.0;
+
+    uint count = min(push.volume_count, 256u);
+    for (uint i = 0u; i < count; ++i) {
+        float t0, t1;
+        if (intersect_volume_bounds(scene_volumes[i], origin, dir, max_dist, t0, t1)) {
+            out_t_min     = min(out_t_min, t0);
+            out_t_max     = max(out_t_max, t1);
+            out_majorant += max(0.0, scene_volumes[i].falloff_params.w);
+        }
+    }
+
+    return out_majorant > 1e-6 && out_t_max > out_t_min;
+}
+
+/**
+ * @brief Unbiased Ratio Tracking transmittance estimator for NEE shadow rays through heterogeneous media.
+ */
+float trace_volume_transmittance(float3 origin, float3 dir, float max_dist, inout uint rng_state)
+{
+    if (push.volume_count == 0u) {
+        return 1.0;
+    }
+
+    float t_min, t_max, sigma_maj;
+    if (!compute_volume_interval_and_majorant(origin, dir, max_dist, t_min, t_max, sigma_maj)) {
+        return 1.0;
+    }
+
+    float T         = 1.0;
+    float t         = t_min;
+    const uint MAX_STEPS = 128u;
+    for (uint step = 0u; step < MAX_STEPS; ++step) {
+        float u = max(1.0 - rand_f(rng_state), 1e-7);
+        t      += -log(u) / sigma_maj;
+        if (t >= t_max) {
+            break;
+        }
+
+        float3 sigma_s, emission;
+        float  sigma_t, g;
+        evaluate_total_medium_at(scene_volumes, push.volume_count, origin + dir * t, sigma_s, sigma_t, emission, g);
+        T *= max(0.0, 1.0 - sigma_t / sigma_maj);
+        if (T <= 1e-4) {
+            return 0.0;
+        }
+    }
+
+    return T;
+}
+
+/**
+ * @brief Unbiased Woodcock / Delta Tracking free-flight distance sampler.
+ * @return True if a real scattering/absorption collision occurred before max_dist.
+ */
+bool delta_track_volumes(
+    float3     origin,
+    float3     dir,
+    float      max_dist,
+    inout uint rng_state,
+    out float  scatter_t,
+    out float3 scatter_pos,
+    out float3 scatter_albedo,
+    out float  scatter_g,
+    out float3 accum_emission)
+{
+    scatter_t      = max_dist;
+    scatter_pos    = float3(0.0);
+    scatter_albedo = float3(0.0);
+    scatter_g      = 0.0;
+    accum_emission = float3(0.0);
+
+    if (push.volume_count == 0u) {
+        return false;
+    }
+
+    float t_min, t_max, sigma_maj;
+    if (!compute_volume_interval_and_majorant(origin, dir, max_dist, t_min, t_max, sigma_maj)) {
+        return false;
+    }
+
+    float t              = t_min;
+    const uint MAX_STEPS = 128u;
+    for (uint step = 0u; step < MAX_STEPS; ++step) {
+        float u = max(1.0 - rand_f(rng_state), 1e-7);
+        t      += -log(u) / sigma_maj;
+        if (t >= t_max) {
+            return false;
+        }
+
+        float3 p = origin + dir * t;
+        float3 sigma_s, emission;
+        float  sigma_t, g;
+        evaluate_total_medium_at(scene_volumes, push.volume_count, p, sigma_s, sigma_t, emission, g);
+
+        if (any(emission > 0.0)) {
+            accum_emission += emission / sigma_maj;
+        }
+
+        float p_real = clamp(sigma_t / sigma_maj, 0.0, 1.0);
+        if (rand_f(rng_state) < p_real) {
+            scatter_t      = t;
+            scatter_pos    = p;
+            scatter_albedo = sigma_t > 1e-6 ? (sigma_s / sigma_t) : float3(0.0);
+            scatter_g      = g;
+            return true;
+        }
+    }
+
+    return false;
+}
+
 float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_normal, out float3 out_primary_albedo, out uint out_bounces)
 {
     out_primary_normal = float3(0.0);
@@ -386,7 +518,96 @@ float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_norm
         q.TraceRayInline(scene_tlas, RAY_FLAG_NONE, 0xFF, ray_desc);
         q.Proceed();
 
-        if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT) {
+        bool  has_hit   = (q.CommittedStatus() == COMMITTED_TRIANGLE_HIT);
+        float max_vol_t = has_hit ? q.CommittedRayT() : 500.0;
+
+        // =====================================================================
+        // Participating Media: Woodcock / Delta Tracking
+        // =====================================================================
+        if (push.volume_count > 0u) {
+            float  vol_t;
+            float3 vol_pos, vol_albedo, vol_emission;
+            float  vol_g;
+            bool   vol_scatter = delta_track_volumes(
+                ray.origin,
+                ray.direction,
+                max_vol_t,
+                rng_state,
+                vol_t,
+                vol_pos,
+                vol_albedo,
+                vol_g,
+                vol_emission);
+
+            if (any(vol_emission > 0.0)) {
+                accumulated_radiance += throughput * vol_emission;
+            }
+
+            if (vol_scatter) {
+                out_bounces = bounce + 1u;
+                throughput *= vol_albedo;
+                if (dot(throughput, throughput) <= 1e-8) {
+                    break;
+                }
+
+                // Volume Next-Event Estimation (NEE) with Ratio Tracking
+                float3 wo = -ray.direction;
+                if (push.num_emissive_triangles > 0u) {
+                    float u_pick = rand_f(rng_state);
+                    uint tri_idx = min(uint(u_pick * float(push.num_emissive_triangles)), push.num_emissive_triangles - 1u);
+                    EmissiveTriangle tri = emissive_triangles[tri_idx];
+
+                    float2 u_tri      = rand_f2(rng_state);
+                    float3 bary_light = sample_triangle_uniform(u_tri);
+                    float3 light_pos  = tri.p0 * bary_light.x + tri.p1 * bary_light.y + tri.p2 * bary_light.z;
+
+                    float3 light_dir = light_pos - vol_pos;
+                    float  dist_sq   = dot(light_dir, light_dir);
+                    float  dist      = sqrt(dist_sq);
+                    float3 L         = light_dir / max(dist, 1e-6);
+                    float  cos_light = max(dot(tri.normal, -L), 0.0);
+
+                    if (cos_light > 0.0) {
+                        float3 shadow_T = trace_shadow_transmittance(vol_pos, L, L, max(dist - 0.05, 0.01), has_materials);
+                        shadow_T       *= trace_volume_transmittance(vol_pos, L, dist, rng_state);
+                        if (any(shadow_T > 0.0)) {
+                            float light_pdf = (dist_sq / (tri.area * cos_light)) * (1.0 / float(push.num_emissive_triangles));
+                            float phase     = lyra::henyey_greenstein_phase(dot(-wo, L), vol_g);
+                            float mis_w     = mis_enabled ? power_heuristic(light_pdf, phase) : 1.0;
+                            accumulated_radiance += throughput * shadow_T * phase * (tri.emission * mis_w / light_pdf);
+                        }
+                    }
+                } else {
+                    float2 u_light = rand_f2(rng_state);
+                    LightSample ls = sample_directional_sun(SUN_DIRECTION, SUN_ANGULAR_RADIUS, SUN_EMISSION, u_light);
+                    if (ls.pdf > 0.0) {
+                        float3 shadow_T = trace_shadow_transmittance(vol_pos, ls.direction, ls.direction, 10000.0, has_materials);
+                        shadow_T       *= trace_volume_transmittance(vol_pos, ls.direction, 500.0, rng_state);
+                        if (any(shadow_T > 0.0)) {
+                            float phase = lyra::henyey_greenstein_phase(dot(-wo, ls.direction), vol_g);
+                            float mis_w = mis_enabled ? power_heuristic(ls.pdf, phase) : 1.0;
+                            accumulated_radiance += throughput * shadow_T * phase * (ls.radiance * mis_w / ls.pdf);
+                        }
+                    }
+                }
+
+                // Sample next volume scattering direction
+                float3 next_dir;
+                float  phase_pdf;
+                lyra::sample_henyey_greenstein(wo, vol_g, rand_f2(rng_state), next_dir, phase_pdf);
+                if (phase_pdf <= 1e-6) {
+                    break;
+                }
+
+                prev_bsdf_pdf = phase_pdf;
+                prev_is_delta = false;
+                ray.origin    = vol_pos;
+                ray.direction = next_dir;
+                continue;
+            }
+        }
+
+        if (!has_hit) {
             if (push.num_emissive_triangles == 0) {
                 float3 env_col = (bounce == 0)
                                      ? background_texture.Load(int3(pixel, 0)).rgb
@@ -565,6 +786,7 @@ float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_norm
 
             if (NoL > 0.0 && cos_light > 0.0) {
                 float3 shadow_T = trace_shadow_transmittance(hit_pos, N, L, max(dist - 0.05, 0.01), has_materials);
+                shadow_T       *= trace_volume_transmittance(hit_pos, L, dist, rng_state);
                 if (any(shadow_T > 0.0)) {
                     float  light_pdf = (dist_sq / (tri.area * cos_light)) * (1.0 / float(push.num_emissive_triangles));
                     float3 f         = mat.evaluate(V, L, N);
@@ -578,6 +800,7 @@ float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_norm
             float NoL      = dot(N, ls.direction);
             if (NoL > 0.0 && ls.pdf > 0.0) {
                 float3 shadow_T = trace_shadow_transmittance(hit_pos, N, ls.direction, 10000.0, has_materials);
+                shadow_T       *= trace_volume_transmittance(hit_pos, ls.direction, 500.0, rng_state);
                 if (any(shadow_T > 0.0)) {
                     float3 f     = mat.evaluate(V, ls.direction, N);
                     float  mis_w = mis_enabled ? power_heuristic(ls.pdf, mat.pdf(V, ls.direction, N)) : 1.0;

@@ -30,6 +30,18 @@ namespace
     };
 
     static_assert(sizeof(VolumetricCloudUniform) == 432, "VolumetricCloudUniform must be 432 bytes");
+
+    struct alignas(16) CloudShadowUniform
+    {
+        Matrix4x4 inv_light_view_proj;
+        Vector4   sun_dir_and_strength;
+        Vector4   cloud_altitudes;
+        Vector4   cloud_density_and_shape;
+        Vector4   cloud_wind_and_time;
+        Vector4   cloud_wind_params;
+    };
+
+    static_assert(sizeof(CloudShadowUniform) == 144, "CloudShadowUniform must be 144 bytes");
 } // namespace
 
 bool VolumetricCloudPass::init(
@@ -119,7 +131,20 @@ bool VolumetricCloudPass::init(
         return false;
     }
 
-    initialized = pipeline.valid();
+    // 5. directional cloud shadow compute pipeline
+    {
+        PipelineShaderDescriptor shadow_desc{};
+        shadow_desc.module        = "sys://Shaders/Sky/CloudShadowMap.slang";
+        shadow_desc.compute_entry = "csmain";
+
+        shadow_pipeline = ComputePipelineBuilder(device, compiler)
+                              .with_shader_cache(shader_cache)
+                              .with_shader(shadow_desc)
+                              .with_label("cloud_shadow_map_pipeline")
+                              .build();
+    }
+
+    initialized = pipeline.valid() && shadow_pipeline.valid();
     return initialized;
 }
 
@@ -134,6 +159,7 @@ void VolumetricCloudPass::destroy()
     if (default_depth_view.valid()) default_depth_view.destroy();
     if (default_depth_tex.valid()) default_depth_tex.destroy();
     if (linear_sampler.valid()) linear_sampler.destroy();
+    shadow_pipeline.destroy();
     pipeline.destroy();
 
     initialized = false;
@@ -243,5 +269,93 @@ VolumetricCloudPassData VolumetricCloudPass::add(FrameGraphBuilder& builder, con
             }
             command.draw(6, 1, 0, 0);
             command.end_render_pass();
+        });
+}
+
+CloudShadowData VolumetricCloudPass::add_shadow_map(FrameGraphBuilder& builder, const VolumetricCloudPassParams& params)
+{
+    CloudShadowData result{};
+    if (!initialized || !shadow_pipeline.valid() || !params.enable_cloud_shadows) {
+        return result;
+    }
+
+    const uint  res      = std::clamp(params.shadow_resolution, 64u, 1024u);
+    const float extent_m = std::max(500.0f, params.shadow_extent_km * 1000.0f);
+
+    Vector3 sun_dir = Vector3(0.0f, 1.0f, 0.0f);
+    for (const auto& light : params.scene.directional_lights) {
+        if (light.type == RenderLightType::DIRECTIONAL) {
+            sun_dir = -glm::normalize(light.direction);
+            break;
+        }
+    }
+
+    // Build orthographic light view-projection centered on camera XZ, snapped to texel size
+    const float   texel_size = (2.0f * extent_m) / static_cast<float>(res);
+    const Vector3 center(
+        std::floor(params.view.camera_position.x / texel_size) * texel_size,
+        0.0f,
+        std::floor(params.view.camera_position.z / texel_size) * texel_size);
+
+    const Vector3 safe_dir = glm::normalize(Vector3(sun_dir.x, std::max(0.05f, sun_dir.y), sun_dir.z));
+    const Vector3 up       = std::abs(safe_dir.y) > 0.99f ? Vector3(0.0f, 0.0f, 1.0f) : Vector3(0.0f, 1.0f, 0.0f);
+    const Matrix4x4 light_view = glm::lookAt(center + safe_dir * 5000.0f, center, up);
+    const Matrix4x4 light_proj = glm::ortho(-extent_m, extent_m, -extent_m, extent_m, 100.0f, 10000.0f);
+    const Matrix4x4 light_vp   = light_proj * light_view;
+    const Matrix4x4 inv_vp     = glm::inverse(light_vp);
+
+    return builder.add_pass<CloudShadowData>(
+        "CloudShadowMapPass",
+        [&, res, light_vp](CloudShadowData& data, FrameGraphPassBuilder& pb) {
+            GPUTextureDescriptor tdesc{};
+            tdesc.label           = "cloud_shadow_map";
+            tdesc.size            = {res, res, 1};
+            tdesc.dimension       = GPUTextureDimension::x2D;
+            tdesc.format          = GPUTextureFormat::RGBA16FLOAT;
+            tdesc.usage           = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
+            tdesc.mip_level_count = 1;
+
+            data.shadow_map      = pb.create<FrameGraphTexture>(tdesc);
+            data.shadow_map      = pb.write(data.shadow_map);
+            data.light_view_proj = light_vp;
+            data.shadow_strength = params.shadow_strength;
+        },
+        [this, params, res, sun_dir, inv_vp](const CloudShadowData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
+            if (!ctx || !ctx->cmdlist.handle.valid() || !shadow_pipeline.valid()) {
+                return;
+            }
+            auto shadow_tex = resources.get<FrameGraphTexture>(data.shadow_map);
+            if (!shadow_tex) {
+                return;
+            }
+
+            CloudShadowUniform u{};
+            u.inv_light_view_proj     = inv_vp;
+            u.sun_dir_and_strength    = Vector4(sun_dir, params.shadow_strength);
+            u.cloud_altitudes         = Vector4(params.bottom_altitude, params.top_altitude, params.planet_radius, static_cast<float>(res));
+            u.cloud_density_and_shape = Vector4(params.coverage, params.density_scale, params.cloud_type, params.shape_scale);
+            u.cloud_wind_and_time     = Vector4(params.wind_direction, params.time);
+            u.cloud_wind_params       = Vector4(params.wind_speed, params.height_shear, params.curl_strength, 0.0f);
+            auto u_slice              = ctx->create_uniform(u);
+
+            Array<GPUBindGroupEntry, 2> entries{};
+            entries[0].type    = GPUResourceType::BUFFER;
+            entries[0].binding = 0;
+            entries[0].buffer  = u_slice;
+
+            entries[1].type    = GPUResourceType::STORAGE_TEXTURE;
+            entries[1].binding = 1;
+            entries[1].texture = shadow_tex->view;
+
+            GPUBindGroupDescriptor bg_desc{};
+            bg_desc.label   = "cloud_shadow_map_bg";
+            bg_desc.layout  = shadow_pipeline.layout.get_bind_group_layout(0);
+            bg_desc.entries = entries;
+            auto bg         = ctx->allocate(bg_desc);
+
+            auto command = ctx->cmdlist;
+            command.set_pipeline(shadow_pipeline);
+            command.set_bind_group(0, bg);
+            command.dispatch_workgroups((res + 7u) / 8u, (res + 7u) / 8u, 1u);
         });
 }

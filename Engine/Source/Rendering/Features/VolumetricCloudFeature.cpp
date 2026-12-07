@@ -7,6 +7,7 @@ using namespace lyra;
 
 void VolumetricCloudFeature::bind(RenderFeatureSet& features)
 {
+    features.bind<RenderEvent::SHADOW, &VolumetricCloudFeature::execute_shadow>(*this);
     features.bind<RenderEvent::OPAQUE_POST, &VolumetricCloudFeature::execute>(*this);
 }
 
@@ -32,6 +33,23 @@ void VolumetricCloudFeature::shutdown()
 {
     pass.destroy();
     initialized = false;
+}
+
+void VolumetricCloudFeature::execute_shadow(const RenderFrameContext& ctx)
+{
+    if (!initialized || !enabled || !pass.valid() || !settings.enable_cloud_shadows) {
+        return;
+    }
+
+    VolumetricCloudPassParams params = settings;
+    params.view                      = ctx.view;
+    params.scene                     = ctx.scene;
+    params.time                      = ctx.time.total_time;
+
+    auto shadow_data = pass.add_shadow_map(ctx.builder, params);
+    if (shadow_data.shadow_map.valid()) {
+        ctx.publish<CloudShadowData>(shadow_data);
+    }
 }
 
 void VolumetricCloudFeature::execute(const RenderFrameContext& ctx)
@@ -68,6 +86,8 @@ void VolumetricCloudFeature::inspect()
         ui::number("Top Altitude (km)", settings.top_altitude, {.speed = 0.1f, .min = 1.0f, .max = 20.0f});
         ui::number("Wind Speed", settings.wind_speed, {.speed = 0.005f, .min = 0.0f, .max = 1.0f});
         ui::integer("Max Steps", (int&)settings.max_steps, 1, 8, 128);
+        ui::toggle("Cloud Shadows", settings.enable_cloud_shadows);
+        ui::number("Shadow Strength", settings.shadow_strength, {.speed = 0.02f, .min = 0.0f, .max = 3.0f});
     });
 }
 
@@ -97,6 +117,12 @@ bool VolumetricCloudFeature::configure(const TOML& config)
     if (auto val = config["max_steps"].value<int64_t>()) {
         settings.max_steps = static_cast<uint>(std::clamp<int64_t>(*val, 8, 128));
     }
+    if (auto val = config["enable_cloud_shadows"].value<bool>()) {
+        settings.enable_cloud_shadows = *val;
+    }
+    if (auto val = config["shadow_strength"].value<double>()) {
+        settings.shadow_strength = std::max(0.0f, static_cast<float>(*val));
+    }
     return true;
 }
 
@@ -111,5 +137,7 @@ TOML VolumetricCloudFeature::serialize() const
     tbl.insert_or_assign("top_altitude", static_cast<double>(settings.top_altitude));
     tbl.insert_or_assign("wind_speed", static_cast<double>(settings.wind_speed));
     tbl.insert_or_assign("max_steps", static_cast<int64_t>(settings.max_steps));
+    tbl.insert_or_assign("enable_cloud_shadows", settings.enable_cloud_shadows);
+    tbl.insert_or_assign("shadow_strength", static_cast<double>(settings.shadow_strength));
     return tbl;
 }

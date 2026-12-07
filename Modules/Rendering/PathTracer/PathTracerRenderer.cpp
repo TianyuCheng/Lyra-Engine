@@ -4,6 +4,7 @@
 #include <Lyra/Rendering.hpp>
 
 #include "PathTracerTypes.h"
+#include <Lyra/Rendering/RenderVolume.h>
 #include "PathTracerRenderer.h"
 
 static Logger get_logger()
@@ -837,6 +838,9 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
             if (data.use_radiance_cache) flags |= 32u;
             if (scene.environment_map.valid()) flags |= 64u;
 
+            SceneVolumes sv{};
+            sv.init(scene.volumes, *fg_ctx->arena, device);
+
             PathTracerPushConstants push{};
             push.width                      = data.extent.width;
             push.height                     = data.extent.height;
@@ -855,6 +859,7 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
             push.radiance_cache_min_samples = std::max(settings.radiance_cache_min_samples, 1u);
             push.background_mode            = static_cast<uint>(settings.background.mode);
             push.clear_color                = settings.background.clear_color;
+            push.volume_count               = sv.volume_count;
 
             auto cam_uniforms = CameraUniforms::from_view(view);
             auto cam_slice    = fg_ctx->create_uniform(cam_uniforms, 256);
@@ -864,7 +869,7 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
             BufferSlice ebuf = scene.emissive_triangles.valid() ? scene.emissive_triangles : BufferSlice{fallback_ebuffer, 0, sizeof(EmissiveTriangle)};
             BufferSlice mbuf = scene.scene_materials.valid() ? scene.scene_materials : BufferSlice{fallback_mbuffer, 0, sizeof(MaterialParams)};
 
-            Array<GPUBindGroupEntry, 15> entries{};
+            Array<GPUBindGroupEntry, 16> entries{};
             entries[0].type          = GPUResourceType::BUFFER;
             entries[0].binding       = 0;
             entries[0].buffer.buffer = cam_slice.buffer;
@@ -938,6 +943,10 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
             entries[14].type    = GPUResourceType::SAMPLER;
             entries[14].binding = 14;
             entries[14].sampler = env_sampler.handle;
+
+            entries[15].type    = GPUResourceType::BUFFER;
+            entries[15].binding = 15;
+            entries[15].buffer  = sv.volumes_slice;
 
             GPUBindGroupDescriptor bg_desc{};
             bg_desc.layout  = path_trace_pipeline.layout.get_bind_group_layout(0);

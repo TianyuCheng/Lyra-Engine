@@ -59,6 +59,12 @@ namespace lyra
         uint      max_steps             = 32;    // raymarching sample count
         bool      enable_tonemap        = false; // if true, tonemaps output (for standalone rendering)
         GPULoadOp color_load_op         = GPULoadOp::LOAD;
+
+        // Directional cloud shadows
+        bool  enable_cloud_shadows = true;
+        uint  shadow_resolution    = 256;
+        float shadow_extent_km     = 10.0f; // half-extent in km around camera
+        float shadow_strength      = 1.0f;
     };
 
     /**
@@ -67,6 +73,16 @@ namespace lyra
     struct VolumetricCloudPassData
     {
         FrameGraphHandle<FrameGraphTexture> color_output;
+    };
+
+    /**
+     * @brief Directional cloud shadow map published in FrameData for surface and fog shading.
+     */
+    struct CloudShadowData
+    {
+        FrameGraphHandle<FrameGraphTexture> shadow_map;
+        Matrix4x4                           light_view_proj = Matrix4x4(1.0f);
+        float                               shadow_strength = 1.0f;
     };
 
     /**
@@ -96,13 +112,15 @@ namespace lyra
         void destroy();
 
         auto add(FrameGraphBuilder& builder, const VolumetricCloudPassParams& params) -> VolumetricCloudPassData;
+        auto add_shadow_map(FrameGraphBuilder& builder, const VolumetricCloudPassParams& params) -> CloudShadowData;
 
         bool valid() const { return initialized && pipeline.valid(); }
 
     private:
         GPUDevice            device;
-        RenderPipelineBundle pipeline;
-        GPUSampler           linear_sampler;
+        RenderPipelineBundle  pipeline;
+        ComputePipelineBundle shadow_pipeline;
+        GPUSampler            linear_sampler;
         GPUTexture           default_depth_tex;
         GPUTextureView       default_depth_view;
 

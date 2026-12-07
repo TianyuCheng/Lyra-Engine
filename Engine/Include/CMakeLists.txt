@@ -73,6 +73,7 @@ target_sources(lyra-headers INTERFACE
     Lyra/Rendering/RendererTypes.h
     Lyra/Rendering/RendererSettings.h
     Lyra/Rendering/RenderEvent.h
+    Lyra/Rendering/RenderVolume.h
     Lyra/Rendering/RenderFeature.h
     Lyra/Rendering/RendererAPI.h
     Lyra/Rendering/RenderPrimitive.h
@@ -101,6 +102,7 @@ target_sources(lyra-headers INTERFACE
     Lyra/Rendering/Passes/ForwardPass.h
     Lyra/Rendering/Passes/OceanPass.h
     Lyra/Rendering/Passes/VolumetricCloudPass.h
+    Lyra/Rendering/Passes/VolumetricFogPass.h
     Lyra/Rendering/Features/AutoExposureFeature.h
     Lyra/Rendering/Features/BloomFeature.h
     Lyra/Rendering/Features/DepthOfFieldFeature.h
@@ -109,6 +111,7 @@ target_sources(lyra-headers INTERFACE
     Lyra/Rendering/Features/OceanFeature.h
     Lyra/Rendering/Features/TAAFeature.h
     Lyra/Rendering/Features/VolumetricCloudFeature.h
+    Lyra/Rendering/Features/VolumetricFogFeature.h
 
     # compiler
     Lyra/Compiler/SLCAPI.h
@@ -173,6 +176,7 @@ target_sources(lyra-headers INTERFACE
     Lyra/Components/SDFVolume.h
     Lyra/Components/Water.h
     Lyra/Components/Cloudscape.h
+    Lyra/Components/VolumeMedium.h
 
     # scene
     Lyra/Scene/SceneNode.h

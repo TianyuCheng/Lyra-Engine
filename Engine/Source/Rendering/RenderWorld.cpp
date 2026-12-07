@@ -4,6 +4,7 @@
 #include <Lyra/Components/Light.h>
 #include <Lyra/Components/Camera.h>
 #include <Lyra/Components/SDFVolume.h>
+#include <Lyra/Components/VolumeMedium.h>
 #include <Lyra/Components/Transform.h>
 #include <Lyra/Rendering/ProceduralMesh.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
@@ -84,6 +85,7 @@ void RenderWorld::extract(
     extract_lights(ecs_world);
     extract_meshes(ecs_world, capabilities);
     extract_sdfs(ecs_world);
+    extract_volumes(ecs_world);
     build_acceleration_structures(capabilities);
 }
 
@@ -504,5 +506,44 @@ void RenderWorld::build_acceleration_structures(const RendererCapabilities& capa
         tlas_desc.max_instances = static_cast<uint>(std::max<usize>(scene.bvh_instances.size(), 64));
         auto tlas               = device.create_tlas(tlas_desc);
         scene.scene_tlas        = tlas.handle;
+    }
+}
+
+void RenderWorld::extract_volumes(const World& ecs_world)
+{
+    auto vol_view = ecs_world.registry.view<VolumeMedium>();
+    for (auto entity : vol_view) {
+        const auto& vol_comp = vol_view.get<VolumeMedium>(entity);
+        if (vol_comp.density <= 0.0f && vol_comp.emission == Vector3(0.0f)) {
+            continue;
+        }
+
+        const Matrix4x4 world_xform = get_entity_world_transform(ecs_world, entity);
+
+        VolumePrimitive prim{};
+        prim.shape          = vol_comp.shape;
+        prim.local_to_world = world_xform;
+        prim.world_to_local = glm::inverse(world_xform);
+        prim.extents        = vol_comp.extents;
+        prim.albedo         = vol_comp.albedo;
+        prim.density        = vol_comp.density;
+        prim.anisotropy     = vol_comp.anisotropy;
+        prim.emission       = vol_comp.emission;
+        prim.height_falloff = vol_comp.height_falloff;
+        prim.base_height    = vol_comp.base_height;
+        prim.edge_falloff   = vol_comp.edge_falloff;
+        prim.instance_id    = static_cast<uint>(entt::to_integral(entity));
+
+        if (vol_comp.shape == VolumeShape::SPHERE) {
+            const float r     = std::max(0.001f, vol_comp.extents.x);
+            prim.world_bounds = Bounds3D(Vector3(-r), Vector3(r)).transformed(world_xform);
+        } else if (vol_comp.shape == VolumeShape::BOX) {
+            const Vector3 ext = glm::max(vol_comp.extents, Vector3(0.001f));
+            prim.world_bounds = Bounds3D(-ext, ext).transformed(world_xform);
+        } else {
+            prim.world_bounds = Bounds3D(Vector3(-1e6f), Vector3(1e6f));
+        }
+
+        scene.volumes.push_back(prim);
     }
 }
