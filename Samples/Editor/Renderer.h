@@ -20,8 +20,8 @@ namespace lyra
         void destroy(AppContext& context);
 
     private:
-        passes::EditorGridPass grid_pass;
-        FrameGraphAllocator    fg_allocator;
+        EditorGridPass      grid_pass;
+        FrameGraphAllocator fg_allocator;
 
         GPUTexture     depth_texture;
         GPUTextureView depth_view;

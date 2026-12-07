@@ -14,7 +14,7 @@
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Utilities/Path.h>
 
-namespace lyra::passes
+namespace lyra
 {
     /**
      * @brief outputs of the forward rasterization pass.
@@ -169,6 +169,6 @@ namespace lyra::passes
         bool initialized = false;
     };
 
-} // namespace lyra::passes
+} // namespace lyra
 
 #endif // LYRA_ENGINE_RENDERING_PASSES_FORWARD_PASS_H

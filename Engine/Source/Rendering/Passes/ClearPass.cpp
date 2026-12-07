@@ -1,7 +1,7 @@
 #include <Lyra/Rendering/Passes/ClearPass.h>
 
 using namespace lyra;
-using namespace lyra::passes;
+using namespace lyra;
 
 ClearPassData ClearPass::add(
     FrameGraphBuilder&                  builder,

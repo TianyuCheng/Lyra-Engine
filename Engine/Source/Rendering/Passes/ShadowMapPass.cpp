@@ -3,7 +3,7 @@
 #include <Lyra/Rendering/Passes/ShadowMapPass.h>
 
 using namespace lyra;
-using namespace lyra::passes;
+using namespace lyra;
 
 bool ShadowMapPass::init(
     GPUDevice                   dev,

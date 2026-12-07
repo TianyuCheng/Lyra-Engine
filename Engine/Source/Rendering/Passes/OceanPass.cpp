@@ -1,33 +1,30 @@
+#include <spdlog/spdlog.h>
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Rendering/Passes/OceanPass.h>
-#include <spdlog/spdlog.h>
 
 using namespace lyra;
-using namespace lyra::passes;
+using namespace lyra;
 
-namespace
+struct alignas(16) OceanUniform
 {
-    struct alignas(16) OceanUniform
-    {
-        Matrix4x4     proj;
-        Matrix4x4     view;
-        Matrix4x4     inv_proj;
-        Matrix4x4     inv_view;
-        Vector4       camera_pos_and_time;
-        Vector4       sun_dir_and_intensity;
-        Vector4       sun_color_and_foam_scale;
-        Vector4       water_params;
-        Vector4       deep_color;
-        Vector4       shallow_color;
-        OceanWaveData waves[4];
-    };
+    Matrix4x4     proj;
+    Matrix4x4     view;
+    Matrix4x4     inv_proj;
+    Matrix4x4     inv_view;
+    Vector4       camera_pos_and_time;
+    Vector4       sun_dir_and_intensity;
+    Vector4       sun_color_and_foam_scale;
+    Vector4       water_params;
+    Vector4       deep_color;
+    Vector4       shallow_color;
+    OceanWaveData waves[4];
+};
 
-    struct GridVertex
-    {
-        Vector3 pos;
-        Vector2 uv;
-    };
-} // namespace
+struct GridVertex
+{
+    Vector3 pos;
+    Vector2 uv;
+};
 
 bool OceanPass::init(
     GPUDevice        device,

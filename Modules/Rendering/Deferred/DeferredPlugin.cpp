@@ -41,13 +41,13 @@ struct DeferredRendererInstance
     Compiler  compiler;
 
     // composed passes
-    passes::GBufferPass         gbuffer_pass;
-    passes::ShadowMapPass       shadow_pass;
-    passes::SkyPass             skybox_pass;
-    passes::MotionVectorPass    motion_vector_pass;
-    passes::TAAPass             taa_pass;
-    passes::TonemappingPass     tonemap_pass;
-    passes::LightCullingPass    light_culling_pass;
+    GBufferPass                 gbuffer_pass;
+    ShadowMapPass               shadow_pass;
+    SkyPass                     skybox_pass;
+    MotionVectorPass            motion_vector_pass;
+    TAAPass                     taa_pass;
+    TonemappingPass             tonemap_pass;
+    LightCullingPass            light_culling_pass;
     Ref<GeometryBindGroupCache> geometry_bind_group_cache;
 
     // lighting resolve pipeline handles
@@ -657,10 +657,10 @@ static FrameGraph::TextureHandle render(
 
     auto hdr_color = lighting_data.lit_output;
     if (renderer->settings.background.mode != BackgroundMode::SOLID_COLOR && renderer->skybox_pass.valid()) {
-        passes::SkyPassParams sky_params{};
+        SkyPassParams sky_params{};
         sky_params.color_target  = lighting_data.lit_output;
         sky_params.depth_target  = gbuffer.depth_stencil;
-        sky_params.mode          = (renderer->settings.background.mode == BackgroundMode::CUBEMAP) ? passes::SkyMode::CUBEMAP : passes::SkyMode::ATMOSPHERE;
+        sky_params.mode          = (renderer->settings.background.mode == BackgroundMode::CUBEMAP) ? SkyMode::CUBEMAP : SkyMode::ATMOSPHERE;
         sky_params.exposure      = renderer->settings.background.sky_exposure;
         sky_params.rotation      = renderer->settings.background.sky_rotation;
         sky_params.depth_load_op = GPULoadOp::LOAD;

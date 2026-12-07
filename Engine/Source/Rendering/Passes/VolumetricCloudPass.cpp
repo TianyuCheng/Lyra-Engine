@@ -3,7 +3,7 @@
 #include <Lyra/Rendering/Passes/VolumetricCloudPass.h>
 
 using namespace lyra;
-using namespace lyra::passes;
+using namespace lyra;
 
 namespace
 {

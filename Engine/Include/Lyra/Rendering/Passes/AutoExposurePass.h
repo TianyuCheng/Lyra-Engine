@@ -8,8 +8,16 @@
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/Pipeline.h>
 
-namespace lyra::passes
+namespace lyra
 {
+    /**
+     * @brief Exposure adaptation texture published in frame_data for tonemapping.
+     */
+    struct AutoExposureTarget
+    {
+        FrameGraph::TextureHandle exposure_data;
+    };
+
     /**
      * @brief settings for the histogram auto-exposure and eye adaptation pass.
      */
@@ -93,6 +101,6 @@ namespace lyra::passes
         bool initialized = false;
     };
 
-} // namespace lyra::passes
+} // namespace lyra
 
 #endif // LYRA_ENGINE_RENDERING_PASSES_AUTO_EXPOSURE_PASS_H

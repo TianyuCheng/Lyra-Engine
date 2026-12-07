@@ -63,14 +63,14 @@ private:
     GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
 
     // composed engine passes
-    passes::ForwardPass         forward_pass;
-    passes::DepthPrepass        depth_prepass;
-    passes::ShadowMapPass       shadow_pass;
-    passes::LightCullingPass    light_culling_pass;
-    passes::SkyPass             skybox_pass;
-    passes::MotionVectorPass    motion_vector_pass;
-    passes::TAAPass             taa_pass;
-    passes::TonemappingPass     tonemap_pass;
+    ForwardPass                 forward_pass;
+    DepthPrepass                depth_prepass;
+    ShadowMapPass               shadow_pass;
+    LightCullingPass            light_culling_pass;
+    SkyPass                     skybox_pass;
+    MotionVectorPass            motion_vector_pass;
+    TAAPass                     taa_pass;
+    TonemappingPass             tonemap_pass;
     Ref<GeometryBindGroupCache> geometry_bind_group_cache;
 
     bool initialized = false;

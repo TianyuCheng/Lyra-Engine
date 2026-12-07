@@ -39,7 +39,7 @@ struct DeferredSettings
     bool                enable_bloom    = true;
     float               bloom_threshold = 1.0f;
     bool                enable_taa      = false;
-    passes::TAASettings taa;
+    TAASettings         taa;
 
     // Debug visualization
     uint debug_mode = 0; // 0 = lit, 1 = normal, 2 = albedo, 3 = roughness, 4 = metallic

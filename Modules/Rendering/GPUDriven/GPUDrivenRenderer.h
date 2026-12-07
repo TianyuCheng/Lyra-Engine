@@ -222,13 +222,13 @@ private:
     GPUDrivenResources resources;
 
     // Composed engine passes
-    passes::ForwardPass         forward_pass;
-    passes::ShadowMapPass       shadow_pass;
-    passes::LightCullingPass    light_culling_pass;
-    passes::HiZPyramidPass      hiz_pass;
-    passes::SkyPass             skybox_pass;
-    passes::TAAPass             taa_pass;
-    passes::TonemappingPass     tonemap_pass;
+    ForwardPass                 forward_pass;
+    ShadowMapPass               shadow_pass;
+    LightCullingPass            light_culling_pass;
+    HiZPyramidPass              hiz_pass;
+    SkyPass                     skybox_pass;
+    TAAPass                     taa_pass;
+    TonemappingPass             tonemap_pass;
     Ref<GeometryBindGroupCache> geometry_bind_group_cache;
 
     GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;

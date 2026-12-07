@@ -11,7 +11,19 @@
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/Pipeline.h>
 
-namespace lyra::passes
+namespace lyra
+{
+    /**
+     * @brief Screen-space motion vectors published in frame_data for temporal upscaling / frame gen.
+     */
+    struct MotionVectorTarget
+    {
+        FrameGraph::TextureHandle motion_vectors;
+    };
+
+} // namespace lyra
+
+namespace lyra
 {
     /**
      * @brief FrameGraph outputs of the MotionVectorPass.
@@ -95,6 +107,6 @@ namespace lyra::passes
         bool                  initialized         = false;
     };
 
-} // namespace lyra::passes
+} // namespace lyra
 
 #endif // LYRA_ENGINE_RENDERING_PASSES_MOTION_VECTOR_PASS_H

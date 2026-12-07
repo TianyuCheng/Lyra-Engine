@@ -478,19 +478,19 @@ TEST_CASE("rendering::render_world" * doctest::description("Verify RenderWorld m
 
     SUBCASE("TAA jitter and temporal transform tracking")
     {
-        auto  cam_entity = ecs_world.create("TAACam");
-        auto& cam        = ecs_world.add_component<Camera>(cam_entity);
-        cam.fov          = 60.0f;
-        cam.aspect       = 1.0f;
-        cam.near_plane   = 0.1f;
-        cam.far_plane    = 500.0f;
-        auto& cam_xform  = ecs_world.add_component<TransformLocal>(cam_entity);
+        auto  cam_entity   = ecs_world.create("TAACam");
+        auto& cam          = ecs_world.add_component<Camera>(cam_entity);
+        cam.fov            = 60.0f;
+        cam.aspect         = 1.0f;
+        cam.near_plane     = 0.1f;
+        cam.far_plane      = 500.0f;
+        auto& cam_xform    = ecs_world.add_component<TransformLocal>(cam_entity);
         cam_xform.position = Vector3(0.0f, 0.0f, 5.0f);
 
-        auto  cube_entity = ecs_world.create("TAACube");
-        auto& cube_mesh   = ecs_world.add_component<Mesh>(cube_entity);
-        cube_mesh.mesh    = MeshAssetHandle(PROCEDURAL_CUBE_GUID);
-        auto& cube_xform  = ecs_world.add_component<TransformLocal>(cube_entity);
+        auto  cube_entity   = ecs_world.create("TAACube");
+        auto& cube_mesh     = ecs_world.add_component<Mesh>(cube_entity);
+        cube_mesh.mesh      = MeshAssetHandle(PROCEDURAL_CUBE_GUID);
+        auto& cube_xform    = ecs_world.add_component<TransformLocal>(cube_entity);
         cube_xform.position = Vector3(0.0f, 0.0f, 0.0f);
 
         RendererCapabilities caps{};
@@ -516,4 +516,87 @@ TEST_CASE("rendering::render_world" * doctest::description("Verify RenderWorld m
         CHECK_EQ(render_world.get_scene().meshes[0].prev_transform[3][0], doctest::Approx(0.0f));
         CHECK_EQ(render_world.get_scene().meshes[0].transform[3][0], doctest::Approx(2.0f));
     }
+}
+
+TEST_CASE("rendering::render_events_and_features" * doctest::description("RenderEvent binding, priority ordering, and frame_data sharing"))
+{
+    struct DummyPayload
+    {
+        int value = 0;
+    };
+
+    struct TestFeature : public RenderFeature
+    {
+        Vector<int>& log;
+        int          prio = 0;
+        int          id   = 0;
+
+        TestFeature(Vector<int>& in_log, int in_prio, int in_id)
+            : log(in_log), prio(in_prio), id(in_id)
+        {
+        }
+
+        StringView get_name() const override { return "TestFeature"; }
+        int priority(RenderEvent) const override { return prio; }
+
+        void bind(RendererManager& manager) override
+        {
+            manager.bind<RenderEvent::OPAQUE_POST, &TestFeature::on_opaque_post>(*this);
+        }
+
+        void on_opaque_post(const RenderFrameContext& ctx)
+        {
+            log.push_back(id);
+            if (auto* p = ctx.frame_data ? ctx.frame_data->try_get<DummyPayload>() : nullptr) {
+                p->value += id;
+            }
+        }
+    };
+
+    RendererManager manager;
+    Vector<int>     call_log;
+
+    auto* f_late  = manager.add_feature<TestFeature>(call_log, 100, 3);
+    auto* f_early = manager.add_feature<TestFeature>(call_log, -50, 1);
+    auto* f_mid   = manager.add_feature<TestFeature>(call_log, 0, 2);
+    REQUIRE(f_late != nullptr);
+    REQUIRE(f_early != nullptr);
+    REQUIRE(f_mid != nullptr);
+
+    FrameGraphBuilder  builder;
+    RenderView         view{};
+    RenderScene        scene{};
+    Services           frame_data{};
+    MemoryArena        frame_arena{1024};
+    RenderFrameContext ctx{
+        .builder      = builder,
+        .view         = view,
+        .scene        = scene,
+        .frame_data   = &frame_data,
+        .frame_arena  = &frame_arena,
+        .invoke_event = [](void* ud, RenderEvent ev, const RenderFrameContext& c) {
+            static_cast<const RendererManager*>(ud)->invoke(ev, c);
+        },
+        .event_user_data = &manager,
+    };
+
+    ctx.publish<DummyPayload>(10);
+    ctx.invoke<RenderEvent::OPAQUE_POST>();
+
+    REQUIRE_EQ(call_log.size(), 3);
+    CHECK_EQ(call_log[0], 1);
+    CHECK_EQ(call_log[1], 2);
+    CHECK_EQ(call_log[2], 3);
+
+    auto* payload = frame_data.try_get<DummyPayload>();
+    REQUIRE(payload != nullptr);
+    CHECK_EQ(payload->value, 16);
+
+    // disabling a feature skips its bound hook
+    call_log.clear();
+    f_mid->enabled = false;
+    ctx.invoke<RenderEvent::OPAQUE_POST>();
+    REQUIRE_EQ(call_log.size(), 2);
+    CHECK_EQ(call_log[0], 1);
+    CHECK_EQ(call_log[1], 3);
 }

@@ -121,7 +121,7 @@ void RenderWorld::extract_view(const World& ecs_world)
                 jitter_px.y * 2.0f / static_cast<float>(view.render_extent.height));
             jittered_proj[2][0] += jitter_ndc.x;
             jittered_proj[2][1] += jitter_ndc.y;
-            view.jitter_offset   = jitter_px;
+            view.jitter_offset = jitter_px;
         } else {
             view.jitter_offset = Vector2(0.0f);
         }
@@ -375,18 +375,18 @@ void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilit
                 scene.meshes.push_back(prim);
             } else {
                 for (uint s_idx = 0; s_idx < selected_lod.surfaces.size(); ++s_idx) {
-                    const auto& surf   = selected_lod.surfaces[s_idx];
-                    auto        prim   = MeshPrimitive{};
-                    prim.geometry      = geom;
-                    prim.submesh_index = s_idx;
-                    prim.first_index   = surf.slice.first_index;
-                    prim.index_count   = surf.slice.index_count;
-                    prim.material      = surf.material.valid() ? surf.material : mesh_comp.material;
-                    prim.transform     = world_xform;
+                    const auto& surf    = selected_lod.surfaces[s_idx];
+                    auto        prim    = MeshPrimitive{};
+                    prim.geometry       = geom;
+                    prim.submesh_index  = s_idx;
+                    prim.first_index    = surf.slice.first_index;
+                    prim.index_count    = surf.slice.index_count;
+                    prim.material       = surf.material.valid() ? surf.material : mesh_comp.material;
+                    prim.transform      = world_xform;
                     prim.prev_transform = prev_xform;
-                    prim.world_bounds  = Bounds3D(surf.min_bounds, surf.max_bounds).transformed(world_xform);
-                    prim.instance_id   = static_cast<uint>(entt::to_integral(entity));
-                    prim.material_id   = static_cast<uint>(prim.material.guid & 0xFFFFFFFF);
+                    prim.world_bounds   = Bounds3D(surf.min_bounds, surf.max_bounds).transformed(world_xform);
+                    prim.instance_id    = static_cast<uint>(entt::to_integral(entity));
+                    prim.material_id    = static_cast<uint>(prim.material.guid & 0xFFFFFFFF);
 
                     if (surf.material.valid() && surf.material != mesh_comp.material) {
                         auto [surf_model, surf_model_id, surf_params, surf_pipe] = resolve_material(surf.material);

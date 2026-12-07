@@ -162,6 +162,14 @@ target_sources(lyra-engine PRIVATE
   Rendering/Passes/ForwardPass.cpp
   Rendering/Passes/OceanPass.cpp
   Rendering/Passes/VolumetricCloudPass.cpp
+  Rendering/Features/AutoExposureFeature.cpp
+  Rendering/Features/BloomFeature.cpp
+  Rendering/Features/DepthOfFieldFeature.cpp
+  Rendering/Features/EditorGridFeature.cpp
+  Rendering/Features/FXAAFeature.cpp
+  Rendering/Features/OceanFeature.cpp
+  Rendering/Features/TAAFeature.cpp
+  Rendering/Features/VolumetricCloudFeature.cpp
 
   # windowing
   Windowing/WSIState.cpp

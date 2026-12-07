@@ -12,7 +12,7 @@
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/Pipeline.h>
 
-namespace lyra::passes
+namespace lyra
 {
     /**
      * @brief outputs of the G-Buffer pass for deferred and hybrid rendering.
@@ -74,6 +74,6 @@ namespace lyra::passes
         bool             initialized         = false;
     };
 
-} // namespace lyra::passes
+} // namespace lyra
 
 #endif // LYRA_ENGINE_RENDERING_PASSES_GBUFFER_PASS_H

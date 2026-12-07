@@ -7,9 +7,11 @@
 #include <Lyra/Utilities/Plugin.h>
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Config.h>
+#include <Lyra/Utilities/Memory.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Runtime/AppTypes.h>
 #include <Lyra/Rendering/FrameGraph.h>
+#include <Lyra/Rendering/RenderEvent.h>
 #include <Lyra/Rendering/ViewUniforms.h>
 #include <Lyra/Rendering/SceneLighting.h>
 #include <Lyra/Rendering/RenderView.h>
@@ -69,6 +71,40 @@ namespace lyra
 
         // engine service locator (borrow persistent infrastructure)
         Services* services = nullptr;
+
+        // per-frame typed data sharing (backed by frame_arena)
+        Services*    frame_data  = nullptr;
+        MemoryArena* frame_arena = nullptr;
+
+        // RenderEvent dispatcher (bound by RendererManager)
+        void (*invoke_event)(void* user_data, RenderEvent event, const RenderFrameContext& ctx) = nullptr;
+        void* event_user_data                                                                   = nullptr;
+
+        void invoke(RenderEvent event) const
+        {
+            if (invoke_event) {
+                invoke_event(event_user_data, event, *this);
+            }
+        }
+
+        template <RenderEvent E>
+        void invoke() const
+        {
+            invoke(E);
+        }
+
+        template <typename T, typename... Args>
+        T* publish(Args&&... args) const
+        {
+            if (!frame_data || !frame_arena) {
+                return nullptr;
+            }
+            T* obj = frame_arena->allocate<T>(std::forward<Args>(args)...);
+            if (obj) {
+                frame_data->set<T>(*obj);
+            }
+            return obj;
+        }
     };
 
     /**

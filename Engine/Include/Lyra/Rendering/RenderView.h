@@ -14,11 +14,11 @@ namespace lyra
      */
     struct RenderView
     {
-        Matrix4x4 view                 = Matrix4x4(1.0f);
-        Matrix4x4 projection           = Matrix4x4(1.0f);
-        Matrix4x4 view_projection      = Matrix4x4(1.0f);
-        Matrix4x4 inv_view             = Matrix4x4(1.0f);
-        Matrix4x4 inv_projection       = Matrix4x4(1.0f);
+        Matrix4x4 view                       = Matrix4x4(1.0f);
+        Matrix4x4 projection                 = Matrix4x4(1.0f);
+        Matrix4x4 view_projection            = Matrix4x4(1.0f);
+        Matrix4x4 inv_view                   = Matrix4x4(1.0f);
+        Matrix4x4 inv_projection             = Matrix4x4(1.0f);
         Matrix4x4 inv_view_projection        = Matrix4x4(1.0f);
         Matrix4x4 unjittered_view_projection = Matrix4x4(1.0f);
         Matrix4x4 prev_view_projection       = Matrix4x4(1.0f);

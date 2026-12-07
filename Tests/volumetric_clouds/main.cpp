@@ -9,15 +9,15 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 using namespace lyra;
-using namespace lyra::passes;
+using namespace lyra;
 
 struct VolumetricCloudsApp : public TestApp
 {
-    passes::SkyPass             skybox_pass;
-    passes::VolumetricCloudPass cloud_pass;
-    passes::TonemappingPass     tonemap_pass;
-    FrameGraph::Allocator       fg_allocator;
-    FrameArena                  arena;
+    SkyPass               skybox_pass;
+    VolumetricCloudPass   cloud_pass;
+    TonemappingPass       tonemap_pass;
+    FrameGraph::Allocator fg_allocator;
+    FrameArena            arena;
 
     explicit VolumetricCloudsApp(const TestAppDescriptor& desc) : TestApp(desc)
     {
@@ -177,8 +177,8 @@ struct VolumetricCloudsApp : public TestApp
         cloud_params.enable_tonemap       = true;
         cloud_params.color_load_op        = GPULoadOp::LOAD;
 
-        auto                        cloud_data = cloud_pass.add(builder, cloud_params);
-        passes::TonemappingSettings tm_settings{};
+        auto                cloud_data = cloud_pass.add(builder, cloud_params);
+        TonemappingSettings tm_settings{};
         tm_settings.exposure = 0.45f;
         auto tm_data         = tonemap_pass.add(builder, cloud_data.color_output, {desc.width, desc.height}, {}, {}, tm_settings, get_backbuffer_format(), color_target);
 

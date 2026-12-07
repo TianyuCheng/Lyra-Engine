@@ -11,7 +11,7 @@
 #include <Lyra/Rendering/RendererSettings.h>
 #include <Lyra/Rendering/Pipeline.h>
 
-namespace lyra::passes
+namespace lyra
 {
     using lyra::TonemappingSettings;
 
@@ -90,6 +90,6 @@ namespace lyra::passes
         bool initialized = false;
     };
 
-} // namespace lyra::passes
+} // namespace lyra
 
 #endif // LYRA_ENGINE_RENDERING_PASSES_TONEMAPPING_PASS_H

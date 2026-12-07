@@ -2,7 +2,7 @@
 #include <Lyra/Rendering/Passes/SkyPass.h>
 
 using namespace lyra;
-using namespace lyra::passes;
+using namespace lyra;
 
 namespace
 {

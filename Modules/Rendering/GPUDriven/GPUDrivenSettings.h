@@ -35,7 +35,7 @@ struct GPUDrivenSettings
     // Background & Post-Processing
     bool                enable_wireframe = false;
     bool                enable_taa       = false;
-    passes::TAASettings taa;
+    TAASettings         taa;
     BackgroundSettings  background;
     TonemappingSettings tonemapping;
 

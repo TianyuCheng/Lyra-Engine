@@ -2,7 +2,7 @@
 #include <Lyra/Rendering/Passes/LightCullingPass.h>
 
 using namespace lyra;
-using namespace lyra::passes;
+using namespace lyra;
 
 bool LightCullingPass::init(GPUDevice dev, Compiler compiler)
 {

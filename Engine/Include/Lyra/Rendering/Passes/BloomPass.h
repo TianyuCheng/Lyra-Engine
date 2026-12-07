@@ -12,8 +12,16 @@
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/Pipeline.h>
 
-namespace lyra::passes
+namespace lyra
 {
+    /**
+     * @brief Bloom output texture published in frame_data for tonemapping.
+     */
+    struct BloomTarget
+    {
+        FrameGraph::TextureHandle bloom_output;
+    };
+
     /**
      * @brief settings for the dual-filtering threshold bloom pass.
      */
@@ -87,6 +95,6 @@ namespace lyra::passes
         bool initialized = false;
     };
 
-} // namespace lyra::passes
+} // namespace lyra
 
 #endif // LYRA_ENGINE_RENDERING_PASSES_BLOOM_PASS_H

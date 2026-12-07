@@ -3,7 +3,7 @@
 #include <Lyra/Rendering/ViewUniforms.h>
 
 using namespace lyra;
-using namespace lyra::passes;
+using namespace lyra;
 
 bool DepthPrepass::init(
     GPUDevice                   device,

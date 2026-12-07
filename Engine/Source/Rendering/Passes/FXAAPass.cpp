@@ -3,7 +3,7 @@
 #include <Lyra/Rendering/Passes/FXAAPass.h>
 
 using namespace lyra;
-using namespace lyra::passes;
+using namespace lyra;
 
 bool FXAAPass::init(GPUDevice dev, Compiler compiler, GPUTextureFormat output_format)
 {

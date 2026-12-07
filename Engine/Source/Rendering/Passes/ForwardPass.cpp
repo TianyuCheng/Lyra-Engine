@@ -4,7 +4,7 @@
 #include <Lyra/Rendering/SceneLighting.h>
 
 using namespace lyra;
-using namespace lyra::passes;
+using namespace lyra;
 
 bool ForwardPass::init(
     GPUDevice                   dev,

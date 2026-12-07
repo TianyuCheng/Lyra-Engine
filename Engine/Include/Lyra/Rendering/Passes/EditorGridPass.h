@@ -10,7 +10,7 @@
 #include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/Pipeline.h>
 
-namespace lyra::passes
+namespace lyra
 {
     /**
      * @brief visual and geometric configuration options for the editor infinite grid.
@@ -91,6 +91,6 @@ namespace lyra::passes
         bool             initialized         = false;
     };
 
-} // namespace lyra::passes
+} // namespace lyra
 
 #endif // LYRA_ENGINE_RENDERING_PASSES_EDITOR_GRID_PASS_H

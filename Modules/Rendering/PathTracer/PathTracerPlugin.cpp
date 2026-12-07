@@ -210,7 +210,7 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
     auto bg_depth = ctx.depth_target.valid() ? ctx.depth_target : bg_alloc.depth;
     if (renderer->settings.background.mode == BackgroundMode::SOLID_COLOR || !renderer->skybox_pass.valid()) {
         const auto& cc         = renderer->settings.background.clear_color;
-        auto        clear_data = passes::ClearPass::add(
+        auto        clear_data = ClearPass::add(
             ctx.builder,
             bg_color,
             bg_depth,
@@ -219,10 +219,10 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
             1.0f);
         bg_color = clear_data.color;
     } else {
-        passes::SkyPassParams sky_params{};
+        SkyPassParams sky_params{};
         sky_params.color_target  = bg_color;
         sky_params.depth_target  = bg_depth;
-        sky_params.mode          = (renderer->settings.background.mode == BackgroundMode::CUBEMAP) ? passes::SkyMode::CUBEMAP : passes::SkyMode::ATMOSPHERE;
+        sky_params.mode          = (renderer->settings.background.mode == BackgroundMode::CUBEMAP) ? SkyMode::CUBEMAP : SkyMode::ATMOSPHERE;
         sky_params.exposure      = renderer->settings.background.sky_exposure;
         sky_params.rotation      = renderer->settings.background.sky_rotation;
         sky_params.depth_load_op = GPULoadOp::CLEAR;

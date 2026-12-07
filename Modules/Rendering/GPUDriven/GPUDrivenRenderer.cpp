@@ -6,6 +6,9 @@
 #include <Lyra/Rendering.hpp>
 
 #include "GPUDrivenRenderer.h"
+#include <Lyra/Rendering/Passes/MotionVectorPass.h>
+#include <Lyra/Rendering/Passes/BloomPass.h>
+#include <Lyra/Rendering/Passes/AutoExposurePass.h>
 
 using namespace lyra;
 
@@ -706,8 +709,8 @@ void GPUDrivenRenderer::init_visibility_pipelines()
     // 6. Compute Motion Vectors Pipeline
     {
         PipelineShaderDescriptor mv_desc{};
-        mv_desc.module        = "sys://Shaders/GPUDriven/MotionVectors.slang";
-        mv_desc.compute_entry = "csmain";
+        mv_desc.module          = "sys://Shaders/GPUDriven/MotionVectors.slang";
+        mv_desc.compute_entry   = "csmain";
         motion_vectors_pipeline = ComputePipelineBuilder(device, compiler)
                                       .with_shader(mv_desc)
                                       .with_label("gpudriven_motion_vectors_pipeline")
@@ -1145,7 +1148,7 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_background_pass(
     auto depth_target = ctx.depth_target;
     if (settings.background.mode == BackgroundMode::SOLID_COLOR || !skybox_pass.valid()) {
         const auto& cc         = settings.background.clear_color;
-        auto        clear_data = passes::ClearPass::add(
+        auto        clear_data = ClearPass::add(
             builder,
             hdr_color,
             depth_target,
@@ -1155,12 +1158,12 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_background_pass(
         return clear_data.color;
     }
 
-    passes::SkyPassParams sky_params{};
+    SkyPassParams sky_params{};
     sky_params.color_target  = hdr_color;
     sky_params.depth_target  = depth_target;
     sky_params.mode          = (settings.background.mode == BackgroundMode::CUBEMAP)
-                                   ? passes::SkyMode::CUBEMAP
-                                   : passes::SkyMode::ATMOSPHERE;
+                                   ? SkyMode::CUBEMAP
+                                   : SkyMode::ATMOSPHERE;
     sky_params.exposure      = settings.background.sky_exposure;
     sky_params.rotation      = settings.background.sky_rotation;
     sky_params.depth_load_op = depth_target.valid() ? GPULoadOp::CLEAR : GPULoadOp::LOAD;
@@ -2136,11 +2139,11 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_motion_vectors_pass(
             data.vis   = pass_builder.sample(vis_buffer);
             data.depth = pass_builder.sample(depth_target);
 
-            auto mv_desc   = GPUTextureDescriptor{};
-            mv_desc.label  = "gpudriven_motion_vectors";
-            mv_desc.size   = {extent.width, extent.height, 1};
-            mv_desc.format = GPUTextureFormat::RG16FLOAT;
-            mv_desc.usage  = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
+            auto mv_desc        = GPUTextureDescriptor{};
+            mv_desc.label       = "gpudriven_motion_vectors";
+            mv_desc.size        = {extent.width, extent.height, 1};
+            mv_desc.format      = GPUTextureFormat::RG16FLOAT;
+            mv_desc.usage       = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
             data.motion_vectors = pass_builder.create<FrameGraphTexture>(mv_desc);
         },
         [this, ctx, extent, geometry_buffers](
@@ -2168,13 +2171,13 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_motion_vectors_pass(
             GPUBufferHandle vbuf_h = ctx.scene.scene_vbuffer.valid()
                                          ? ctx.scene.scene_vbuffer.buffer
                                          : ((!geometry_buffers.empty() && geometry_buffers[0].valid())
-                                                ? geometry_buffers[0]
-                                                : resources.dummy_storage_buffer.handle);
+                                                   ? geometry_buffers[0]
+                                                   : resources.dummy_storage_buffer.handle);
             GPUBufferHandle ibuf_h = ctx.scene.scene_ibuffer.valid()
                                          ? ctx.scene.scene_ibuffer.buffer
                                          : ((!geometry_buffers.empty() && geometry_buffers[0].valid())
-                                                ? geometry_buffers[0]
-                                                : resources.dummy_storage_buffer.handle);
+                                                   ? geometry_buffers[0]
+                                                   : resources.dummy_storage_buffer.handle);
 
             Array<GPUBindGroupEntry, 7> entries{};
             entries[0].type    = GPUResourceType::BUFFER;
@@ -2348,7 +2351,29 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
     }
 
     // 7d. Motion Vectors & Temporal Anti-Aliasing (HDR space)
-    if (settings.enable_taa && taa_pass.valid() && motion_vectors_pipeline.valid() && depth_target.valid()) {
+    if (ctx.frame_data) {
+        auto* targets = ctx.frame_data->try_get<SceneTargets>();
+        if (!targets) {
+            targets = ctx.publish<SceneTargets>(hdr_color, depth_target);
+        } else {
+            targets->color = hdr_color;
+            targets->depth = depth_target;
+        }
+    }
+
+    if (ctx.invoke_event) {
+        ctx.invoke<RenderEvent::OPAQUE_POST>();
+        ctx.invoke<RenderEvent::TRANSPARENT>();
+        if (motion_vectors_pipeline.valid() && depth_target.valid()) {
+            auto motion_vectors = add_motion_vectors_pass(builder, ctx, extent, vis_buffer, depth_target, geometry_buffers);
+            ctx.publish<MotionVectorTarget>(motion_vectors);
+        }
+        ctx.invoke<RenderEvent::UPSCALE>();
+        ctx.invoke<RenderEvent::POST_PROCESS>();
+        if (auto* targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+            hdr_color = targets->color;
+        }
+    } else if (settings.enable_taa && taa_pass.valid() && motion_vectors_pipeline.valid() && depth_target.valid()) {
         auto motion_vectors = add_motion_vectors_pass(builder, ctx, extent, vis_buffer, depth_target, geometry_buffers);
         auto taa_data       = taa_pass.add(builder, hdr_color, depth_target, motion_vectors, extent, settings.taa);
         hdr_color           = taa_data.color_output;
@@ -2357,16 +2382,37 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
     // 8. Tonemapping Pass (HDR -> display format)
     auto final_color = hdr_color;
     if (tonemap_pass.valid()) {
+        FrameGraphHandle<FrameGraphTexture> bloom_h{};
+        FrameGraphHandle<FrameGraphTexture> exposure_h{};
+        if (ctx.frame_data) {
+            if (auto* bloom = ctx.frame_data->try_get<BloomTarget>()) {
+                bloom_h = bloom->bloom_output;
+            }
+            if (auto* exp = ctx.frame_data->try_get<AutoExposureTarget>()) {
+                exposure_h = exp->exposure_data;
+            }
+        }
         auto tm_data = tonemap_pass.add(
             builder,
             hdr_color,
             extent,
-            {},
-            {},
+            bloom_h,
+            exposure_h,
             settings.tonemapping,
             ctx.color_format,
             ctx.color_target);
         final_color = tm_data.ldr_output;
+    }
+
+    if (ctx.invoke_event) {
+        if (auto* targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+            targets->color = final_color;
+        }
+        ctx.invoke<RenderEvent::OVERLAY>();
+        ctx.invoke<RenderEvent::FRAME_POST>();
+        if (auto* targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+            final_color = targets->color;
+        }
     }
 
     if (ctx.outputs && ctx.depth_target.valid()) {

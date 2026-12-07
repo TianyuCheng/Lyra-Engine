@@ -2,7 +2,7 @@
 #include <Lyra/Rendering/Passes/AutoExposurePass.h>
 
 using namespace lyra;
-using namespace lyra::passes;
+using namespace lyra;
 
 bool AutoExposurePass::init(GPUDevice dev, Compiler compiler)
 {

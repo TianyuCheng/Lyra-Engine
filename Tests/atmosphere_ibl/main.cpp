@@ -131,11 +131,11 @@ static Vector3 cube_face_direction(int face, float u, float v)
 
 struct AtmosphereIBLApp : public TestApp
 {
-    passes::ShadowMapPass       shadow_pass;
-    passes::LightCullingPass    light_culling_pass;
-    passes::SkyPass             skybox_pass;
-    passes::ForwardPass         forward_pass;
-    passes::TonemappingPass     tonemap_pass;
+    ShadowMapPass               shadow_pass;
+    LightCullingPass            light_culling_pass;
+    SkyPass                     skybox_pass;
+    ForwardPass                 forward_pass;
+    TonemappingPass             tonemap_pass;
     Ref<GeometryBindGroupCache> geometry_bind_group_cache;
     ResourceRetire              retire;
     Own<GeometryCache>          geo_cache;
@@ -508,7 +508,7 @@ struct AtmosphereIBLApp : public TestApp
         auto current_color = sky_data.color_output;
 
         // 4. Forward base pass
-        passes::ForwardPassParams params{
+        ForwardPassParams params{
             .color_target         = current_color,
             .depth_target         = depth_target,
             .shadow_map           = shadow_map_h,
@@ -530,8 +530,8 @@ struct AtmosphereIBLApp : public TestApp
             .color_load_op        = GPULoadOp::LOAD,
             .depth_load_op        = GPULoadOp::LOAD,
         };
-        auto                        fp_data = forward_pass.add(builder, params);
-        passes::TonemappingSettings tm_settings{};
+        auto                fp_data = forward_pass.add(builder, params);
+        TonemappingSettings tm_settings{};
         tm_settings.exposure = 0.45f;
         auto tm_data         = tonemap_pass.add(builder, fp_data.color_target, {desc.width, desc.height}, {}, {}, tm_settings, get_backbuffer_format(), color_target);
         auto final_color     = tm_data.ldr_output;

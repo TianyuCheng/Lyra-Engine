@@ -2,7 +2,7 @@
 #include <Lyra/Rendering/Passes/TAAPass.h>
 
 using namespace lyra;
-using namespace lyra::passes;
+using namespace lyra;
 
 bool TAAPass::init(GPUDevice dev, Compiler compiler)
 {
@@ -24,14 +24,14 @@ bool TAAPass::init(GPUDevice dev, Compiler compiler)
         return false;
     }
 
-    auto sampler_desc          = GPUSamplerDescriptor{};
-    sampler_desc.label         = "taa_linear_sampler";
-    sampler_desc.mag_filter    = GPUFilterMode::LINEAR;
-    sampler_desc.min_filter    = GPUFilterMode::LINEAR;
-    sampler_desc.mipmap_filter = GPUMipmapFilterMode::NEAREST;
+    auto sampler_desc           = GPUSamplerDescriptor{};
+    sampler_desc.label          = "taa_linear_sampler";
+    sampler_desc.mag_filter     = GPUFilterMode::LINEAR;
+    sampler_desc.min_filter     = GPUFilterMode::LINEAR;
+    sampler_desc.mipmap_filter  = GPUMipmapFilterMode::NEAREST;
     sampler_desc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
     sampler_desc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
-    linear_sampler             = device.create_sampler(sampler_desc);
+    linear_sampler              = device.create_sampler(sampler_desc);
 
     initialized = pipeline.valid() && linear_sampler.valid();
     return initialized;
@@ -148,11 +148,11 @@ TAAData TAAPass::add(
         return result;
     }
 
-    const uint read_idx       = history_index;
-    const uint write_idx      = history_index ^ 1u;
-    const bool prev_valid     = history_valid;
-    history_index             = write_idx;
-    history_valid             = true;
+    const uint read_idx   = history_index;
+    const uint write_idx  = history_index ^ 1u;
+    const bool prev_valid = history_valid;
+    history_index         = write_idx;
+    history_valid         = true;
 
     FrameGraphTexture imported_in{};
     imported_in.texture = history_textures[read_idx];

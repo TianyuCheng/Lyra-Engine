@@ -125,13 +125,13 @@ struct PathTracerRenderer
     ComputePipelineBundle path_trace_pipeline;
 
     // atrous denoising, sky & tonemapping passes
-    ComputePipelineBundle   atrous_pipeline;
-    passes::SkyPass         skybox_pass;
-    passes::TonemappingPass tonemap_pass;
-    GPUTextureFormat        cached_color_format = GPUTextureFormat::RGBA8UNORM;
-    GPUTexture              fallback_env_tex;
-    GPUTextureView          fallback_env_view;
-    GPUSampler              env_sampler;
+    ComputePipelineBundle atrous_pipeline;
+    SkyPass               skybox_pass;
+    TonemappingPass       tonemap_pass;
+    GPUTextureFormat      cached_color_format = GPUTextureFormat::RGBA8UNORM;
+    GPUTexture            fallback_env_tex;
+    GPUTextureView        fallback_env_view;
+    GPUSampler            env_sampler;
 
     // restir di pipelines & ping-pong resources
     ComputePipelineBundle restir_initial_pipeline;

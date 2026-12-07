@@ -4,7 +4,7 @@
 #include <Lyra/Rendering/Passes/BloomPass.h>
 
 using namespace lyra;
-using namespace lyra::passes;
+using namespace lyra;
 
 bool BloomPass::init(GPUDevice dev, Compiler compiler)
 {

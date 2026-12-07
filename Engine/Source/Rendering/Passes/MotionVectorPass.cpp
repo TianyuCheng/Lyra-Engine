@@ -3,7 +3,7 @@
 #include <Lyra/Rendering/Passes/MotionVectorPass.h>
 
 using namespace lyra;
-using namespace lyra::passes;
+using namespace lyra;
 
 static bool matrices_differ(const Matrix4x4& a, const Matrix4x4& b)
 {

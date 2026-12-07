@@ -12,7 +12,7 @@
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/Pipeline.h>
 
-namespace lyra::passes
+namespace lyra
 {
     /**
      * @brief Runtime parameters and inputs for rendering volumetric cloudscapes.
@@ -108,6 +108,6 @@ namespace lyra::passes
         GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;
         bool             initialized         = false;
     };
-} // namespace lyra::passes
+} // namespace lyra
 
 #endif // LYRA_ENGINE_RENDERING_PASSES_VOLUMETRIC_CLOUD_PASS_H

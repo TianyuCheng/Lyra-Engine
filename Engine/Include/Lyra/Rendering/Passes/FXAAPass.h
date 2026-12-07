@@ -10,7 +10,7 @@
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/Pipeline.h>
 
-namespace lyra::passes
+namespace lyra
 {
     /**
      * @brief settings for Fast Approximate Anti-Aliasing (FXAA).
@@ -86,6 +86,6 @@ namespace lyra::passes
         bool initialized = false;
     };
 
-} // namespace lyra::passes
+} // namespace lyra
 
 #endif // LYRA_ENGINE_RENDERING_PASSES_FXAA_PASS_H

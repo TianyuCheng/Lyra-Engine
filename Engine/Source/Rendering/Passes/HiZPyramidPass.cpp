@@ -1,7 +1,7 @@
 #include <Lyra/Rendering/Passes/HiZPyramidPass.h>
 
 using namespace lyra;
-using namespace lyra::passes;
+using namespace lyra;
 
 bool HiZPyramidPass::init(GPUDevice dev, Compiler compiler)
 {

@@ -1,0 +1,49 @@
+#pragma once
+
+#ifndef LYRA_ENGINE_RENDERING_FEATURES_VOLUMETRIC_CLOUD_FEATURE_H
+#define LYRA_ENGINE_RENDERING_FEATURES_VOLUMETRIC_CLOUD_FEATURE_H
+
+#include <Lyra/Rendering/RenderFeature.h>
+#include <Lyra/Rendering/Passes/VolumetricCloudPass.h>
+
+namespace lyra
+{
+    /**
+     * @brief Pluggable real-time volumetric cloudscape feature.
+     *
+     * Hooks RenderEvent::OPAQUE_POST in HDR space and updates SceneTargets::color.
+     */
+    struct VolumetricCloudFeature : public RenderFeature
+    {
+        VolumetricCloudFeature()           = default;
+        ~VolumetricCloudFeature() override = default;
+
+        StringView get_name() const override { return "VolumetricClouds"; }
+        int        priority(RenderEvent event) const override { return 0; }
+
+        auto bind(RendererManager& manager) -> void override;
+        auto init(GPUDevice device, Compiler compiler) -> bool override;
+        auto shutdown() -> void override;
+
+        auto inspect() -> void override;
+        auto configure(const TOML& config) -> bool override;
+        auto serialize() const -> TOML override;
+
+        /**
+         * @brief FrameGraph hook invoked at RenderEvent::OPAQUE_POST.
+         */
+        auto execute(const RenderFrameContext& ctx) -> void;
+
+        VolumetricCloudPassParams settings;
+
+    private:
+        VolumetricCloudPass pass;
+        GPUDevice           device;
+        Compiler            compiler;
+        GPUTextureFormat    cached_color_format = GPUTextureFormat::RGBA16FLOAT;
+        bool                initialized         = false;
+    };
+
+} // namespace lyra
+
+#endif // LYRA_ENGINE_RENDERING_FEATURES_VOLUMETRIC_CLOUD_FEATURE_H

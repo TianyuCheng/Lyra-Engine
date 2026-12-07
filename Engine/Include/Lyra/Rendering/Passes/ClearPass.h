@@ -6,7 +6,7 @@
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Rendering/FrameGraph.h>
 
-namespace lyra::passes
+namespace lyra
 {
     /**
      * @brief outputs of the clear pass.
@@ -32,6 +32,6 @@ namespace lyra::passes
             float                               clear_depth = 1.0f) -> ClearPassData;
     };
 
-} // namespace lyra::passes
+} // namespace lyra
 
 #endif // LYRA_ENGINE_RENDERING_PASSES_CLEAR_PASS_H

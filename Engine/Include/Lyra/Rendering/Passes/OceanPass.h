@@ -13,7 +13,7 @@
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/Pipeline.h>
 
-namespace lyra::passes
+namespace lyra
 {
     /**
      * @brief Gerstner wave parameter descriptor (16-byte aligned).
@@ -110,6 +110,6 @@ namespace lyra::passes
         GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
         bool             initialized         = false;
     };
-} // namespace lyra::passes
+} // namespace lyra
 
 #endif // LYRA_ENGINE_RENDERING_PASSES_OCEAN_PASS_H

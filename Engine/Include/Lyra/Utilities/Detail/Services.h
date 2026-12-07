@@ -3,8 +3,8 @@
 #ifndef LYRA_ENGINE_UTILITIES_DETAIL_SERVICES_H
 #define LYRA_ENGINE_UTILITIES_DETAIL_SERVICES_H
 
-#include <cassert>
 #include <memory>
+#include <cassert>
 #include <typeindex>
 #include <type_traits>
 #include <absl/container/flat_hash_map.h>
@@ -66,10 +66,21 @@ namespace lyra::detail
         }
 
         /**
+         * @brief Register or overwrite a reference to a service/data entry.
+         */
+        template <typename T = void, typename U>
+        clean_element_t<Conditional<std::is_void_v<T>, U, T>>& set(U& instance)
+        {
+            using Element              = clean_element_t<Conditional<std::is_void_v<T>, U, T>>;
+            m_storage[typeid(Element)] = static_cast<void*>(static_cast<Element*>(std::addressof(instance)));
+            return static_cast<Element&>(instance);
+        }
+
+        /**
          * @brief Retrieve a reference or pointer to a registered service (asserts presence).
          */
         template <typename T>
-        [[nodiscard]] const_get_return_t<T> get() const
+        const_get_return_t<T> get() const
         {
             using Element = clean_element_t<T>;
             assert(has<Element>());
@@ -81,7 +92,7 @@ namespace lyra::detail
         }
 
         template <typename T>
-        [[nodiscard]] get_return_t<T> get()
+        get_return_t<T> get()
         {
             using Element = clean_element_t<T>;
             assert(has<Element>());
@@ -96,18 +107,20 @@ namespace lyra::detail
          * @brief Query a service by type. Returns nullptr if not registered. Never returns a double pointer.
          */
         template <typename T>
-        [[nodiscard]] const clean_element_t<T>* try_get() const
+        const clean_element_t<T>* try_get() const
         {
             using Element = clean_element_t<T>;
-            auto it       = m_storage.find(typeid(Element));
+
+            auto it = m_storage.find(typeid(Element));
             return it != m_storage.cend() ? static_cast<const Element*>(it->second) : nullptr;
         }
 
         template <typename T>
-        [[nodiscard]] clean_element_t<T>* try_get()
+        clean_element_t<T>* try_get()
         {
             using Element = clean_element_t<T>;
-            auto it       = m_storage.find(typeid(Element));
+
+            auto it = m_storage.find(typeid(Element));
             return it != m_storage.cend() ? static_cast<Element*>(it->second) : nullptr;
         }
 
@@ -115,7 +128,7 @@ namespace lyra::detail
          * @brief Check whether a service is registered.
          */
         template <typename T>
-        [[nodiscard]] bool has() const
+        bool has() const
         {
             using Element = clean_element_t<T>;
 #if __cplusplus >= 202002L
@@ -146,7 +159,7 @@ namespace lyra::detail
         /**
          * @brief Number of registered services.
          */
-        [[nodiscard]] usize size() const noexcept
+        usize size() const noexcept
         {
             return m_storage.size();
         }

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <filesystem>
@@ -8,8 +9,20 @@
 #include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/SceneLighting.h>
 #include <Lyra/FileSystem/VFSTypes.h>
+#include <Lyra/UISystem/Widgets/UIProperty.h>
+#include <Lyra/UISystem/Widgets/UIIcons.h>
 
 using namespace lyra;
+
+namespace
+{
+    void invoke_event_trampoline(void* user_data, RenderEvent event, const RenderFrameContext& ctx)
+    {
+        if (auto* manager = static_cast<const RendererManager*>(user_data)) {
+            manager->invoke(event, ctx);
+        }
+    }
+} // namespace
 
 RendererManager::RendererManager() = default;
 
@@ -26,6 +39,12 @@ void RendererManager::init(AppContext& context, const RendererDescriptor& desc)
 {
     descriptor  = desc;
     initialized = true;
+
+    for (auto& feature : features) {
+        if (feature) {
+            feature->init(descriptor.device, descriptor.compiler);
+        }
+    }
 }
 
 void RendererManager::shutdown(AppContext& context)
@@ -38,6 +57,16 @@ void RendererManager::shutdown(AppContext& context)
         retire->drain();
     }
 
+    for (auto& feature : features) {
+        if (feature) {
+            feature->shutdown();
+        }
+    }
+    features.clear();
+    for (auto& hook_list : event_hooks) {
+        hook_list.clear();
+    }
+
     if (has_active_renderer()) {
         current_plugin.get_api()->delete_renderer(active_handle);
         active_handle = {};
@@ -48,6 +77,7 @@ void RendererManager::shutdown(AppContext& context)
 
     allocator.clear();
     arena.destroy();
+    frame_cpu_arena.destroy();
     initialized = false;
 }
 
@@ -131,6 +161,12 @@ void RendererManager::resize(uint width, uint height)
     if (has_active_renderer() && current_plugin.get_api()->resize) {
         current_plugin.get_api()->resize(active_handle, width, height);
     }
+
+    for (auto& feature : features) {
+        if (feature) {
+            feature->resize(width, height);
+        }
+    }
 }
 
 FrameGraph::TextureHandle RendererManager::render(const RenderFrameContext& ctx)
@@ -176,19 +212,29 @@ void RendererManager::render(
     SceneLighting scene_lighting{};
     scene_lighting.init(scene, arena, context.services.get<GPUDevice>());
 
+    frame_cpu_arena.reset();
+    Services frame_data{};
+    if (auto* targets = frame_cpu_arena.allocate<SceneTargets>(SceneTargets{target_handle, {}})) {
+        frame_data.set(*targets);
+    }
+
     RenderFrameContext ctx{
-        .builder        = builder,
-        .view           = view,
-        .scene          = scene,
-        .view_uniforms  = &view_uniforms,
-        .scene_lighting = &scene_lighting,
-        .color_target   = target_handle,
-        .depth_target   = {},
-        .color_format   = target.format,
-        .depth_format   = descriptor.depth_format,
-        .render_extent  = target.extent,
-        .display_extent = target.extent,
-        .services       = &context.services,
+        .builder         = builder,
+        .view            = view,
+        .scene           = scene,
+        .view_uniforms   = &view_uniforms,
+        .scene_lighting  = &scene_lighting,
+        .color_target    = target_handle,
+        .depth_target    = {},
+        .color_format    = target.format,
+        .depth_format    = descriptor.depth_format,
+        .render_extent   = target.extent,
+        .display_extent  = target.extent,
+        .services        = &context.services,
+        .frame_data      = &frame_data,
+        .frame_arena     = &frame_cpu_arena,
+        .invoke_event    = &invoke_event_trampoline,
+        .event_user_data = this,
     };
 
     render(ctx);
@@ -216,6 +262,23 @@ void RendererManager::inspect()
             api->inspect(active_handle);
         }
     }
+
+    if (!features.empty()) {
+        ui::section("Render Features", LYRA_ICON_SETTINGS, [&]() {
+            for (auto& feature : features) {
+                if (!feature) {
+                    continue;
+                }
+                String label(feature->get_name());
+                ui::properties([&]() {
+                    ui::toggle(label.c_str(), feature->enabled);
+                });
+                if (feature->enabled) {
+                    feature->inspect();
+                }
+            }
+        });
+    }
 }
 
 Result<void> RendererManager::configure(const TOML& config)
@@ -230,6 +293,17 @@ Result<void> RendererManager::configure(const TOML& config)
     if (!api->configure(active_handle, config)) {
         return make_unexpected("failed to apply TOML configuration");
     }
+
+    if (const auto* features_tbl = config["features"].as_table()) {
+        for (auto& feature : features) {
+            if (!feature) {
+                continue;
+            }
+            if (const auto* ftbl = (*features_tbl)[feature->get_name()].as_table()) {
+                feature->configure(*ftbl);
+            }
+        }
+    }
     return {};
 }
 
@@ -242,7 +316,19 @@ Result<TOML> RendererManager::serialize() const
     if (!api || !api->serialize) {
         return make_unexpected("active renderer does not support TOML serialization");
     }
-    return api->serialize(active_handle);
+
+    TOML out = api->serialize(active_handle);
+    if (!features.empty()) {
+        TOML features_tbl;
+        for (const auto& feature : features) {
+            if (!feature) {
+                continue;
+            }
+            features_tbl.insert_or_assign(String(feature->get_name()), feature->serialize());
+        }
+        out.insert_or_assign("features", std::move(features_tbl));
+    }
+    return out;
 }
 
 Result<void> RendererManager::load_config_toml(StringView toml_str)
@@ -315,4 +401,77 @@ Result<void> RendererManager::save_config_file(const Path& path) const
     }
     file << *toml_res;
     return {};
+}
+
+RenderFeature* RendererManager::register_feature(Own<RenderFeature> feature)
+{
+    if (!feature) {
+        return nullptr;
+    }
+
+    RenderFeature* ptr = feature.get();
+    if (initialized) {
+        ptr->init(descriptor.device, descriptor.compiler);
+    }
+    ptr->bind(*this);
+    features.push_back(std::move(feature));
+    return ptr;
+}
+
+RenderFeature* RendererManager::find_feature(StringView name)
+{
+    for (auto& feature : features) {
+        if (feature && feature->get_name() == name) {
+            return feature.get();
+        }
+    }
+    return nullptr;
+}
+
+const RenderFeature* RendererManager::find_feature(StringView name) const
+{
+    for (const auto& feature : features) {
+        if (feature && feature->get_name() == name) {
+            return feature.get();
+        }
+    }
+    return nullptr;
+}
+
+void RendererManager::add_hook(RenderEvent event, RenderEventCallback callback, int priority, const bool* enabled)
+{
+    const auto idx = static_cast<usize>(event);
+    if (idx >= EVENT_COUNT) {
+        return;
+    }
+
+    auto& list = event_hooks[idx];
+    list.push_back(RenderEventHook{
+        .callback = std::move(callback),
+        .priority = priority,
+        .order    = next_hook_order++,
+        .enabled  = enabled,
+    });
+
+    std::stable_sort(list.begin(), list.end(), [](const RenderEventHook& a, const RenderEventHook& b) {
+        if (a.priority != b.priority) {
+            return a.priority < b.priority;
+        }
+        return a.order < b.order;
+    });
+}
+
+void RendererManager::invoke(RenderEvent event, const RenderFrameContext& ctx) const
+{
+    const auto idx = static_cast<usize>(event);
+    if (idx >= EVENT_COUNT) {
+        return;
+    }
+
+    for (const auto& hook : event_hooks[idx]) {
+        if (hook.enabled && !*hook.enabled) {
+            continue;
+        }
+        hook.callback(ctx);
+    }
 }

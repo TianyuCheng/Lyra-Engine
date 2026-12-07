@@ -14,14 +14,15 @@ namespace lyra
      */
     struct OceanSurface
     {
-        float                           water_depth   = 15.0f;
-        float                           water_clarity = 1.0f;
-        float                           wave_speed    = 1.0f;
-        float                           roughness     = 0.06f;
-        float                           foam_scale    = 1.0f;
-        Vector4                         deep_color    = Vector4(0.012f, 0.055f, 0.13f, 1.0f);
-        Vector4                         shallow_color = Vector4(0.045f, 0.28f, 0.36f, 1.0f);
-        Array<passes::OceanWaveData, 4> waves;
+        float   water_depth   = 15.0f;
+        float   water_clarity = 1.0f;
+        float   wave_speed    = 1.0f;
+        float   roughness     = 0.06f;
+        float   foam_scale    = 1.0f;
+        Vector4 deep_color    = Vector4(0.012f, 0.055f, 0.13f, 1.0f);
+        Vector4 shallow_color = Vector4(0.045f, 0.28f, 0.36f, 1.0f);
+
+        Array<OceanWaveData, 4> waves;
     };
 } // namespace lyra
 

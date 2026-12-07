@@ -3,7 +3,7 @@
 #include <Lyra/Rendering/Passes/DepthOfFieldPass.h>
 
 using namespace lyra;
-using namespace lyra::passes;
+using namespace lyra;
 
 bool DepthOfFieldPass::init(GPUDevice dev, Compiler compiler)
 {

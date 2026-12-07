@@ -8,7 +8,7 @@
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Rendering/Pipeline.h>
 
-namespace lyra::passes
+namespace lyra
 {
     /**
      * @brief outputs of the hierarchical Z depth pyramid pass.
@@ -63,6 +63,6 @@ namespace lyra::passes
         bool                   initialized = false;
     };
 
-} // namespace lyra::passes
+} // namespace lyra
 
 #endif // LYRA_ENGINE_RENDERING_PASSES_HIZ_PYRAMID_PASS_H

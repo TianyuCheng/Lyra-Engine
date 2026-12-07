@@ -152,8 +152,8 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
     }
 
     // 3. Clustered Light Culling (Forward+)
-    passes::LightCullingData culling_data{};
-    GPUBufferSlice           lights_slice{};
+    LightCullingData culling_data{};
+    GPUBufferSlice   lights_slice{};
     if (ctx.scene_lighting && ctx.scene_lighting->valid()) {
         lights_slice = ctx.scene_lighting->lights_slice;
     }
@@ -186,7 +186,7 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
     bool needs_color_clear = true;
     if (settings.background.mode == BackgroundMode::SOLID_COLOR) {
         const auto& cc         = settings.background.clear_color;
-        auto        clear_data = passes::ClearPass::add(
+        auto        clear_data = ClearPass::add(
             builder,
             current_color,
             needs_depth_clear ? depth_h : FrameGraphHandle<FrameGraphTexture>{},
@@ -197,10 +197,10 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
         needs_depth_clear = false;
         needs_color_clear = false;
     } else if (skybox_pass.valid()) {
-        passes::SkyPassParams sky_params{};
+        SkyPassParams sky_params{};
         sky_params.color_target  = current_color;
         sky_params.depth_target  = depth_h;
-        sky_params.mode          = (settings.background.mode == BackgroundMode::CUBEMAP) ? passes::SkyMode::CUBEMAP : passes::SkyMode::ATMOSPHERE;
+        sky_params.mode          = (settings.background.mode == BackgroundMode::CUBEMAP) ? SkyMode::CUBEMAP : SkyMode::ATMOSPHERE;
         sky_params.exposure      = settings.background.sky_exposure;
         sky_params.rotation      = settings.background.sky_rotation;
         sky_params.depth_load_op = needs_depth_clear ? GPULoadOp::CLEAR : GPULoadOp::LOAD;
@@ -213,7 +213,7 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
     }
 
     // 5. Forward Base Pass (renders linear HDR into RGBA16FLOAT)
-    passes::ForwardPassParams params{
+    ForwardPassParams params{
         .color_target         = current_color,
         .depth_target         = depth_h,
         .shadow_map           = shadow_map_h,
@@ -237,9 +237,27 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
 
     auto fp_data = forward_pass.add(builder, params);
 
-    // 5b. Motion Vectors & Temporal Anti-Aliasing (HDR space)
+    // 5b. Publish active scene targets and invoke post-opaque / upscale / post-process RenderEvents
     auto hdr_resolved = fp_data.color_target;
-    if (settings.enable_taa && motion_vector_pass.valid() && taa_pass.valid() && depth_h.valid()) {
+    if (ctx.frame_data) {
+        auto* targets = ctx.frame_data->try_get<SceneTargets>();
+        if (!targets) {
+            targets = ctx.publish<SceneTargets>(hdr_resolved, depth_h);
+        } else {
+            targets->color = hdr_resolved;
+            targets->depth = depth_h;
+        }
+    }
+
+    if (ctx.invoke_event) {
+        ctx.invoke<RenderEvent::OPAQUE_POST>();
+        ctx.invoke<RenderEvent::TRANSPARENT>();
+        ctx.invoke<RenderEvent::UPSCALE>();
+        ctx.invoke<RenderEvent::POST_PROCESS>();
+        if (auto* targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+            hdr_resolved = targets->color;
+        }
+    } else if (settings.enable_taa && motion_vector_pass.valid() && taa_pass.valid() && depth_h.valid()) {
         auto mv_data  = motion_vector_pass.add(builder, view, ctx.scene, depth_h, extent);
         auto taa_data = taa_pass.add(builder, hdr_resolved, depth_h, mv_data.motion_vectors, extent, settings.taa);
         hdr_resolved  = taa_data.color_output;
@@ -248,16 +266,37 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
     // 6. Tonemapping Pass (HDR -> LDR ctx.color_target)
     auto final_color = hdr_resolved;
     if (tonemap_pass.valid()) {
+        FrameGraphHandle<FrameGraphTexture> bloom_h{};
+        FrameGraphHandle<FrameGraphTexture> exposure_h{};
+        if (ctx.frame_data) {
+            if (auto* bloom = ctx.frame_data->try_get<BloomTarget>()) {
+                bloom_h = bloom->bloom_output;
+            }
+            if (auto* exp = ctx.frame_data->try_get<AutoExposureTarget>()) {
+                exposure_h = exp->exposure_data;
+            }
+        }
         auto tm_data = tonemap_pass.add(
             builder,
             hdr_resolved,
             extent,
-            {},
-            {},
+            bloom_h,
+            exposure_h,
             settings.tonemapping,
             ctx.color_format,
             ctx.color_target);
         final_color = tm_data.ldr_output;
+    }
+
+    if (ctx.invoke_event) {
+        if (auto* targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+            targets->color = final_color;
+        }
+        ctx.invoke<RenderEvent::OVERLAY>();
+        ctx.invoke<RenderEvent::FRAME_POST>();
+        if (auto* targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+            final_color = targets->color;
+        }
     }
 
     // 7. Update telemetry stats
