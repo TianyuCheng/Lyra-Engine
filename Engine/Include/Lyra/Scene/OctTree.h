@@ -3,19 +3,18 @@
 #ifndef LYRA_ENGINE_SCENE_OCT_TREE_H
 #define LYRA_ENGINE_SCENE_OCT_TREE_H
 
-#include <algorithm>
+#include <Lyra/Utilities/ECS.h>
 #include <Lyra/Utilities/Math.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Bounds.h>
+#include <Lyra/Utilities/Macros.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Components/Camera.h>
+#include <Lyra/Utilities/Pointer.h>
+#include <Lyra/Utilities/Function.h>
 #include <Lyra/Utilities/Geometry.h>
 #include <Lyra/Utilities/Intersect.h>
-#include <Lyra/Utilities/Collections.h>
-#include <Lyra/Utilities/Function.h>
-#include <Lyra/Utilities/Macros.h>
-#include <Lyra/Utilities/ECS.h>
-#include <Lyra/Components/Camera.h>
 #include <Lyra/Components/Transform.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

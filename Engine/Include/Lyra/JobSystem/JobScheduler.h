@@ -3,8 +3,8 @@
 #ifndef LYRA_ENGINE_JOBSYSTEM_JOB_SCHEDULER_H
 #define LYRA_ENGINE_JOBSYSTEM_JOB_SCHEDULER_H
 
-#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Macros.h>
+#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/TypeTraits.h>
 
 namespace lyra

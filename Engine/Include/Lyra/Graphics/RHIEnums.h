@@ -3,9 +3,9 @@
 #ifndef LYRA_ENGINE_GRAPHICS_RHIENUMS_H
 #define LYRA_ENGINE_GRAPHICS_RHIENUMS_H
 
+#include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Compatibility.h>
-#include <Lyra/Utilities/Enums.h>
 
 namespace lyra
 {

@@ -4,8 +4,8 @@
 #define LYRA_ENGINE_RUNTIME_INPUT_LAYER_H
 
 #include <Lyra/Runtime/Application.h>
-#include <Lyra/InputSystem/InputManager.h>
 #include <Lyra/InputSystem/InputFilter.h>
+#include <Lyra/InputSystem/InputManager.h>
 
 namespace lyra
 {

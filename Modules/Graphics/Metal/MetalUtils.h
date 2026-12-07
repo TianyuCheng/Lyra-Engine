@@ -12,17 +12,17 @@
 #import <AppKit/AppKit.h>
 #endif
 
+#include <Lyra/Windowing.hpp>
+#include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Utilities/Memory.h>
 #include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Graphics/RHIDescs.h>
+#include <Lyra/Graphics/RHIError.h>
 #include <Lyra/Utilities/Function.h>
 #include <Lyra/Utilities/Conversion.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Utilities/Compatibility.h>
-#include <Lyra/Graphics/RHIAPI.h>
-#include <Lyra/Graphics/RHIDescs.h>
-#include <Lyra/Graphics/RHIError.h>
-#include <Lyra/Windowing.hpp>
 
 using namespace lyra;
 

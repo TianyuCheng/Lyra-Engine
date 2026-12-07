@@ -1,6 +1,6 @@
 #include <Lyra/Graphics/RHIAPI.h>
-#include <Lyra/Rendering/Passes/GBufferPass.h>
 #include <Lyra/Rendering/ViewUniforms.h>
+#include <Lyra/Rendering/Passes/GBufferPass.h>
 
 using namespace lyra;
 using namespace lyra;

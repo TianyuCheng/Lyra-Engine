@@ -2,8 +2,8 @@
 
 #include "SoftSampler.h"
 #include "SoftPipeline.h"
-#include "SoftShaderExecution.h"
 #include "SoftCommandBuffer.h"
+#include "SoftShaderExecution.h"
 
 using namespace lyra;
 using namespace lyra::softgpu;

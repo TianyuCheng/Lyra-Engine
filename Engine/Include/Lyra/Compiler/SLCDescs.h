@@ -4,9 +4,9 @@
 #define LYRA_ENGINE_COMPILER_SLCDESCS_H
 
 #include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Compiler/SLCEnums.h>
 #include <Lyra/Compiler/SLCUtils.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

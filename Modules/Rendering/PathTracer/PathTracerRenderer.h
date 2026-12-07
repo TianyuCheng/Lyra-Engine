@@ -3,18 +3,18 @@
 #ifndef LYRA_MODULES_RENDERING_PATHTRACER_PATHTRACER_RENDERER_H
 #define LYRA_MODULES_RENDERING_PATHTRACER_PATHTRACER_RENDERER_H
 
+#include "PathTracerSettings.h"
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Collections.h>
-#include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Rendering/Pipeline.h>
+#include <Lyra/Rendering/FrameGraph.h>
+#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/RenderFeature.h>
-#include <Lyra/Rendering/FrameGraph.h>
-#include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/Passes/SkyPass.h>
 #include <Lyra/Rendering/Passes/TonemappingPass.h>
-#include "PathTracerSettings.h"
 
 namespace lyra
 {

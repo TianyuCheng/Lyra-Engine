@@ -3,10 +3,10 @@
 #ifndef LYRA_MODULES_GRAPHICS_SOFTGPU_SOFTPIPELINE_H
 #define LYRA_MODULES_GRAPHICS_SOFTGPU_SOFTPIPELINE_H
 
-#include "SoftCommon.h"
 #include "SoftBuffer.h"
-#include "SoftTexture.h"
+#include "SoftCommon.h"
 #include "SoftSampler.h"
+#include "SoftTexture.h"
 #include "SoftRaytracing.h"
 
 #include <Lyra/Compiler/SLCUtils.h>

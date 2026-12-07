@@ -1,18 +1,15 @@
 #include <thread>
-#include <atomic>
 #include <cstdlib>
-#include <cassert>
-#include <condition_variable>
 
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Collections.h>
-#include <Lyra/Utilities/Pointer.h>
-#include <Lyra/Utilities/Enums.h>
-#include <Lyra/Utilities/Sync.h>
-#include <Lyra/JobSystem/JobScheduler.h>
-#include <Lyra/JobSystem/Task.h>
-#include "JobSystemInternal.h"
 #include "JobClosurePool.h"
+#include "JobSystemInternal.h"
+#include <Lyra/JobSystem/Task.h>
+#include <Lyra/Utilities/Sync.h>
+#include <Lyra/Utilities/Enums.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/Pointer.h>
+#include <Lyra/Utilities/Collections.h>
+#include <Lyra/JobSystem/JobScheduler.h>
 
 #if defined(__APPLE__)
 extern "C" void* objc_autoreleasePoolPush(void);

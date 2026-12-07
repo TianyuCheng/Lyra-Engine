@@ -5,8 +5,8 @@
 
 #include <filesystem>
 
-#include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Result.h>
+#include <Lyra/Utilities/String.h>
 
 namespace lyra
 {

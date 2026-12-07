@@ -4,10 +4,10 @@
 #define LYRA_ENGINE_UTILITIES_COLLECTIONS_H
 
 #include <list>
+#include <span>
 #include <array>
 #include <deque>
 #include <queue>
-#include <span>
 #include <stack>
 #include <vector>
 #include <variant>
@@ -15,15 +15,15 @@
 #include <stdexcept>
 #include <forward_list>
 #include <initializer_list>
-#include <absl/container/btree_map.h>
-#include <absl/container/flat_hash_map.h>
-#include <absl/container/flat_hash_set.h>
 #include <apus/slot_map.hpp>
 #include <apus/ring_buffer.hpp>
 #include <apus/small_vector.hpp>
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Detail/Blackboard.h>
+#include <absl/container/btree_map.h>
+#include <absl/container/flat_hash_map.h>
+#include <absl/container/flat_hash_set.h>
 #include <Lyra/Utilities/Detail/Services.h>
+#include <Lyra/Utilities/Detail/Blackboard.h>
 
 namespace lyra
 {

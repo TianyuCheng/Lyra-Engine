@@ -3,15 +3,15 @@
 #ifndef LYRA_ENGINE_ASSETS_FORMAT_PIPELINEASSET_H
 #define LYRA_ENGINE_ASSETS_FORMAT_PIPELINEASSET_H
 
+#include <Lyra/Assets/AMSAPI.h>
 #include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Config.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Compiler/SLCUtils.h>
-#include <Lyra/Assets/AMSAPI.h>
+#include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Graphics/RHIEnums.h>
 #include <Lyra/Graphics/RHIUtils.h>
-#include <Lyra/Graphics/RHIDescs.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

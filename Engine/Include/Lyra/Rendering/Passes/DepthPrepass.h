@@ -6,15 +6,15 @@
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Pointer.h>
-#include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Utilities/Pointer.h>
+#include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/GeometryBindGroupCache.h>
-#include <Lyra/Rendering/Pipeline.h>
 
 namespace lyra
 {

@@ -4,8 +4,8 @@
 #define LYRA_ENGINE_UISYSTEM_WIDGETS_UI_INTERNALS_H
 
 #include <stack>
-#include <imgui_internal.h>
 #include "ImGui.h"
+#include <imgui_internal.h>
 #include <Lyra/UISystem/Widgets/UIEnums.h>
 
 namespace lyra::ui::internal

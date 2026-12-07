@@ -4,9 +4,9 @@
 #define LYRA_ENGINE_UTILITIES_GEOMETRY_H
 
 #include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/Utilities/Enums.h>
 
 namespace lyra
 {

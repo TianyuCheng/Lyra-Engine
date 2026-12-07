@@ -1,6 +1,6 @@
+#include <Lyra/Utilities/Binary.h>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Utilities/Binary.h>
 #include <Lyra/Assets/Format/ShaderAsset.h>
 
 using namespace lyra;

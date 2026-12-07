@@ -6,10 +6,10 @@
 
 #include <any>
 #include <cassert>
-#include <typeindex>
 #include <utility>
-#include <absl/container/flat_hash_map.h>
+#include <typeindex>
 #include <Lyra/Utilities/Stdint.h>
+#include <absl/container/flat_hash_map.h>
 
 namespace lyra::detail
 {

@@ -3,9 +3,9 @@
 #ifndef LYRA_ENGINE_ASSETS_AMSENUMS_H
 #define LYRA_ENGINE_ASSETS_AMSENUMS_H
 
+#include <Lyra/Utilities/UUID.h>
 #include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/UUID.h>
 
 /**
  * @file AMSEnums.h

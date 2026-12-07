@@ -3,8 +3,8 @@
 #ifndef LYRA_ENGINE_COMPONENTS_CLOUDSCAPE_H
 #define LYRA_ENGINE_COMPONENTS_CLOUDSCAPE_H
 
-#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Stdint.h>
 
 namespace lyra
 {

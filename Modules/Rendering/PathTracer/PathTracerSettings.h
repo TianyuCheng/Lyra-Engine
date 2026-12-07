@@ -3,9 +3,9 @@
 #ifndef LYRA_MODULES_RENDERING_PATHTRACER_PATHTRACER_SETTINGS_H
 #define LYRA_MODULES_RENDERING_PATHTRACER_PATHTRACER_SETTINGS_H
 
+#include <Lyra/Utilities/Config.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Config.h>
 #include <Lyra/Rendering/RendererSettings.h>
 
 using namespace lyra;

@@ -1,8 +1,7 @@
-#include <algorithm>
 #include <Lyra/Utilities/Enums.h>
+#include <Lyra/UISystem/Widgets/UIIcons.h>
 #include <Lyra/Rendering/RendererSettings.h>
 #include <Lyra/UISystem/Widgets/UIProperty.h>
-#include <Lyra/UISystem/Widgets/UIIcons.h>
 
 namespace lyra
 {

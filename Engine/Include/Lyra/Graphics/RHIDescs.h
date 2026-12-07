@@ -3,9 +3,9 @@
 #ifndef LYRA_ENGINE_GRAPHICS_RHIDESCS_H
 #define LYRA_ENGINE_GRAPHICS_RHIDESCS_H
 
-#include <Lyra/Windowing/WSIUtils.h>
 #include <Lyra/Graphics/RHIEnums.h>
 #include <Lyra/Graphics/RHIUtils.h>
+#include <Lyra/Windowing/WSIUtils.h>
 
 namespace lyra
 {

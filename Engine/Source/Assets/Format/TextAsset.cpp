@@ -1,6 +1,6 @@
 #include <fstream>
-#include <Lyra/Assets/Format/TextAsset.h>
 #include <Lyra/FileSystem/VFSAPI.h>
+#include <Lyra/Assets/Format/TextAsset.h>
 
 using namespace lyra;
 

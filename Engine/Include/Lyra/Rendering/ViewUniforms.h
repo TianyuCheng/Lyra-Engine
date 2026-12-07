@@ -3,10 +3,10 @@
 #ifndef LYRA_ENGINE_RENDERING_VIEW_UNIFORMS_H
 #define LYRA_ENGINE_RENDERING_VIEW_UNIFORMS_H
 
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Rendering/FrameArena.h>
 #include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Rendering/ShadingBuffers.h>
 
 namespace lyra

@@ -1,11 +1,11 @@
 #pragma once
 
 #include <algorithm>
+#include <vulkan/vulkan.h>
+#include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/Config.h>
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Path.h>
 #include <Lyra/Assets/AMSPreview.h>
-#include <vulkan/vulkan.h>
 
 namespace lyra::texture
 {

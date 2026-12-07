@@ -1,4 +1,3 @@
-#include <imgui.h>
 #include <Lyra/Runtime/UILayer.h>
 
 using namespace lyra;

@@ -5,8 +5,8 @@
 
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Pointer.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Rendering/Geometry.h>
+#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Rendering/GeometryBufferPool.h>
 
 namespace lyra

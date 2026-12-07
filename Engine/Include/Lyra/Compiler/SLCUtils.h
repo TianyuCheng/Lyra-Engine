@@ -3,14 +3,14 @@
 #ifndef LYRA_ENGINE_COMPILER_SLCUTILS_H
 #define LYRA_ENGINE_COMPILER_SLCUTILS_H
 
-#include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Result.h>
 #include <Lyra/Utilities/Handle.h>
+#include <Lyra/Utilities/Result.h>
+#include <Lyra/Utilities/String.h>
+#include <Lyra/Compiler/SLCEnums.h>
+#include <Lyra/Graphics/RHIEnums.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/BitFlags.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/Compiler/SLCEnums.h>
-#include <Lyra/Graphics/RHIEnums.h>
 
 ENABLE_BIT_FLAGS(lyra::CompileFlag);
 

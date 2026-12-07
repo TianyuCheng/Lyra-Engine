@@ -3,8 +3,8 @@
 #ifndef LYRA_ENGINE_RENDERING_FROXEL_H
 #define LYRA_ENGINE_RENDERING_FROXEL_H
 
-#include <algorithm>
 #include <cmath>
+#include <algorithm>
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Graphics/RHITypes.h>

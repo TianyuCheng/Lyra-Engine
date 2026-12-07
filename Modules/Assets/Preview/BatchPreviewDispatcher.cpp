@@ -1,14 +1,12 @@
-#include <cmath>
 #include <chrono>
 #include <thread>
-#include <filesystem>
 
-#include <stb_image_write.h>
-#include <stb_image_resize2.h>
 #include <cmrc/cmrc.hpp>
 #include <Lyra/Graphics.hpp>
-#include <Lyra/Utilities.hpp>
+#include <stb_image_write.h>
 #include <Lyra/JobSystem.hpp>
+#include <Lyra/Utilities.hpp>
+#include <stb_image_resize2.h>
 
 #include "BatchPreviewDispatcher.h"
 

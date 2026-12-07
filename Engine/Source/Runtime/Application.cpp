@@ -1,6 +1,6 @@
 #include <Lyra/Utilities/Logger.h>
-#include <Lyra/JobSystem/JobScheduler.h>
 #include <Lyra/Runtime/Application.h>
+#include <Lyra/JobSystem/JobScheduler.h>
 
 using namespace lyra;
 

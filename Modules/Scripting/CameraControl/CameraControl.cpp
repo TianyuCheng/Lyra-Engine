@@ -1,5 +1,3 @@
-#include <cmath>
-#include <algorithm>
 
 #include <Lyra/Scripting.hpp>
 #include <Lyra/Utilities.hpp>

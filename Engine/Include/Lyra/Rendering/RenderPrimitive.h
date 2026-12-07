@@ -7,10 +7,10 @@
 #include <Lyra/Utilities/Bounds.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Graphics/RHITypes.h>
-#include <Lyra/Assets/Format/MaterialAsset.h>
-#include <Lyra/Rendering/ShadingModelRegistry.h>
 #include <Lyra/Rendering/Geometry.h>
 #include <Lyra/Rendering/MaterialParams.h>
+#include <Lyra/Assets/Format/MaterialAsset.h>
+#include <Lyra/Rendering/ShadingModelRegistry.h>
 
 namespace lyra
 {

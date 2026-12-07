@@ -3,14 +3,14 @@
 #ifndef LYRA_ENGINE_ASSETS_FORMAT_SHADERASSET_H
 #define LYRA_ENGINE_ASSETS_FORMAT_SHADERASSET_H
 
+#include <Lyra/Assets/AMSAPI.h>
+#include <Lyra/Utilities/Result.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Result.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Compiler/SLCEnums.h>
 #include <Lyra/Compiler/SLCUtils.h>
-#include <Lyra/Assets/AMSAPI.h>
 #include <Lyra/Graphics/RHIUtils.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

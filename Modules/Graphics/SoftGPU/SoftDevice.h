@@ -3,14 +3,14 @@
 #ifndef LYRA_MODULES_GRAPHICS_SOFTGPU_SOFTDEVICE_H
 #define LYRA_MODULES_GRAPHICS_SOFTGPU_SOFTDEVICE_H
 
-#include "SoftCommon.h"
-#include "SoftBuffer.h"
-#include "SoftTexture.h"
-#include "SoftSampler.h"
 #include "SoftFence.h"
+#include "SoftBuffer.h"
+#include "SoftCommon.h"
+#include "SoftSampler.h"
+#include "SoftTexture.h"
+#include "SoftPipeline.h"
 #include "SoftSwapchain.h"
 #include "SoftRaytracing.h"
-#include "SoftPipeline.h"
 #include "SoftThreadPool.h"
 
 namespace lyra::softgpu

@@ -1,6 +1,6 @@
 #include "GPUDrivenRenderer.h"
-#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Graphics/RHIAPI.h>
+#include <Lyra/Rendering/RendererAPI.h>
 
 using namespace lyra;
 

@@ -1,6 +1,6 @@
 #include <Lyra/Graphics/RHIAPI.h>
-#include <Lyra/Rendering/Passes/DepthPrepass.h>
 #include <Lyra/Rendering/ViewUniforms.h>
+#include <Lyra/Rendering/Passes/DepthPrepass.h>
 
 using namespace lyra;
 using namespace lyra;

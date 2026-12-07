@@ -106,6 +106,10 @@ def main():
         "failed_count": 0,
     }
 
+    unit_passed = run_unit_tests(args)
+    with state_lock:
+        live_state["unit_passed"] = unit_passed
+
     server = None
     broadcaster = None
     server_port = None
@@ -135,12 +139,6 @@ def main():
             webbrowser.open(url)
         except Exception as e:
             print(f"Note: Could not automatically open browser: {e}")
-
-    unit_passed = run_unit_tests(args)
-    with state_lock:
-        live_state["unit_passed"] = unit_passed
-    if broadcaster:
-        broadcaster.broadcast({"type": "unit_tests", "passed": unit_passed})
 
     rhi_passed = True
     if buckets:

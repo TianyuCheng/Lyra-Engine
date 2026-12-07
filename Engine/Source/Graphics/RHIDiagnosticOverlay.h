@@ -3,11 +3,11 @@
 #ifndef LYRA_ENGINE_GRAPHICS_RHI_DIAGNOSTIC_OVERLAY_H
 #define LYRA_ENGINE_GRAPHICS_RHI_DIAGNOSTIC_OVERLAY_H
 
-#include <Lyra/Utilities/Sync.h>
 #include <Lyra/Utilities/GUID.h>
 #include <Lyra/Utilities/Path.h>
-#include <Lyra/Utilities/Logger.h>
+#include <Lyra/Utilities/Sync.h>
 #include <Lyra/Graphics/RHIAPI.h>
+#include <Lyra/Utilities/Logger.h>
 #include <Lyra/Graphics/RHIDiagnostics.h>
 
 namespace lyra

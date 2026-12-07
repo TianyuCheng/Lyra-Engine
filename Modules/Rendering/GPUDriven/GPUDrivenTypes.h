@@ -3,8 +3,8 @@
 #ifndef LYRA_MODULES_RENDERING_GPUDRIVEN_GPUDRIVEN_TYPES_H
 #define LYRA_MODULES_RENDERING_GPUDRIVEN_GPUDRIVEN_TYPES_H
 
-#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Rendering/MaterialParams.h>
 

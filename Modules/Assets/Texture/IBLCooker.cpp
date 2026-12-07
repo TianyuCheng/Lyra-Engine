@@ -1,8 +1,7 @@
-#include <cmath>
 #include <thread>
 
-#include <Lyra/Utilities.hpp>
 #include <Lyra/JobSystem.hpp>
+#include <Lyra/Utilities.hpp>
 
 #include "IBLCooker.h"
 #include "TextureUtils.h"

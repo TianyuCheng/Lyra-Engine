@@ -1,6 +1,6 @@
 #include <Lyra/Utilities/Sync.h>
-#include <Lyra/Rendering/ShadingModelRegistry.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
+#include <Lyra/Rendering/ShadingModelRegistry.h>
 
 using namespace lyra;
 

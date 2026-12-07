@@ -1,5 +1,5 @@
-#include "D3D12Utils.h"
 #include "d3d12.h"
+#include "D3D12Utils.h"
 #include "dxgiformat.h"
 
 static Logger logger = create_logger("D3D12", LogLevel::trace);

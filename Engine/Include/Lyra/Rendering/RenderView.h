@@ -4,8 +4,8 @@
 #define LYRA_ENGINE_RENDERING_RENDER_VIEW_H
 
 #include <Lyra/Utilities/Math.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

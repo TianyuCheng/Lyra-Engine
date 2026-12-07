@@ -4,8 +4,8 @@
 #define LYRA_ENGINE_RENDERING_FEATURES_TAA_FEATURE_H
 
 #include <Lyra/Rendering/RenderFeature.h>
-#include <Lyra/Rendering/Passes/MotionVectorPass.h>
 #include <Lyra/Rendering/Passes/TAAPass.h>
+#include <Lyra/Rendering/Passes/MotionVectorPass.h>
 
 namespace lyra
 {

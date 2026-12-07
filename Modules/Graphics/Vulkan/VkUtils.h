@@ -26,22 +26,22 @@
 #include <volk.h>
 #define VMA_STATIC_VULKAN_FUNCTIONS  0
 #define VMA_DYNAMIC_VULKAN_FUNCTIONS 0
-#include <vk_mem_alloc.h>
 #include <sstream>
+#include <vk_mem_alloc.h>
 
+#include <Lyra/Windowing.hpp>
 #include <Lyra/Utilities/Sync.h>
-#include <Lyra/Utilities/Pointer.h>
+#include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Utilities/Msgbox.h>
+#include <Lyra/Graphics/RHIDescs.h>
+#include <Lyra/Graphics/RHIError.h>
+#include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/BitFlags.h>
 #include <Lyra/Utilities/Function.h>
 #include <Lyra/Utilities/Conversion.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Utilities/Compatibility.h>
-#include <Lyra/Graphics/RHIAPI.h>
-#include <Lyra/Graphics/RHIDescs.h>
-#include <Lyra/Graphics/RHIError.h>
-#include <Lyra/Windowing.hpp>
 
 using namespace lyra;
 

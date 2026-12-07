@@ -4,11 +4,11 @@
 #define LYRA_ENGINE_RENDERING_PASSES_EDITOR_GRID_PASS_H
 
 #include <Lyra/Utilities/Math.h>
-#include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
-#include <Lyra/Rendering/Pipeline.h>
 
 namespace lyra
 {

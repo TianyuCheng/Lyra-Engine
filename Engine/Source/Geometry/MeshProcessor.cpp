@@ -1,8 +1,8 @@
-#include <Lyra/Geometry/MeshProcessor.h>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Math.h>
-#include <meshoptimizer.h>
 #include <mikktspace.h>
+#include <meshoptimizer.h>
+#include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Logger.h>
+#include <Lyra/Geometry/MeshProcessor.h>
 
 using namespace lyra;
 

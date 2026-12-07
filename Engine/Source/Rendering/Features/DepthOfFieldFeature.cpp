@@ -1,7 +1,6 @@
-#include <algorithm>
-#include <Lyra/Rendering/Features/DepthOfFieldFeature.h>
 #include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/UISystem/Widgets/UIProperty.h>
+#include <Lyra/Rendering/Features/DepthOfFieldFeature.h>
 
 using namespace lyra;
 

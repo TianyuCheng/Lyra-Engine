@@ -1,8 +1,7 @@
-#include <algorithm>
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Graphics/RHIInits.h>
-#include <Lyra/Rendering/SceneLighting.h>
 #include <Lyra/Rendering/RenderVolume.h>
+#include <Lyra/Rendering/SceneLighting.h>
 #include <Lyra/Rendering/Passes/VolumetricFogPass.h>
 
 using namespace lyra;

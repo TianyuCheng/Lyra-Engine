@@ -1,7 +1,6 @@
 #include <regex>
 #include <fstream>
 #include <sstream>
-#include <filesystem>
 
 #include <Lyra/FileSystem.hpp>
 

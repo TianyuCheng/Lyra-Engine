@@ -1,6 +1,6 @@
-#include "SlangReflection.h"
-#include <iostream>
 #include <cassert>
+#include <iostream>
+#include "SlangReflection.h"
 
 using namespace lyra;
 

@@ -3,10 +3,10 @@
 #ifndef LYRA_ENGINE_ASSETS_FORMAT_MATERIALASSET_H
 #define LYRA_ENGINE_ASSETS_FORMAT_MATERIALASSET_H
 
-#include <Lyra/Utilities/Math.h>
-#include <Lyra/Utilities/String.h>
 #include <Lyra/Assets/AMSAPI.h>
+#include <Lyra/Utilities/Math.h>
 #include <Lyra/Assets/AMSUtils.h>
+#include <Lyra/Utilities/String.h>
 #include <Lyra/Graphics/RHIEnums.h>
 #include <Lyra/Assets/Format/TextureAsset.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>

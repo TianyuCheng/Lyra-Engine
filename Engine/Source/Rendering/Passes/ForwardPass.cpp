@@ -1,7 +1,7 @@
 #include <Lyra/Graphics/RHIAPI.h>
+#include <Lyra/Rendering/SceneLighting.h>
 #include <Lyra/Rendering/Passes/ForwardPass.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
-#include <Lyra/Rendering/SceneLighting.h>
 
 using namespace lyra;
 using namespace lyra;

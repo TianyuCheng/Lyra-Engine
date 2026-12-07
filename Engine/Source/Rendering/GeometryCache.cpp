@@ -1,8 +1,6 @@
-#include <cstring>
-#include <algorithm>
+#include <Lyra/Geometry.hpp>
 #include <Lyra/Graphics.hpp>
 #include <Lyra/Rendering.hpp>
-#include <Lyra/Geometry.hpp>
 
 using namespace lyra;
 

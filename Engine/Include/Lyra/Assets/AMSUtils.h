@@ -3,16 +3,16 @@
 #ifndef LYRA_ENGINE_ASSETS_AMSUTILS_H
 #define LYRA_ENGINE_ASSETS_AMSUTILS_H
 
-#include <Lyra/Utilities/UUID.h>
 #include <Lyra/Utilities/GUID.h>
 #include <Lyra/Utilities/Path.h>
-#include <Lyra/Utilities/Macros.h>
-#include <Lyra/Utilities/Config.h>
-#include <Lyra/Utilities/Pointer.h>
-#include <Lyra/Utilities/Collections.h>
-#include <Lyra/FileSystem/VFSTypes.h>
-#include <Lyra/Compiler/SLCUtils.h>
+#include <Lyra/Utilities/UUID.h>
 #include <Lyra/Assets/AMSEnums.h>
+#include <Lyra/Utilities/Config.h>
+#include <Lyra/Utilities/Macros.h>
+#include <Lyra/Compiler/SLCUtils.h>
+#include <Lyra/Utilities/Pointer.h>
+#include <Lyra/FileSystem/VFSTypes.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

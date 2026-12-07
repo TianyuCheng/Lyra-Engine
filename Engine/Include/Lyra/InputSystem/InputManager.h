@@ -5,8 +5,8 @@
 
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/InputSystem/InputMap.h>
+#include <Lyra/Utilities/Collections.h>
 #include <Lyra/InputSystem/InputEnums.h>
 #include <Lyra/InputSystem/InputFilter.h>
 

@@ -1,5 +1,4 @@
 #include <fstream>
-#include <functional>
 
 // library headers
 #include <Lyra/Assets.hpp>

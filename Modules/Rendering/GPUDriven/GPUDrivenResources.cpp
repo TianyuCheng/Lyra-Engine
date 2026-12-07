@@ -4,8 +4,8 @@
 #include <Lyra/Assets.hpp>
 #include <Lyra/Graphics.hpp>
 
-#include "GPUDrivenResources.h"
 #include "GPUDrivenTypes.h"
+#include "GPUDrivenResources.h"
 
 using namespace lyra;
 

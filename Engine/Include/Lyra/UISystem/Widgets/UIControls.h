@@ -4,8 +4,8 @@
 #define LYRA_ENGINE_UISYSTEM_WIDGETS_UICONTROLS_H
 
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/UISystem/Widgets/UI.h>
+#include <Lyra/Utilities/Collections.h>
 #include <Lyra/UISystem/Widgets/UIEnums.h>
 
 namespace lyra::ui

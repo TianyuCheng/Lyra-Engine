@@ -1,6 +1,6 @@
-#include "SoftThreadPool.h"
-#include <algorithm>
 #include <cstdlib>
+#include <algorithm>
+#include "SoftThreadPool.h"
 
 using namespace lyra;
 using namespace lyra::softgpu;

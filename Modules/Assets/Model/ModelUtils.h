@@ -1,6 +1,5 @@
 #pragma once
 
-#include <filesystem>
 #include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Utilities/String.h>

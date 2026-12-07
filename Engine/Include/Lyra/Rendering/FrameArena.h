@@ -4,8 +4,8 @@
 #define LYRA_ENGINE_RENDERING_FRAME_ARENA_H
 
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

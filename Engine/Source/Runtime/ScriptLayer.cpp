@@ -1,5 +1,5 @@
-#include <Lyra/Runtime/ScriptLayer.h>
 #include <Lyra/Scene/World.h>
+#include <Lyra/Runtime/ScriptLayer.h>
 #include <Lyra/Scripting/ScriptContext.h>
 #include <Lyra/Scripting/ScriptRegistry.h>
 

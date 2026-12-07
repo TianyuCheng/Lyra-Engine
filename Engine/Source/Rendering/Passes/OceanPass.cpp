@@ -1,4 +1,3 @@
-#include <spdlog/spdlog.h>
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Rendering/Passes/OceanPass.h>
 

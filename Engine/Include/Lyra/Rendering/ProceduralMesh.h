@@ -5,8 +5,8 @@
 
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Assets/Format/MeshAsset.h>
-#include <Lyra/Assets/Format/MaterialAsset.h>
 #include <Lyra/Rendering/GeometryCache.h>
+#include <Lyra/Assets/Format/MaterialAsset.h>
 
 namespace lyra
 {

@@ -6,8 +6,8 @@
 #include <cmath>
 #include <limits>
 #include <algorithm>
-#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Bounds.h>
+#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Geometry.h>
 
 namespace lyra

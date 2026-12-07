@@ -1,12 +1,12 @@
 #include <chrono>
-#include <iomanip>
-#include <fstream>
-#include <sstream>
 #include <cstring>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
 
+#include "RHIDiagnosticOverlay.h"
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Graphics/RHIError.h>
-#include "RHIDiagnosticOverlay.h"
 
 using namespace lyra;
 

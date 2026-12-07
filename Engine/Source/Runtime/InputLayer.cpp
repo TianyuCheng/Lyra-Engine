@@ -1,7 +1,7 @@
 #include <Lyra/Windowing.hpp>
 #include <Lyra/Runtime/AppTypes.h>
-#include <Lyra/Runtime/TimingLayer.h>
 #include <Lyra/Runtime/InputLayer.h>
+#include <Lyra/Runtime/TimingLayer.h>
 #include <Lyra/UISystem/Widgets/UI.h>
 
 using namespace lyra;

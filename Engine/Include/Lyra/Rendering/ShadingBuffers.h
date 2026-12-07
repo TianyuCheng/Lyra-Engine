@@ -3,8 +3,8 @@
 #ifndef LYRA_ENGINE_RENDERING_SHADING_BUFFERS_H
 #define LYRA_ENGINE_RENDERING_SHADING_BUFFERS_H
 
-#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Rendering/RenderView.h>
 
 namespace lyra

@@ -1,5 +1,5 @@
-#include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Utilities/Logger.h>
+#include <Lyra/Rendering/Pipeline.h>
 
 using namespace lyra;
 

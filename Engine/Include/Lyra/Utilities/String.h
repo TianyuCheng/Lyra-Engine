@@ -5,12 +5,12 @@
 
 #include <cctype>
 #include <cstdio>
-#include <cstring>
-#include <vector>
 #include <locale>
 #include <string>
-#include <string_view>
+#include <vector>
+#include <cstring>
 #include <ostream>
+#include <string_view>
 #include <type_traits>
 
 #if __has_include(<fmt/format.h>)

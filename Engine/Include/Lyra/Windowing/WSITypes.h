@@ -7,11 +7,11 @@
 #include <Lyra/Utilities/Result.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Function.h>
-#include <Lyra/Windowing/WSIEnums.h>
 #include <Lyra/Windowing/WSIDescs.h>
-#include <Lyra/Windowing/WSIUtils.h>
+#include <Lyra/Windowing/WSIEnums.h>
 #include <Lyra/Windowing/WSIEvent.h>
 #include <Lyra/Windowing/WSIState.h>
+#include <Lyra/Windowing/WSIUtils.h>
 
 namespace lyra
 {

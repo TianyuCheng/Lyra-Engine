@@ -4,17 +4,17 @@
 #define LYRA_ENGINE_RUNTIME_APPLICATION_H
 
 #include <Lyra/Utilities/Enums.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Function.h>
-#include <Lyra/Utilities/Collections.h>
-#include <Lyra/Runtime/AppEnums.h>
 #include <Lyra/Runtime/AppDescs.h>
+#include <Lyra/Runtime/AppEnums.h>
 #include <Lyra/Runtime/AppTypes.h>
-#include <Lyra/Windowing/WSITypes.h>
+#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Compiler/SLCTypes.h>
-#include <Lyra/Compiler/ShaderCache.h>
 #include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Utilities/Function.h>
+#include <Lyra/Windowing/WSITypes.h>
 #include <Lyra/FileSystem/VFSTypes.h>
+#include <Lyra/Compiler/ShaderCache.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

@@ -3,10 +3,9 @@
 #ifndef LYRA_ENGINE_RUNTIME_APP_TYPES_H
 #define LYRA_ENGINE_RUNTIME_APP_TYPES_H
 
-#include <type_traits>
 #include <Lyra/Utilities/Macros.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

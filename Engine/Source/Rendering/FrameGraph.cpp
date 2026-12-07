@@ -3,7 +3,6 @@
 
 #include <limits>
 #include <algorithm>
-#include <functional>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/FrameGraphMemory.h>
 

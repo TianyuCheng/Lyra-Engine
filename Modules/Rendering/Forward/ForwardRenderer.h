@@ -3,14 +3,14 @@
 #ifndef LYRA_MODULES_RENDERING_FORWARD_RENDERER_H
 #define LYRA_MODULES_RENDERING_FORWARD_RENDERER_H
 
-#include <Lyra/Graphics/RHITypes.h>
+#include "ForwardSettings.h"
 #include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Rendering/Passes/Pass.h>
 #include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/RenderFeature.h>
-#include <Lyra/Rendering/Passes/Pass.h>
 #include <Lyra/Rendering/Passes/MotionVectorPass.h>
-#include "ForwardSettings.h"
 
 using namespace lyra;
 

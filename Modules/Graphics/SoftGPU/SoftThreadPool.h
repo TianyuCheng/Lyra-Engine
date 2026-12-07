@@ -4,9 +4,9 @@
 #define LYRA_MODULES_GRAPHICS_SOFTGPU_SOFTTHREADPOOL_H
 
 #include <thread>
+#include <Lyra/Utilities/Sync.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/Utilities/Sync.h>
 
 namespace lyra::softgpu
 {

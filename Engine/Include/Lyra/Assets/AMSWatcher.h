@@ -3,17 +3,17 @@
 #ifndef LYRA_ENGINE_ASSETS_AMSWATCHER_H
 #define LYRA_ENGINE_ASSETS_AMSWATCHER_H
 
-#include <thread>
 #include <chrono>
+#include <thread>
 #include <efsw/efsw.hpp>
 
 #include <Lyra/Utilities/Path.h>
+#include <Lyra/Utilities/Sync.h>
+#include <Lyra/Assets/AMSEnums.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Function.h>
-#include <Lyra/Utilities/Sync.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/Assets/AMSEnums.h>
 
 namespace lyra
 {

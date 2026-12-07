@@ -9,12 +9,12 @@
 #include <spdlog/sinks/stdout_color_sinks.h>
 
 // library headers
+#include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Utilities/Compatibility.h>
-#include <Lyra/Utilities/Enums.h>
 
 namespace lyra
 {

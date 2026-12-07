@@ -1,9 +1,9 @@
 #include <fstream>
 
-#include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Assert.h>
 #include <Lyra/Utilities/Logger.h>
+#include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Plugin.h>
 #include <Lyra/FileSystem/VFSTypes.h>
 

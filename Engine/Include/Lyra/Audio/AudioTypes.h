@@ -3,12 +3,12 @@
 #ifndef LYRA_ENGINE_AUDIO_AUDIOTYPES_H
 #define LYRA_ENGINE_AUDIO_AUDIOTYPES_H
 
-#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Math.h>
-#include <Lyra/Utilities/String.h>
+#include <Lyra/Audio/AudioEnums.h>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Result.h>
-#include <Lyra/Audio/AudioEnums.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/String.h>
 
 namespace lyra
 {

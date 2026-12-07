@@ -1,6 +1,6 @@
 // global module headers
-#include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Plugin.h>
+#include <Lyra/Utilities/String.h>
 #include <Lyra/UISystem/Renderer/GUIAPI.h>
 
 // local plugin header(s)

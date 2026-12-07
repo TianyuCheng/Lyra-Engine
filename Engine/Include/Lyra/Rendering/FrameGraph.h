@@ -3,19 +3,15 @@
 #ifndef LYRA_ENGINE_RENDERING_FRAME_GRAPH_H
 #define LYRA_ENGINE_RENDERING_FRAME_GRAPH_H
 
-#include <cassert>
-#include <utility>
-#include <type_traits>
-#include <typeindex>
 
 #include <Lyra/Utilities/Hash.h>
+#include <Lyra/Utilities/Assert.h>
+#include <Lyra/Utilities/Logger.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Function.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/Utilities/Assert.h>
-#include <Lyra/Utilities/Logger.h>
 
 #include <Lyra/Graphics/RHIHash.h>
 #include <Lyra/Graphics/RHIDescs.h>

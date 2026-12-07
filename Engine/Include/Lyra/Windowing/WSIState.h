@@ -5,13 +5,13 @@
 
 #include <chrono>
 
+#include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Collections.h>
-#include <Lyra/Utilities/Math.h>
-#include <Lyra/Windowing/WSIUtils.h>
 #include <Lyra/Windowing/WSIEnums.h>
 #include <Lyra/Windowing/WSIEvent.h>
+#include <Lyra/Windowing/WSIUtils.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

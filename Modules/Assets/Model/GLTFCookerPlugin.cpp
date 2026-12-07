@@ -1,4 +1,3 @@
-#include <filesystem>
 
 #define TINYGLTF_IMPLEMENTATION
 

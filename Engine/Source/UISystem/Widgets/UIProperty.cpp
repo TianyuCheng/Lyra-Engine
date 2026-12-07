@@ -1,4 +1,3 @@
-#include <cstdio>
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <Lyra/UISystem/Widgets/UIProperty.h>

@@ -5,14 +5,13 @@
 
 // reference: https://gpuweb.github.io/gpuweb/#
 
-#include <cstring>
 #include <Lyra/Utilities/Macros.h>
+#include <Lyra/Graphics/RHIDescs.h>
+#include <Lyra/Graphics/RHIEnums.h>
+#include <Lyra/Graphics/RHIError.h>
+#include <Lyra/Graphics/RHIUtils.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/TypeTraits.h>
-#include <Lyra/Graphics/RHIEnums.h>
-#include <Lyra/Graphics/RHIUtils.h>
-#include <Lyra/Graphics/RHIDescs.h>
-#include <Lyra/Graphics/RHIError.h>
 
 namespace lyra
 {

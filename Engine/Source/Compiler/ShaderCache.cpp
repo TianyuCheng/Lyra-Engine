@@ -1,13 +1,12 @@
-#include <algorithm>
-#include <fstream>
-#include <sstream>
 #include <thread>
+#include <fstream>
+#include <algorithm>
 
-#include <Lyra/Utilities/AppPaths.h>
 #include <Lyra/Utilities/Hash.h>
+#include <Lyra/Compiler/SLCAPI.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/FileSystem/VFSPath.h>
-#include <Lyra/Compiler/SLCAPI.h>
+#include <Lyra/Utilities/AppPaths.h>
 #include <Lyra/Compiler/ShaderCache.h>
 
 using namespace lyra;

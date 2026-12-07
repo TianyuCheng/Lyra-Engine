@@ -3,13 +3,13 @@
 #ifndef LYRA_ENGINE_RUNTIME_APP_DESCS_H
 #define LYRA_ENGINE_RUNTIME_APP_DESCS_H
 
+#include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Path.h>
-#include <Lyra/Windowing/WSIDescs.h>
-#include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Compiler/SLCDescs.h>
 #include <Lyra/FileSystem/VFSAPI.h>
+#include <Lyra/Graphics/RHIDescs.h>
+#include <Lyra/Windowing/WSIDescs.h>
 #include <Lyra/FileSystem/VFSEnums.h>
 #include <Lyra/JobSystem/JobScheduler.h>
 

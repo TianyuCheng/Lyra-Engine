@@ -3,12 +3,12 @@
 #ifndef LYRA_ENGINE_RENDERING_SCENE_LIGHTING_H
 #define LYRA_ENGINE_RENDERING_SCENE_LIGHTING_H
 
-#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Math.h>
-#include <Lyra/Utilities/Collections.h>
+#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Graphics/RHITypes.h>
-#include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/FrameArena.h>
+#include <Lyra/Rendering/RenderScene.h>
+#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Rendering/ShadingBuffers.h>
 
 namespace lyra

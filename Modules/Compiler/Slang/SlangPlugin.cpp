@@ -1,7 +1,7 @@
 // global module headers
-#include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Plugin.h>
 #include <Lyra/Compiler/SLCAPI.h>
+#include <Lyra/Utilities/Plugin.h>
+#include <Lyra/Utilities/String.h>
 
 #include "SlangCompiler.h"
 

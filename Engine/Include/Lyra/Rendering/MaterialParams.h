@@ -3,7 +3,6 @@
 #ifndef LYRA_ENGINE_RENDERING_MATERIAL_PARAMS_H
 #define LYRA_ENGINE_RENDERING_MATERIAL_PARAMS_H
 
-#include <cstddef>
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/BitFlags.h>

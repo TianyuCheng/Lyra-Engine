@@ -5,8 +5,8 @@
 
 #include <Lyra/Utilities/BitFlags.h>
 #include <Lyra/Utilities/Function.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Windowing/WSIEnums.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

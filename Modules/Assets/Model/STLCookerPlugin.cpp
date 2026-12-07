@@ -1,6 +1,5 @@
 #include <fstream>
 #include <numeric>
-#include <filesystem>
 
 #include <Lyra/Assets.hpp>
 #include <Lyra/Geometry.hpp>

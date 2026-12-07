@@ -3,11 +3,11 @@
 #ifndef LYRA_ENGINE_COMPONENTS_AUDIO_H
 #define LYRA_ENGINE_COMPONENTS_AUDIO_H
 
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Macros.h>
 #include <Lyra/Assets/AMSUtils.h>
 #include <Lyra/Audio/AudioEnums.h>
 #include <Lyra/Audio/AudioTypes.h>
+#include <Lyra/Utilities/Macros.h>
+#include <Lyra/Utilities/Stdint.h>
 
 namespace lyra
 {

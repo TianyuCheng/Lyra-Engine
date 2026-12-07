@@ -5,12 +5,12 @@
 
 #include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/Sync.h>
-#include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Result.h>
-#include <Lyra/Utilities/Collections.h>
+#include <Lyra/Utilities/String.h>
 #include <Lyra/Compiler/SLCEnums.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/FileSystem/VFSTypes.h>
+#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Assets/Format/ShaderAsset.h>
 
 namespace lyra

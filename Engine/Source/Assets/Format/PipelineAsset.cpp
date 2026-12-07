@@ -1,7 +1,6 @@
 #include <fstream>
-#include <sstream>
-#include <Lyra/FileSystem/VFSAPI.h>
 #include <Lyra/Utilities/Enums.h>
+#include <Lyra/FileSystem/VFSAPI.h>
 #include <Lyra/Assets/Format/PipelineAsset.h>
 
 using namespace lyra;

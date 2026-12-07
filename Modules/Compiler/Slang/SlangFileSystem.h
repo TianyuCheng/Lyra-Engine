@@ -3,10 +3,10 @@
 #ifndef LYRA_MODULE_COMPILER_SLANG_FILESYSTEM_H
 #define LYRA_MODULE_COMPILER_SLANG_FILESYSTEM_H
 
-#include "SlangCommon.h"
-#include <Lyra/FileSystem/VFSTypes.h>
-#include <Lyra/FileSystem/VFSPath.h>
 #include <atomic>
+#include "SlangCommon.h"
+#include <Lyra/FileSystem/VFSPath.h>
+#include <Lyra/FileSystem/VFSTypes.h>
 
 using namespace lyra;
 

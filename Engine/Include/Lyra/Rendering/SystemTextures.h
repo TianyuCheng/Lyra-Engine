@@ -3,10 +3,10 @@
 #ifndef LYRA_ENGINE_RENDERING_SYSTEM_TEXTURES_H
 #define LYRA_ENGINE_RENDERING_SYSTEM_TEXTURES_H
 
-#include <Lyra/Graphics/RHITypes.h>
-#include <Lyra/Compiler/SLCTypes.h>
-#include <Lyra/Rendering/Geometry.h>
 #include <Lyra/Assets/AMSServer.h>
+#include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Rendering/Geometry.h>
 
 namespace lyra
 {

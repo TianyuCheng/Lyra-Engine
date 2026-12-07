@@ -1,7 +1,7 @@
-#include "SoftRasterizer.h"
 #include "SoftSampler.h"
-#include "SoftShaderExecution.h"
+#include "SoftRasterizer.h"
 #include "SoftThreadPool.h"
+#include "SoftShaderExecution.h"
 #if defined(__AVX2__)
 #include <immintrin.h>
 #define LYRA_USE_AVX2 1

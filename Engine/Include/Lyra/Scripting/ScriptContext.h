@@ -3,14 +3,12 @@
 #ifndef LYRA_ENGINE_SCRIPTING_SCRIPT_CONTEXT_H
 #define LYRA_ENGINE_SCRIPTING_SCRIPT_CONTEXT_H
 
-#include <tuple>
-#include <type_traits>
+#include <Lyra/Scene/World.h>
+#include <Lyra/Scene/SceneNode.h>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Memory.h>
-#include <Lyra/Scene/SceneNode.h>
-#include <Lyra/Components/Transform.h>
-#include <Lyra/Scene/World.h>
 #include <Lyra/Scripting/Disabled.h>
+#include <Lyra/Components/Transform.h>
 #include <Lyra/Scripting/ScriptCommandQueue.h>
 
 #include <Lyra/Windowing/WSIEnums.h>

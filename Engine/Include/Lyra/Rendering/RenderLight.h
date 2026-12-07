@@ -3,8 +3,8 @@
 #ifndef LYRA_ENGINE_RENDERING_RENDER_LIGHT_H
 #define LYRA_ENGINE_RENDERING_RENDER_LIGHT_H
 
-#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Stdint.h>
 
 namespace lyra
 {

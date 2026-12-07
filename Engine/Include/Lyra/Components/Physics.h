@@ -5,9 +5,9 @@
 
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Assets/Format/MeshAsset.h>
 #include <Lyra/Physics/PhysicsEnums.h>
 #include <Lyra/Physics/PhysicsTypes.h>
+#include <Lyra/Assets/Format/MeshAsset.h>
 
 namespace lyra
 {

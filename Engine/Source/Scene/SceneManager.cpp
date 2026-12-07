@@ -1,9 +1,9 @@
 #include <fstream>
-#include <Lyra/Utilities/GUID.h>
-#include <Lyra/Utilities/Logger.h>
 #include <Lyra/Components/Sun.h>
+#include <Lyra/Utilities/GUID.h>
 #include <Lyra/Components/Mesh.h>
 #include <Lyra/Components/Light.h>
+#include <Lyra/Utilities/Logger.h>
 #include <Lyra/Components/Camera.h>
 #include <Lyra/Scene/SceneManager.h>
 #include <Lyra/JobSystem/JobScheduler.h>

@@ -1,5 +1,5 @@
-#include <Lyra/Utilities/Plugin.h>
 #include <Lyra/Windowing.hpp>
+#include <Lyra/Utilities/Plugin.h>
 
 using namespace lyra;
 

@@ -6,10 +6,10 @@
 #include <tuple>
 #include <utility>
 #include <etl/delegate.h>
-#include <absl/functional/function_ref.h>
-#include <absl/functional/any_invocable.h>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Stdint.h>
+#include <absl/functional/function_ref.h>
+#include <absl/functional/any_invocable.h>
 
 namespace lyra
 {

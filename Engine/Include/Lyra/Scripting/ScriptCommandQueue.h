@@ -3,12 +3,10 @@
 #ifndef LYRA_ENGINE_SCRIPTING_SCRIPT_COMMAND_QUEUE_H
 #define LYRA_ENGINE_SCRIPTING_SCRIPT_COMMAND_QUEUE_H
 
-#include <tuple>
-#include <utility>
+#include <Lyra/Scene/World.h>
+#include <Lyra/Scene/SceneNode.h>
 #include <Lyra/Utilities/Function.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/Scene/SceneNode.h>
-#include <Lyra/Scene/World.h>
 
 namespace lyra
 {

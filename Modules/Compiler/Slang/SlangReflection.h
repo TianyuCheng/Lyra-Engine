@@ -3,11 +3,11 @@
 #ifndef LYRA_MODULE_COMPILER_SLANG_REFLECTION_H
 #define LYRA_MODULE_COMPILER_SLANG_REFLECTION_H
 
+#include <sstream>
 #include "SlangCommon.h"
-#include <Lyra/Utilities/Function.h>
 #include <Lyra/Compiler/SLCAPI.h>
 #include <Lyra/Graphics/RHIDescs.h>
-#include <sstream>
+#include <Lyra/Utilities/Function.h>
 
 using namespace lyra;
 

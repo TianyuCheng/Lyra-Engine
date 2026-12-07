@@ -1,8 +1,8 @@
 #include "D3D12Utils.h"
 
 // global module headers
-#include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Plugin.h>
+#include <Lyra/Utilities/String.h>
 #include <Lyra/Graphics/RHIInterop.h>
 
 using namespace lyra;

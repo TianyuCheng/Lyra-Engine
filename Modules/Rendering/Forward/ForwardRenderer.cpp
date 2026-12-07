@@ -1,13 +1,13 @@
 #include <Lyra/UISystem.hpp>
 #include <Lyra/Utilities.hpp>
-#include <Lyra/Rendering/Features/AutoExposureFeature.h>
-#include <Lyra/Rendering/Features/BloomFeature.h>
-#include <Lyra/Rendering/Features/DepthOfFieldFeature.h>
-#include <Lyra/Rendering/Features/FXAAFeature.h>
-#include <Lyra/Rendering/Features/OceanFeature.h>
 #include <Lyra/Rendering/Features/TAAFeature.h>
-#include <Lyra/Rendering/Features/VolumetricCloudFeature.h>
+#include <Lyra/Rendering/Features/FXAAFeature.h>
+#include <Lyra/Rendering/Features/BloomFeature.h>
+#include <Lyra/Rendering/Features/OceanFeature.h>
+#include <Lyra/Rendering/Features/AutoExposureFeature.h>
+#include <Lyra/Rendering/Features/DepthOfFieldFeature.h>
 #include <Lyra/Rendering/Features/VolumetricFogFeature.h>
+#include <Lyra/Rendering/Features/VolumetricCloudFeature.h>
 
 #include "ForwardRenderer.h"
 

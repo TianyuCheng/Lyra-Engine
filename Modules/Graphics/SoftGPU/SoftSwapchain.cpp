@@ -1,5 +1,5 @@
-#include "SoftSwapchain.h"
 #include "SoftDevice.h"
+#include "SoftSwapchain.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN

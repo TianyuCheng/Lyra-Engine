@@ -1,7 +1,5 @@
-#include <algorithm>
-#include <cmath>
-#include <Lyra/UISystem/Widgets/UILayout.h>
 #include "UIInternals.h"
+#include <Lyra/UISystem/Widgets/UILayout.h>
 
 using namespace lyra;
 using namespace lyra::ui;

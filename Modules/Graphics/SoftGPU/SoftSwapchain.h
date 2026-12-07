@@ -3,9 +3,9 @@
 #ifndef LYRA_MODULES_GRAPHICS_SOFTGPU_SOFTSWAPCHAIN_H
 #define LYRA_MODULES_GRAPHICS_SOFTGPU_SOFTSWAPCHAIN_H
 
+#include "SoftFence.h"
 #include "SoftCommon.h"
 #include "SoftTexture.h"
-#include "SoftFence.h"
 
 namespace lyra::softgpu
 {

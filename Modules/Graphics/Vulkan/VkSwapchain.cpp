@@ -1,5 +1,5 @@
-#include <algorithm>
 #include "VkUtils.h"
+#include <algorithm>
 
 #pragma region VulkanSwapchain
 VulkanSwapchain::VulkanSwapchain()

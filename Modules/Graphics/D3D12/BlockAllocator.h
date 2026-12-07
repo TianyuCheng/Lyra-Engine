@@ -1,10 +1,9 @@
 #ifndef LYRA_MODULE_GRAPHICS_D3D12_BLOCK_ALLOCATOR_H
 #define LYRA_MODULE_GRAPHICS_D3D12_BLOCK_ALLOCATOR_H
 
-#include <Lyra/Utilities/Collections.h>
-#include <Lyra/Utilities/Stdint.h>
 #include <limits>
-#include <cstddef>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/Collections.h>
 
 // forward declaration for friend access
 template <typename T>

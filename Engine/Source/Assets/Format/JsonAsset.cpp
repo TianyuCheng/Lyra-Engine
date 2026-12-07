@@ -1,5 +1,4 @@
 #include <fstream>
-#include <iomanip>
 #include <Lyra/FileSystem/VFSAPI.h>
 
 #include <Lyra/Assets/Format/JsonAsset.h>

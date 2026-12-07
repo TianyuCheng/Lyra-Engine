@@ -3,15 +3,15 @@
 #ifndef LYRA_MODULES_ASSETS_PREVIEW_BATCHPREVIEWDISPATCHER_H
 #define LYRA_MODULES_ASSETS_PREVIEW_BATCHPREVIEWDISPATCHER_H
 
-#include <Lyra/Utilities/Config.h>
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Path.h>
+#include <Lyra/Utilities/Sync.h>
+#include <Lyra/Utilities/Config.h>
+#include <Lyra/Assets/AMSPreview.h>
+#include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Utilities/Promise.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/Utilities/Sync.h>
-#include <Lyra/Assets/AMSPreview.h>
-#include <Lyra/Graphics/RHITypes.h>
-#include <Lyra/Compiler/SLCTypes.h>
 
 namespace lyra::preview
 {

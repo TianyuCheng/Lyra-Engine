@@ -4,12 +4,12 @@
 #define LYRA_ENGINE_FILESYSTEM_VFSTYPES_H
 
 #include <Lyra/Utilities/Path.h>
-#include <Lyra/Utilities/Result.h>
 #include <Lyra/Utilities/Macros.h>
+#include <Lyra/Utilities/Result.h>
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/FileSystem/VFSAPI.h>
 #include <Lyra/FileSystem/VFSEnums.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

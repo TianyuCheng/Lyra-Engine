@@ -1,9 +1,9 @@
 #include <fstream>
+#include <Lyra/Compiler/SLCAPI.h>
 #include <Lyra/Utilities/Assert.h>
 #include <Lyra/Utilities/Plugin.h>
-#include <Lyra/FileSystem/VFSPath.h>
-#include <Lyra/Compiler/SLCAPI.h>
 #include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/FileSystem/VFSPath.h>
 
 using namespace lyra;
 

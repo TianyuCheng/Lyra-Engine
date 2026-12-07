@@ -1,5 +1,5 @@
-#include "SoftPipeline.h"
 #include "SoftDevice.h"
+#include "SoftPipeline.h"
 
 using namespace lyra;
 using namespace lyra::softgpu;

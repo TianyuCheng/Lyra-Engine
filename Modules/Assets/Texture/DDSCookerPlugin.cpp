@@ -1,5 +1,5 @@
-#include <stb_image.h>
 #include <gli/gli.hpp>
+#include <stb_image.h>
 #include <gli/load.hpp>
 #include <Lyra/Utilities.hpp>
 

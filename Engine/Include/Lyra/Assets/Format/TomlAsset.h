@@ -3,9 +3,9 @@
 #ifndef LYRA_ENGINE_ASSETS_FORMAT_TOMLASSET_H
 #define LYRA_ENGINE_ASSETS_FORMAT_TOMLASSET_H
 
-#include <Lyra/Utilities/Config.h>
 #include <Lyra/Assets/AMSAPI.h>
 #include <Lyra/Assets/AMSEnums.h>
+#include <Lyra/Utilities/Config.h>
 
 namespace lyra
 {

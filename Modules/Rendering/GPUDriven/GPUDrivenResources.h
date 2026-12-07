@@ -3,11 +3,11 @@
 #ifndef LYRA_MODULES_RENDERING_GPUDRIVEN_GPUDRIVEN_RESOURCES_H
 #define LYRA_MODULES_RENDERING_GPUDRIVEN_GPUDRIVEN_RESOURCES_H
 
+#include "GPUDrivenSettings.h"
+#include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Graphics/RHITypes.h>
-#include <Lyra/Graphics/RHIAPI.h>
-#include "GPUDrivenSettings.h"
 
 using namespace lyra;
 

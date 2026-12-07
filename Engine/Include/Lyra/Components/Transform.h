@@ -4,9 +4,9 @@
 #define LYRA_ENGINE_COMPONENTS_TRANSFORM_H
 
 #include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/BitFlags.h>
-#include <Lyra/Utilities/Macros.h>
 
 namespace lyra
 {

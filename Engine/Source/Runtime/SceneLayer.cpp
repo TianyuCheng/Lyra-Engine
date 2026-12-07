@@ -1,5 +1,4 @@
 #include <Lyra/Runtime/SceneLayer.h>
-#include <spdlog/spdlog.h>
 
 using namespace lyra;
 

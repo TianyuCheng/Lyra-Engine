@@ -3,11 +3,11 @@
 #ifndef LYRA_ENGINE_UTILITIES_HANDLE_H
 #define LYRA_ENGINE_UTILITIES_HANDLE_H
 
+#include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Conversion.h>
-#include <Lyra/Utilities/Enums.h>
 
 // for conversion between slot_map_handle and our handles
 #include <apus/slot_map.hpp>

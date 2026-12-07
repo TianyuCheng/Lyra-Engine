@@ -1,10 +1,9 @@
-#include <filesystem>
 
 #define TINYOBJLOADER_IMPLEMENTATION
 
-#include <tiny_obj_loader.h>
 #include <Lyra/Assets.hpp>
 #include <Lyra/Geometry.hpp>
+#include <tiny_obj_loader.h>
 #include <Lyra/Utilities.hpp>
 
 #include "ModelUtils.h"

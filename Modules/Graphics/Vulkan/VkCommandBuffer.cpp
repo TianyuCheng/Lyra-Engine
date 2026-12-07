@@ -1,6 +1,6 @@
 #include <limits>
-#include <algorithm>
 #include "VkUtils.h"
+#include <algorithm>
 
 void VulkanCommandBuffer::wait(const VulkanSemaphore& fence, GPUBarrierSyncFlags sync)
 {

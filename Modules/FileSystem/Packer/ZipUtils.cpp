@@ -1,5 +1,5 @@
-#include <algorithm>
 #include <miniz.h>
+#include <algorithm>
 
 #include "ZipUtils.h"
 

@@ -1,9 +1,9 @@
 #include <tinyexr.h>
 #include <Lyra/Utilities.hpp>
 
+#include "IBLCooker.h"
 #include "TextureUtils.h"
 #include "ThumbnailUtils.h"
-#include "IBLCooker.h"
 
 using namespace lyra;
 using namespace lyra::texture;

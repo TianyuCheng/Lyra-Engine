@@ -2,7 +2,6 @@
 #include <Lyra/Utilities/Collections.h>
 
 #include <algorithm>
-#include <vector>
 
 using namespace lyra;
 

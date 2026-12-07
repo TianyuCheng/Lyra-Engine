@@ -4,9 +4,9 @@
 #define LYRA_ENGINE_RENDERING_RENDERER_SETTINGS_H
 
 #include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Config.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Config.h>
 
 namespace lyra
 {

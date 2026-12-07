@@ -3,21 +3,20 @@
 #ifndef LYRA_MODULES_GRAPHICS_SOFTGPU_SOFTCOMMON_H
 #define LYRA_MODULES_GRAPHICS_SOFTGPU_SOFTCOMMON_H
 
-#include <memory>
 
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Sync.h>
+#include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Pointer.h>
-#include <Lyra/Utilities/Collections.h>
-#include <Lyra/Graphics/RHIAPI.h>
-#include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Graphics/RHIEnums.h>
 #include <Lyra/Graphics/RHIError.h>
+#include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Graphics/RHIUtils.h>
+#include <Lyra/Utilities/Pointer.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra::softgpu
 {

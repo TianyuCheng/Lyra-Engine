@@ -3,12 +3,12 @@
 #ifndef LYRA_ENGINE_SCRIPTING_SCRIPT_TYPES_H
 #define LYRA_ENGINE_SCRIPTING_SCRIPT_TYPES_H
 
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/GUID.h>
 #include <Lyra/Utilities/Hash.h>
-#include <Lyra/Utilities/BitFlags.h>
 #include <Lyra/Runtime/AppEnums.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/String.h>
+#include <Lyra/Utilities/BitFlags.h>
 
 namespace lyra
 {

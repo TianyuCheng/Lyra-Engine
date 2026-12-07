@@ -1,22 +1,20 @@
-#include <cmath>
-#include <algorithm>
 
 #include <Lyra/Graphics.hpp>
 #include <Lyra/UISystem.hpp>
 #include <Lyra/Rendering.hpp>
 
 #include "GPUDrivenRenderer.h"
-#include <Lyra/Rendering/Passes/MotionVectorPass.h>
 #include <Lyra/Rendering/Passes/BloomPass.h>
-#include <Lyra/Rendering/Passes/AutoExposurePass.h>
-#include <Lyra/Rendering/Features/AutoExposureFeature.h>
-#include <Lyra/Rendering/Features/BloomFeature.h>
-#include <Lyra/Rendering/Features/DepthOfFieldFeature.h>
-#include <Lyra/Rendering/Features/FXAAFeature.h>
-#include <Lyra/Rendering/Features/OceanFeature.h>
 #include <Lyra/Rendering/Features/TAAFeature.h>
-#include <Lyra/Rendering/Features/VolumetricCloudFeature.h>
+#include <Lyra/Rendering/Features/FXAAFeature.h>
+#include <Lyra/Rendering/Features/BloomFeature.h>
+#include <Lyra/Rendering/Features/OceanFeature.h>
+#include <Lyra/Rendering/Passes/AutoExposurePass.h>
+#include <Lyra/Rendering/Passes/MotionVectorPass.h>
+#include <Lyra/Rendering/Features/AutoExposureFeature.h>
+#include <Lyra/Rendering/Features/DepthOfFieldFeature.h>
 #include <Lyra/Rendering/Features/VolumetricFogFeature.h>
+#include <Lyra/Rendering/Features/VolumetricCloudFeature.h>
 
 using namespace lyra;
 

@@ -4,8 +4,8 @@
 #define LYRA_MODULES_GRAPHICS_SOFTGPU_SOFTSHADEREXECUTION_H
 
 #include <cstring>
-#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Stdint.h>
 
 namespace lyra::softgpu
 {

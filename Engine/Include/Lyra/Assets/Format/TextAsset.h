@@ -3,9 +3,9 @@
 #ifndef LYRA_ENGINE_ASSETS_FORMAT_TEXTASSET_H
 #define LYRA_ENGINE_ASSETS_FORMAT_TEXTASSET_H
 
-#include <Lyra/Utilities/String.h>
 #include <Lyra/Assets/AMSAPI.h>
 #include <Lyra/Assets/AMSEnums.h>
+#include <Lyra/Utilities/String.h>
 
 namespace lyra
 {

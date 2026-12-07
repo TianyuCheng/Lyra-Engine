@@ -5,8 +5,8 @@
 
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/UISystem/Widgets/UI.h>
+#include <Lyra/Utilities/Collections.h>
 #include <Lyra/UISystem/Widgets/UINodeEnums.h>
 
 namespace lyra::ui::node

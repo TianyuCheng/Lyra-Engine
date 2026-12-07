@@ -1,10 +1,8 @@
 #include <imgui.h>
-#include <algorithm>
-#include <cctype>
-#include <Lyra/UISystem/Widgets/UICommand.h>
 #include <Lyra/UISystem/Widgets/UI.h>
-#include <Lyra/UISystem/Widgets/UIIcons.h>
 #include <Lyra/Utilities/Collections.h>
+#include <Lyra/UISystem/Widgets/UIIcons.h>
+#include <Lyra/UISystem/Widgets/UICommand.h>
 
 using namespace lyra;
 using namespace lyra::ui;

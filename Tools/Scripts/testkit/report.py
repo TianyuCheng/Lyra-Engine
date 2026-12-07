@@ -146,13 +146,18 @@ _HTML_CSS = """
             z-index: 1000;
             background-color: var(--bg);
             display: flex;
+            flex-direction: column;
+            gap: 1.25rem;
+            border-bottom: 2px solid var(--border);
+            padding-top: 1.5rem;
+            padding-bottom: 1.25rem;
+            margin-bottom: 1.5rem;
+        }
+        .header-top {
+            display: flex;
             justify-content: space-between;
             align-items: flex-end;
             gap: 1.5rem;
-            border-bottom: 2px solid var(--border);
-            padding-top: 1.5rem;
-            padding-bottom: 1.5rem;
-            margin-bottom: 1.5rem;
         }
         .brand {
             display: flex;
@@ -207,7 +212,7 @@ _HTML_CSS = """
             display: flex;
             justify-content: space-between;
             align-items: center;
-            margin-bottom: 1rem;
+            margin-bottom: 0;
             gap: 1rem;
             flex-wrap: wrap;
         }
@@ -849,44 +854,46 @@ def generate_html_report(args, results, unit_success=True, finished=True, for_we
 <body>
 <div class="container">
     <header>
-        <div class="brand">
-            <h1>Lyra TestKit</h1>
-            <div class="subtitle">Rendering Hardware Interface Regression Report</div>
-        </div>
-        <div class="header-right">
-            <div class="summary">
-                <div class="stat">
-                    <span class="stat-label">System</span>
-                    <span class="stat-value">{html.escape(os_name)} {html.escape(platform.machine())}</span>
-                </div>
-                <div class="stat">
-                    <span class="stat-label">Tests</span>
-                    <span class="stat-value">{total_test_groups}</span>
-                </div>
-                <div class="stat">
-                    <span class="stat-label">Visual Checks</span>
-                    <span class="stat-value" id="stat-progress">{completed_checks}/{total_checks} ({passed_checks} Pass, {skipped_checks} Skip, {failed_checks} Fail)</span>
-                </div>
-                <div class="stat">
-                    <span class="stat-label">Status</span>
-                    <span class="stat-badge {overall_status_class}" id="stat-status">{overall_status_text}</span>
-                </div>
-                <div class="stat">
-                    <span class="stat-label">Timestamp</span>
-                    <span class="stat-value">{timestamp}</span>
+        <div class="header-top">
+            <div class="brand">
+                <h1>Lyra TestKit</h1>
+                <div class="subtitle">Rendering Hardware Interface Regression Report</div>
+            </div>
+            <div class="header-right">
+                <div class="summary">
+                    <div class="stat">
+                        <span class="stat-label">System</span>
+                        <span class="stat-value">{html.escape(os_name)} {html.escape(platform.machine())}</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">Tests</span>
+                        <span class="stat-value">{total_test_groups}</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">Visual Checks</span>
+                        <span class="stat-value" id="stat-progress">{completed_checks}/{total_checks} ({passed_checks} Pass, {skipped_checks} Skip, {failed_checks} Fail)</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">Status</span>
+                        <span class="stat-badge {overall_status_class}" id="stat-status">{overall_status_text}</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">Timestamp</span>
+                        <span class="stat-value">{timestamp}</span>
+                    </div>
                 </div>
             </div>
         </div>
-    </header>
-    <div class="toolbar">
-        <div class="filter-group">
-            <button type="button" class="filter-btn" id="toggleFailuresOnly" aria-pressed="false">
-                <span>Failures Only</span>
-                <span class="filter-count" id="failCountBadge">0</span>
-            </button>
+        <div class="toolbar">
+            <div class="filter-group">
+                <button type="button" class="filter-btn" id="toggleFailuresOnly" aria-pressed="false">
+                    <span>Failures Only</span>
+                    <span class="filter-count" id="failCountBadge">0</span>
+                </button>
+            </div>
+            <input type="search" class="search-input" id="testSearchInput" placeholder="Filter tests by name..." aria-label="Filter tests by name">
         </div>
-        <input type="search" class="search-input" id="testSearchInput" placeholder="Filter tests by name..." aria-label="Filter tests by name">
-    </div>
+    </header>
 ''')
 
     html_content.append("<table><thead><tr>")

@@ -5,10 +5,10 @@
 
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Compiler/SLCEnums.h>
-#include <Lyra/Compiler/SLCUtils.h>
 #include <Lyra/Compiler/SLCDescs.h>
+#include <Lyra/Compiler/SLCEnums.h>
 #include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Compiler/SLCUtils.h>
 #include <Lyra/Graphics/RHIDescs.h>
 
 namespace lyra

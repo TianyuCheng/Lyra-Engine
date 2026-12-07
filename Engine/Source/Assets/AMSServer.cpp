@@ -1,15 +1,11 @@
 #include <ctime>
-#include <mutex>
 #include <fstream>
-#include <cassert>
-#include <filesystem>
 
-#include <absl/strings/ascii.h>
-#include <Lyra/Utilities/Function.h>
-#include <Lyra/FileSystem/VFSPath.h>
-#include <Lyra/JobSystem/JobSystem.h>
 #include <Lyra/Assets/AMSServer.h>
 #include <Lyra/Assets/AMSPreview.h>
+#include <Lyra/FileSystem/VFSPath.h>
+#include <Lyra/Utilities/Function.h>
+#include <Lyra/JobSystem/JobSystem.h>
 #include <Lyra/Assets/Format/MeshAsset.h>
 #include <Lyra/Assets/Format/ModelAsset.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>

@@ -3,9 +3,9 @@
 #ifndef LYRA_ENGINE_COMPONENTS_MESH_H
 #define LYRA_ENGINE_COMPONENTS_MESH_H
 
+#include <Lyra/Rendering/Geometry.h>
 #include <Lyra/Assets/Format/MeshAsset.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
-#include <Lyra/Rendering/Geometry.h>
 
 namespace lyra
 {

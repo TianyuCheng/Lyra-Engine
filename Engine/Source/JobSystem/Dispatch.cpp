@@ -1,7 +1,7 @@
 #include <Lyra/Utilities/Sync.h>
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/JobSystem/Dispatch.h>
+#include <Lyra/Utilities/Collections.h>
 
 using namespace lyra;
 

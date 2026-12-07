@@ -7,12 +7,12 @@
 #include <optional>
 #include <algorithm>
 
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Sync.h>
+#include <Lyra/Utilities/Macros.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Coroutine.h>
 #include <Lyra/Utilities/TypeTraits.h>
-#include <Lyra/Utilities/Pointer.h>
 #include <Lyra/JobSystem/JobScheduler.h>
 
 namespace lyra

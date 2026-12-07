@@ -1,4 +1,3 @@
-#include <algorithm>
 
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Rendering/MeshPass.h>

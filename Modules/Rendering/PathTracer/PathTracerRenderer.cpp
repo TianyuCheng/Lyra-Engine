@@ -1,11 +1,11 @@
 #include <Lyra/Compiler.hpp>
 #include <Lyra/Graphics.hpp>
-#include <Lyra/Utilities.hpp>
 #include <Lyra/Rendering.hpp>
+#include <Lyra/Utilities.hpp>
 
 #include "PathTracerTypes.h"
-#include <Lyra/Rendering/RenderVolume.h>
 #include "PathTracerRenderer.h"
+#include <Lyra/Rendering/RenderVolume.h>
 
 static Logger get_logger()
 {

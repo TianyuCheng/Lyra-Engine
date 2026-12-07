@@ -1,15 +1,15 @@
-#include <Lyra/Utilities/Math.h>
 #include <Lyra/Components/Sun.h>
+#include <Lyra/Utilities/Math.h>
 #include <Lyra/Components/Mesh.h>
 #include <Lyra/Components/Light.h>
 #include <Lyra/Components/Camera.h>
+#include <Lyra/Rendering/MeshLOD.h>
 #include <Lyra/Components/SDFVolume.h>
-#include <Lyra/Components/VolumeMedium.h>
 #include <Lyra/Components/Transform.h>
+#include <Lyra/Rendering/RenderWorld.h>
+#include <Lyra/Components/VolumeMedium.h>
 #include <Lyra/Rendering/ProceduralMesh.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
-#include <Lyra/Rendering/RenderWorld.h>
-#include <Lyra/Rendering/MeshLOD.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
 
 using namespace lyra;

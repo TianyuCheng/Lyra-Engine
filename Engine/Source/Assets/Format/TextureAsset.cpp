@@ -1,4 +1,3 @@
-#include <memory>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Plugin.h>
 #include <Lyra/Assets/Format/TextureAsset.h>

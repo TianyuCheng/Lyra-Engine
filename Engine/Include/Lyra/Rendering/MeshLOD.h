@@ -3,11 +3,9 @@
 #ifndef LYRA_ENGINE_RENDERING_MESH_LOD_H
 #define LYRA_ENGINE_RENDERING_MESH_LOD_H
 
-#include <cmath>
-#include <algorithm>
-#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Bounds.h>
+#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Rendering/Geometry.h>
 #include <Lyra/Rendering/RenderView.h>
 

@@ -4,8 +4,8 @@
 #define LYRA_ENGINE_PHYSICS_PHYSICSLAYERS_H
 
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Physics/PhysicsEnums.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

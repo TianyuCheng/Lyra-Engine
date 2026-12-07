@@ -3,11 +3,11 @@
 #ifndef LYRA_ENGINE_GRAPHICS_RHI_DIAGNOSTICS_H
 #define LYRA_ENGINE_GRAPHICS_RHI_DIAGNOSTICS_H
 
+#include <Lyra/Utilities/Path.h>
+#include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/Utilities/Path.h>
-#include <Lyra/Utilities/Enums.h>
 
 namespace lyra
 {

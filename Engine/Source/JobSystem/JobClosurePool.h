@@ -4,9 +4,9 @@
 #define LYRA_ENGINE_JOBSYSTEM_CLOSURE_POOL_H
 
 #include <cstdlib>
+#include <Lyra/Utilities/Sync.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/Utilities/Sync.h>
 
 namespace lyra
 {

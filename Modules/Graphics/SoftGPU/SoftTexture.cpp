@@ -1,5 +1,5 @@
-#include "SoftTexture.h"
 #include "SoftSampler.h"
+#include "SoftTexture.h"
 #include <glm/gtc/packing.hpp>
 
 using namespace lyra;

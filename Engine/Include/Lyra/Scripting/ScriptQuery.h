@@ -4,8 +4,8 @@
 #define LYRA_ENGINE_SCRIPTING_SCRIPT_QUERY_H
 
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Scripting/ScriptTypes.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

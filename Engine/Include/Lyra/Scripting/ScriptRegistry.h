@@ -3,8 +3,8 @@
 #ifndef LYRA_ENGINE_SCRIPTING_SCRIPT_REGISTRY_H
 #define LYRA_ENGINE_SCRIPTING_SCRIPT_REGISTRY_H
 
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Scripting/ScriptTypes.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

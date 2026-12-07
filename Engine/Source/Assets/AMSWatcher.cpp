@@ -1,5 +1,5 @@
-#include <Lyra/Assets/AMSWatcher.h>
 #include <Lyra/Utilities/Logger.h>
+#include <Lyra/Assets/AMSWatcher.h>
 
 using namespace lyra;
 

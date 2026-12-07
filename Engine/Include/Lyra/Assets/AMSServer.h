@@ -3,28 +3,25 @@
 #ifndef LYRA_ENGINE_ASSETS_AMSSERVER_H
 #define LYRA_ENGINE_ASSETS_AMSSERVER_H
 
-#include <memory>
-#include <atomic>
-#include <shared_mutex>
 
 #include <absl/strings/ascii.h>
-#include <Lyra/Utilities/UUID.h>
+#include <Lyra/Assets/AMSAPI.h>
 #include <Lyra/Utilities/GUID.h>
 #include <Lyra/Utilities/Path.h>
+#include <Lyra/Utilities/Sync.h>
+#include <Lyra/Utilities/UUID.h>
 #include <Lyra/Utilities/Config.h>
-#include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Handle.h>
 #include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Promise.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Utilities/Result.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/String.h>
+#include <Lyra/Assets/AMSWatcher.h>
+#include <Lyra/Utilities/Promise.h>
+#include <Lyra/Assets/AMSRegistry.h>
 #include <Lyra/FileSystem/VFSEnums.h>
 #include <Lyra/FileSystem/VFSUtils.h>
-#include <Lyra/Utilities/Sync.h>
-#include <Lyra/Assets/AMSAPI.h>
-#include <Lyra/Assets/AMSRegistry.h>
-#include <Lyra/Assets/AMSWatcher.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

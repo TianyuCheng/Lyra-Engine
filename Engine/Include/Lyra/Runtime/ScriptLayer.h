@@ -3,11 +3,11 @@
 #ifndef LYRA_ENGINE_RUNTIME_SCRIPT_LAYER_H
 #define LYRA_ENGINE_RUNTIME_SCRIPT_LAYER_H
 
-#include <Lyra/Utilities/Memory.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Runtime/AppEnums.h>
+#include <Lyra/Utilities/Memory.h>
 #include <Lyra/Runtime/Application.h>
 #include <Lyra/Scripting/ScriptTypes.h>
+#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Scripting/ScriptCommandQueue.h>
 
 namespace lyra

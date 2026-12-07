@@ -4,9 +4,9 @@
 #define LYRA_ENGINE_RENDERING_GEOMETRY_BUFFER_POOL_H
 
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Rendering/Geometry.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

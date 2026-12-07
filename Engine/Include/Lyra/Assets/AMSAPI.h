@@ -3,12 +3,12 @@
 #ifndef LYRA_ENGINE_ASSETS_AMSAPI_H
 #define LYRA_ENGINE_ASSETS_AMSAPI_H
 
-#include <Lyra/Utilities/Config.h>
-#include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Promise.h>
-#include <Lyra/FileSystem/VFSAPI.h>
 #include <Lyra/Assets/AMSUtils.h>
+#include <Lyra/Utilities/Config.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/String.h>
+#include <Lyra/FileSystem/VFSAPI.h>
+#include <Lyra/Utilities/Promise.h>
 
 namespace lyra
 {

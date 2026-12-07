@@ -3,14 +3,13 @@
 #ifndef LYRA_MODULES_RENDERING_DEFERRED_DEFERRED_SETTINGS_H
 #define LYRA_MODULES_RENDERING_DEFERRED_DEFERRED_SETTINGS_H
 
-#include <sstream>
+#include <Lyra/Utilities/Config.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Config.h>
-#include <Lyra/Rendering/RendererSettings.h>
 #include <Lyra/Rendering/Passes/TAAPass.h>
-#include <Lyra/UISystem/Widgets/UIProperty.h>
 #include <Lyra/UISystem/Widgets/UIIcons.h>
+#include <Lyra/Rendering/RendererSettings.h>
+#include <Lyra/UISystem/Widgets/UIProperty.h>
 
 using namespace lyra;
 

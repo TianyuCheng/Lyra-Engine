@@ -1,10 +1,10 @@
-#include <Lyra/Utilities/Logger.h>
 #include <Lyra/Graphics/RHIAPI.h>
-#include <Lyra/Graphics/RHIEnums.h>
+#include <Lyra/Utilities/Logger.h>
+#include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Graphics/RHIDescs.h>
+#include <Lyra/Graphics/RHIEnums.h>
 #include <Lyra/Graphics/RHIInits.h>
 #include <Lyra/Graphics/RHIUtils.h>
-#include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Rendering/SystemTextures.h>
 
 using namespace lyra;

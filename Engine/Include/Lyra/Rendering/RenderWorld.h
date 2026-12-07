@@ -3,15 +3,15 @@
 #ifndef LYRA_ENGINE_RENDERING_RENDER_WORLD_H
 #define LYRA_ENGINE_RENDERING_RENDER_WORLD_H
 
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Scene/World.h>
 #include <Lyra/Assets/AMSUtils.h>
 #include <Lyra/Assets/AMSServer.h>
-#include <Lyra/Assets/Format/MaterialAsset.h>
 #include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/RenderScene.h>
+#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Rendering/GeometryCache.h>
 #include <Lyra/Rendering/RendererTypes.h>
+#include <Lyra/Assets/Format/MaterialAsset.h>
 
 namespace lyra
 {

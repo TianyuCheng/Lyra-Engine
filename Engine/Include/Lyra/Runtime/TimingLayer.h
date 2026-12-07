@@ -3,7 +3,6 @@
 #ifndef LYRA_ENGINE_RUNTIME_TIMING_LAYER_H
 #define LYRA_ENGINE_RUNTIME_TIMING_LAYER_H
 
-#include <chrono>
 
 // local imports
 #include <Lyra/Runtime/Application.h>

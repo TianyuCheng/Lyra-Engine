@@ -3,9 +3,9 @@
 #ifndef LYRA_ENGINE_GRAPHICS_RHIAPI_H
 #define LYRA_ENGINE_GRAPHICS_RHIAPI_H
 
+#include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Graphics/RHIEnums.h>
 #include <Lyra/Graphics/RHIUtils.h>
-#include <Lyra/Graphics/RHIDescs.h>
 
 namespace lyra
 {

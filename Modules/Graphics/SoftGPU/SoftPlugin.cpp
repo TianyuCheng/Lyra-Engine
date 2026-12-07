@@ -1,5 +1,5 @@
-#include <Lyra/Utilities/Plugin.h>
 #include <Lyra/Utilities/Logger.h>
+#include <Lyra/Utilities/Plugin.h>
 #include <Lyra/Compiler/SLCUtils.h>
 
 #include "SoftCommon.h"

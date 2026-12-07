@@ -3,8 +3,8 @@
 #ifndef LYRA_MODULES_GRAPHICS_SOFTGPU_SOFTRAYTRACING_H
 #define LYRA_MODULES_GRAPHICS_SOFTGPU_SOFTRAYTRACING_H
 
-#include "SoftCommon.h"
 #include "SoftBuffer.h"
+#include "SoftCommon.h"
 #include <embree4/rtcore.h>
 
 namespace lyra::softgpu
