@@ -94,11 +94,11 @@ struct VolumetricFogApp : public TestApp
         cam_xform.rotation = glm::quatLookAt(glm::normalize(Vector3(0.0f, 1.5f, -15.0f) - cam_xform.position), Vector3(0.0f, 1.0f, 0.0f));
 
         // 2. Subtle cool moonlight grazing through the corridor (no Sun/skybox)
-        auto  sun_entity   = ecs_world.create("MoonLight");
-        auto& dir          = ecs_world.add_component<DirectionalLight>(sun_entity);
-        dir.direction      = glm::normalize(Vector3(0.35f, -0.45f, 0.82f));
-        dir.color          = Vector3(0.45f, 0.60f, 0.90f);
-        dir.intensity      = 2.0f;
+        auto  sun_entity = ecs_world.create("MoonLight");
+        auto& dir        = ecs_world.add_component<DirectionalLight>(sun_entity);
+        dir.direction    = glm::normalize(Vector3(0.35f, -0.45f, 0.82f));
+        dir.color        = Vector3(0.45f, 0.60f, 0.90f);
+        dir.intensity    = 2.0f;
 
         // 3. Warm orange point light in the near-midground
         {
@@ -122,14 +122,14 @@ struct VolumetricFogApp : public TestApp
 
         // 5. Participating Media: Global height fog
         {
-            auto  fog_entity = ecs_world.create("GlobalHeightFog");
-            auto& vm         = ecs_world.add_component<VolumeMedium>(fog_entity);
-            vm.shape         = VolumeShape::GLOBAL;
-            vm.albedo        = Vector3(0.85f, 0.90f, 0.96f);
-            vm.density       = 0.032f;
-            vm.anisotropy    = 0.65f;
+            auto  fog_entity  = ecs_world.create("GlobalHeightFog");
+            auto& vm          = ecs_world.add_component<VolumeMedium>(fog_entity);
+            vm.shape          = VolumeShape::GLOBAL;
+            vm.albedo         = Vector3(0.85f, 0.90f, 0.96f);
+            vm.density        = 0.032f;
+            vm.anisotropy     = 0.65f;
             vm.height_falloff = 0.18f;
-            vm.base_height   = 0.0f;
+            vm.base_height    = 0.0f;
         }
 
         // 6. Ground plane
@@ -147,13 +147,13 @@ struct VolumetricFogApp : public TestApp
         const float z_positions[] = {-1.5f, -6.5f, -12.0f, -18.5f, -26.0f};
         for (int i = 0; i < 5; ++i) {
             for (int side = -1; side <= 1; side += 2) {
-                auto  pillar   = ecs_world.create("Pillar");
-                auto& mesh     = ecs_world.add_component<Mesh>(pillar);
-                mesh.mesh      = MeshAssetHandle(PROCEDURAL_CUBE_GUID);
-                mesh.material  = MaterialAssetHandle(PROCEDURAL_MATERIAL_CUBE_GUID);
-                auto& xf       = ecs_world.add_component<TransformLocal>(pillar);
-                xf.position    = Vector3(static_cast<float>(side) * 3.2f, 2.0f, z_positions[i]);
-                xf.scale       = Vector3(0.9f, 4.0f, 0.9f);
+                auto  pillar  = ecs_world.create("Pillar");
+                auto& mesh    = ecs_world.add_component<Mesh>(pillar);
+                mesh.mesh     = MeshAssetHandle(PROCEDURAL_CUBE_GUID);
+                mesh.material = MaterialAssetHandle(PROCEDURAL_MATERIAL_CUBE_GUID);
+                auto& xf      = ecs_world.add_component<TransformLocal>(pillar);
+                xf.position   = Vector3(static_cast<float>(side) * 3.2f, 2.0f, z_positions[i]);
+                xf.scale      = Vector3(0.9f, 4.0f, 0.9f);
             }
         }
 
@@ -200,8 +200,8 @@ struct VolumetricFogApp : public TestApp
         }
 
         render_world->extract(ecs_world, api->get_capabilities());
-        auto& scene       = render_world->get_scene();
-        scene.clear_color = Vector4(0.015f, 0.02f, 0.035f, 1.0f);
+        auto& scene             = render_world->get_scene();
+        scene.clear_color       = Vector4(0.015f, 0.02f, 0.035f, 1.0f);
         scene.ambient_color     = Vector3(0.08f, 0.11f, 0.16f);
         scene.ambient_intensity = 1.2f;
 
