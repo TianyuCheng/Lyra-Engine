@@ -13,10 +13,10 @@ namespace lyra
      */
     struct RHIInterop
     {
-        void* adapter                                       = nullptr; // VkPhysicalDevice or IDXGIAdapter*
-        void* device                                        = nullptr; // VkDevice or ID3D12Device*
-        void* (*get_buffer)(GPUBufferHandle)                = nullptr;
-        void* (*get_texture)(GPUTextureHandle)              = nullptr;
+        void* adapter                                        = nullptr; // VkPhysicalDevice or IDXGIAdapter*
+        void* device                                         = nullptr; // VkDevice or ID3D12Device*
+        void* (*get_buffer)(GPUBufferHandle)                 = nullptr;
+        void* (*get_texture)(GPUTextureHandle)               = nullptr;
         void* (*get_command_buffer)(GPUCommandEncoderHandle) = nullptr;
     };
 

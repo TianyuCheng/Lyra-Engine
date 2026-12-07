@@ -8,159 +8,6 @@
 using namespace lyra;
 using namespace lyra::softgpu;
 
-void SoftCommandBuffer::reset()
-{
-    commands.clear();
-}
-
-void SoftCommandBuffer::begin_render_pass(const GPURenderPassDescriptor& desc)
-{
-    Vector<GPURenderPassColorAttachment> cas(desc.color_attachments.begin(), desc.color_attachments.end());
-
-    auto ds = desc.depth_stencil_attachment;
-    commands.push_back([cas = std::move(cas), ds](SoftDevice& device, ExecutionContext& ctx) {
-        ctx.color_attachment = nullptr;
-        ctx.color_attachments.clear();
-        ctx.depth_stencil_attachment = nullptr;
-        ctx.vertex_buffers.clear();
-        ctx.index_buffer = {};
-
-        for (const auto& ca : cas) {
-            if (!ca.view.valid()) {
-                ctx.color_attachments.push_back(nullptr);
-                continue;
-            }
-            auto view = device.texture_views.find(ca.view.to_slotmap_handle<SoftTextureView>());
-            if (!view) {
-                ctx.color_attachments.push_back(nullptr);
-                continue;
-            }
-            auto tex = device.textures.find(view->texture.to_slotmap_handle<SoftTexture>());
-            if (!tex) {
-                ctx.color_attachments.push_back(nullptr);
-                continue;
-            }
-
-            if (ca.load_op == GPULoadOp::CLEAR) {
-                tex->clear_color(ca.clear_value, view->base_mip_level, view->base_array_layer);
-            }
-            ctx.color_attachments.push_back(tex);
-            if (!ctx.color_attachment) {
-                ctx.color_attachment = tex;
-            }
-        }
-
-        if (ds.view.valid()) {
-            auto view = device.texture_views.find(ds.view.to_slotmap_handle<SoftTextureView>());
-            if (view) {
-                auto tex = device.textures.find(view->texture.to_slotmap_handle<SoftTexture>());
-                if (tex) {
-                    bool clear_d = (ds.depth_load_op == GPULoadOp::CLEAR);
-                    bool clear_s = (ds.stencil_load_op == GPULoadOp::CLEAR);
-                    if (clear_d || clear_s) {
-                        tex->clear_depth_stencil(ds.depth_clear_value,
-                            ds.stencil_clear_value,
-                            clear_d, clear_s);
-                    }
-                    ctx.depth_stencil_attachment = tex;
-                }
-            }
-        }
-    });
-}
-
-void SoftCommandBuffer::end_render_pass()
-{
-    commands.push_back([](SoftDevice&, ExecutionContext& ctx) {
-        ctx.color_attachment = nullptr;
-        ctx.color_attachments.clear();
-        ctx.depth_stencil_attachment = nullptr;
-    });
-}
-
-void SoftCommandBuffer::set_viewport(float x, float y, float w, float h, float min_d, float max_d)
-{
-    commands.push_back([=](SoftDevice&, ExecutionContext& ctx) {
-        ctx.viewport = SoftViewport{x, y, w, h, min_d, max_d};
-    });
-}
-
-void SoftCommandBuffer::set_scissor(int32_t x, int32_t y, int32_t w, int32_t h)
-{
-    commands.push_back([=](SoftDevice&, ExecutionContext& ctx) {
-        ctx.scissor = SoftScissor{x, y, w, h};
-    });
-}
-
-void SoftCommandBuffer::set_render_pipeline(GPURenderPipelineHandle pipeline)
-{
-    commands.push_back([pipeline](SoftDevice& device, ExecutionContext& ctx) {
-        ctx.render_pipeline = device.render_pipelines.find(pipeline.to_slotmap_handle<SoftRenderPipeline>());
-    });
-}
-
-void SoftCommandBuffer::set_compute_pipeline(GPUComputePipelineHandle pipeline)
-{
-    commands.push_back([pipeline](SoftDevice& device, ExecutionContext& ctx) {
-        ctx.compute_pipeline = device.compute_pipelines.find(pipeline.to_slotmap_handle<SoftComputePipeline>());
-    });
-}
-
-void SoftCommandBuffer::set_raytracing_pipeline(GPURayTracingPipelineHandle pipeline)
-{
-    commands.push_back([pipeline](SoftDevice&, ExecutionContext&) {
-        // raytracing pipeline marker
-    });
-}
-
-void SoftCommandBuffer::set_bind_group(uint index, GPUBindGroupHandle bind_group, Span<uint> dynamic_offsets)
-{
-    Vector<uint> offsets(dynamic_offsets.begin(), dynamic_offsets.end());
-    commands.push_back([index, bind_group, offsets = std::move(offsets)](SoftDevice&, ExecutionContext& ctx) {
-        ctx.bind_groups[index] = SoftBoundBindGroup{bind_group, std::move(offsets)};
-    });
-}
-
-void SoftCommandBuffer::set_resource_table(uint index, GPUResourceTableHandle table)
-{
-    commands.push_back([index, table](SoftDevice&, ExecutionContext& ctx) {
-        ctx.resource_tables[index] = table;
-    });
-}
-
-void SoftCommandBuffer::set_stencil_reference(uint reference)
-{
-    commands.push_back([reference](SoftDevice&, ExecutionContext& ctx) {
-        ctx.stencil_reference = reference;
-    });
-}
-
-void SoftCommandBuffer::set_immediates(uint offset, uint size, const void* data)
-{
-    if (!data || size == 0) return;
-    Vector<ubyte> bytes(static_cast<const ubyte*>(data), static_cast<const ubyte*>(data) + size);
-    commands.push_back([offset, bytes = std::move(bytes)](SoftDevice&, ExecutionContext& ctx) {
-        if (offset + bytes.size() > ctx.immediates_data.size()) {
-            ctx.immediates_data.resize(offset + bytes.size());
-        }
-        std::memcpy(ctx.immediates_data.data() + offset, bytes.data(), bytes.size());
-    });
-}
-
-void SoftCommandBuffer::set_vertex_buffer(uint slot, GPUBufferHandle buffer, GPUSize64 offset, GPUSize64 size)
-{
-    commands.push_back([slot, buffer, offset, size](SoftDevice&, ExecutionContext& ctx) {
-        ctx.vertex_buffers[slot] = SoftBoundVertexBuffer{buffer, offset, size};
-    });
-}
-
-void SoftCommandBuffer::set_index_buffer(GPUBufferHandle buffer, GPUIndexFormat format, GPUSize64 offset, GPUSize64 size)
-{
-    commands.push_back([buffer, format, offset, size](SoftDevice&, ExecutionContext& ctx) {
-        ctx.index_buffer = SoftBoundIndexBuffer{buffer, format, offset, size};
-    });
-}
-
 struct SoftDrawParams
 {
     Matrix4x4             vp_matrix{1.0f};
@@ -1091,56 +938,6 @@ static void execute_draw_indexed(SoftDevice& device, ExecutionContext& ctx, uint
     }
 }
 
-void SoftCommandBuffer::draw(uint vertex_count, uint instance_count, uint first_vertex, uint first_instance)
-{
-    commands.push_back([=](SoftDevice& device, ExecutionContext& ctx) {
-        execute_draw(device, ctx, vertex_count, instance_count, first_vertex, first_instance);
-    });
-}
-
-void SoftCommandBuffer::draw_indexed(uint index_count, uint instance_count, uint first_index, int32_t base_vertex, uint first_instance)
-{
-    commands.push_back([=](SoftDevice& device, ExecutionContext& ctx) {
-        execute_draw_indexed(device, ctx, index_count, instance_count, first_index, base_vertex, first_instance);
-    });
-}
-
-void SoftCommandBuffer::draw_indirect(GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count)
-{
-    commands.push_back([=](SoftDevice& device, ExecutionContext& ctx) {
-        auto buf = device.buffers.find(indirect_buffer.to_slotmap_handle<SoftBuffer>());
-        if (!buf) return;
-        for (GPUSize32 i = 0; i < draw_count; ++i) {
-            GPUSize64 offset = indirect_offset + i * sizeof(GPUDrawIndirectCommand);
-            if (offset + sizeof(GPUDrawIndirectCommand) > buf->data.size()) break;
-            const auto cmd = reinterpret_cast<const GPUDrawIndirectCommand*>(buf->data.data() + offset);
-            execute_draw(device, ctx, cmd->vertex_count, cmd->instance_count, cmd->first_vertex, cmd->first_instance);
-        }
-    });
-}
-
-void SoftCommandBuffer::draw_indexed_indirect(GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count)
-{
-    commands.push_back([=](SoftDevice& device, ExecutionContext& ctx) {
-        auto buf = device.buffers.find(indirect_buffer.to_slotmap_handle<SoftBuffer>());
-        if (!buf) return;
-        for (GPUSize32 i = 0; i < draw_count; ++i) {
-            GPUSize64 offset = indirect_offset + i * sizeof(GPUDrawIndexedIndirectCommand);
-            if (offset + sizeof(GPUDrawIndexedIndirectCommand) > buf->data.size()) break;
-            const auto cmd = reinterpret_cast<const GPUDrawIndexedIndirectCommand*>(buf->data.data() + offset);
-            execute_draw_indexed(device, ctx, cmd->index_count, cmd->instance_count, cmd->first_index, cmd->base_vertex, cmd->first_instance);
-        }
-    });
-}
-
-void SoftCommandBuffer::draw_mesh_tasks(GPUSize32, GPUSize32, GPUSize32)
-{
-}
-
-void SoftCommandBuffer::draw_mesh_tasks_indirect(GPUBufferHandle, GPUSize64)
-{
-}
-
 static void execute_dispatch_workgroups(SoftDevice& device, ExecutionContext& ctx, uint x, uint y, uint z)
 {
     if (x == 0 || y == 0 || z == 0) return;
@@ -1509,6 +1306,209 @@ static void execute_dispatch_workgroups(SoftDevice& device, ExecutionContext& ct
             return;
         }
     }
+}
+
+void SoftCommandBuffer::draw(uint vertex_count, uint instance_count, uint first_vertex, uint first_instance)
+{
+    commands.push_back([=](SoftDevice& device, ExecutionContext& ctx) {
+        execute_draw(device, ctx, vertex_count, instance_count, first_vertex, first_instance);
+    });
+}
+
+void SoftCommandBuffer::draw_indexed(uint index_count, uint instance_count, uint first_index, int32_t base_vertex, uint first_instance)
+{
+    commands.push_back([=](SoftDevice& device, ExecutionContext& ctx) {
+        execute_draw_indexed(device, ctx, index_count, instance_count, first_index, base_vertex, first_instance);
+    });
+}
+
+void SoftCommandBuffer::draw_indirect(GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count)
+{
+    commands.push_back([=](SoftDevice& device, ExecutionContext& ctx) {
+        auto buf = device.buffers.find(indirect_buffer.to_slotmap_handle<SoftBuffer>());
+        if (!buf) return;
+        for (GPUSize32 i = 0; i < draw_count; ++i) {
+            GPUSize64 offset = indirect_offset + i * sizeof(GPUDrawIndirectCommand);
+            if (offset + sizeof(GPUDrawIndirectCommand) > buf->data.size()) break;
+            const auto cmd = reinterpret_cast<const GPUDrawIndirectCommand*>(buf->data.data() + offset);
+            execute_draw(device, ctx, cmd->vertex_count, cmd->instance_count, cmd->first_vertex, cmd->first_instance);
+        }
+    });
+}
+
+void SoftCommandBuffer::draw_indexed_indirect(GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count)
+{
+    commands.push_back([=](SoftDevice& device, ExecutionContext& ctx) {
+        auto buf = device.buffers.find(indirect_buffer.to_slotmap_handle<SoftBuffer>());
+        if (!buf) return;
+        for (GPUSize32 i = 0; i < draw_count; ++i) {
+            GPUSize64 offset = indirect_offset + i * sizeof(GPUDrawIndexedIndirectCommand);
+            if (offset + sizeof(GPUDrawIndexedIndirectCommand) > buf->data.size()) break;
+            const auto cmd = reinterpret_cast<const GPUDrawIndexedIndirectCommand*>(buf->data.data() + offset);
+            execute_draw_indexed(device, ctx, cmd->index_count, cmd->instance_count, cmd->first_index, cmd->base_vertex, cmd->first_instance);
+        }
+    });
+}
+
+void SoftCommandBuffer::draw_mesh_tasks(GPUSize32, GPUSize32, GPUSize32)
+{
+}
+
+void SoftCommandBuffer::draw_mesh_tasks_indirect(GPUBufferHandle, GPUSize64)
+{
+}
+
+void SoftCommandBuffer::reset()
+{
+    commands.clear();
+}
+
+void SoftCommandBuffer::begin_render_pass(const GPURenderPassDescriptor& desc)
+{
+    Vector<GPURenderPassColorAttachment> cas(desc.color_attachments.begin(), desc.color_attachments.end());
+
+    auto ds = desc.depth_stencil_attachment;
+    commands.push_back([cas = std::move(cas), ds](SoftDevice& device, ExecutionContext& ctx) {
+        ctx.color_attachment = nullptr;
+        ctx.color_attachments.clear();
+        ctx.depth_stencil_attachment = nullptr;
+        ctx.vertex_buffers.clear();
+        ctx.index_buffer = {};
+
+        for (const auto& ca : cas) {
+            if (!ca.view.valid()) {
+                ctx.color_attachments.push_back(nullptr);
+                continue;
+            }
+            auto view = device.texture_views.find(ca.view.to_slotmap_handle<SoftTextureView>());
+            if (!view) {
+                ctx.color_attachments.push_back(nullptr);
+                continue;
+            }
+            auto tex = device.textures.find(view->texture.to_slotmap_handle<SoftTexture>());
+            if (!tex) {
+                ctx.color_attachments.push_back(nullptr);
+                continue;
+            }
+
+            if (ca.load_op == GPULoadOp::CLEAR) {
+                tex->clear_color(ca.clear_value, view->base_mip_level, view->base_array_layer);
+            }
+            ctx.color_attachments.push_back(tex);
+            if (!ctx.color_attachment) {
+                ctx.color_attachment = tex;
+            }
+        }
+
+        if (ds.view.valid()) {
+            auto view = device.texture_views.find(ds.view.to_slotmap_handle<SoftTextureView>());
+            if (view) {
+                auto tex = device.textures.find(view->texture.to_slotmap_handle<SoftTexture>());
+                if (tex) {
+                    bool clear_d = (ds.depth_load_op == GPULoadOp::CLEAR);
+                    bool clear_s = (ds.stencil_load_op == GPULoadOp::CLEAR);
+                    if (clear_d || clear_s) {
+                        tex->clear_depth_stencil(ds.depth_clear_value,
+                            ds.stencil_clear_value,
+                            clear_d, clear_s);
+                    }
+                    ctx.depth_stencil_attachment = tex;
+                }
+            }
+        }
+    });
+}
+
+void SoftCommandBuffer::end_render_pass()
+{
+    commands.push_back([](SoftDevice&, ExecutionContext& ctx) {
+        ctx.color_attachment = nullptr;
+        ctx.color_attachments.clear();
+        ctx.depth_stencil_attachment = nullptr;
+    });
+}
+
+void SoftCommandBuffer::set_viewport(float x, float y, float w, float h, float min_d, float max_d)
+{
+    commands.push_back([=](SoftDevice&, ExecutionContext& ctx) {
+        ctx.viewport = SoftViewport{x, y, w, h, min_d, max_d};
+    });
+}
+
+void SoftCommandBuffer::set_scissor(int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    commands.push_back([=](SoftDevice&, ExecutionContext& ctx) {
+        ctx.scissor = SoftScissor{x, y, w, h};
+    });
+}
+
+void SoftCommandBuffer::set_render_pipeline(GPURenderPipelineHandle pipeline)
+{
+    commands.push_back([pipeline](SoftDevice& device, ExecutionContext& ctx) {
+        ctx.render_pipeline = device.render_pipelines.find(pipeline.to_slotmap_handle<SoftRenderPipeline>());
+    });
+}
+
+void SoftCommandBuffer::set_compute_pipeline(GPUComputePipelineHandle pipeline)
+{
+    commands.push_back([pipeline](SoftDevice& device, ExecutionContext& ctx) {
+        ctx.compute_pipeline = device.compute_pipelines.find(pipeline.to_slotmap_handle<SoftComputePipeline>());
+    });
+}
+
+void SoftCommandBuffer::set_raytracing_pipeline(GPURayTracingPipelineHandle pipeline)
+{
+    commands.push_back([pipeline](SoftDevice&, ExecutionContext&) {
+        // raytracing pipeline marker
+    });
+}
+
+void SoftCommandBuffer::set_bind_group(uint index, GPUBindGroupHandle bind_group, Span<uint> dynamic_offsets)
+{
+    Vector<uint> offsets(dynamic_offsets.begin(), dynamic_offsets.end());
+    commands.push_back([index, bind_group, offsets = std::move(offsets)](SoftDevice&, ExecutionContext& ctx) {
+        ctx.bind_groups[index] = SoftBoundBindGroup{bind_group, std::move(offsets)};
+    });
+}
+
+void SoftCommandBuffer::set_resource_table(uint index, GPUResourceTableHandle table)
+{
+    commands.push_back([index, table](SoftDevice&, ExecutionContext& ctx) {
+        ctx.resource_tables[index] = table;
+    });
+}
+
+void SoftCommandBuffer::set_stencil_reference(uint reference)
+{
+    commands.push_back([reference](SoftDevice&, ExecutionContext& ctx) {
+        ctx.stencil_reference = reference;
+    });
+}
+
+void SoftCommandBuffer::set_immediates(uint offset, uint size, const void* data)
+{
+    if (!data || size == 0) return;
+    Vector<ubyte> bytes(static_cast<const ubyte*>(data), static_cast<const ubyte*>(data) + size);
+    commands.push_back([offset, bytes = std::move(bytes)](SoftDevice&, ExecutionContext& ctx) {
+        if (offset + bytes.size() > ctx.immediates_data.size()) {
+            ctx.immediates_data.resize(offset + bytes.size());
+        }
+        std::memcpy(ctx.immediates_data.data() + offset, bytes.data(), bytes.size());
+    });
+}
+
+void SoftCommandBuffer::set_vertex_buffer(uint slot, GPUBufferHandle buffer, GPUSize64 offset, GPUSize64 size)
+{
+    commands.push_back([slot, buffer, offset, size](SoftDevice&, ExecutionContext& ctx) {
+        ctx.vertex_buffers[slot] = SoftBoundVertexBuffer{buffer, offset, size};
+    });
+}
+
+void SoftCommandBuffer::set_index_buffer(GPUBufferHandle buffer, GPUIndexFormat format, GPUSize64 offset, GPUSize64 size)
+{
+    commands.push_back([buffer, format, offset, size](SoftDevice&, ExecutionContext& ctx) {
+        ctx.index_buffer = SoftBoundIndexBuffer{buffer, format, offset, size};
+    });
 }
 
 void SoftCommandBuffer::dispatch_workgroups(uint x, uint y, uint z)

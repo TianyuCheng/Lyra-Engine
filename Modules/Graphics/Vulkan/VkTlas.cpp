@@ -82,7 +82,7 @@ VulkanTlas::VulkanTlas(const GPUTlasDescriptor& desc)
     vk_check(result);
 
     if (desc.label)
-        rhi->set_debug_label(VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR, (uint64_t)tlas, desc.label);
+        rhi->set_debug_label(VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR, (ulong)tlas, desc.label);
 }
 
 void VulkanTlas::destroy()

@@ -288,11 +288,11 @@ bool lyra::texture::save_cubemap_to_ktx2(
     ktxTextureCreateInfo create_info{};
     create_info.glInternalformat = 0;
     create_info.vkFormat         = VK_FORMAT_R32G32B32A32_SFLOAT;
-    create_info.baseWidth        = static_cast<uint32_t>(cubemap.base_size);
-    create_info.baseHeight       = static_cast<uint32_t>(cubemap.base_size);
+    create_info.baseWidth        = static_cast<uint>(cubemap.base_size);
+    create_info.baseHeight       = static_cast<uint>(cubemap.base_size);
     create_info.baseDepth        = 1;
     create_info.numDimensions    = 2;
-    create_info.numLevels        = static_cast<uint32_t>(cubemap.num_mips);
+    create_info.numLevels        = static_cast<uint>(cubemap.num_mips);
     create_info.numLayers        = 1;
     create_info.numFaces         = 6;
     create_info.isArray          = KTX_FALSE;
@@ -311,9 +311,9 @@ bool lyra::texture::save_cubemap_to_ktx2(
             ktx_size_t data_size = face_size * face_size * 4 * sizeof(float);
             result               = ktxTexture_SetImageFromMemory(
                 ktxTexture(ktx_tex),
-                static_cast<uint32_t>(mip),
+                static_cast<uint>(mip),
                 0,
-                static_cast<uint32_t>(face),
+                static_cast<uint>(face),
                 reinterpret_cast<const ktx_uint8_t*>(slice.data()),
                 data_size);
             if (result != KTX_SUCCESS) {

@@ -106,7 +106,7 @@ namespace lyra::softgpu
 
     struct ISlangHostRWTexture : public ISlangHostTexture
     {
-        virtual void* refAt(const uint32_t* loc) = 0;
+        virtual void* refAt(const uint* loc) = 0;
     };
 
     struct SoftHostRWTextureWrapper : public ISlangHostRWTexture
@@ -126,7 +126,7 @@ namespace lyra::softgpu
         void Load(const int32_t* v, void* outData, usize dataSize) override;
         void Sample(void* samplerState, const float* loc, void* outData, usize dataSize) override;
         void SampleLevel(void* samplerState, const float* loc, float level, void* outData, usize dataSize) override;
-        void* refAt(const uint32_t* loc) override;
+        void* refAt(const uint* loc) override;
         void flush();
     };
 } // namespace lyra::softgpu

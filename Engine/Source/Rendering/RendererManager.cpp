@@ -287,7 +287,7 @@ Result<void> RendererManager::load_config_file(AppContext& context, FSPath vpath
 Result<void> RendererManager::load_config_file(const Path& path)
 {
     std::error_code ec;
-    if (std::filesystem::exists(path, ec)) {
+    if (fs::exists(path, ec)) {
         std::ifstream file(path);
         if (!file.is_open()) {
             return make_unexpected("failed to open config file: " + path.string());

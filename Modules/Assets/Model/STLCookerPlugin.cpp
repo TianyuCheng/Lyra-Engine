@@ -10,7 +10,7 @@
 using namespace lyra;
 using namespace lyra::model;
 
-namespace fs = std::filesystem;
+namespace fs = fs;
 
 static void configure_stl(const AssetConfigContext&) {}
 

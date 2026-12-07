@@ -7,6 +7,71 @@
 
 using namespace lyra;
 
+static String slang_module_from_shader_path(const Path& shader_path)
+{
+    String path_str = shader_path.string();
+    if (path_str == "sys://Shaders/Forward/Forward.slang") {
+        return "Shading.BuiltinShading";
+    }
+
+    auto marker = path_str.find("Shaders/");
+    if (marker != String::npos) {
+        path_str = path_str.substr(marker + 8);
+    } else {
+        auto scheme = path_str.find("://");
+        if (scheme != String::npos) {
+            path_str = path_str.substr(scheme + 3);
+        }
+    }
+
+    const String ext = ".slang";
+    if (path_str.size() >= ext.size() && path_str.compare(path_str.size() - ext.size(), ext.size(), ext) == 0) {
+        path_str.resize(path_str.size() - ext.size());
+    }
+    std::replace(path_str.begin(), path_str.end(), '/', '.');
+    return path_str;
+}
+
+static float uint_bits_as_float(uint v)
+{
+    float f = 0.0f;
+    std::memcpy(&f, &v, sizeof(f));
+    return f;
+}
+
+static float resolve_exposure_scale(const RenderView& view)
+{
+    return (view.exposure_scale > 0.0f) ? view.exposure_scale : (1.0f / (1.2f * 8192.0f));
+}
+
+static GPUVisCameraData build_vis_camera_data(const RenderFrameContext& ctx, GPUExtent2D extent)
+{
+    GPUVisCameraData cam{};
+    cam.view_proj      = ctx.view.view_projection;
+    cam.inv_view_proj  = glm::inverse(ctx.view.view_projection);
+    cam.camera_pos_fov = Vector4(ctx.view.camera_position, glm::radians(ctx.view.fov));
+
+    const float exposure_scale  = resolve_exposure_scale(ctx.view);
+    Vector3     light_dir       = glm::normalize(Vector3(0.5f, 0.8f, 0.6f));
+    Vector3     light_color     = Vector3(1.0f);
+    float       light_intensity = 1.0f;
+    if (!ctx.scene.directional_lights.empty()) {
+        const auto& sun = ctx.scene.directional_lights[0];
+        const float len = glm::length(sun.direction);
+        if (len > 1e-5f) {
+            light_dir = -sun.direction / len;
+        }
+        light_color     = sun.color;
+        light_intensity = std::max(sun.intensity * exposure_scale, 0.0f);
+    }
+
+    cam.light_dir_intensity = Vector4(light_dir, light_intensity);
+    cam.light_color_ambient = Vector4(light_color, ctx.scene.ambient_intensity);
+    cam.ambient_color_pad   = Vector4(ctx.scene.ambient_color, 0.0f);
+    cam.screen_size_params  = Vector4(static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 0.0f);
+    return cam;
+}
+
 void GPUDrivenRenderer::set_descriptor(const RendererDescriptor& desc)
 {
     descriptor = desc;
@@ -141,31 +206,6 @@ void GPUDrivenRenderer::init_meshlet_pipeline()
         meshlet_task_shader = {};
         meshlet_mesh_shader = {};
     }
-}
-
-static String slang_module_from_shader_path(const Path& shader_path)
-{
-    String path_str = shader_path.string();
-    if (path_str == "sys://Shaders/Forward/Forward.slang") {
-        return "Shading.BuiltinShading";
-    }
-
-    auto marker = path_str.find("Shaders/");
-    if (marker != String::npos) {
-        path_str = path_str.substr(marker + 8);
-    } else {
-        auto scheme = path_str.find("://");
-        if (scheme != String::npos) {
-            path_str = path_str.substr(scheme + 3);
-        }
-    }
-
-    const String ext = ".slang";
-    if (path_str.size() >= ext.size() && path_str.compare(path_str.size() - ext.size(), ext.size(), ext) == 0) {
-        path_str.resize(path_str.size() - ext.size());
-    }
-    std::replace(path_str.begin(), path_str.end(), '/', '.');
-    return path_str;
 }
 
 GPURenderPipeline GPUDrivenRenderer::get_or_create_meshlet_pipeline(ShadingModelID shading_model_id)
@@ -1317,46 +1357,6 @@ void GPUDrivenRenderer::add_cull_pass(
                 unordered_access_buffer_state(GPUBarrierSync::COMPUTE),
                 indirect_argument_state()));
         });
-}
-
-static float uint_bits_as_float(uint v)
-{
-    float f = 0.0f;
-    std::memcpy(&f, &v, sizeof(f));
-    return f;
-}
-
-static float resolve_exposure_scale(const RenderView& view)
-{
-    return (view.exposure_scale > 0.0f) ? view.exposure_scale : (1.0f / (1.2f * 8192.0f));
-}
-
-static GPUVisCameraData build_vis_camera_data(const RenderFrameContext& ctx, GPUExtent2D extent)
-{
-    GPUVisCameraData cam{};
-    cam.view_proj      = ctx.view.view_projection;
-    cam.inv_view_proj  = glm::inverse(ctx.view.view_projection);
-    cam.camera_pos_fov = Vector4(ctx.view.camera_position, glm::radians(ctx.view.fov));
-
-    const float exposure_scale  = resolve_exposure_scale(ctx.view);
-    Vector3     light_dir       = glm::normalize(Vector3(0.5f, 0.8f, 0.6f));
-    Vector3     light_color     = Vector3(1.0f);
-    float       light_intensity = 1.0f;
-    if (!ctx.scene.directional_lights.empty()) {
-        const auto& sun = ctx.scene.directional_lights[0];
-        const float len = glm::length(sun.direction);
-        if (len > 1e-5f) {
-            light_dir = -sun.direction / len;
-        }
-        light_color     = sun.color;
-        light_intensity = std::max(sun.intensity * exposure_scale, 0.0f);
-    }
-
-    cam.light_dir_intensity = Vector4(light_dir, light_intensity);
-    cam.light_color_ambient = Vector4(light_color, ctx.scene.ambient_intensity);
-    cam.ambient_color_pad   = Vector4(ctx.scene.ambient_color, 0.0f);
-    cam.screen_size_params  = Vector4(static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 0.0f);
-    return cam;
 }
 
 FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_draw_pass(

@@ -199,20 +199,20 @@ Result<String> ShaderCache::compute_key(
     hasher.mix_u32(ShaderAsset::VERSION);
     hasher.mix_str(compiler_tag);
     hasher.mix_u32(compile_flags.value);
-    hasher.mix_u32(static_cast<uint32_t>(target));
+    hasher.mix_u32(static_cast<uint>(target));
 
-    hasher.mix_u32(static_cast<uint32_t>(entry_points.size()));
+    hasher.mix_u32(static_cast<uint>(entry_points.size()));
     for (const auto& ep : entry_points) {
         hasher.mix_str(ep);
     }
 
-    hasher.mix_u32(static_cast<uint32_t>(sorted_defines.size()));
+    hasher.mix_u32(static_cast<uint>(sorted_defines.size()));
     for (const auto& def : sorted_defines) {
         hasher.mix_str(def.key);
         hasher.mix_str(def.value);
     }
 
-    hasher.mix_u32(static_cast<uint32_t>(sources.size()));
+    hasher.mix_u32(static_cast<uint>(sources.size()));
     for (const auto& [path, content] : sources) {
         hasher.mix_str(path);
         hasher.mix_str(content);

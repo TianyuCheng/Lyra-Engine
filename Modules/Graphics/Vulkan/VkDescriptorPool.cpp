@@ -175,13 +175,13 @@ GPUBindGroupHandle create_bind_group(const GPUBindGroupDescriptor& desc)
     }
 
     // update descriptor sets
-    rhi->vtable.vkUpdateDescriptorSets(rhi->device, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
+    rhi->vtable.vkUpdateDescriptorSets(rhi->device, static_cast<uint>(writes.size()), writes.data(), 0, nullptr);
 
     // directly cast descriptor set to bind group handle for
     // 1. faster access (avoid indirection to vector)
     // 2. minimal storage (no need to store descriptors in RHI backend)
     // once descriptor set is created, it is never changed for rest of its life
-    auto handle = as_type<uint64_t>(descriptor);
+    auto handle = as_type<ulong>(descriptor);
     return GPUBindGroupHandle(handle);
 }
 
@@ -211,7 +211,7 @@ VkDescriptorPool create_descriptor_pool(uint max_sets)
 
         auto pool_size            = VkDescriptorPoolSize{};
         pool_size.type            = kv.first;
-        pool_size.descriptorCount = static_cast<uint32_t>(max_sets * kv.second);
+        pool_size.descriptorCount = static_cast<uint>(max_sets * kv.second);
         pool_sizes.push_back(pool_size);
     }
 

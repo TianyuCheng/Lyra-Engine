@@ -371,7 +371,7 @@ void cmd::set_bind_group(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GP
     }
 
     if (dynamic_offsets.empty()) return;
-    assert(des->dynamic_index != std::numeric_limits<uint16_t>::max());
+    assert(des->dynamic_index != std::numeric_limits<ushort>::max());
     assert(info.has_dynamic_root_parameter());
     for (uint i = 0; i < dynamic_offsets.size(); i++) {
         auto& heap    = fetch_resource(rhi->bind_group_heaps, des->heap);
@@ -407,8 +407,8 @@ void cmd::set_immediates(GPUCommandEncoderHandle cmdbuffer, uint offset, uint si
     uint root_parameter = cmd.pso.layout->immediate_root_parameter;
     assert(root_parameter != -1 && "The currently bound pipeline does not support immediates!");
 
-    uint size_in_32b   = (size + sizeof(uint32_t) - 1) / sizeof(uint32_t);
-    uint offset_in_32b = (offset + sizeof(uint32_t) - 1) / sizeof(uint32_t);
+    uint size_in_32b   = (size + sizeof(uint) - 1) / sizeof(uint);
+    uint offset_in_32b = (offset + sizeof(uint) - 1) / sizeof(uint);
     if (cmd.pso.compute) {
         cmd.command_buffer->SetComputeRoot32BitConstants(root_parameter, size_in_32b, data, offset_in_32b);
     } else {
@@ -838,7 +838,7 @@ void cmd::write_blas_properties(GPUCommandEncoderHandle cmdbuffer, GPUQuerySetHa
     }
 
     D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_DESC postbuild_info = {};
-    postbuild_info.DestBuffer                                                  = qry.buffer.buffer->GetGPUVirtualAddress() + query_index * sizeof(uint64_t);
+    postbuild_info.DestBuffer                                                  = qry.buffer.buffer->GetGPUVirtualAddress() + query_index * sizeof(ulong);
     postbuild_info.InfoType                                                    = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_COMPACTED_SIZE;
 
     D3D12_GPU_VIRTUAL_ADDRESS src_blas_address = b.blas->GetGPUVirtualAddress();
@@ -855,7 +855,7 @@ void cmd::resolve_query_set(GPUCommandEncoderHandle cmdbuffer, GPUQuerySetHandle
     auto& dst = fetch_resource(rhi->buffers, destination);
 
     if (qry.type == GPUQueryType::BLAS_PROPERTIES) {
-        cmd.command_buffer->CopyBufferRegion(dst.buffer, destination_offset, qry.buffer.buffer, first_query * sizeof(uint64_t), query_count * sizeof(uint64_t));
+        cmd.command_buffer->CopyBufferRegion(dst.buffer, destination_offset, qry.buffer.buffer, first_query * sizeof(ulong), query_count * sizeof(ulong));
         return;
     }
 
@@ -1013,7 +1013,7 @@ void cmd::build_tlases(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle scratc
     auto& scratch      = fetch_resource(rhi->buffers, scratch_buffer);
     auto  scratch_base = scratch.buffer->GetGPUVirtualAddress();
 
-    uint64_t current_scratch_offset = 0;
+    ulong current_scratch_offset = 0;
     for (const auto& entry : entries) {
         auto& tlas = fetch_resource(rhi->tlases, entry.tlas);
 
@@ -1088,7 +1088,7 @@ void cmd::build_blases(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle scratc
     auto& scratch      = fetch_resource(rhi->buffers, scratch_buffer);
     auto  scratch_base = scratch.buffer->GetGPUVirtualAddress();
 
-    uint64_t current_scratch_offset = 0;
+    ulong current_scratch_offset = 0;
     for (const auto& entry : entries) {
         auto& blas = fetch_resource(rhi->blases, entry.blas);
 

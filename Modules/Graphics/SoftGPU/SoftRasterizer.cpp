@@ -372,7 +372,7 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
         }
     }
 
-    uint32_t const_varyings_mask = 0;
+    uint const_varyings_mask = 0;
     for (int k = 0; k < 16; ++k) {
         if (std::memcmp(&v0.varyings[k], &v1.varyings[k], sizeof(float)) == 0 &&
             std::memcmp(&v1.varyings[k], &v2.varyings[k], sizeof(float)) == 0) {
@@ -774,7 +774,7 @@ void SoftRasterizer::rasterize_triangles(std::span<const SoftRasterTriangle> tri
         return;
     }
 
-    uint32_t height = 0;
+    uint height = 0;
     if (ctx.color_attachment) {
         height = ctx.color_attachment->extent.height;
     } else if (!ctx.color_attachments.empty() && ctx.color_attachments[0]) {
@@ -782,21 +782,21 @@ void SoftRasterizer::rasterize_triangles(std::span<const SoftRasterTriangle> tri
     } else if (ctx.depth_stencil_attachment) {
         height = ctx.depth_stencil_attachment->extent.height;
     } else {
-        height = static_cast<uint32_t>(ctx.viewport.height);
+        height = static_cast<uint>(ctx.viewport.height);
     }
 
     if (height == 0) return;
 
-    constexpr uint32_t BAND_HEIGHT = 32;
-    uint32_t           num_bands   = (height + BAND_HEIGHT - 1) / BAND_HEIGHT;
+    constexpr uint BAND_HEIGHT = 32;
+    uint           num_bands   = (height + BAND_HEIGHT - 1) / BAND_HEIGHT;
 
     struct BandBin
     {
-        Vector<uint32_t> triangle_indices;
+        Vector<uint> triangle_indices;
     };
     Vector<BandBin> bins(num_bands);
 
-    for (uint32_t i = 0; i < triangles.size(); ++i) {
+    for (uint i = 0; i < triangles.size(); ++i) {
         const auto& tri     = triangles[i];
         float       min_y_f = std::min({tri.v0.screen.y, tri.v1.screen.y, tri.v2.screen.y});
         float       max_y_f = std::max({tri.v0.screen.y, tri.v1.screen.y, tri.v2.screen.y});
@@ -810,12 +810,12 @@ void SoftRasterizer::rasterize_triangles(std::span<const SoftRasterTriangle> tri
         }
     }
 
-    pool->parallel_for(num_bands, [&](uint32_t b) {
+    pool->parallel_for(num_bands, [&](uint b) {
         if (bins[b].triangle_indices.empty()) return;
         int32_t y0 = static_cast<int32_t>(b * BAND_HEIGHT);
         int32_t y1 = std::min(static_cast<int32_t>(height - 1), static_cast<int32_t>((b + 1) * BAND_HEIGHT - 1));
 
-        for (uint32_t tri_idx : bins[b].triangle_indices) {
+        for (uint tri_idx : bins[b].triangle_indices) {
             rasterize_triangle_clamped_y(triangles[tri_idx], ctx, y0, y1);
         }
     });

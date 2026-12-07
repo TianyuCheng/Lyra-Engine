@@ -34,8 +34,8 @@ static bool create_packer(FilePackerHandle& packer, OSPath path)
 
     // create parent directories if they don't exist
     Path parent = archive_path.parent_path();
-    if (!parent.empty() && !std::filesystem::exists(parent, ec)) {
-        if (!std::filesystem::create_directories(parent, ec)) {
+    if (!parent.empty() && !fs::exists(parent, ec)) {
+        if (!fs::create_directories(parent, ec)) {
             get_logger()->error("create_packer: failed to create parent directories for {}: {}", Path(path).string(), ec.message());
             return false;
         }

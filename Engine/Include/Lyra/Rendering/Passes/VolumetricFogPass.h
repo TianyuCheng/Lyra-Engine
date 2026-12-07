@@ -101,8 +101,8 @@ namespace lyra
     private:
         void ensure_history(GPUExtent3D extent);
 
-        GPUDevice            device;
-        GPUTextureFormat     cached_color_format = GPUTextureFormat::RGBA16FLOAT;
+        GPUDevice             device;
+        GPUTextureFormat      cached_color_format = GPUTextureFormat::RGBA16FLOAT;
         ComputePipelineBundle inject_pipeline;
         ComputePipelineBundle light_pipeline;
         ComputePipelineBundle integrate_pipeline;

@@ -30,6 +30,47 @@ static GPUColorWriteFlags parse_write_mask(StringView str)
     return mask.value != 0 ? mask : GPUColorWrite::ALL;
 }
 
+static void* load_pipeline_asset(FileLoader* loader, FSPath path)
+{
+    auto content = loader->read<char>(path);
+    if (!content || content->empty()) {
+        return new PipelineAsset{};
+    }
+    usize size = content->size();
+    if (content->back() == '\0') {
+        size--;
+    }
+    auto view = StringView(content->data(), size);
+    return new PipelineAsset(PipelineAsset::deserialize_toml(view));
+}
+
+static uint get_pipeline_extensions(CString* extensions)
+{
+    if (extensions) {
+        extensions[0] = ".pipeline";
+    }
+    return 1;
+}
+
+static bool pipeline_process(JSON& metadata, OSPath source_path, OSPath)
+{
+    metadata["path"] = reinterpret_cast<CString>(source_path);
+    return true;
+}
+
+static bool save_pipeline_asset(const void* raw_asset, OSPath path)
+{
+    const auto asset = reinterpret_cast<const PipelineAsset*>(raw_asset);
+    if (!asset) return false;
+
+    std::ofstream file(path);
+    if (!file.is_open()) return false;
+
+    file << asset->serialize_toml();
+    file.close();
+    return !file.fail();
+}
+
 GPUBlendState lyra::get_blend_preset(BlendPreset preset)
 {
     auto blend = GPUBlendState{};
@@ -293,51 +334,6 @@ GPUComputePipelineDescriptor PipelineAsset::to_compute_descriptor() const
 {
     GPUComputePipelineDescriptor desc{};
     return desc;
-}
-
-// ==============================================================================
-// asset pipeline integration (loader, saver, cooker)
-// ==============================================================================
-
-static void* load_pipeline_asset(FileLoader* loader, FSPath path)
-{
-    auto content = loader->read<char>(path);
-    if (!content || content->empty()) {
-        return new PipelineAsset{};
-    }
-    usize size = content->size();
-    if (content->back() == '\0') {
-        size--;
-    }
-    auto view = StringView(content->data(), size);
-    return new PipelineAsset(PipelineAsset::deserialize_toml(view));
-}
-
-static uint get_pipeline_extensions(CString* extensions)
-{
-    if (extensions) {
-        extensions[0] = ".pipeline";
-    }
-    return 1;
-}
-
-static bool pipeline_process(JSON& metadata, OSPath source_path, OSPath)
-{
-    metadata["path"] = reinterpret_cast<CString>(source_path);
-    return true;
-}
-
-static bool save_pipeline_asset(const void* raw_asset, OSPath path)
-{
-    const auto asset = reinterpret_cast<const PipelineAsset*>(raw_asset);
-    if (!asset) return false;
-
-    std::ofstream file(path);
-    if (!file.is_open()) return false;
-
-    file << asset->serialize_toml();
-    file.close();
-    return !file.fail();
 }
 
 AssetLoaderAPI PipelineAsset::loader()

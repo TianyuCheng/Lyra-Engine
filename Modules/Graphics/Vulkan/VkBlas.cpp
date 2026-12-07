@@ -51,7 +51,7 @@ VulkanBlas::VulkanBlas(const GPUBlasDescriptor& desc, GPUBlasGeometrySizeDescrip
     build.type          = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
     build.flags         = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
     build.mode          = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
-    build.geometryCount = static_cast<uint32_t>(geometries.size());
+    build.geometryCount = static_cast<uint>(geometries.size());
     build.pGeometries   = geometries.data();
     build.flags         = vkenum(desc.flags);
 
@@ -83,7 +83,7 @@ VulkanBlas::VulkanBlas(const GPUBlasDescriptor& desc, GPUBlasGeometrySizeDescrip
     vk_check(result);
 
     if (desc.label)
-        rhi->set_debug_label(VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR, (uint64_t)blas, desc.label);
+        rhi->set_debug_label(VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR, (ulong)blas, desc.label);
 
     // save the blas address
     reference = lyra::execute([&]() {

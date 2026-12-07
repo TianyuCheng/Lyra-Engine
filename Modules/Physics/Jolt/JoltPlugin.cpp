@@ -28,11 +28,20 @@
 #include <Lyra/Physics.hpp>
 #include <Lyra/Utilities.hpp>
 
+// broadphase layers
+namespace BroadPhaseLayers
+{
+    static constexpr JPH::BroadPhaseLayer NON_MOVING(0);
+    static constexpr JPH::BroadPhaseLayer MOVING(1);
+    static constexpr JPH::BroadPhaseLayer TRIGGER(2);
+    static constexpr lyra::uint           NUM_LAYERS = 3;
+} // namespace BroadPhaseLayers
+
 using namespace lyra;
 
 namespace
 {
-    Logger get_logger()
+    static Logger get_logger()
     {
         static Logger LOGGER = create_logger("JoltPhysics", LogLevel::info);
         return LOGGER;
@@ -41,46 +50,37 @@ namespace
     Atomic<uint> g_handle_counter{1};
 
     template <typename T>
-    T make_handle()
+    static T make_handle()
     {
         uint id = g_handle_counter.fetch_add(1);
         return T(id);
     }
 
     // math conversions
-    FORCE_INLINE JPH::Vec3 to_jph_vec3(const Vector3& v)
+    static FORCE_INLINE JPH::Vec3 to_jph_vec3(const Vector3& v)
     {
         return JPH::Vec3(v.x, v.y, v.z);
     }
 
-    FORCE_INLINE JPH::RVec3 to_jph_rvec3(const Vector3& v)
+    static FORCE_INLINE JPH::RVec3 to_jph_rvec3(const Vector3& v)
     {
         return JPH::RVec3(v.x, v.y, v.z);
     }
 
-    FORCE_INLINE Vector3 to_lyra_vec3(const JPH::Vec3& v)
+    static FORCE_INLINE Vector3 to_lyra_vec3(const JPH::Vec3& v)
     {
         return Vector3(static_cast<float>(v.GetX()), static_cast<float>(v.GetY()), static_cast<float>(v.GetZ()));
     }
 
-    FORCE_INLINE JPH::Quat to_jph_quat(const Quaternion& q)
+    static FORCE_INLINE JPH::Quat to_jph_quat(const Quaternion& q)
     {
         return JPH::Quat(q.x, q.y, q.z, q.w);
     }
 
-    FORCE_INLINE Quaternion to_lyra_quat(const JPH::Quat& q)
+    static FORCE_INLINE Quaternion to_lyra_quat(const JPH::Quat& q)
     {
         return Quaternion(q.GetW(), q.GetX(), q.GetY(), q.GetZ());
     }
-
-    // broadphase layers
-    namespace BroadPhaseLayers
-    {
-        static constexpr JPH::BroadPhaseLayer NON_MOVING(0);
-        static constexpr JPH::BroadPhaseLayer MOVING(1);
-        static constexpr JPH::BroadPhaseLayer TRIGGER(2);
-        static constexpr uint                 NUM_LAYERS = 3;
-    } // namespace BroadPhaseLayers
 
     class BPLayerInterfaceImpl final : public JPH::BroadPhaseLayerInterface
     {
@@ -171,7 +171,7 @@ namespace
     HashMap<uint, Own<WorldContext>>    g_worlds;
     HashMap<uint, JPH::Ref<JPH::Shape>> g_shapes;
 
-    void ensure_jolt_initialized()
+    static void ensure_jolt_initialized()
     {
         static bool s_initialized = false;
         if (!s_initialized) {

@@ -32,9 +32,9 @@ static bool is_chord_down(const WindowInput* raw_input, const ButtonChord& chord
     }
 
     // evaluate modifier keys
-    bool is_primary_alt   = chord.primary.type == DeviceButton::Type::KEY && chord.primary.code == static_cast<uint16_t>(KeyButton::ALT);
-    bool is_primary_ctrl  = chord.primary.type == DeviceButton::Type::KEY && chord.primary.code == static_cast<uint16_t>(KeyButton::CTRL);
-    bool is_primary_super = chord.primary.type == DeviceButton::Type::KEY && chord.primary.code == static_cast<uint16_t>(KeyButton::SUPER);
+    bool is_primary_alt   = chord.primary.type == DeviceButton::Type::KEY && chord.primary.code == static_cast<ushort>(KeyButton::ALT);
+    bool is_primary_ctrl  = chord.primary.type == DeviceButton::Type::KEY && chord.primary.code == static_cast<ushort>(KeyButton::CTRL);
+    bool is_primary_super = chord.primary.type == DeviceButton::Type::KEY && chord.primary.code == static_cast<ushort>(KeyButton::SUPER);
 
     bool raw_alt   = !is_primary_alt && raw_input->is_key_down(KeyButton::ALT);
     bool raw_ctrl  = !is_primary_ctrl && raw_input->is_key_down(KeyButton::CTRL);

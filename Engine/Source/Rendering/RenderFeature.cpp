@@ -6,12 +6,12 @@ using namespace lyra;
 
 namespace
 {
-void invoke_feature_set_event(void* user_data, RenderEvent event, const RenderFrameContext& ctx)
-{
-    if (auto* set = static_cast<const RenderFeatureSet*>(user_data)) {
-        set->invoke(event, ctx);
+    void invoke_feature_set_event(void* user_data, RenderEvent event, const RenderFrameContext& ctx)
+    {
+        if (auto* set = static_cast<const RenderFeatureSet*>(user_data)) {
+            set->invoke(event, ctx);
+        }
     }
-}
 } // namespace
 
 void RenderFeatureSet::init(GPUDevice in_device, Compiler in_compiler, ShaderCache* in_shader_cache)

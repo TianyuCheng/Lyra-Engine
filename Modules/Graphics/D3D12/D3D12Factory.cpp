@@ -25,7 +25,7 @@ bool api::create_instance(const RHIDescriptor& desc)
             // GPU-Based Validation instruments shaders/PSOs and every draw/dispatch on the GPU,
             // making execution significantly slower; keep CPU debug-layer validation on by default
             // and allow opting into GBV via LYRA_D3D12_GPU_VALIDATION=1.
-            if (const char* gbv = std::getenv("LYRA_D3D12_GPU_VALIDATION"); gbv && std::string_view(gbv) == "1") {
+            if (const char* gbv = std::getenv("LYRA_D3D12_GPU_VALIDATION"); gbv && StringView(gbv) == "1") {
                 rhi->debug_control->SetEnableGPUBasedValidation(true);
             }
         }

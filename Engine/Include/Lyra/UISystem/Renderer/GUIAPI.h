@@ -30,7 +30,7 @@ namespace lyra
 
     using GUIHandle = TypedPointerHandle<GUI>;
 
-    using GUITextureHandle = TypedEnumHandle<GUIObject, GUIObject::TEXTURE, uint64_t>;
+    using GUITextureHandle = TypedEnumHandle<GUIObject, GUIObject::TEXTURE, ulong>;
 
     struct GUIAPI
     {

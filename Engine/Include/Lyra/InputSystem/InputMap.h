@@ -40,19 +40,19 @@ namespace lyra
         enum struct Type : uint8_t { NONE = 0, KEY, MOUSE, } type = Type::NONE;
         // clang-format on
 
-        uint16_t code = 0;
+        ushort code = 0;
 
         constexpr DeviceButton() = default;
-        constexpr DeviceButton(Type type, uint16_t code) : type(type), code(code) {}
+        constexpr DeviceButton(Type type, ushort code) : type(type), code(code) {}
 
         static constexpr DeviceButton key(KeyButton k)
         {
-            return {Type::KEY, static_cast<uint16_t>(k)};
+            return {Type::KEY, static_cast<ushort>(k)};
         }
 
         static constexpr DeviceButton mouse(MouseButton m)
         {
-            return {Type::MOUSE, static_cast<uint16_t>(m)};
+            return {Type::MOUSE, static_cast<ushort>(m)};
         }
 
         constexpr bool valid() const { return type != Type::NONE; }

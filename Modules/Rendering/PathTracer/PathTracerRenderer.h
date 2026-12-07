@@ -21,8 +21,6 @@ namespace lyra
     struct RenderFrameContext;
 }
 
-using namespace lyra;
-
 struct alignas(16) PathTracerPushConstants
 {
     uint    width                      = 0;

@@ -3,7 +3,6 @@
 #ifndef LYRA_MODULES_GRAPHICS_SOFTGPU_SOFTCOMMON_H
 #define LYRA_MODULES_GRAPHICS_SOFTGPU_SOFTCOMMON_H
 
-
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Sync.h>
 #include <Lyra/Graphics/RHIAPI.h>

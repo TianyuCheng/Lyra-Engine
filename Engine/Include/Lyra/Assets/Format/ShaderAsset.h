@@ -39,8 +39,8 @@ namespace lyra
     {
         static constexpr CString     name    = "ShaderAsset";
         static constexpr AssetTypeID type    = make_uuid("a1b2c3d4-0009-4e56-f789-0123a9c8f009");
-        static constexpr uint32_t    MAGIC   = 0x5248534C; // 'LSHR'
-        static constexpr uint32_t    VERSION = 1;
+        static constexpr uint        MAGIC   = 0x5248534C; // 'LSHR'
+        static constexpr uint        VERSION = 1;
 
         static auto loader() -> AssetLoaderAPI;
         static auto saver() -> AssetSaverAPI;

@@ -14,7 +14,7 @@
 using namespace lyra;
 using namespace lyra::texture;
 
-namespace fs = std::filesystem;
+namespace fs = fs;
 
 using TextureCookerPlugin = BuiltinPlugin<AssetCookerAPI>;
 
@@ -67,10 +67,10 @@ static void* load_texture_asset(FileLoader* loader, FSPath path)
     texture_asset->binary.resize(ktx_texture->dataSize);
     memcpy(texture_asset->binary.data(), ktx_texture->pData, ktx_texture->dataSize);
 
-    for (uint32_t i = 0; i < ktx_texture->numLevels; ++i) {
+    for (uint i = 0; i < ktx_texture->numLevels; ++i) {
         ktx_size_t offset;
         ktxTexture_GetImageOffset(ktxTexture(ktx_texture), i, 0, 0, &offset);
-        texture_asset->subresources.push_back({static_cast<uint32_t>(offset), ktxTexture_GetRowPitch(reinterpret_cast<ktxTexture*>(ktx_texture), i), ktx_texture->baseWidth >> i, ktx_texture->baseHeight >> i});
+        texture_asset->subresources.push_back({static_cast<uint>(offset), ktxTexture_GetRowPitch(reinterpret_cast<ktxTexture*>(ktx_texture), i), ktx_texture->baseWidth >> i, ktx_texture->baseHeight >> i});
     }
 
     ktxTexture_Destroy(ktxTexture(ktx_texture));

@@ -16,8 +16,8 @@ namespace lyra
      */
     struct ViewUniforms
     {
-        GPUBufferSlice                  slice{};
-        HashMap<uint64_t, GPUBindGroup> bind_groups{};
+        GPUBufferSlice               slice{};
+        HashMap<ulong, GPUBindGroup> bind_groups{};
 
         /// Stages camera uniforms into the frame arena.
         void init(const RenderView& view, FrameArena& arena, GPUDevice device = {})

@@ -50,12 +50,12 @@ static void* get_context(GUIHandle gui)
     return gui.as_type<ImGuiRenderer>()->context();
 }
 
-GUITextureHandle create_texture(GUIHandle gui, GPUTextureHandle texture, GPUTextureViewHandle view)
+static GUITextureHandle create_texture(GUIHandle gui, GPUTextureHandle texture, GPUTextureViewHandle view)
 {
     return gui.as_type<ImGuiRenderer>()->create_texture(texture, view);
 }
 
-void delete_texture(GUIHandle gui, GUITextureHandle texid)
+static void delete_texture(GUIHandle gui, GUITextureHandle texid)
 {
     return gui.as_type<ImGuiRenderer>()->delete_texture(texid);
 }

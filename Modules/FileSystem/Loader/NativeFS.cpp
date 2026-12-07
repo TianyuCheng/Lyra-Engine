@@ -13,7 +13,7 @@
 using namespace lyra;
 using namespace lyra::loader::native;
 
-namespace fs = std::filesystem;
+namespace fs = fs;
 
 static Logger get_logger()
 {

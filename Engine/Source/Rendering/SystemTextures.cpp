@@ -149,19 +149,19 @@ void SystemTextures::init_solid_textures(GPUDevice device)
     blue_noise_view    = blue_noise_texture.create_view();
 
     // 1x1 solid pixel values
-    const uint32_t white_pixel   = 0xFFFFFFFF; // white
-    const uint32_t black_pixel   = 0xFF000000; // black
-    const uint32_t normal_pixel  = 0xFFFF8080; // flat tangent normal: (128, 128, 255, 255)
-    const uint32_t bump_pixel    = 0xFF808080; // neutral flat bump: 0.5 height
-    const uint32_t pbr_pixel     = 0xFF00FF00; // default PBR: roughness = 1.0 (G), metallic = 0.0 (B)
-    const uint32_t magenta_pixel = 0xFFFF00FF; // magenta / purple for unsupported materials
-    const uint32_t noise_pixel   = 0xFF808080; // neutral blue noise placeholder
+    const uint white_pixel   = 0xFFFFFFFF; // white
+    const uint black_pixel   = 0xFF000000; // black
+    const uint normal_pixel  = 0xFFFF8080; // flat tangent normal: (128, 128, 255, 255)
+    const uint bump_pixel    = 0xFF808080; // neutral flat bump: 0.5 height
+    const uint pbr_pixel     = 0xFF00FF00; // default PBR: roughness = 1.0 (G), metallic = 0.0 (B)
+    const uint magenta_pixel = 0xFFFF00FF; // magenta / purple for unsupported materials
+    const uint noise_pixel   = 0xFF808080; // neutral blue noise placeholder
 
     struct SolidJob
     {
         GPUTexture texture;
-        uint32_t   pixel;
-        uint32_t   offset;
+        uint       pixel;
+        uint       offset;
     };
 
     Vector<SolidJob> jobs = {
@@ -175,7 +175,7 @@ void SystemTextures::init_solid_textures(GPUDevice device)
     };
 
     // align staging offsets to 256 bytes for multi-hardware compliance
-    uint32_t total_size = 0;
+    uint total_size = 0;
     for (auto& job : jobs) {
         job.offset = total_size;
         total_size += 256;
@@ -192,7 +192,7 @@ void SystemTextures::init_solid_textures(GPUDevice device)
     auto dst_ptr        = static_cast<uint8_t*>(mapped_range.data);
 
     for (const auto& job : jobs) {
-        std::memcpy(dst_ptr + job.offset, &job.pixel, sizeof(uint32_t));
+        std::memcpy(dst_ptr + job.offset, &job.pixel, sizeof(uint));
     }
     staging_buffer.unmap();
 
@@ -334,14 +334,14 @@ bool SystemTextures::dispatch_compute_lut(
 
 void SystemTextures::init_procedural_textures(GPUDevice device, Compiler compiler, AssetServer* ams)
 {
-    constexpr uint32_t BRDF_SIZE    = 512;
-    constexpr uint32_t SKY_WIDTH    = 64;
-    constexpr uint32_t SKY_HEIGHT   = 64;
-    constexpr uint32_t CHECKER_SIZE = 16;
-    constexpr uint32_t IES_WIDTH    = 256;
-    constexpr uint32_t IES_HEIGHT   = 16;
+    constexpr uint BRDF_SIZE    = 512;
+    constexpr uint SKY_WIDTH    = 64;
+    constexpr uint SKY_HEIGHT   = 64;
+    constexpr uint CHECKER_SIZE = 16;
+    constexpr uint IES_WIDTH    = 256;
+    constexpr uint IES_HEIGHT   = 16;
 
-    auto create_storage_tex = [&](uint32_t w, uint32_t h, GPUTextureFormat fmt, CString label) -> GPUTexture {
+    auto create_storage_tex = [&](uint w, uint h, GPUTextureFormat fmt, CString label) -> GPUTexture {
         auto desc            = GPUTextureDescriptor{};
         desc.label           = label;
         desc.size.width      = w;

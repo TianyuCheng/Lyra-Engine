@@ -10,7 +10,7 @@
 using namespace lyra;
 using namespace lyra::loader::physfs;
 
-namespace fs = std::filesystem;
+namespace fs = fs;
 
 static Logger get_logger()
 {

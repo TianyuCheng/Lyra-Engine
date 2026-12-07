@@ -31,7 +31,7 @@ void VulkanFence::reset()
     vk_check(rhi->vtable.vkResetFences(rhi->device, 1, &fence));
 }
 
-void VulkanFence::wait(uint64_t timeout)
+void VulkanFence::wait(ulong timeout)
 {
     auto rhi = get_rhi();
     vk_check(rhi->vtable.vkWaitForFences(rhi->device, 1, &fence, VK_TRUE, timeout));

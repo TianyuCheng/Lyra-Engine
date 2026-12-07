@@ -4,11 +4,9 @@
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Utilities/String.h>
 
-using namespace lyra;
-
 namespace lyra::model
 {
-    namespace fs = std::filesystem;
+    namespace fs = fs;
 
     inline Logger get_logger()
     {

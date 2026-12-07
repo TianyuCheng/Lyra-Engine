@@ -117,12 +117,12 @@ namespace lyra
         bool valid() const { return initialized && pipeline.valid(); }
 
     private:
-        GPUDevice            device;
+        GPUDevice             device;
         RenderPipelineBundle  pipeline;
         ComputePipelineBundle shadow_pipeline;
         GPUSampler            linear_sampler;
-        GPUTexture           default_depth_tex;
-        GPUTextureView       default_depth_view;
+        GPUTexture            default_depth_tex;
+        GPUTextureView        default_depth_view;
 
         GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;
         bool             initialized         = false;

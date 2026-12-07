@@ -11,7 +11,7 @@
 namespace lyra
 {
 
-    using SceneInstanceID = uint32_t;
+    using SceneInstanceID = uint;
 
     constexpr SceneInstanceID INVALID_SCENE_INSTANCE = 0;
 

@@ -4,7 +4,7 @@ import re
 import subprocess
 from pathlib import Path
 from dataclasses import dataclass
-from typing import List, Set
+from typing import List, Optional, Set
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent
@@ -64,9 +64,10 @@ def is_owned_path(rel_path: Path) -> bool:
         return False
     return True
 
-def collect_owned_files(roots: List[str]) -> List[Path]:
-    """Collect owned C/C++ files under the given repo-relative root directories."""
-    extensions = {".h", ".hpp", ".c", ".cpp", ".inl"}
+def collect_owned_files(roots: List[str], extensions: Optional[Set[str]] = None) -> List[Path]:
+    """Collect owned files under the given repo-relative root directories."""
+    if extensions is None:
+        extensions = {".h", ".hpp", ".c", ".cpp", ".inl"}
     try:
         cmd = ["git", "ls-files", "--"] + [f"{r}/*" for r in roots]
         res = subprocess.check_output(cmd, cwd=PROJECT_ROOT, text=True)

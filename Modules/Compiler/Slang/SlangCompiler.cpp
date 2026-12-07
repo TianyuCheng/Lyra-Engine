@@ -71,16 +71,181 @@ static void append_metal_shader_metadata(slang::IComponentType* linked_program, 
 
     const usize         code_size = cached.size();
     MetalShaderMetadata meta{};
-    meta.threadgroup_size[0] = static_cast<uint32_t>(tg[0]);
-    meta.threadgroup_size[1] = static_cast<uint32_t>(tg[1]);
-    meta.threadgroup_size[2] = static_cast<uint32_t>(tg[2]);
-    meta.code_size           = static_cast<uint32_t>(code_size);
+    meta.threadgroup_size[0] = static_cast<uint>(tg[0]);
+    meta.threadgroup_size[1] = static_cast<uint>(tg[1]);
+    meta.threadgroup_size[2] = static_cast<uint>(tg[2]);
+    meta.code_size           = static_cast<uint>(code_size);
     meta.magic               = METAL_META_MAGIC;
     cached.resize(code_size + sizeof(MetalShaderMetadata));
     std::memcpy(cached.data() + code_size, &meta, sizeof(MetalShaderMetadata));
 }
 
 #pragma region CompilerWrapper
+static int get_user_attribute_int(slang::VariableReflection* var, const char* name)
+{
+    if (!var) return -1;
+    auto attr = var->findUserAttributeByName(get_global_session(), name);
+    if (attr && attr->getArgumentCount() > 0) {
+        int val = 0;
+        if (attr->getArgumentValueInt(0, &val) == SLANG_OK) return val;
+    }
+    return -1;
+}
+
+static bool has_user_attribute(slang::VariableReflection* var, const char* name)
+{
+    return var && var->findUserAttributeByName(get_global_session(), name) != nullptr;
+}
+
+static void extract_host_param_bindings(slang::ProgramLayout* layout, HostCallableShader* header)
+{
+    if (!layout || !header) return;
+
+    uint param_idx = 0;
+    for (uint i = 0; i < layout->getParameterCount() && param_idx < 32; ++i) {
+        auto param_var_layout = layout->getParameterByIndex(i);
+        if (!param_var_layout) continue;
+
+        auto var = param_var_layout->getVariable();
+        if (!var) continue;
+
+        auto type_layout = param_var_layout->getTypeLayout();
+        if (!type_layout) continue;
+
+        if (type_layout->getKind() == slang::TypeReflection::Kind::ParameterBlock) {
+            usize pb_offset = param_var_layout->getOffset(SLANG_PARAMETER_CATEGORY_UNIFORM);
+            int   set       = get_user_attribute_int(var, "group");
+            if (set < 0) set = get_user_attribute_int(var, "lyra_group");
+            if (set < 0) set = get_user_attribute_int(var, "set");
+            if (set < 0) set = get_user_attribute_int(var, "lyra_set");
+            if (set < 0) set = static_cast<int>(param_var_layout->getOffset(SLANG_PARAMETER_CATEGORY_SUB_ELEMENT_REGISTER_SPACE));
+            if (set < 0) set = 0;
+
+            auto elem_var  = type_layout->getElementVarLayout();
+            auto elem_type = elem_var ? elem_var->getTypeLayout() : nullptr;
+            if (elem_type) {
+                uint field_count = elem_type->getFieldCount();
+                for (uint f = 0; f < field_count && param_idx < 32; ++f) {
+                    auto field = elem_type->getFieldByIndex(f);
+                    if (!field) continue;
+                    auto fvar = field->getVariable();
+
+                    int binding = get_user_attribute_int(fvar, "binding");
+                    if (binding < 0) binding = get_user_attribute_int(fvar, "lyra_binding");
+                    if (binding < 0) {
+                        binding = static_cast<int>(f);
+                    }
+
+                    usize f_offset = field->getOffset(SLANG_PARAMETER_CATEGORY_UNIFORM);
+                    usize f_size   = field->getTypeLayout()->getSize(SLANG_PARAMETER_CATEGORY_UNIFORM);
+                    if (f_size == 0) f_size = sizeof(void*);
+
+                    auto& p         = header->params[param_idx++];
+                    p.block_offset  = static_cast<ushort>(pb_offset);
+                    p.offset        = static_cast<ushort>(f_offset);
+                    p.size          = static_cast<ushort>(f_size);
+                    p.set           = static_cast<uint8_t>(set);
+                    p.binding       = static_cast<uint8_t>(binding);
+                    p.is_immediates = 0;
+                }
+            }
+        } else {
+            bool is_imm = has_user_attribute(var, "immediates") || has_user_attribute(var, "lyra_immediates");
+            int  set    = get_user_attribute_int(var, "group");
+            if (set < 0) set = get_user_attribute_int(var, "lyra_group");
+            if (set < 0) set = get_user_attribute_int(var, "set");
+            if (set < 0) set = get_user_attribute_int(var, "lyra_set");
+            if (set < 0) set = 0;
+
+            int binding = get_user_attribute_int(var, "binding");
+            if (binding < 0) binding = get_user_attribute_int(var, "lyra_binding");
+            if (binding < 0) binding = 0;
+
+            usize offset = param_var_layout->getOffset(SLANG_PARAMETER_CATEGORY_UNIFORM);
+            usize size   = type_layout->getSize(SLANG_PARAMETER_CATEGORY_UNIFORM);
+
+            auto& p         = header->params[param_idx++];
+            p.block_offset  = 0xFFFF;
+            p.offset        = static_cast<ushort>(offset);
+            p.size          = static_cast<ushort>(size);
+            p.set           = static_cast<uint8_t>(set);
+            p.binding       = static_cast<uint8_t>(binding);
+            p.is_immediates = is_imm ? 1 : 0;
+        }
+    }
+    header->param_count = param_idx;
+}
+
+static ushort find_depth_output_offset(slang::ProgramLayout* layout, CString entry, const String& source_text)
+{
+    if (!layout) return 0xFFFF;
+
+    String depth_field_name;
+    if (!source_text.empty()) {
+        static const std::regex depth_field_re(R"re(([A-Za-z0-9_]+)\s*:\s*SV_[Dd][Ee][Pp][Tt][Hh])re");
+        std::smatch             m;
+        if (std::regex_search(source_text, m, depth_field_re)) {
+            depth_field_name = m[1].str();
+        }
+    }
+
+    for (uint i = 0; i < layout->getEntryPointCount(); ++i) {
+        auto ep = layout->getEntryPointByIndex(i);
+        if (!ep) continue;
+        if (entry && std::strcmp(ep->getName(), entry) != 0) {
+            String wrapper = String(entry) + "_Callable";
+            if (std::strcmp(ep->getName(), wrapper.c_str()) != 0) continue;
+        }
+
+        // check result var layout
+        auto check_struct = [&](slang::TypeLayoutReflection* t) -> ushort {
+            if (!t) return 0xFFFF;
+            if (t->getKind() == slang::TypeReflection::Kind::Pointer) {
+                t = t->getElementTypeLayout();
+            }
+            if (t && t->getKind() == slang::TypeReflection::Kind::Scalar) {
+                if (!depth_field_name.empty()) return 0;
+            }
+            auto iequals = [](const char* a, const char* b) {
+#ifdef _WIN32
+                return _stricmp(a, b) == 0;
+#else
+                return strcasecmp(a, b) == 0;
+#endif
+            };
+            if (t && t->getKind() == slang::TypeReflection::Kind::Struct) {
+                for (uint f = 0; f < t->getFieldCount(); ++f) {
+                    auto field = t->getFieldByIndex(f);
+                    if (!field) continue;
+                    const char* sem = field->getSemanticName();
+                    if (sem && (iequals(sem, "SV_Depth") || iequals(sem, "SV_DepthGreaterEqual") || iequals(sem, "SV_DepthLessEqual"))) {
+                        return static_cast<ushort>(field->getOffset(SLANG_PARAMETER_CATEGORY_UNIFORM));
+                    }
+                    const char* fname = field->getName();
+                    if (fname && !depth_field_name.empty() && iequals(fname, depth_field_name.c_str())) {
+                        return static_cast<ushort>(field->getOffset(SLANG_PARAMETER_CATEGORY_UNIFORM));
+                    }
+                }
+            }
+            return 0xFFFF;
+        };
+
+        if (auto res_var = ep->getResultVarLayout()) {
+            ushort off = check_struct(res_var->getTypeLayout());
+            if (off != 0xFFFF) return off;
+        }
+
+        // check entry point parameters (such as out_v in wrapper)
+        for (uint p = 0; p < ep->getParameterCount(); ++p) {
+            auto param = ep->getParameterByIndex(p);
+            if (!param) continue;
+            ushort off = check_struct(param->getTypeLayout());
+            if (off != 0xFFFF) return off;
+        }
+    }
+    return 0xFFFF;
+}
+
 void CompilerWrapper::init()
 {
     createGlobalSession(get_global_session().writeRef());
@@ -265,7 +430,7 @@ bool CompilerWrapper::compile(const CompileDescriptor& desc, CompileResultIntern
 
     if (desc.path) {
         if (check_cache(desc.path)) return true;
-        std::filesystem::path p(desc.path);
+        fs::path p(desc.path);
         if (check_cache(p.stem().string())) return true;
         if (check_cache(p.filename().string())) return true;
     }
@@ -283,8 +448,8 @@ bool CompilerWrapper::compile(const CompileDescriptor& desc, CompileResultIntern
                 source_text = String(data->data(), data->size());
             }
         } else {
-            std::filesystem::path p(desc.path);
-            if (std::filesystem::exists(p)) {
+            fs::path p(desc.path);
+            if (fs::exists(p)) {
                 std::ifstream file(p, std::ios::binary);
                 if (file.is_open()) {
                     std::stringstream buffer;
@@ -307,8 +472,8 @@ bool CompilerWrapper::compile(const CompileDescriptor& desc, CompileResultIntern
                             }
                         }
                     } else if (!VFSPath::has_protocol(sp)) {
-                        auto candidate = std::filesystem::path(sp) / p;
-                        if (std::filesystem::exists(candidate)) {
+                        auto candidate = fs::path(sp) / p;
+                        if (fs::exists(candidate)) {
                             std::ifstream file(candidate, std::ios::binary);
                             if (file.is_open()) {
                                 std::stringstream buffer;
@@ -352,7 +517,7 @@ bool CompilerWrapper::compile(const CompileDescriptor& desc, CompileResultIntern
         CachedModule cached{result.module, result.source_text};
         if (desc.path) {
             module_cache[String(desc.path) + "#" + def_str] = cached;
-            std::filesystem::path p(desc.path);
+            fs::path p(desc.path);
             module_cache[p.stem().string() + "#" + def_str]     = cached;
             module_cache[p.filename().string() + "#" + def_str] = cached;
         }
@@ -527,171 +692,6 @@ ComPtr<slang::IComponentType> CompileResultInternal::get_composed_program(CStrin
     return composed_program;
 }
 
-static int get_user_attribute_int(slang::VariableReflection* var, const char* name)
-{
-    if (!var) return -1;
-    auto attr = var->findUserAttributeByName(get_global_session(), name);
-    if (attr && attr->getArgumentCount() > 0) {
-        int val = 0;
-        if (attr->getArgumentValueInt(0, &val) == SLANG_OK) return val;
-    }
-    return -1;
-}
-
-static bool has_user_attribute(slang::VariableReflection* var, const char* name)
-{
-    return var && var->findUserAttributeByName(get_global_session(), name) != nullptr;
-}
-
-static void extract_host_param_bindings(slang::ProgramLayout* layout, HostCallableShader* header)
-{
-    if (!layout || !header) return;
-
-    uint param_idx = 0;
-    for (uint i = 0; i < layout->getParameterCount() && param_idx < 32; ++i) {
-        auto param_var_layout = layout->getParameterByIndex(i);
-        if (!param_var_layout) continue;
-
-        auto var = param_var_layout->getVariable();
-        if (!var) continue;
-
-        auto type_layout = param_var_layout->getTypeLayout();
-        if (!type_layout) continue;
-
-        if (type_layout->getKind() == slang::TypeReflection::Kind::ParameterBlock) {
-            usize pb_offset = param_var_layout->getOffset(SLANG_PARAMETER_CATEGORY_UNIFORM);
-            int   set       = get_user_attribute_int(var, "group");
-            if (set < 0) set = get_user_attribute_int(var, "lyra_group");
-            if (set < 0) set = get_user_attribute_int(var, "set");
-            if (set < 0) set = get_user_attribute_int(var, "lyra_set");
-            if (set < 0) set = static_cast<int>(param_var_layout->getOffset(SLANG_PARAMETER_CATEGORY_SUB_ELEMENT_REGISTER_SPACE));
-            if (set < 0) set = 0;
-
-            auto elem_var  = type_layout->getElementVarLayout();
-            auto elem_type = elem_var ? elem_var->getTypeLayout() : nullptr;
-            if (elem_type) {
-                uint field_count = elem_type->getFieldCount();
-                for (uint f = 0; f < field_count && param_idx < 32; ++f) {
-                    auto field = elem_type->getFieldByIndex(f);
-                    if (!field) continue;
-                    auto fvar = field->getVariable();
-
-                    int binding = get_user_attribute_int(fvar, "binding");
-                    if (binding < 0) binding = get_user_attribute_int(fvar, "lyra_binding");
-                    if (binding < 0) {
-                        binding = static_cast<int>(f);
-                    }
-
-                    usize f_offset = field->getOffset(SLANG_PARAMETER_CATEGORY_UNIFORM);
-                    usize f_size   = field->getTypeLayout()->getSize(SLANG_PARAMETER_CATEGORY_UNIFORM);
-                    if (f_size == 0) f_size = sizeof(void*);
-
-                    auto& p         = header->params[param_idx++];
-                    p.block_offset  = static_cast<ushort>(pb_offset);
-                    p.offset        = static_cast<ushort>(f_offset);
-                    p.size          = static_cast<ushort>(f_size);
-                    p.set           = static_cast<uint8_t>(set);
-                    p.binding       = static_cast<uint8_t>(binding);
-                    p.is_immediates = 0;
-                }
-            }
-        } else {
-            bool is_imm = has_user_attribute(var, "immediates") || has_user_attribute(var, "lyra_immediates");
-            int  set    = get_user_attribute_int(var, "group");
-            if (set < 0) set = get_user_attribute_int(var, "lyra_group");
-            if (set < 0) set = get_user_attribute_int(var, "set");
-            if (set < 0) set = get_user_attribute_int(var, "lyra_set");
-            if (set < 0) set = 0;
-
-            int binding = get_user_attribute_int(var, "binding");
-            if (binding < 0) binding = get_user_attribute_int(var, "lyra_binding");
-            if (binding < 0) binding = 0;
-
-            usize offset = param_var_layout->getOffset(SLANG_PARAMETER_CATEGORY_UNIFORM);
-            usize size   = type_layout->getSize(SLANG_PARAMETER_CATEGORY_UNIFORM);
-
-            auto& p         = header->params[param_idx++];
-            p.block_offset  = 0xFFFF;
-            p.offset        = static_cast<ushort>(offset);
-            p.size          = static_cast<ushort>(size);
-            p.set           = static_cast<uint8_t>(set);
-            p.binding       = static_cast<uint8_t>(binding);
-            p.is_immediates = is_imm ? 1 : 0;
-        }
-    }
-    header->param_count = param_idx;
-}
-
-static ushort find_depth_output_offset(slang::ProgramLayout* layout, CString entry, const String& source_text)
-{
-    if (!layout) return 0xFFFF;
-
-    String depth_field_name;
-    if (!source_text.empty()) {
-        static const std::regex depth_field_re(R"re(([A-Za-z0-9_]+)\s*:\s*SV_[Dd][Ee][Pp][Tt][Hh])re");
-        std::smatch             m;
-        if (std::regex_search(source_text, m, depth_field_re)) {
-            depth_field_name = m[1].str();
-        }
-    }
-
-    for (uint i = 0; i < layout->getEntryPointCount(); ++i) {
-        auto ep = layout->getEntryPointByIndex(i);
-        if (!ep) continue;
-        if (entry && std::strcmp(ep->getName(), entry) != 0) {
-            String wrapper = String(entry) + "_Callable";
-            if (std::strcmp(ep->getName(), wrapper.c_str()) != 0) continue;
-        }
-
-        // check result var layout
-        auto check_struct = [&](slang::TypeLayoutReflection* t) -> ushort {
-            if (!t) return 0xFFFF;
-            if (t->getKind() == slang::TypeReflection::Kind::Pointer) {
-                t = t->getElementTypeLayout();
-            }
-            if (t && t->getKind() == slang::TypeReflection::Kind::Scalar) {
-                if (!depth_field_name.empty()) return 0;
-            }
-            auto iequals = [](const char* a, const char* b) {
-#ifdef _WIN32
-                return _stricmp(a, b) == 0;
-#else
-                return strcasecmp(a, b) == 0;
-#endif
-            };
-            if (t && t->getKind() == slang::TypeReflection::Kind::Struct) {
-                for (uint f = 0; f < t->getFieldCount(); ++f) {
-                    auto field = t->getFieldByIndex(f);
-                    if (!field) continue;
-                    const char* sem = field->getSemanticName();
-                    if (sem && (iequals(sem, "SV_Depth") || iequals(sem, "SV_DepthGreaterEqual") || iequals(sem, "SV_DepthLessEqual"))) {
-                        return static_cast<ushort>(field->getOffset(SLANG_PARAMETER_CATEGORY_UNIFORM));
-                    }
-                    const char* fname = field->getName();
-                    if (fname && !depth_field_name.empty() && iequals(fname, depth_field_name.c_str())) {
-                        return static_cast<ushort>(field->getOffset(SLANG_PARAMETER_CATEGORY_UNIFORM));
-                    }
-                }
-            }
-            return 0xFFFF;
-        };
-
-        if (auto res_var = ep->getResultVarLayout()) {
-            ushort off = check_struct(res_var->getTypeLayout());
-            if (off != 0xFFFF) return off;
-        }
-
-        // check entry point parameters (such as out_v in wrapper)
-        for (uint p = 0; p < ep->getParameterCount(); ++p) {
-            auto param = ep->getParameterByIndex(p);
-            if (!param) continue;
-            ushort off = check_struct(param->getTypeLayout());
-            if (off != 0xFFFF) return off;
-        }
-    }
-    return 0xFFFF;
-}
-
 bool CompileResultInternal::get_host_shader_blob(CString entry, slang::IComponentType* linked_program, ShaderBlob& blob)
 {
     ComPtr<slang::IBlob>        diagnostics;
@@ -726,7 +726,7 @@ bool CompileResultInternal::get_host_shader_blob(CString entry, slang::IComponen
 
     extract_host_param_bindings(linked_program->getLayout(), header);
 
-    blob.size = static_cast<uint32_t>(cached.size());
+    blob.size = static_cast<uint>(cached.size());
     blob.data = cached.data();
     return true;
 }
@@ -753,7 +753,7 @@ bool CompileResultInternal::get_shader_blob(CString entry, ShaderBlob& blob)
         diagnostics.writeRef());
     diagnose_if_needed(diagnostics, result);
     if (SLANG_FAILED(result)) {
-        get_logger()->error("getEntryPointCode for '{}' returned result: 0x{:08x}", entry, (uint32_t)result);
+        get_logger()->error("getEntryPointCode for '{}' returned result: 0x{:08x}", entry, (uint)result);
     }
     SLANG_RETURN_FALSE_ON_FAIL(result);
 
@@ -767,7 +767,7 @@ bool CompileResultInternal::get_shader_blob(CString entry, ShaderBlob& blob)
         append_metal_shader_metadata(linked_program.get(), cached);
     }
 
-    blob.size = static_cast<uint32_t>(cached.size());
+    blob.size = static_cast<uint>(cached.size());
     blob.data = cached.data();
     return true;
 }

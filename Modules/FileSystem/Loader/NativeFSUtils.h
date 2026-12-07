@@ -6,8 +6,6 @@
 #include <Lyra/Utilities.hpp>
 #include <Lyra/FileSystem.hpp>
 
-using namespace lyra;
-
 namespace lyra::loader::native
 {
 

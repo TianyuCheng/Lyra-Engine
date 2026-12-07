@@ -16,13 +16,13 @@ namespace
         Matrix4x4 cloud_light_view_proj;
         Vector4   camera_pos_and_time;
         Vector4   screen_and_fog_planes;
-        uint32_t  froxel_dim_and_counts[4];
+        uint      froxel_dim_and_counts[4];
         Vector4   global_fog_params;
         Vector4   global_fog_color_and_blend;
         Vector4   sun_dir_and_intensity;
         Vector4   sun_color_and_ambient;
         Vector4   ambient_color_and_jitter;
-        uint32_t  light_counts[4];
+        uint      light_counts[4];
     };
 
     static_assert(sizeof(VolumetricFogUniform) == 400, "VolumetricFogUniform must be 400 bytes");
@@ -98,20 +98,20 @@ bool VolumetricFogPass::init(
         desc.module        = "sys://Shaders/Fog/VolumetricFogInject.slang";
         desc.compute_entry = "csmain";
         inject_pipeline    = ComputePipelineBuilder(device, compiler)
-                              .with_shader_cache(shader_cache)
-                              .with_shader(desc)
-                              .with_label("volumetric_fog_inject")
-                              .build();
+                                 .with_shader_cache(shader_cache)
+                                 .with_shader(desc)
+                                 .with_label("volumetric_fog_inject")
+                                 .build();
     }
     {
         PipelineShaderDescriptor desc{};
         desc.module        = "sys://Shaders/Fog/VolumetricFogLight.slang";
         desc.compute_entry = "csmain";
         light_pipeline     = ComputePipelineBuilder(device, compiler)
-                             .with_shader_cache(shader_cache)
-                             .with_shader(desc)
-                             .with_label("volumetric_fog_light")
-                             .build();
+                                 .with_shader_cache(shader_cache)
+                                 .with_shader(desc)
+                                 .with_label("volumetric_fog_light")
+                                 .build();
     }
     {
         PipelineShaderDescriptor desc{};

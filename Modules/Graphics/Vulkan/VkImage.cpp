@@ -70,7 +70,7 @@ VulkanTexture::VulkanTexture(const GPUTextureDescriptor& desc) : aspects(0)
         aspects |= VK_IMAGE_ASPECT_COLOR_BIT;
 
     if (desc.label)
-        rhi->set_debug_label(VK_OBJECT_TYPE_IMAGE, (uint64_t)image, desc.label);
+        rhi->set_debug_label(VK_OBJECT_TYPE_IMAGE, (ulong)image, desc.label);
 
     // record the format
     format = tex_create_info.format;

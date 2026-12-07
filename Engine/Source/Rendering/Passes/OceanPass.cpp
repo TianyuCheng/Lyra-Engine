@@ -55,7 +55,7 @@ bool OceanPass::init(
 
     // generate ocean planar tessellation grid
     Vector<GridVertex> vertices;
-    Vector<uint32_t>   indices;
+    Vector<uint>       indices;
 
     float half_w   = grid_width * 0.5f;
     float half_d   = grid_depth * 0.5f;
@@ -80,8 +80,8 @@ bool OceanPass::init(
     indices.reserve(grid_subdivs_x * grid_subdivs_z * 6);
     for (uint z = 0; z < grid_subdivs_z; ++z) {
         for (uint x = 0; x < grid_subdivs_x; ++x) {
-            uint32_t row1 = z * vx_count;
-            uint32_t row2 = (z + 1) * vx_count;
+            uint row1 = z * vx_count;
+            uint row2 = (z + 1) * vx_count;
 
             indices.push_back(row1 + x);
             indices.push_back(row2 + x);
@@ -113,7 +113,7 @@ bool OceanPass::init(
     // allocate and upload grid index buffer
     auto ib_desc               = GPUBufferDescriptor{};
     ib_desc.label              = "ocean_grid_ibuffer";
-    ib_desc.size               = indices.size() * sizeof(uint32_t);
+    ib_desc.size               = indices.size() * sizeof(uint);
     ib_desc.usage              = GPUBufferUsage::INDEX | GPUBufferUsage::MAP_WRITE;
     ib_desc.mapped_at_creation = true;
     grid_ibuffer               = device.create_buffer(ib_desc);

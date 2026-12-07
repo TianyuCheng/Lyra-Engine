@@ -307,7 +307,7 @@ void node::push_color(NodeColorSlot slot, const Vector4& color)
     ed::PushStyleColor(to_ed_color(slot), to_imvec4(color));
 }
 
-void node::pop_color(uint32_t count)
+void node::pop_color(uint count)
 {
     ed::PopStyleColor(static_cast<int>(count));
 }
@@ -322,7 +322,7 @@ void node::push_style(NodeStyleVar var, const Vector2& value)
     ed::PushStyleVar(to_ed_style_var(var), to_imvec2(value));
 }
 
-void node::pop_style(uint32_t count)
+void node::pop_style(uint count)
 {
     ed::PopStyleVar(static_cast<int>(count));
 }

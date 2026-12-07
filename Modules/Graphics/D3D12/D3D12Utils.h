@@ -546,7 +546,7 @@ struct D3D12Tlas
 
 struct D3D12Blas
 {
-    uint64_t                                              reference  = 0ull;
+    ulong                                                 reference  = 0ull;
     ID3D12Resource*                                       blas       = nullptr;
     D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO sizes      = {};
     D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS  build      = {};
@@ -1061,7 +1061,7 @@ void print_refcnt(T* data)
 }
 
 // helper method for error checking
-inline std::string get_hresult_message(HRESULT hr)
+inline String get_hresult_message(HRESULT hr)
 {
     std::error_code ec(hr, std::system_category());
     return ec.message();

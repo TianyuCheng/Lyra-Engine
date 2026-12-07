@@ -9,7 +9,7 @@
 
 namespace lyra::ui
 {
-    enum struct GizmoOperation : uint32_t
+    enum struct GizmoOperation : uint
     {
         TranslateX   = 1 << 0,
         TranslateY   = 1 << 1,
@@ -38,7 +38,7 @@ namespace lyra::ui::gizmo
     using Operation  = GizmoOperation;
     using Operations = BitFlags<GizmoOperation>;
 
-    enum struct Mode : uint32_t
+    enum struct Mode : uint
     {
         Local = 0,
         World = 1,

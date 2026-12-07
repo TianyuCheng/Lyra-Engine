@@ -3,7 +3,6 @@
 #ifndef LYRA_ENGINE_ASSETS_AMSSERVER_H
 #define LYRA_ENGINE_ASSETS_AMSSERVER_H
 
-
 #include <absl/strings/ascii.h>
 #include <Lyra/Assets/AMSAPI.h>
 #include <Lyra/Utilities/GUID.h>

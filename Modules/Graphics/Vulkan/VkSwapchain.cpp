@@ -72,7 +72,7 @@ void VulkanSwapchain::recreate(bool force)
     auto surface_format = choose_swap_surface_format(swapchain_support.formats);
     auto present_mode   = choose_swap_present_mode(desc.present_mode, swapchain_support.present_modes);
 
-    uint32_t image_count = desc.frames;
+    uint image_count = desc.frames;
     if (image_count < swapchain_support.capabilities.minImageCount)
         image_count = swapchain_support.capabilities.minImageCount;
     if (swapchain_support.capabilities.maxImageCount > 0 && image_count > swapchain_support.capabilities.maxImageCount)

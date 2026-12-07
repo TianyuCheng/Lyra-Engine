@@ -36,7 +36,7 @@ VulkanPipeline::VulkanPipeline(const GPURenderPipelineDescriptor& desc)
         auto vertex_layout      = VkVertexInputBindingDescription{};
         vertex_layout.binding   = binding++;
         vertex_layout.inputRate = vkenum(layout.step_mode);
-        vertex_layout.stride    = static_cast<uint32_t>(layout.array_stride);
+        vertex_layout.stride    = static_cast<uint>(layout.array_stride);
         vertex_layouts.push_back(vertex_layout);
 
         for (auto& attrib : layout.attributes) {
@@ -44,7 +44,7 @@ VulkanPipeline::VulkanPipeline(const GPURenderPipelineDescriptor& desc)
             attrib_desc.binding  = vertex_layout.binding;
             attrib_desc.format   = vkenum(attrib.format);
             attrib_desc.location = attrib.shader_location;
-            attrib_desc.offset   = static_cast<uint32_t>(attrib.offset);
+            attrib_desc.offset   = static_cast<uint>(attrib.offset);
             vertex_attribs.push_back(attrib_desc);
         }
     }
@@ -233,7 +233,7 @@ VulkanPipeline::VulkanPipeline(const GPURenderPipelineDescriptor& desc)
     vk_check(rhi->vtable.vkCreateGraphicsPipelines(rhi->device, cache, 1, &create_info, nullptr, &pipeline));
 
     if (desc.label)
-        rhi->set_debug_label(VK_OBJECT_TYPE_PIPELINE, (uint64_t)pipeline, desc.label);
+        rhi->set_debug_label(VK_OBJECT_TYPE_PIPELINE, (ulong)pipeline, desc.label);
 }
 
 VulkanPipeline::VulkanPipeline(const GPUComputePipelineDescriptor& desc)
@@ -255,7 +255,7 @@ VulkanPipeline::VulkanPipeline(const GPUComputePipelineDescriptor& desc)
     vk_check(rhi->vtable.vkCreateComputePipelines(rhi->device, cache, 1, &create_info, nullptr, &pipeline));
 
     if (desc.label)
-        rhi->set_debug_label(VK_OBJECT_TYPE_PIPELINE, (uint64_t)pipeline, desc.label);
+        rhi->set_debug_label(VK_OBJECT_TYPE_PIPELINE, (ulong)pipeline, desc.label);
 }
 
 VulkanPipeline::VulkanPipeline(const GPURayTracingPipelineDescriptor& desc) : pipeline(VK_NULL_HANDLE), cache(VK_NULL_HANDLE)
@@ -277,10 +277,10 @@ VulkanPipeline::VulkanPipeline(const GPURayTracingPipelineDescriptor& desc) : pi
     stages.reserve(1 + desc.miss.size() + desc.hit_groups.size() * 3);
     groups.reserve(1 + desc.miss.size() + desc.hit_groups.size());
 
-    auto add_stage = [&](const GPUProgrammableStage& stage, VkShaderStageFlagBits bit) -> uint32_t {
+    auto add_stage = [&](const GPUProgrammableStage& stage, VkShaderStageFlagBits bit) -> uint {
         if (!stage.module.valid()) return VK_SHADER_UNUSED_KHR;
-        auto&    shader = fetch_resource(rhi->shaders, stage.module);
-        uint32_t idx    = static_cast<uint32_t>(stages.size());
+        auto& shader = fetch_resource(rhi->shaders, stage.module);
+        uint  idx    = static_cast<uint>(stages.size());
         stages.push_back(create_shader_stage(shader, stage.entry_point, bit));
         return idx;
     };
@@ -324,9 +324,9 @@ VulkanPipeline::VulkanPipeline(const GPURayTracingPipelineDescriptor& desc) : pi
 
     VkRayTracingPipelineCreateInfoKHR create_info{};
     create_info.sType                        = VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR;
-    create_info.stageCount                   = static_cast<uint32_t>(stages.size());
+    create_info.stageCount                   = static_cast<uint>(stages.size());
     create_info.pStages                      = stages.data();
-    create_info.groupCount                   = static_cast<uint32_t>(groups.size());
+    create_info.groupCount                   = static_cast<uint>(groups.size());
     create_info.pGroups                      = groups.data();
     create_info.maxPipelineRayRecursionDepth = desc.max_recursion_depth;
     create_info.layout                       = pip_layout.layout;
@@ -334,7 +334,7 @@ VulkanPipeline::VulkanPipeline(const GPURayTracingPipelineDescriptor& desc) : pi
     vk_check(rhi->vtable.vkCreateRayTracingPipelinesKHR(rhi->device, VK_NULL_HANDLE, cache, 1, &create_info, nullptr, &pipeline));
 
     if (desc.label)
-        rhi->set_debug_label(VK_OBJECT_TYPE_PIPELINE, (uint64_t)pipeline, desc.label);
+        rhi->set_debug_label(VK_OBJECT_TYPE_PIPELINE, (ulong)pipeline, desc.label);
 }
 
 VulkanPipeline::VulkanPipeline(const GPUMeshPipelineDescriptor& desc) : pipeline(VK_NULL_HANDLE), cache(VK_NULL_HANDLE)

@@ -7,12 +7,12 @@ using namespace lyra;
 
 namespace
 {
-    std::atomic<uint64_t> g_handle_counter{1};
+    std::atomic<ulong> g_handle_counter{1};
 
     template <typename T>
     T make_mock_handle()
     {
-        uint64_t id = g_handle_counter.fetch_add(1);
+        ulong id = g_handle_counter.fetch_add(1);
         return T(id);
     }
 
@@ -23,9 +23,9 @@ namespace
         bool            mapped = false;
     };
 
-    HashMap<uint64_t, MockBufferStorage> g_buffers;
+    HashMap<ulong, MockBufferStorage> g_buffers;
 
-    uint64_t get_buffer_id(GPUBufferHandle handle)
+    ulong get_buffer_id(GPUBufferHandle handle)
     {
         return handle.value;
     }
@@ -127,8 +127,8 @@ namespace api
 
     bool create_buffer(GPUBufferHandle& buffer, const GPUBufferDescriptor& desc)
     {
-        buffer      = make_mock_handle<GPUBufferHandle>();
-        uint64_t id = get_buffer_id(buffer);
+        buffer   = make_mock_handle<GPUBufferHandle>();
+        ulong id = get_buffer_id(buffer);
 
         MockBufferStorage storage;
         storage.size = desc.size;
@@ -143,7 +143,7 @@ namespace api
 
     void delete_buffer(GPUBufferHandle buffer)
     {
-        uint64_t id = get_buffer_id(buffer);
+        ulong id = get_buffer_id(buffer);
         g_buffers.erase(id);
         get_logger()->trace("delete_buffer(handle={})", buffer.value);
     }
@@ -398,16 +398,16 @@ namespace api
 
     void get_mapped_state(GPUBufferHandle buffer, GPUMapState& state)
     {
-        uint64_t id = get_buffer_id(buffer);
-        auto     it = g_buffers.find(id);
-        state       = (it != g_buffers.end() && it->second.mapped) ? GPUMapState::MAPPED : GPUMapState::UNMAPPED;
+        ulong id = get_buffer_id(buffer);
+        auto  it = g_buffers.find(id);
+        state    = (it != g_buffers.end() && it->second.mapped) ? GPUMapState::MAPPED : GPUMapState::UNMAPPED;
         get_logger()->trace("get_mapped_state(handle={})", buffer.value);
     }
 
     void get_mapped_range(GPUBufferHandle buffer, MappedBufferRange& range)
     {
-        uint64_t id = get_buffer_id(buffer);
-        auto     it = g_buffers.find(id);
+        ulong id = get_buffer_id(buffer);
+        auto  it = g_buffers.find(id);
         if (it != g_buffers.end() && !it->second.memory.empty()) {
             range.data = it->second.memory.data();
             range.size = it->second.memory.size();
@@ -421,8 +421,8 @@ namespace api
 
     void map_buffer(GPUBufferHandle buffer, GPUMapMode mode, GPUSize64 offset, GPUSize64 size)
     {
-        uint64_t id = get_buffer_id(buffer);
-        auto     it = g_buffers.find(id);
+        ulong id = get_buffer_id(buffer);
+        auto  it = g_buffers.find(id);
         if (it != g_buffers.end()) {
             it->second.mapped = true;
         }
@@ -431,8 +431,8 @@ namespace api
 
     void unmap_buffer(GPUBufferHandle buffer)
     {
-        uint64_t id = get_buffer_id(buffer);
-        auto     it = g_buffers.find(id);
+        ulong id = get_buffer_id(buffer);
+        auto  it = g_buffers.find(id);
         if (it != g_buffers.end()) {
             it->second.mapped = false;
         }
@@ -633,8 +633,8 @@ namespace api
         GPUSize64               size)
     {
         // perform actual memory copy between mock buffers if both exist
-        uint64_t src_id = get_buffer_id(source);
-        uint64_t dst_id = get_buffer_id(destination);
+        ulong src_id = get_buffer_id(source);
+        ulong dst_id = get_buffer_id(destination);
 
         auto src_it = g_buffers.find(src_id);
         auto dst_it = g_buffers.find(dst_id);

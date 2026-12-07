@@ -68,9 +68,9 @@ void VulkanCommandBuffer::submit()
     submit_info.flags                    = 0;
     submit_info.commandBufferInfoCount   = 1;
     submit_info.pCommandBufferInfos      = &cmd_submit_info;
-    submit_info.waitSemaphoreInfoCount   = static_cast<uint32_t>(wait_semaphores.size());
+    submit_info.waitSemaphoreInfoCount   = static_cast<uint>(wait_semaphores.size());
     submit_info.pWaitSemaphoreInfos      = wait_semaphores.data();
-    submit_info.signalSemaphoreInfoCount = static_cast<uint32_t>(signal_semaphores.size());
+    submit_info.signalSemaphoreInfoCount = static_cast<uint>(signal_semaphores.size());
     submit_info.pSignalSemaphoreInfos    = signal_semaphores.data();
 
     VkFence fence_to_signal = fence.fence != VK_NULL_HANDLE ? fence.fence : (pool ? pool->fence : VK_NULL_HANDLE);
@@ -241,7 +241,7 @@ void cmd::begin_render_pass(GPUCommandEncoderHandle cmdbuffer, const GPURenderPa
     rendering.pNext                = nullptr;
     rendering.renderArea           = render_area;
     rendering.layerCount           = 1;
-    rendering.colorAttachmentCount = static_cast<uint32_t>(color_attachments.size());
+    rendering.colorAttachmentCount = static_cast<uint>(color_attachments.size());
     rendering.pColorAttachments    = color_attachments.empty() ? nullptr : color_attachments.data();
     rendering.pDepthAttachment     = has_depth_attachment ? &depth_attachment : nullptr;
     rendering.pStencilAttachment   = has_stencil_attachment ? &stencil_attachment : nullptr;
@@ -313,7 +313,7 @@ void cmd::set_bind_group(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GP
     auto  des = VkDescriptorSet(bind_group.value);
     rhi->vtable.vkCmdBindDescriptorSets(cmd.command_buffer, cmd.last_bound_point, cmd.last_bound_layout,
         index, 1, &des,
-        static_cast<uint32_t>(dynamic_offsets.size()), dynamic_offsets.data());
+        static_cast<uint>(dynamic_offsets.size()), dynamic_offsets.data());
 }
 
 void cmd::set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUResourceTableHandle table)
@@ -373,7 +373,7 @@ void cmd::draw_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indir
     auto  rhi = get_rhi();
     auto& cmd = rhi->command(cmdbuffer);
     auto& buf = fetch_resource(rhi->buffers, indirect_buffer);
-    rhi->vtable.vkCmdDrawIndirect(cmd.command_buffer, buf.buffer, indirect_offset, draw_count, static_cast<uint32_t>(sizeof(VkDrawIndirectCommand)));
+    rhi->vtable.vkCmdDrawIndirect(cmd.command_buffer, buf.buffer, indirect_offset, draw_count, static_cast<uint>(sizeof(VkDrawIndirectCommand)));
 }
 
 void cmd::draw_indexed_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count)
@@ -381,7 +381,7 @@ void cmd::draw_indexed_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHand
     auto  rhi = get_rhi();
     auto& cmd = rhi->command(cmdbuffer);
     auto& buf = fetch_resource(rhi->buffers, indirect_buffer);
-    rhi->vtable.vkCmdDrawIndexedIndirect(cmd.command_buffer, buf.buffer, indirect_offset, draw_count, static_cast<uint32_t>(sizeof(VkDrawIndexedIndirectCommand)));
+    rhi->vtable.vkCmdDrawIndexedIndirect(cmd.command_buffer, buf.buffer, indirect_offset, draw_count, static_cast<uint>(sizeof(VkDrawIndexedIndirectCommand)));
 }
 
 void cmd::draw_mesh_tasks(GPUCommandEncoderHandle cmdbuffer, GPUSize32 group_count_x, GPUSize32 group_count_y, GPUSize32 group_count_z)
@@ -668,7 +668,7 @@ void cmd::resolve_query_set(GPUCommandEncoderHandle cmdbuffer, GPUQuerySetHandle
     auto& qry = fetch_resource(rhi->query_sets, query_set);
     auto& buf = fetch_resource(rhi->buffers, destination);
 
-    auto stride = sizeof(uint64_t);
+    auto stride = sizeof(ulong);
     rhi->vtable.vkCmdCopyQueryPoolResults(cmd.command_buffer, qry.pool, first_query, query_count, buf.buffer, destination_offset, stride, 0);
 }
 
@@ -690,7 +690,7 @@ void cmd::memory_barrier(GPUCommandEncoderHandle cmdbuffer, GPUMemoryBarriers ba
     dependency.sType                    = VK_STRUCTURE_TYPE_DEPENDENCY_INFO_KHR;
     dependency.pNext                    = nullptr;
     dependency.dependencyFlags          = 0;
-    dependency.memoryBarrierCount       = static_cast<uint32_t>(bars.size());
+    dependency.memoryBarrierCount       = static_cast<uint>(bars.size());
     dependency.pMemoryBarriers          = bars.data();
     dependency.bufferMemoryBarrierCount = 0;
     dependency.pBufferMemoryBarriers    = nullptr;
@@ -730,7 +730,7 @@ void cmd::buffer_barrier(GPUCommandEncoderHandle cmdbuffer, GPUBufferBarriers ba
     dependency.dependencyFlags          = 0;
     dependency.memoryBarrierCount       = 0;
     dependency.pMemoryBarriers          = nullptr;
-    dependency.bufferMemoryBarrierCount = static_cast<uint32_t>(bars.size());
+    dependency.bufferMemoryBarrierCount = static_cast<uint>(bars.size());
     dependency.pBufferMemoryBarriers    = bars.data();
     dependency.imageMemoryBarrierCount  = 0;
     dependency.pImageMemoryBarriers     = nullptr;
@@ -773,7 +773,7 @@ void cmd::texture_barrier(GPUCommandEncoderHandle cmdbuffer, GPUTextureBarriers 
     dependency.pMemoryBarriers          = nullptr;
     dependency.bufferMemoryBarrierCount = 0;
     dependency.pBufferMemoryBarriers    = nullptr;
-    dependency.imageMemoryBarrierCount  = static_cast<uint32_t>(bars.size());
+    dependency.imageMemoryBarrierCount  = static_cast<uint>(bars.size());
     dependency.pImageMemoryBarriers     = bars.data();
 
     rhi->vtable.vkCmdPipelineBarrier2KHR(cmd.command_buffer, &dependency);
@@ -868,12 +868,12 @@ void cmd::build_tlases(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle scratc
         VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
         VK_DEPENDENCY_BY_REGION_BIT,
         0, nullptr,
-        static_cast<uint32_t>(barriers.size()), barriers.data(),
+        static_cast<uint>(barriers.size()), barriers.data(),
         0, nullptr);
 
     rhi->vtable.vkCmdBuildAccelerationStructuresKHR(
         cmd.command_buffer,
-        static_cast<uint32_t>(build_infos.size()),
+        static_cast<uint>(build_infos.size()),
         build_infos.data(),
         build_ranges.data());
 }
@@ -950,7 +950,7 @@ void cmd::build_blases(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle scratc
 
     rhi->vtable.vkCmdBuildAccelerationStructuresKHR(
         cmd.command_buffer,
-        static_cast<uint32_t>(build_infos.size()),
+        static_cast<uint>(build_infos.size()),
         build_infos.data(),
         build_ranges.data());
 }

@@ -9,7 +9,7 @@
 
 namespace lyra::ui
 {
-    enum struct TreeNodeFlag : uint32_t
+    enum struct TreeNodeFlag : uint
     {
         None              = 0,
         Leaf              = 1 << 0,
@@ -29,7 +29,7 @@ namespace lyra::ui
 
     struct TreeItemDescriptor
     {
-        uint64_t      id          = 0;
+        ulong         id          = 0;
         CString       id_str      = nullptr; // used if id == 0
         CString       label       = "";
         CString       icon        = nullptr;
@@ -55,7 +55,7 @@ namespace lyra::ui
     auto tree_node(const TreeItemDescriptor& desc, ActionRef on_header, ActionRef children) -> TreeItemResponse;
 
     // convenience overload for simple nodes / leaves by integer id
-    inline TreeItemResponse tree_node(uint64_t id, CString label, CString icon = nullptr, bool is_selected = false, bool is_leaf = false)
+    inline TreeItemResponse tree_node(ulong id, CString label, CString icon = nullptr, bool is_selected = false, bool is_leaf = false)
     {
         TreeItemDescriptor desc;
         desc.id          = id;
@@ -68,7 +68,7 @@ namespace lyra::ui
         return tree_node(desc);
     }
 
-    inline TreeItemResponse tree_node(uint64_t id, CString label, CString icon, bool is_selected, bool is_leaf, ActionRef children)
+    inline TreeItemResponse tree_node(ulong id, CString label, CString icon, bool is_selected, bool is_leaf, ActionRef children)
     {
         TreeItemDescriptor desc;
         desc.id          = id;
@@ -116,7 +116,7 @@ namespace lyra::ui
         return tree_node(copy);
     }
 
-    inline TreeItemResponse tree_leaf(uint64_t id, CString label, CString icon = nullptr, bool is_selected = false)
+    inline TreeItemResponse tree_leaf(ulong id, CString label, CString icon = nullptr, bool is_selected = false)
     {
         return tree_node(id, label, icon, is_selected, true);
     }

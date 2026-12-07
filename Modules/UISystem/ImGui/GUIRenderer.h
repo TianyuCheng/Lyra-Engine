@@ -16,8 +16,6 @@
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/UISystem/Renderer/GUIAPI.h>
 
-using namespace lyra;
-
 namespace lyra::imgui
 {
     Logger get_logger();
@@ -44,16 +42,16 @@ namespace lyra::imgui
     {
         ImGuiPipelineData* pipeline = nullptr;
         ImGuiRendererData* renderer = nullptr;
-        GPUSurfaceHandle surface;
-        WindowHandle     window;
-        bool             owned;
+        GPUSurfaceHandle   surface;
+        WindowHandle       window;
+        bool               owned;
     };
 
     struct ImGuiPlatformData
     {
-        WindowHandle             primary_window;
-        ImGuiContext*            context           = nullptr;
-        float                    elapsed           = 0.0f;
+        WindowHandle               primary_window;
+        ImGuiContext*              context           = nullptr;
+        float                      elapsed           = 0.0f;
         Vector<ImGuiWindowContext> window_contexts   = {};
         Vector<ImGuiViewportData*> garbage_viewports = {};
     };
@@ -82,7 +80,7 @@ namespace lyra::imgui
     {
         ImGuiTextureManager::handle texid;
         ImGuiTexture                object;
-        uint                      unused = 0;
+        uint                        unused = 0;
 
         bool should_remove(uint threshold) { return unused++ >= threshold; }
     };
@@ -103,10 +101,10 @@ namespace lyra::imgui
 
     struct ImGuiRendererData
     {
-        Vector<GPUBuffer>  vbuffers;
-        Vector<GPUBuffer>  ibuffers;
-        GPUBindGroupHeap   heap;
-        GPUSampler         sampler;
+        Vector<GPUBuffer>    vbuffers;
+        Vector<GPUBuffer>    ibuffers;
+        GPUBindGroupHeap     heap;
+        GPUSampler           sampler;
         ImGuiTextureManager  textures;
         ImGuiGarbageBuffers  garbage_buffers;
         ImGuiGarbageTextures garbage_textures;
@@ -155,12 +153,12 @@ namespace lyra::imgui
         void update_viewport_state(ImGuiIO& io, const ImGuiWindowContext& ctx);
         void update_monitor_state();
 
-        GUIDescriptor        descriptor    = {};
-        ImGuiContext*        imgui_context = nullptr;
+        GUIDescriptor          descriptor    = {};
+        ImGuiContext*          imgui_context = nullptr;
         Own<ImGuiPlatformData> platform_data = nullptr;
         Own<ImGuiPipelineData> pipeline_data = nullptr;
         Own<ImGuiRendererData> renderer_data = nullptr;
-        Vector<MonitorInfo>  monitors;
+        Vector<MonitorInfo>    monitors;
     };
 
 } // namespace lyra::imgui

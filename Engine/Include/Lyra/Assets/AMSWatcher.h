@@ -91,8 +91,8 @@ namespace lyra
         /**
          * @brief Internal callback dispatched by efsw listener.
          */
-        void on_file_action(const std::string& dir, const std::string& filename,
-            efsw::Action action, const std::string& old_filename);
+        void on_file_action(const String& dir, const String& filename,
+            efsw::Action action, const String& old_filename);
 
     private:
         void run_debounce_worker();

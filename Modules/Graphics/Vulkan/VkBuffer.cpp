@@ -88,7 +88,7 @@ VulkanBuffer::VulkanBuffer(const GPUBufferDescriptor& desc, VkBufferUsageFlags a
     }
 
     if (desc.label)
-        rhi->set_debug_label(VK_OBJECT_TYPE_BUFFER, (uint64_t)buffer, desc.label);
+        rhi->set_debug_label(VK_OBJECT_TYPE_BUFFER, (ulong)buffer, desc.label);
 }
 
 void VulkanBuffer::map(GPUSize64 offset, GPUSize64 size)

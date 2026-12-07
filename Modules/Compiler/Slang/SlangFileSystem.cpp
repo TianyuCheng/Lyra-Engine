@@ -1,7 +1,6 @@
 #include <fstream>
-#include <sstream>
-#include <filesystem>
 #include "SlangFileSystem.h"
+#include <Lyra/Utilities.hpp>
 
 using namespace lyra;
 
@@ -97,9 +96,9 @@ SlangResult SlangVFSFileSystem::loadFile(const char* path, ISlangBlob** outBlob)
     }
 
     // 2. fallback to OS file system search
-    std::error_code       ec;
-    std::filesystem::path p(path);
-    if (std::filesystem::exists(p, ec) && std::filesystem::is_regular_file(p, ec)) {
+    std::error_code ec;
+    fs::path        p(path);
+    if (fs::exists(p, ec) && fs::is_regular_file(p, ec)) {
         std::ifstream file(p, std::ios::binary);
         if (file.is_open()) {
             std::stringstream buffer;
@@ -112,8 +111,8 @@ SlangResult SlangVFSFileSystem::loadFile(const char* path, ISlangBlob** outBlob)
     }
 
     for (const auto& sp : search_dirs_) {
-        auto candidate = std::filesystem::path(sp) / p;
-        if (std::filesystem::exists(candidate, ec) && std::filesystem::is_regular_file(candidate, ec)) {
+        auto candidate = fs::path(sp) / p;
+        if (fs::exists(candidate, ec) && fs::is_regular_file(candidate, ec)) {
             std::ifstream file(candidate, std::ios::binary);
             if (file.is_open()) {
                 std::stringstream buffer;
@@ -148,18 +147,18 @@ SlangResult SlangVFSFileSystem::calcCombinedPath(
 
     // if fromPath has protocol, combine target relative path with fromPath's VFS location
     if (loader_ && fromPath && VFSPath::has_protocol(fromPath)) {
-        VFSPath               from = VFSPath::parse(fromPath);
-        std::filesystem::path from_sub(from.path);
+        VFSPath  from = VFSPath::parse(fromPath);
+        fs::path from_sub(from.path);
 
-        std::filesystem::path dir;
+        fs::path dir;
         if (fromPathType == SLANG_PATH_TYPE_DIRECTORY) {
             dir = from_sub;
         } else {
             dir = from_sub.parent_path();
         }
 
-        std::filesystem::path combined   = dir.empty() ? std::filesystem::path(path) : (dir / path);
-        String                normalized = combined.lexically_normal().generic_string();
+        fs::path combined   = dir.empty() ? fs::path(path) : (dir / path);
+        String   normalized = combined.lexically_normal().generic_string();
 
         while (!normalized.empty() && (normalized.front() == '/' || normalized.front() == '\\')) {
             normalized.erase(0, 1);
@@ -171,10 +170,10 @@ SlangResult SlangVFSFileSystem::calcCombinedPath(
     }
 
     // fallback to normal OS filesystem combining
-    std::filesystem::path from_p = fromPath ? std::filesystem::path(fromPath) : std::filesystem::path();
-    std::filesystem::path p(path);
+    fs::path from_p = fromPath ? fs::path(fromPath) : fs::path();
+    fs::path p(path);
 
-    std::filesystem::path combined;
+    fs::path combined;
     if (p.is_absolute()) {
         combined = p;
     } else if (from_p.empty()) {
@@ -200,8 +199,8 @@ SlangResult SlangVFSFileSystem::getFileUniqueIdentity(
     if (loader_ && VFSPath::has_protocol(path)) {
         VFSPath parsed = VFSPath::parse(path);
         if (parsed.is_valid()) {
-            std::filesystem::path p(parsed.path);
-            String                norm = p.lexically_normal().generic_string();
+            fs::path p(parsed.path);
+            String   norm = p.lexically_normal().generic_string();
             while (!norm.empty() && (norm.front() == '/' || norm.front() == '\\')) {
                 norm.erase(0, 1);
             }
@@ -212,7 +211,7 @@ SlangResult SlangVFSFileSystem::getFileUniqueIdentity(
     }
 
     std::error_code ec;
-    auto            canonical_p = std::filesystem::weakly_canonical(path, ec);
+    auto            canonical_p = fs::weakly_canonical(path, ec);
     String          ident       = ec ? String(path) : canonical_p.generic_string();
     *outUniqueIdentity          = make_blob(ident).detach();
     return SLANG_OK;
@@ -232,11 +231,11 @@ SlangResult SlangVFSFileSystem::getPathType(
         return SLANG_E_NOT_FOUND;
     }
 
-    std::error_code       ec;
-    std::filesystem::path p(path);
-    auto                  status = std::filesystem::status(p, ec);
-    if (!ec && std::filesystem::exists(status)) {
-        if (std::filesystem::is_directory(status)) {
+    std::error_code ec;
+    fs::path        p(path);
+    auto            status = fs::status(p, ec);
+    if (!ec && fs::exists(status)) {
+        if (fs::is_directory(status)) {
             *pathTypeOut = SLANG_PATH_TYPE_DIRECTORY;
         } else {
             *pathTypeOut = SLANG_PATH_TYPE_FILE;

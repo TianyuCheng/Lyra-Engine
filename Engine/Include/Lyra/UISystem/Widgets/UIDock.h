@@ -9,7 +9,7 @@
 
 namespace lyra::ui
 {
-    enum struct DockSpaceFlag : uint32_t
+    enum struct DockSpaceFlag : uint
     {
         None                   = 0,
         PassthruCentralNode    = 1 << 0, // transparent central node for 3D viewport rendering

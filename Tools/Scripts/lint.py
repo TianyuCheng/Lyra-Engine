@@ -27,6 +27,7 @@ from linter import (
     build_transitive_stdlib_map,
     build_umbrella_coverage_map,
     check_include_rules,
+    check_slang_file,
     check_style_rules,
     collect_owned_files,
 )
@@ -110,6 +111,7 @@ def main() -> int:
 
     print("\n>>> [2/2] Running Lyra coding-rule checks on owned Engine/ & Modules/ files...")
     owned_files = collect_owned_files(["Engine", "Modules"])
+    slang_files = collect_owned_files(["Engine", "Modules", "Tests", "Samples"], extensions={".slang"})
     proj_headers, trans_map = build_transitive_stdlib_map()
     umbrella_map = build_umbrella_coverage_map()
 
@@ -124,6 +126,8 @@ def main() -> int:
                 fix=args.fix,
             )
         )
+    for sf in slang_files:
+        all_diags.extend(check_slang_file(sf))
 
     errors = [d for d in all_diags if d.severity == "error"]
     warnings = [d for d in all_diags if d.severity == "warning"]
@@ -131,7 +135,8 @@ def main() -> int:
     for d in errors + warnings:
         print(d.format())
 
-    print(f"\n>>> Lint summary ({len(owned_files)} files scanned): {len(errors)} error(s), {len(warnings)} warning(s).")
+    total_scanned = len(owned_files) + len(slang_files)
+    print(f"\n>>> Lint summary ({total_scanned} files scanned): {len(errors)} error(s), {len(warnings)} warning(s).")
 
     if errors or (args.strict and warnings):
         exit_code = 1

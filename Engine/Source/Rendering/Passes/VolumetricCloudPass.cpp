@@ -23,8 +23,8 @@ namespace
         Vector4   cloud_lighting_params;
         Vector4   ambient_sky_color;
         Vector4   ambient_ground_color_and_intensity;
-        uint32_t  max_steps;
-        uint32_t  enable_tonemap;
+        uint      max_steps;
+        uint      enable_tonemap;
         float     horizon_fade_distance;
         float     aerial_perspective;
     };
@@ -297,8 +297,8 @@ CloudShadowData VolumetricCloudPass::add_shadow_map(FrameGraphBuilder& builder, 
         0.0f,
         std::floor(params.view.camera_position.z / texel_size) * texel_size);
 
-    const Vector3 safe_dir = glm::normalize(Vector3(sun_dir.x, std::max(0.05f, sun_dir.y), sun_dir.z));
-    const Vector3 up       = std::abs(safe_dir.y) > 0.99f ? Vector3(0.0f, 0.0f, 1.0f) : Vector3(0.0f, 1.0f, 0.0f);
+    const Vector3   safe_dir   = glm::normalize(Vector3(sun_dir.x, std::max(0.05f, sun_dir.y), sun_dir.z));
+    const Vector3   up         = std::abs(safe_dir.y) > 0.99f ? Vector3(0.0f, 0.0f, 1.0f) : Vector3(0.0f, 1.0f, 0.0f);
     const Matrix4x4 light_view = glm::lookAt(center + safe_dir * 5000.0f, center, up);
     const Matrix4x4 light_proj = glm::ortho(-extent_m, extent_m, -extent_m, extent_m, 100.0f, 10000.0f);
     const Matrix4x4 light_vp   = light_proj * light_view;

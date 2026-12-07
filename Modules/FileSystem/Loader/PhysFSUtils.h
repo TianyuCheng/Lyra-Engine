@@ -5,8 +5,6 @@
 
 #include <physfs.h>
 
-using namespace lyra;
-
 namespace lyra::loader::physfs
 {
 

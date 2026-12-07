@@ -9,22 +9,6 @@ static HashMap<ulong, ShadingModelInfo> g_models;
 static Mutex g_registry_mutex;
 static bool  g_initialized = false;
 
-ShadingModelID BuiltinShadingModels::from_enum(ShadingModel model)
-{
-    switch (model) {
-        case ShadingModel::STANDARD:
-            return STANDARD;
-        case ShadingModel::CLEARCOAT:
-            return CLEARCOAT;
-        case ShadingModel::SUBSURFACE:
-            return SUBSURFACE;
-        case ShadingModel::UNLIT:
-            return UNLIT;
-        case ShadingModel::CUSTOM:
-            return lyra::GUID{4};
-    }
-}
-
 static void register_builtin_models_unlocked()
 {
     // register built-in default models as first-class citizens
@@ -63,6 +47,22 @@ static void register_builtin_models_unlocked()
         .struct_name        = "UnlitShadingModel",
     };
     g_models[unlit.id] = unlit;
+}
+
+ShadingModelID BuiltinShadingModels::from_enum(ShadingModel model)
+{
+    switch (model) {
+        case ShadingModel::STANDARD:
+            return STANDARD;
+        case ShadingModel::CLEARCOAT:
+            return CLEARCOAT;
+        case ShadingModel::SUBSURFACE:
+            return SUBSURFACE;
+        case ShadingModel::UNLIT:
+            return UNLIT;
+        case ShadingModel::CUSTOM:
+            return lyra::GUID{4};
+    }
 }
 
 void ShadingModelRegistry::init()

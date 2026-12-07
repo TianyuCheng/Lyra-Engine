@@ -80,12 +80,12 @@ CString to_string(VkDebugUtilsMessageTypeFlagsEXT type) {
 
 bool has_portability_subset(VkPhysicalDevice physicalDevice)
 {
-    uint32_t extensionCount;
+    uint extensionCount;
     vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &extensionCount, nullptr);
-    std::vector<VkExtensionProperties> availableExtensions(extensionCount);
+    Vector<VkExtensionProperties> availableExtensions(extensionCount);
     vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &extensionCount, availableExtensions.data());
     for (const auto& extension : availableExtensions) {
-        if (std::string(extension.extensionName) == "VK_KHR_portability_subset") {
+        if (String(extension.extensionName) == "VK_KHR_portability_subset") {
             return true;
         }
     }
@@ -107,10 +107,10 @@ HashSet<String> get_supported_instance_extensions()
 
 HashSet<String> get_supported_device_extensions(VkPhysicalDevice device)
 {
-    uint32_t extensionCount;
+    uint extensionCount;
     vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, nullptr);
 
-    std::vector<VkExtensionProperties> availableExtensions(extensionCount);
+    Vector<VkExtensionProperties> availableExtensions(extensionCount);
     vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, availableExtensions.data());
 
     HashSet<String> extensions;

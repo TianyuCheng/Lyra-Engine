@@ -50,12 +50,12 @@ static void* load_material_asset(FileLoader* loader, FSPath path)
             const auto& attr = prop.get_attribute();
 
             if (prop_name == "lyra:blendMode") {
-                std::string s;
+                String s;
                 if (attr.get_value(&s)) {
                     asset->blend_mode = parse_enum<MaterialBlendMode>(s).value_or(MaterialBlendMode::OPAQUE);
                 }
             } else if (prop_name == "lyra:cullMode") {
-                std::string s;
+                String s;
                 if (attr.get_value(&s)) {
                     asset->cull_mode = parse_enum<GPUCullMode>(s).value_or(GPUCullMode::BACK);
                 }
@@ -72,7 +72,7 @@ static void* load_material_asset(FileLoader* loader, FSPath path)
             const tinyusdz::Shader* shader = child.as<tinyusdz::Shader>();
             if (!shader) continue;
 
-            auto process_props = [&](const std::map<std::string, tinyusdz::Property>& props) {
+            auto process_props = [&](const std::map<String, tinyusdz::Property>& props) {
                 for (const auto& [prop_name, prop] : props) {
                     if (!prop.is_attribute()) continue;
                     const auto& attr = prop.get_attribute();
@@ -104,7 +104,7 @@ static void* load_material_asset(FileLoader* loader, FSPath path)
                         float f = 1.0f;
                         if (attr.get_value(&f)) asset->occlusion_strength = f;
                     } else if (prop_name == "lyra:albedoMap") {
-                        std::string s;
+                        String s;
                         if (attr.get_value(&s) && !s.empty()) {
                             try {
                                 asset->albedo_map = TextureAssetHandle(std::stoull(s));
@@ -112,7 +112,7 @@ static void* load_material_asset(FileLoader* loader, FSPath path)
                             }
                         }
                     } else if (prop_name == "lyra:normalMap") {
-                        std::string s;
+                        String s;
                         if (attr.get_value(&s) && !s.empty()) {
                             try {
                                 asset->normal_map = TextureAssetHandle(std::stoull(s));
@@ -120,7 +120,7 @@ static void* load_material_asset(FileLoader* loader, FSPath path)
                             }
                         }
                     } else if (prop_name == "lyra:metallicRoughnessMap") {
-                        std::string s;
+                        String s;
                         if (attr.get_value(&s) && !s.empty()) {
                             try {
                                 asset->metallic_roughness_map = TextureAssetHandle(std::stoull(s));
@@ -128,7 +128,7 @@ static void* load_material_asset(FileLoader* loader, FSPath path)
                             }
                         }
                     } else if (prop_name == "lyra:emissiveMap") {
-                        std::string s;
+                        String s;
                         if (attr.get_value(&s) && !s.empty()) {
                             try {
                                 asset->emissive_map = TextureAssetHandle(std::stoull(s));
@@ -136,7 +136,7 @@ static void* load_material_asset(FileLoader* loader, FSPath path)
                             }
                         }
                     } else if (prop_name == "lyra:occlusionMap") {
-                        std::string s;
+                        String s;
                         if (attr.get_value(&s) && !s.empty()) {
                             try {
                                 asset->occlusion_map = TextureAssetHandle(std::stoull(s));

@@ -154,7 +154,7 @@ ShadowMapData ShadowMapPass::add(
                 }
             }
 
-            uint64_t last_bound_vbuf = ~0ull;
+            ulong last_bound_vbuf = ~0ull;
 
             // rasterize all casting scene meshes
             for (const auto& mesh : scene.meshes) {

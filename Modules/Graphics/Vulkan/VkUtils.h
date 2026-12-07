@@ -50,12 +50,12 @@ using namespace lyra;
 static const char* KHR_PORTABILITY_EXTENSION_NAME = "VK_KHR_portability_subset";
 static const char* LUNARG_VALIDATION_LAYER_NAME   = "VK_LAYER_KHRONOS_validation";
 
-enum struct VulkanBufferFlag : uint32_t
+enum struct VulkanBufferFlag : uint
 {
     NONE = 0,
 };
 
-enum struct VulkanTextureFlag : uint32_t
+enum struct VulkanTextureFlag : uint
 {
     NONE             = 0,
     OWNED_ALLOCATION = 1 << 0,
@@ -109,7 +109,7 @@ struct VulkanBuffer
     VkDeviceAddress   device_address = 0ull;
 
     uint8_t*          mapped_data = nullptr;
-    uint64_t          mapped_size = 0ull;
+    ulong             mapped_size = 0ull;
     VulkanBufferFlags flags       = VulkanBufferFlag::NONE;
 
     // implementation in VkBuffer.cpp
@@ -145,7 +145,7 @@ struct VulkanTexture
     VmaAllocationInfo  alloc_info   = {};
     VkFormat           format       = VK_FORMAT_UNDEFINED;
     VkImageType        image_type   = VK_IMAGE_TYPE_2D;
-    uint32_t           array_layers = 1;
+    uint               array_layers = 1;
     VkImageAspectFlags aspects      = 0;
     VkExtent2D         area         = {}; // only used for Render Area
     VulkanTextureFlags flags        = VulkanTextureFlag::NONE;
@@ -197,7 +197,7 @@ struct VulkanFence
     explicit VulkanFence();
     explicit VulkanFence(bool signaled);
 
-    void wait(uint64_t timeout = UINT64_MAX);
+    void wait(ulong timeout = UINT64_MAX);
     void reset();
     void destroy();
 
@@ -231,7 +231,7 @@ struct VulkanQuerySet
 {
     VkQueryPool pool  = VK_NULL_HANDLE;
     VkQueryType type  = VK_QUERY_TYPE_TIMESTAMP;
-    uint32_t    count = 0;
+    uint        count = 0;
 
     // implementation in VkQuery.cpp
     explicit VulkanQuerySet();
@@ -355,7 +355,7 @@ struct VulkanTlas
 
 struct VulkanBlas
 {
-    uint64_t                                         reference  = 0ull;
+    ulong                                            reference  = 0ull;
     VkAccelerationStructureKHR                       blas       = VK_NULL_HANDLE;
     VkAccelerationStructureBuildGeometryInfoKHR      build      = {};
     VkAccelerationStructureBuildSizesInfoKHR         sizes      = {};
@@ -381,8 +381,8 @@ struct VulkanDescriptorPool
 {
     GPUBindGroupHeapDescriptor desc      = {};
     Vector<VkDescriptorPool>   pools     = {};
-    Vector<uint32_t>           counts    = {};
-    uint32_t                   poolindex = 0;
+    Vector<uint>               counts    = {};
+    uint                       poolindex = 0;
 
     explicit VulkanDescriptorPool() : desc({}) {}
     explicit VulkanDescriptorPool(const GPUBindGroupHeapDescriptor& desc) : desc(desc) {}
@@ -417,7 +417,7 @@ struct VulkanCommandPool
     struct AllocatedCommandBuffers
     {
         Vector<VkCommandBuffer> allocated;
-        uint32_t                index = 0;
+        uint                    index = 0;
 
         auto allocate(VkCommandPool pool, VkCommandBufferLevel level) -> VkCommandBuffer;
         void reset(VkCommandPool pool, bool free);
@@ -432,14 +432,14 @@ struct VulkanCommandBuffer
     // used to check vulkan buffer usage,
     // vulkan command buffers are short-lived, only usable within the frame.
     // frame id must match VulkanFrame's id
-    uint32_t frame_id = 0u;
+    uint frame_id = 0u;
 
     // cpu/gpu synchronization
     VulkanFence fence;
 
     // query sets
-    VulkanQuerySet     query_set;
-    Optional<uint32_t> query_index;
+    VulkanQuerySet query_set;
+    Optional<uint> query_index;
 
     VkQueue         command_queue  = VK_NULL_HANDLE;
     VkCommandBuffer command_buffer = VK_NULL_HANDLE;
@@ -497,7 +497,7 @@ struct VulkanFrame
     // used to check command buffer usage,
     // command buffers are short-lived, only usable within the frame.
     // frame id must match VulkanFrame's id
-    uint32_t frame_id = 0u;
+    uint frame_id = 0u;
 
     // NOTE: VulkanFrame does NOT own these synchronization primitives.
     // these should be copied from VulkanSwapchain::Frame when frame is selected.
@@ -655,7 +655,7 @@ struct VulkanRHI
     }
 
     // debug label
-    void set_debug_label(VkObjectType type, uint64_t handle, CString name)
+    void set_debug_label(VkObjectType type, ulong handle, CString name)
     {
         static auto vkSetDebugUtilsObjectNameEXT = (PFN_vkSetDebugUtilsObjectNameEXT)
             vkGetInstanceProcAddr(instance, "vkSetDebugUtilsObjectNameEXT");
@@ -951,7 +951,7 @@ inline VKAPI_ATTR VkBool32 VKAPI_CALL vulkan_debug_callback(
         VkResult res = (result);                                                            \
         if (res != VK_SUCCESS) {                                                            \
             get_logger()->error("{}:{}", __FILE__, __LINE__);                               \
-            auto msg = std::string(to_string(res));                                         \
+            auto msg = String(to_string(res));                                              \
             get_logger()->error("{}", msg);                                                 \
             if (res == VK_ERROR_OUT_OF_HOST_MEMORY || res == VK_ERROR_OUT_OF_DEVICE_MEMORY) \
                 throw GPUOutOfMemoryError(msg);                                             \

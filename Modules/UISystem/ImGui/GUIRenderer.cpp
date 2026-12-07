@@ -17,11 +17,6 @@ using namespace lyra::imgui;
 
 static Logger logger = create_logger("ImGui", LogLevel::trace);
 
-Logger lyra::imgui::get_logger()
-{
-    return logger;
-}
-
 namespace ImGui
 {
     extern ImGuiIO& GetIO(ImGuiContext*);
@@ -443,11 +438,11 @@ static void platform_create_window(ImGuiViewport* viewport)
 
     // viewport data
     ImGuiViewportData* vd = new ImGuiViewportData{};
-    vd->pipeline        = pipeline_data;
-    vd->renderer        = imgui_make_renderer(vd->pipeline->frame_count);
-    vd->surface         = surface;
-    vd->window          = window;
-    vd->owned           = true;
+    vd->pipeline          = pipeline_data;
+    vd->renderer          = imgui_make_renderer(vd->pipeline->frame_count);
+    vd->surface           = surface;
+    vd->window            = window;
+    vd->owned             = true;
 
     viewport->RendererUserData      = vd;
     viewport->PlatformUserData      = main_viewport->PlatformUserData;
@@ -699,6 +694,11 @@ static ImGuiMouseButton to_imgui_mouse_button(MouseButton button)
 }
 
 #pragma region ImGuiRenderer
+Logger lyra::imgui::get_logger()
+{
+    return logger;
+}
+
 ImGuiRenderer::ImGuiRenderer(const GUIDescriptor& descriptor) : descriptor(descriptor)
 {
     init(descriptor);
@@ -1210,11 +1210,11 @@ void ImGuiRenderer::init_viewport_data(const GUIDescriptor& descriptor)
 
     // register main window handle (which is owned by the main application, not by us)
     ImGuiViewportData* vd = new ImGuiViewportData{};
-    vd->pipeline        = pipeline_data.get();
-    vd->renderer        = renderer_data.get();
-    vd->surface         = descriptor.surface;
-    vd->window          = platform_data->primary_window;
-    vd->owned           = false;
+    vd->pipeline          = pipeline_data.get();
+    vd->renderer          = renderer_data.get();
+    vd->surface           = descriptor.surface;
+    vd->window            = platform_data->primary_window;
+    vd->owned             = false;
 
     ImGuiViewport* viewport         = ImGui::GetMainViewport();
     viewport->RendererUserData      = vd;

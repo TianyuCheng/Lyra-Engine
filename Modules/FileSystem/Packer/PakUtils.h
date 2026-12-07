@@ -5,8 +5,6 @@
 
 #include <Lyra/Utilities.hpp>
 
-using namespace lyra;
-
 namespace lyra::packer::pak
 {
 

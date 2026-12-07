@@ -8,101 +8,6 @@ using namespace lyra::ui;
 // 1. Panels & Viewport
 // =============================================================================
 
-void lyra::ui::set_context(void* context)
-{
-    ImGui::SetCurrentContext(reinterpret_cast<ImGuiContext*>(context));
-}
-
-namespace
-{
-    ImGuiWindowFlags to_imgui_window_flags(PanelFlags flags)
-    {
-        ImGuiWindowFlags imgui_flags = ImGuiWindowFlags_None;
-        if (flags.contains(PanelFlag::NoScrollbar)) {
-            imgui_flags |= ImGuiWindowFlags_NoScrollbar;
-        }
-        if (flags.contains(PanelFlag::NoScrollWithMouse)) {
-            imgui_flags |= ImGuiWindowFlags_NoScrollWithMouse;
-        }
-        if (flags.contains(PanelFlag::MenuBar)) {
-            imgui_flags |= ImGuiWindowFlags_MenuBar;
-        }
-        return imgui_flags;
-    }
-} // namespace
-
-void lyra::ui::panel(CString title, ActionRef content)
-{
-    panel(title, PanelFlag::None, content);
-}
-
-void lyra::ui::panel(CString title, PanelFlags flags, ActionRef content)
-{
-    internal::reset_layout_counters();
-    if (ImGui::Begin(title, nullptr, to_imgui_window_flags(flags))) {
-        content();
-    }
-    ImGui::End();
-}
-
-void lyra::ui::panel(CString title, bool* p_open, ActionRef content)
-{
-    panel(title, p_open, PanelFlag::None, content);
-}
-
-void lyra::ui::panel(CString title, bool* p_open, PanelFlags flags, ActionRef content)
-{
-    internal::reset_layout_counters();
-    if (ImGui::Begin(title, p_open, to_imgui_window_flags(flags))) {
-        content();
-    }
-    ImGui::End();
-}
-
-Vector2 lyra::ui::get_available_space()
-{
-    ImVec2 s = ImGui::GetContentRegionAvail();
-    return Vector2{s.x, s.y};
-}
-
-Vector2 lyra::ui::get_mouse_pos()
-{
-    ImVec2 pos = ImGui::GetMousePos();
-    return Vector2{pos.x, pos.y};
-}
-
-bool lyra::ui::is_panel_appearing()
-{
-    return ImGui::IsWindowAppearing();
-}
-
-bool lyra::ui::is_panel_hovered()
-{
-    constexpr uint hovered_flags = ImGuiHoveredFlags_AllowWhenBlockedByActiveItem |
-                                   ImGuiHoveredFlags_ChildWindows |
-                                   ImGuiHoveredFlags_AllowWhenBlockedByPopup;
-    return ImGui::IsWindowHovered(hovered_flags);
-}
-
-bool lyra::ui::is_panel_focused()
-{
-    return ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
-}
-
-bool lyra::ui::is_any_item_hovered()
-{
-    return ImGui::IsAnyItemHovered();
-}
-
-bool lyra::ui::is_any_item_active()
-{
-    return ImGui::IsAnyItemActive();
-}
-
-// =============================================================================
-// 2. Input Queries
-// =============================================================================
-
 static ImGuiMouseButton to_imgui_mouse_button(MouseButton button)
 {
     // clang-format off
@@ -211,6 +116,106 @@ static ImGuiKey to_imgui_key_button(KeyButton button)
     }
     // clang-format on
 }
+
+static FORCE_INLINE ImU32 to_imgui_color(Vector4 color)
+{
+    return ImGui::ColorConvertFloat4ToU32(ImVec4(color.x, color.y, color.z, color.w));
+}
+
+void lyra::ui::set_context(void* context)
+{
+    ImGui::SetCurrentContext(reinterpret_cast<ImGuiContext*>(context));
+}
+
+namespace
+{
+    ImGuiWindowFlags to_imgui_window_flags(PanelFlags flags)
+    {
+        ImGuiWindowFlags imgui_flags = ImGuiWindowFlags_None;
+        if (flags.contains(PanelFlag::NoScrollbar)) {
+            imgui_flags |= ImGuiWindowFlags_NoScrollbar;
+        }
+        if (flags.contains(PanelFlag::NoScrollWithMouse)) {
+            imgui_flags |= ImGuiWindowFlags_NoScrollWithMouse;
+        }
+        if (flags.contains(PanelFlag::MenuBar)) {
+            imgui_flags |= ImGuiWindowFlags_MenuBar;
+        }
+        return imgui_flags;
+    }
+} // namespace
+
+void lyra::ui::panel(CString title, ActionRef content)
+{
+    panel(title, PanelFlag::None, content);
+}
+
+void lyra::ui::panel(CString title, PanelFlags flags, ActionRef content)
+{
+    internal::reset_layout_counters();
+    if (ImGui::Begin(title, nullptr, to_imgui_window_flags(flags))) {
+        content();
+    }
+    ImGui::End();
+}
+
+void lyra::ui::panel(CString title, bool* p_open, ActionRef content)
+{
+    panel(title, p_open, PanelFlag::None, content);
+}
+
+void lyra::ui::panel(CString title, bool* p_open, PanelFlags flags, ActionRef content)
+{
+    internal::reset_layout_counters();
+    if (ImGui::Begin(title, p_open, to_imgui_window_flags(flags))) {
+        content();
+    }
+    ImGui::End();
+}
+
+Vector2 lyra::ui::get_available_space()
+{
+    ImVec2 s = ImGui::GetContentRegionAvail();
+    return Vector2{s.x, s.y};
+}
+
+Vector2 lyra::ui::get_mouse_pos()
+{
+    ImVec2 pos = ImGui::GetMousePos();
+    return Vector2{pos.x, pos.y};
+}
+
+bool lyra::ui::is_panel_appearing()
+{
+    return ImGui::IsWindowAppearing();
+}
+
+bool lyra::ui::is_panel_hovered()
+{
+    constexpr uint hovered_flags = ImGuiHoveredFlags_AllowWhenBlockedByActiveItem |
+                                   ImGuiHoveredFlags_ChildWindows |
+                                   ImGuiHoveredFlags_AllowWhenBlockedByPopup;
+    return ImGui::IsWindowHovered(hovered_flags);
+}
+
+bool lyra::ui::is_panel_focused()
+{
+    return ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+}
+
+bool lyra::ui::is_any_item_hovered()
+{
+    return ImGui::IsAnyItemHovered();
+}
+
+bool lyra::ui::is_any_item_active()
+{
+    return ImGui::IsAnyItemActive();
+}
+
+// =============================================================================
+// 2. Input Queries
+// =============================================================================
 
 bool lyra::ui::is_mouse_down(MouseButton button)
 {
@@ -548,11 +553,6 @@ bool lyra::ui::drag_drop_target(CString type, FunctionRef<void(const void* data,
 // =============================================================================
 // 9. Canvas & 2D Custom Drawing
 // =============================================================================
-
-static FORCE_INLINE ImU32 to_imgui_color(Vector4 color)
-{
-    return ImGui::ColorConvertFloat4ToU32(ImVec4(color.x, color.y, color.z, color.w));
-}
 
 void lyra::ui::draw_line(Vector2 p1, Vector2 p2, Vector4 color, float thickness)
 {

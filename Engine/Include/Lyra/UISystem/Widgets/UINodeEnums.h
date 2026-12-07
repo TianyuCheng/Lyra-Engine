@@ -98,7 +98,7 @@ namespace lyra::ui::node
     /**
      * @brief node editor canvas behavior flags.
      */
-    enum struct NodeEditorFlag : uint32_t
+    enum struct NodeEditorFlag : uint
     {
         None               = 0,
         EnableGridLines    = 1 << 0,

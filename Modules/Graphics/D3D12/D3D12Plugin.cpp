@@ -445,7 +445,7 @@ bool api::create_bind_group(GPUBindGroupHandle& bind_group, const GPUBindGroupDe
     // 1. faster access (avoid indirection to vector)
     // 2. minimal storage (no need to store descriptors in RHI backend)
     // once descriptor set is created, it is never changed for rest of its life
-    auto handle = as_type<uint64_t>(des);
+    auto handle = as_type<ulong>(des);
     bind_group  = GPUBindGroupHandle(handle);
     return true;
 }

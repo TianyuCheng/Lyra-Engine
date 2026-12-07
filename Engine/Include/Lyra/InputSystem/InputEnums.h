@@ -12,7 +12,7 @@ namespace lyra
     /**
      * @brief high-level digital button actions mapped from physical device inputs.
      */
-    enum struct InputAction : uint32_t
+    enum struct InputAction : uint
     {
         // directional movement
         MOVE_FORWARD,
@@ -55,7 +55,7 @@ namespace lyra
     /**
      * @brief 1d scalar axes (range [-1.0, 1.0] or delta).
      */
-    enum struct InputAxis : uint32_t
+    enum struct InputAxis : uint
     {
         HORIZONTAL, // strafe left (-1) to right (+1)
         VERTICAL,   // move backward (-1) to forward (+1)
@@ -72,7 +72,7 @@ namespace lyra
     /**
      * @brief 2d composite vector axes.
      */
-    enum struct InputAxis2D : uint32_t
+    enum struct InputAxis2D : uint
     {
         MOVE, // x = horizontal (left/right), y = vertical (backward/forward)
         LOOK, // x = mouse delta x (yaw), y = mouse delta y (pitch)

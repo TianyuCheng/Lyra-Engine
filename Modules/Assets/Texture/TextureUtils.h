@@ -7,8 +7,6 @@
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Assets/Format/TextureAsset.h>
 
-using namespace lyra;
-
 namespace lyra::texture
 {
 

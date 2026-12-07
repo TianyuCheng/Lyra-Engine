@@ -3,7 +3,6 @@
 #ifndef LYRA_ENGINE_RENDERING_FRAME_GRAPH_H
 #define LYRA_ENGINE_RENDERING_FRAME_GRAPH_H
 
-
 #include <Lyra/Utilities/Hash.h>
 #include <Lyra/Utilities/Assert.h>
 #include <Lyra/Utilities/Logger.h>

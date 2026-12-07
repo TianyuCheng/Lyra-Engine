@@ -69,9 +69,9 @@ namespace
         // single surface covering entire procedural primitive
         MeshSurface surface;
         surface.slice.first_index  = 0;
-        surface.slice.index_count  = static_cast<uint32_t>(indices.size());
+        surface.slice.index_count  = static_cast<uint>(indices.size());
         surface.slice.first_vertex = 0;
-        surface.slice.vertex_count = static_cast<uint32_t>(vertices.size());
+        surface.slice.vertex_count = static_cast<uint>(vertices.size());
         surface.min_bounds         = min_bounds;
         surface.max_bounds         = max_bounds;
         lod.surfaces.push_back(surface);
@@ -208,7 +208,7 @@ MeshAsset lyra::create_cube_mesh(float size)
         {{ -half, -half,  half }, {  0.0f, -1.0f,  0.0f }, { 0.0f, 1.0f }},
     };
 
-    Vector<uint32_t> indices = {
+    Vector<uint> indices = {
         0,  1,  2,   2,  3,  0, // +Z
         4,  5,  6,   6,  7,  4, // -Z
         8,  9, 10,  10, 11,  8, // +X
@@ -224,7 +224,7 @@ MeshAsset lyra::create_cube_mesh(float size)
 MeshAsset lyra::create_sphere_mesh(float radius, uint rings, uint sectors)
 {
     Vector<ProceduralVertex> vertices;
-    Vector<uint32_t>         indices;
+    Vector<uint>             indices;
 
     const float R = 1.0f / static_cast<float>(rings - 1);
     const float S = 1.0f / static_cast<float>(sectors - 1);
@@ -245,8 +245,8 @@ MeshAsset lyra::create_sphere_mesh(float radius, uint rings, uint sectors)
 
     for (uint r = 0; r < rings - 1; ++r) {
         for (uint s = 0; s < sectors - 1; ++s) {
-            uint32_t cur  = r * sectors + s;
-            uint32_t next = (r + 1) * sectors + s;
+            uint cur  = r * sectors + s;
+            uint next = (r + 1) * sectors + s;
 
             indices.push_back(cur);
             indices.push_back(next);
@@ -264,7 +264,7 @@ MeshAsset lyra::create_sphere_mesh(float radius, uint rings, uint sectors)
 MeshAsset lyra::create_plane_mesh(float width, float depth, uint subdivisions_x, uint subdivisions_z)
 {
     Vector<ProceduralVertex> vertices;
-    Vector<uint32_t>         indices;
+    Vector<uint>             indices;
 
     float half_w = width * 0.5f;
     float half_d = depth * 0.5f;
@@ -290,8 +290,8 @@ MeshAsset lyra::create_plane_mesh(float width, float depth, uint subdivisions_x,
 
     for (uint z = 0; z < subdivisions_z; ++z) {
         for (uint x = 0; x < subdivisions_x; ++x) {
-            uint32_t row1 = z * vx_count;
-            uint32_t row2 = (z + 1) * vx_count;
+            uint row1 = z * vx_count;
+            uint row2 = (z + 1) * vx_count;
 
             indices.push_back(row1 + x);
             indices.push_back(row2 + x);
@@ -313,7 +313,7 @@ MeshAsset lyra::create_plane_mesh(float width, float depth, uint subdivisions_x,
 MeshAsset lyra::create_cylinder_mesh(float radius, float height, uint segments)
 {
     Vector<ProceduralVertex> vertices;
-    Vector<uint32_t>         indices;
+    Vector<uint>             indices;
 
     float half_h = height * 0.5f;
 
@@ -331,10 +331,10 @@ MeshAsset lyra::create_cylinder_mesh(float radius, float height, uint segments)
     }
 
     for (uint i = 0; i < segments; ++i) {
-        uint32_t b0 = i * 2;
-        uint32_t t0 = b0 + 1;
-        uint32_t b1 = (i + 1) * 2;
-        uint32_t t1 = b1 + 1;
+        uint b0 = i * 2;
+        uint t0 = b0 + 1;
+        uint b1 = (i + 1) * 2;
+        uint t1 = b1 + 1;
 
         indices.push_back(b0);
         indices.push_back(t0);
@@ -346,7 +346,7 @@ MeshAsset lyra::create_cylinder_mesh(float radius, float height, uint segments)
     }
 
     // top and bottom caps
-    uint32_t top_center_idx = static_cast<uint32_t>(vertices.size());
+    uint top_center_idx = static_cast<uint>(vertices.size());
     vertices.push_back({{0.0f, half_h, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.5f, 0.5f}});
     for (uint i = 0; i <= segments; ++i) {
         float theta = static_cast<float>(i) / static_cast<float>(segments) * 2.0f * PI;
@@ -358,7 +358,7 @@ MeshAsset lyra::create_cylinder_mesh(float radius, float height, uint segments)
         indices.push_back(top_center_idx + 2 + i);
     }
 
-    uint32_t bot_center_idx = static_cast<uint32_t>(vertices.size());
+    uint bot_center_idx = static_cast<uint>(vertices.size());
     vertices.push_back({{0.0f, -half_h, 0.0f}, {0.0f, -1.0f, 0.0f}, {0.5f, 0.5f}});
     for (uint i = 0; i <= segments; ++i) {
         float theta = static_cast<float>(i) / static_cast<float>(segments) * 2.0f * PI;
@@ -401,7 +401,7 @@ MeshAsset lyra::create_icosphere_mesh(float radius, uint subdivisions)
     };
 
     // 20 initial triangular faces
-    Vector<uint32_t> indices = {
+    Vector<uint> indices = {
         0, 11,  5,    0,  5,  1,    0,  1,  7,    0,  7, 10,    0, 10, 11,
         1,  5,  9,    5, 11,  4,   11, 10,  2,   10,  7,  6,    7,  1,  8,
         3,  9,  4,    3,  4,  2,    3,  2,  6,    3,  6,  8,    3,  8,  9,
@@ -410,35 +410,35 @@ MeshAsset lyra::create_icosphere_mesh(float radius, uint subdivisions)
     // clang-format on
 
     // recursive midpoint subdivision
-    HashMap<uint64_t, uint32_t> midpoint_cache;
-    auto                        get_middle_point = [&](uint32_t p1, uint32_t p2) -> uint32_t {
-        uint64_t smaller = std::min(p1, p2);
-        uint64_t greater = std::max(p1, p2);
-        uint64_t key     = (smaller << 32) | greater;
+    HashMap<ulong, uint> midpoint_cache;
+    auto                 get_middle_point = [&](uint p1, uint p2) -> uint {
+        ulong smaller = std::min(p1, p2);
+        ulong greater = std::max(p1, p2);
+        ulong key     = (smaller << 32) | greater;
 
         auto it = midpoint_cache.find(key);
         if (it != midpoint_cache.end()) {
             return it->second;
         }
 
-        Vector3  middle = glm::normalize((positions[p1] + positions[p2]) * 0.5f);
-        uint32_t idx    = static_cast<uint32_t>(positions.size());
+        Vector3 middle = glm::normalize((positions[p1] + positions[p2]) * 0.5f);
+        uint    idx    = static_cast<uint>(positions.size());
         positions.push_back(middle);
         midpoint_cache[key] = idx;
         return idx;
     };
 
     for (uint i = 0; i < subdivisions; ++i) {
-        Vector<uint32_t> next_indices;
+        Vector<uint> next_indices;
         next_indices.reserve(indices.size() * 4);
         for (usize j = 0; j < indices.size(); j += 3) {
-            uint32_t a = indices[j];
-            uint32_t b = indices[j + 1];
-            uint32_t c = indices[j + 2];
+            uint a = indices[j];
+            uint b = indices[j + 1];
+            uint c = indices[j + 2];
 
-            uint32_t ab = get_middle_point(a, b);
-            uint32_t bc = get_middle_point(b, c);
-            uint32_t ca = get_middle_point(c, a);
+            uint ab = get_middle_point(a, b);
+            uint bc = get_middle_point(b, c);
+            uint ca = get_middle_point(c, a);
 
             next_indices.push_back(a);
             next_indices.push_back(ab);

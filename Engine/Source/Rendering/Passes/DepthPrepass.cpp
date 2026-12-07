@@ -129,7 +129,7 @@ DepthPrepassData DepthPrepass::add(
                 }
             }
 
-            uint64_t last_bound_vbuf = ~0ull;
+            ulong last_bound_vbuf = ~0ull;
 
             // rasterize all opaque scene meshes
             for (const auto& mesh : meshes) {

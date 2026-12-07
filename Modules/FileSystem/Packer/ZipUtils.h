@@ -8,8 +8,6 @@
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Collections.h>
 
-using namespace lyra;
-
 namespace lyra::packer::zip
 {
     struct ZipFileEntry

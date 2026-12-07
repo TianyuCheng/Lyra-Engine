@@ -28,8 +28,8 @@ struct AssetWatcherListener : efsw::FileWatchListener
 
     explicit AssetWatcherListener(AssetWatcher* owner) : owner(owner) {}
 
-    void handleFileAction(efsw::WatchID, const std::string& dir, const std::string& filename,
-        efsw::Action action, const std::string& old_filename) override
+    void handleFileAction(efsw::WatchID, const String& dir, const String& filename,
+        efsw::Action action, const String& old_filename) override
     {
         if (owner) {
             owner->on_file_action(dir, filename, action, old_filename);
@@ -176,8 +176,8 @@ const Path& AssetWatcher::get_watch_root() const
     return watch_root;
 }
 
-void AssetWatcher::on_file_action(const std::string& dir, const std::string& filename,
-    efsw::Action action, const std::string& old_filename)
+void AssetWatcher::on_file_action(const String& dir, const String& filename,
+    efsw::Action action, const String& old_filename)
 {
     Path            full_path = Path(dir) / filename;
     std::error_code ec;

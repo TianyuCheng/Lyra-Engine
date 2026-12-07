@@ -36,10 +36,10 @@ static uint extract_scene_nodes(SceneAsset& scene, const tinyusdz::Prim& prim)
         const auto& attr = prop.get_attribute();
 
         if (prop_name == "lyra:name") {
-            std::string s;
+            String s;
             if (attr.get_value(&s)) node.name = s;
         } else if (prop_name == "lyra:model") {
-            std::string s;
+            String s;
             if (attr.get_value(&s) && !s.empty()) {
                 try {
                     node.model = ModelAssetHandle(std::stoull(s));
@@ -47,7 +47,7 @@ static uint extract_scene_nodes(SceneAsset& scene, const tinyusdz::Prim& prim)
                 }
             }
         } else if (prop_name == "lyra:mesh") {
-            std::string s;
+            String s;
             if (attr.get_value(&s) && !s.empty()) {
                 try {
                     node.mesh = MeshAssetHandle(std::stoull(s));
@@ -55,7 +55,7 @@ static uint extract_scene_nodes(SceneAsset& scene, const tinyusdz::Prim& prim)
                 }
             }
         } else if (prop_name == "lyra:material") {
-            std::string s;
+            String s;
             if (attr.get_value(&s) && !s.empty()) {
                 try {
                     node.material = MaterialAssetHandle(std::stoull(s));
@@ -63,7 +63,7 @@ static uint extract_scene_nodes(SceneAsset& scene, const tinyusdz::Prim& prim)
                 }
             }
         } else if (prop_name == "lyra:camera") {
-            std::string s;
+            String s;
             if (attr.get_value(&s) && s == "1") {
                 node.has_camera = true;
             }
@@ -142,7 +142,7 @@ static bool save_scene_asset(const void* raw_asset, OSPath path)
     std::ofstream file(path);
     if (!file.is_open()) return false;
 
-    std::string default_prim = asset->nodes.empty() ? "node_0" : ("node_" + std::to_string(asset->root));
+    String default_prim = asset->nodes.empty() ? "node_0" : ("node_" + std::to_string(asset->root));
     file << "#usda 1.0\n"
          << "(\n"
          << "    defaultPrim = \"" << default_prim << "\"\n"
@@ -154,10 +154,10 @@ static bool save_scene_asset(const void* raw_asset, OSPath path)
     std::function<void(uint, int)> write_node = [&](uint idx, int indent) {
         if (idx >= asset->nodes.size()) return;
         const auto& node = asset->nodes[idx];
-        std::string pad(indent * 4, ' ');
-        std::string child_pad((indent + 1) * 4, ' ');
+        String      pad(indent * 4, ' ');
+        String      child_pad((indent + 1) * 4, ' ');
 
-        std::string prim_name = "node_" + std::to_string(idx);
+        String prim_name = "node_" + std::to_string(idx);
 
         file << pad << "def Xform \"" << prim_name << "\"\n"
              << pad << "{\n"

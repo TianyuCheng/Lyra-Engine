@@ -6,7 +6,6 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 
-
 // windows native window
 #ifdef USE_PLATFORM_WINDOWS
 #define GLFW_EXPOSE_NATIVE_WIN32
@@ -583,8 +582,8 @@ static void get_window_size(WindowHandle window, uint& width, uint& height)
 {
     int32_t w, h;
     glfwGetWindowSize((GLFWwindow*)window.window, &w, &h);
-    width  = static_cast<uint32_t>(w);
-    height = static_cast<uint32_t>(h);
+    width  = static_cast<uint>(w);
+    height = static_cast<uint>(h);
 }
 
 // NOTE: from ImGui glfw implementation:

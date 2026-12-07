@@ -451,7 +451,7 @@ namespace lyra
         }
 
         template <typename T>
-        FORCE_INLINE GPUBuffer create_mapped_buffer(CString label, GPUBufferUsageFlags usage, Span<const T> data) const
+        FORCE_INLINE GPUBuffer create_mapped_buffer(CString label, GPUBufferUsageFlags usage, View<T> data) const
         {
             return create_mapped_buffer(label, usage, data.data(), data.size());
         }

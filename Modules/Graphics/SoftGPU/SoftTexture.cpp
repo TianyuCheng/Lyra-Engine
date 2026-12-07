@@ -648,7 +648,7 @@ void SoftHostRWTextureWrapper::SampleLevel(void* samplerState, const float* loc,
     wrapper.SampleLevel(samplerState, loc, level, outData, dataSize);
 }
 
-void* SoftHostRWTextureWrapper::refAt(const uint32_t* loc)
+void* SoftHostRWTextureWrapper::refAt(const uint* loc)
 {
     if (loc) {
         uint x = loc[0];

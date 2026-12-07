@@ -275,7 +275,7 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
 
     // prepare queue infos
     float queue_priority     = 1.0f;
-    auto  queue_create_infos = std::vector<VkDeviceQueueCreateInfo>{};
+    auto  queue_create_infos = Vector<VkDeviceQueueCreateInfo>{};
     for (uint index : unique_queue_families) {
         VkDeviceQueueCreateInfo queue_create_info = {};
         queue_create_info.sType                   = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
@@ -289,7 +289,7 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
     VkDeviceCreateInfo create_info      = {};
     create_info.sType                   = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     create_info.pQueueCreateInfos       = queue_create_infos.data();
-    create_info.queueCreateInfoCount    = static_cast<uint32_t>(queue_create_infos.size());
+    create_info.queueCreateInfoCount    = static_cast<uint>(queue_create_infos.size());
     create_info.pEnabledFeatures        = nullptr;
     create_info.enabledExtensionCount   = static_cast<uint>(device_extensions.size());
     create_info.ppEnabledExtensionNames = device_extensions.data();
@@ -399,7 +399,7 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
     rhi->frames.back().init();
 
     if (desc.label)
-        rhi->set_debug_label(VK_OBJECT_TYPE_DEVICE, (uint64_t)rhi->device, desc.label);
+        rhi->set_debug_label(VK_OBJECT_TYPE_DEVICE, (ulong)rhi->device, desc.label);
 
     return true;
 }

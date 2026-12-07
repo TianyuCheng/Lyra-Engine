@@ -108,11 +108,11 @@ namespace lyra::ui::node
     // =========================================================================
 
     void push_color(NodeColorSlot slot, const Vector4& color);
-    void pop_color(uint32_t count = 1);
+    void pop_color(uint count = 1);
 
     void push_style(NodeStyleVar var, float value);
     void push_style(NodeStyleVar var, const Vector2& value);
-    void pop_style(uint32_t count = 1);
+    void pop_style(uint count = 1);
 
     // =========================================================================
     // 5. Interaction & Event Queries (Call after editor() or within same frame)

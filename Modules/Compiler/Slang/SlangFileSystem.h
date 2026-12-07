@@ -25,8 +25,8 @@ public:
     SLANG_NO_THROW size_t SLANG_MCALL getBufferSize() override;
 
 private:
-    std::atomic<uint32_t> m_refCount{0};
-    Vector<char>          data_;
+    std::atomic<uint> m_refCount{0};
+    Vector<char>      data_;
 };
 
 auto make_blob(const void* data, size_t size) -> ComPtr<ISlangBlob>;
@@ -75,10 +75,10 @@ public:
     SLANG_NO_THROW ::OSPathKind SLANG_MCALL getOSPathKind() override;
 
 private:
-    std::atomic<uint32_t> m_refCount{0};
-    FileLoader*           loader_ = nullptr;
-    Vector<String>        search_dirs_;
-    CompileTarget         target_ = CompileTarget::SPIRV;
+    std::atomic<uint> m_refCount{0};
+    FileLoader*       loader_ = nullptr;
+    Vector<String>    search_dirs_;
+    CompileTarget     target_ = CompileTarget::SPIRV;
 };
 
 #endif // LYRA_MODULE_COMPILER_SLANG_FILESYSTEM_H

@@ -473,7 +473,7 @@ void D3D12BindGroupLayout::create_buffer_srv_descriptor(D3D12BindGroupHeap& heap
         auto& object   = heap.dynamic_heap.at(index);
         object.type    = D3D12_ROOT_PARAMETER_TYPE_SRV;
         object.address = buf.buffer->GetGPUVirtualAddress() + entry.buffer.offset;
-        if (bind_group.dynamic_index == std::numeric_limits<uint16_t>::max())
+        if (bind_group.dynamic_index == std::numeric_limits<ushort>::max())
             bind_group.dynamic_index = index;
     } else {
         D3D12_SHADER_RESOURCE_VIEW_DESC srv_desc{};
@@ -501,7 +501,7 @@ void D3D12BindGroupLayout::create_buffer_cbv_descriptor(D3D12BindGroupHeap& heap
         auto& object   = heap.dynamic_heap.at(index);
         object.type    = D3D12_ROOT_PARAMETER_TYPE_CBV;
         object.address = buf.buffer->GetGPUVirtualAddress() + entry.buffer.offset;
-        if (bind_group.dynamic_index == std::numeric_limits<uint16_t>::max())
+        if (bind_group.dynamic_index == std::numeric_limits<ushort>::max())
             bind_group.dynamic_index = index;
     } else {
         D3D12_CONSTANT_BUFFER_VIEW_DESC cbv_desc{};
@@ -524,7 +524,7 @@ void D3D12BindGroupLayout::create_buffer_uav_descriptor(D3D12BindGroupHeap& heap
         auto& object   = heap.dynamic_heap.at(index);
         object.type    = D3D12_ROOT_PARAMETER_TYPE_UAV;
         object.address = buf.buffer->GetGPUVirtualAddress() + entry.buffer.offset;
-        if (bind_group.dynamic_index == std::numeric_limits<uint16_t>::max())
+        if (bind_group.dynamic_index == std::numeric_limits<ushort>::max())
             bind_group.dynamic_index = index;
     } else {
         D3D12_UNORDERED_ACCESS_VIEW_DESC uav_desc{};

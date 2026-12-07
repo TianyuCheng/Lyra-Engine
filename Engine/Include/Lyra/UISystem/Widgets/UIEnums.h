@@ -9,7 +9,7 @@
 namespace lyra::ui
 {
     // panel window flags
-    enum struct PanelFlag : uint32_t
+    enum struct PanelFlag : uint
     {
         None              = 0,
         NoScrollbar       = 1 << 0,

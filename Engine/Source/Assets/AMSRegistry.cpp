@@ -414,7 +414,6 @@ void AssetRegistry::scan_import_file(const Path& import_path, const OSPath& asse
 
 void AssetRegistry::scan(const OSPath& assets_dir, StringView scheme)
 {
-    namespace fs = std::filesystem;
     if (!assets_dir || !fs::exists(assets_dir) || !fs::is_directory(assets_dir)) {
         return;
     }

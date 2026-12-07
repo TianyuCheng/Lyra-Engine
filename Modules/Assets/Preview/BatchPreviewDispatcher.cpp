@@ -15,7 +15,7 @@ CMRC_DECLARE(preview);
 using namespace lyra;
 using namespace lyra::preview;
 
-namespace fs = std::filesystem;
+namespace fs = fs;
 
 static Logger get_logger()
 {
@@ -352,8 +352,8 @@ bool BatchPreviewDispatcher::init_gpu_resources()
         sb_desc.usage   = GPUBufferUsage::COPY_SRC | GPUBufferUsage::MAP_WRITE;
         auto staging_sb = device.create_buffer(sb_desc);
         staging_sb.map(GPUMapMode::WRITE, 0, 256);
-        auto     mrange      = staging_sb.get_mapped_range<uint8_t>();
-        uint32_t white_pixel = 0xFFFFFFFF;
+        auto mrange      = staging_sb.get_mapped_range<uint8_t>();
+        uint white_pixel = 0xFFFFFFFF;
         std::memcpy(mrange.data, &white_pixel, 4);
         staging_sb.unmap();
 

@@ -68,7 +68,7 @@ VkCommandBuffer VulkanCommandPool::AllocatedCommandBuffers::allocate(VkCommandPo
 
     VkCommandBuffer command_buffer;
     vk_check(rhi->vtable.vkAllocateCommandBuffers(rhi->device, &alloc_info, &command_buffer));
-    index = static_cast<uint32_t>(allocated.size());
+    index = static_cast<uint>(allocated.size());
     allocated.push_back(command_buffer);
     return allocated.at(index++);
 }
@@ -79,7 +79,7 @@ void VulkanCommandPool::AllocatedCommandBuffers::reset(VkCommandPool pool, bool 
 
     if (free && !allocated.empty()) {
         auto rhi   = get_rhi();
-        uint count = static_cast<uint32_t>(allocated.size());
+        uint count = static_cast<uint>(allocated.size());
         rhi->vtable.vkFreeCommandBuffers(rhi->device, pool, count, allocated.data());
         allocated.clear();
     }
