@@ -285,3 +285,126 @@ public void select_csm_cascade(
         prev_split = split;
     }
 }
+
+// =============================================================================
+// 5. Spot Light & Point Light Shadow Sampling
+// =============================================================================
+
+public struct SpotShadowData
+{
+    public float4x4 light_view_proj;
+    public float    bias;
+    public float    texel_size;
+    public float    range;
+    public float    padding;
+};
+
+/**
+ * @brief Evaluates 3x3 PCF shadow visibility for a perspective spotlight shadow map slice.
+ *
+ * @param spot_shadow_maps 2D texture array of spotlight shadow maps
+ * @param shadow_sampler Depth sampler state (point/bilinear clamp)
+ * @param spot_shadow Per-spotlight shadow projection and bias metadata
+ * @param shadow_index Array slice index [0..N-1]
+ * @param world_pos Surface world position
+ * @param normal Geometric unit surface normal
+ * @param light_dir Unit vector from surface toward spotlight
+ * @return Filtered shadow visibility [0.0 = occluded, 1.0 = lit]
+ */
+public float sample_spot_shadow(
+    Texture2DArray<float> spot_shadow_maps,
+    SamplerState          shadow_sampler,
+    SpotShadowData        spot_shadow,
+    int                   shadow_index,
+    float3                world_pos,
+    float3                normal,
+    float3                light_dir)
+{
+    if (shadow_index < 0) {
+        return 1.0;
+    }
+
+    float3 biased_pos = apply_normal_offset_bias(world_pos, normal, light_dir, 0.02);
+    float4 light_clip = mul(float4(biased_pos, 1.0), spot_shadow.light_view_proj);
+    if (light_clip.w <= 0.0) {
+        return 1.0;
+    }
+
+    float3 shadow_coords = light_clip.xyz / light_clip.w;
+    float2 shadow_uv     = float2(shadow_coords.x * 0.5 + 0.5, 0.5 - shadow_coords.y * 0.5);
+    if (shadow_uv.x < 0.0 || shadow_uv.x > 1.0 || shadow_uv.y < 0.0 || shadow_uv.y > 1.0) {
+        return 1.0;
+    }
+
+    float current_depth = shadow_coords.z;
+    if (current_depth < 0.0 || current_depth > 1.0) {
+        return 1.0;
+    }
+
+    float NoL  = max(dot(normal, light_dir), 0.0);
+    float bias = max(spot_shadow.bias, spot_shadow.bias * (1.0 - NoL) * 4.0);
+
+    float shadow = 0.0;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            float2 uv = shadow_uv + float2(float(x), float(y)) * spot_shadow.texel_size;
+            float  depth_sample = spot_shadow_maps.SampleLevel(shadow_sampler, float3(uv, float(shadow_index)), 0.0).r;
+            shadow += (current_depth - bias <= depth_sample) ? 1.0 : 0.0;
+        }
+    }
+    return shadow / 9.0;
+}
+
+/**
+ * @brief Evaluates omnidirectional PCF shadow visibility for a point light cubemap array slice.
+ *
+ * @param point_shadow_cubes Cubemap array storing linear radial depth (distance / range)
+ * @param shadow_sampler Depth sampler state
+ * @param world_pos Surface world position
+ * @param normal Geometric unit surface normal
+ * @param light_pos Point light world position
+ * @param light_range Point light attenuation range
+ * @param shadow_index Cubemap array slice index [0..N-1]
+ * @return Filtered shadow visibility [0.0 = occluded, 1.0 = lit]
+ */
+public float sample_point_shadow(
+    TextureCubeArray<float> point_shadow_cubes,
+    SamplerState            shadow_sampler,
+    float3                  world_pos,
+    float3                  normal,
+    float3                  light_pos,
+    float                   light_range,
+    int                     shadow_index)
+{
+    if (shadow_index < 0 || light_range <= 1e-4) {
+        return 1.0;
+    }
+
+    float3 light_to_surf = world_pos - light_pos;
+    float  dist          = length(light_to_surf);
+    if (dist >= light_range || dist < 1e-4) {
+        return 1.0;
+    }
+
+    float3 dir           = light_to_surf / dist;
+    float  current_depth = dist / light_range;
+    float  NoL           = max(dot(normal, -dir), 0.0);
+    float  bias          = max(0.002, 0.015 * (1.0 - NoL));
+
+    // 8-tap 3D offset disk in tangent plane around sample direction for soft point-light edges
+    static const float3 SAMPLE_OFFSETS[8] = {
+        float3( 1.0,  1.0,  1.0), float3( 1.0, -1.0,  1.0),
+        float3(-1.0, -1.0,  1.0), float3(-1.0,  1.0,  1.0),
+        float3( 1.0,  1.0, -1.0), float3( 1.0, -1.0, -1.0),
+        float3(-1.0, -1.0, -1.0), float3(-1.0,  1.0, -1.0)
+    };
+
+    float disk_radius = 0.012 * (0.25 + 0.75 * current_depth);
+    float shadow      = 0.0;
+    for (int i = 0; i < 8; ++i) {
+        float3 sample_dir   = normalize(dir + SAMPLE_OFFSETS[i] * disk_radius);
+        float  depth_sample = point_shadow_cubes.SampleLevel(shadow_sampler, float4(sample_dir, float(shadow_index)), 0.0).r;
+        shadow += (current_depth - bias <= depth_sample) ? 1.0 : 0.0;
+    }
+    return shadow / 8.0;
+}

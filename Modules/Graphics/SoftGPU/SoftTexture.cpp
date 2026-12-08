@@ -5,6 +5,54 @@
 using namespace lyra;
 using namespace lyra::softgpu;
 
+static void dir_to_cube_face_uv(float dx, float dy, float dz, uint& out_face, float& out_u, float& out_v)
+{
+    float ax = std::fabs(dx);
+    float ay = std::fabs(dy);
+    float az = std::fabs(dz);
+    float ma = 1.0f;
+    float sc = 0.0f;
+    float tc = 0.0f;
+
+    if (ax >= ay && ax >= az) {
+        ma = std::max(ax, 1e-6f);
+        if (dx >= 0.0f) {
+            out_face = 0;
+            sc       = -dz;
+            tc       = -dy;
+        } else {
+            out_face = 1;
+            sc       = dz;
+            tc       = -dy;
+        }
+    } else if (ay >= ax && ay >= az) {
+        ma = std::max(ay, 1e-6f);
+        if (dy >= 0.0f) {
+            out_face = 2;
+            sc       = dx;
+            tc       = dz;
+        } else {
+            out_face = 3;
+            sc       = dx;
+            tc       = -dz;
+        }
+    } else {
+        ma = std::max(az, 1e-6f);
+        if (dz >= 0.0f) {
+            out_face = 4;
+            sc       = dx;
+            tc       = -dy;
+        } else {
+            out_face = 5;
+            sc       = -dx;
+            tc       = -dy;
+        }
+    }
+
+    out_u = 0.5f * (sc / ma + 1.0f);
+    out_v = 0.5f * (tc / ma + 1.0f);
+}
+
 static usize get_bytes_per_pixel(GPUTextureFormat format)
 {
     switch (format) {
@@ -429,11 +477,13 @@ void SoftTexture::clear_color(const GPUColor& color, uint mip, uint layer)
     }
 }
 
-void SoftTexture::clear_depth_stencil(float depth, ubyte stencil, bool clear_d, bool clear_s)
+void SoftTexture::clear_depth_stencil(float depth, ubyte stencil, bool clear_d, bool clear_s, int target_layer)
 {
     for (uint mip = 0; mip < mip_level_count; ++mip) {
-        const auto& m = mips[mip];
-        for (uint layer = 0; layer < array_layers; ++layer) {
+        const auto& m           = mips[mip];
+        uint        start_layer = (target_layer >= 0 && static_cast<uint>(target_layer) < array_layers) ? static_cast<uint>(target_layer) : 0u;
+        uint        end_layer   = (target_layer >= 0 && static_cast<uint>(target_layer) < array_layers) ? (start_layer + 1u) : array_layers;
+        for (uint layer = start_layer; layer < end_layer; ++layer) {
             for (uint y = 0; y < m.height; ++y) {
                 for (uint x = 0; x < m.width; ++x) {
                     if (clear_d) write_depth(x, y, depth, mip, layer);
@@ -576,13 +626,33 @@ void SoftHostTextureWrapper::SampleLevel(void* samplerState, const float* loc, f
     const SoftSampler*     s = reinterpret_cast<const SoftSampler*>(samplerState);
     SoftTextureView        default_view;
     const SoftTextureView* vptr = view ? view : &default_view;
-    Vector4                c;
+
+    SoftTextureView effective_view = *vptr;
+    if (vptr->dimension == GPUTextureViewDimension::x2D_ARRAY) {
+        uint layer = static_cast<uint>(std::max(0.0f, std::round(loc[2])));
+        if (vptr->array_layer_count > 0) {
+            layer = std::min(layer, vptr->array_layer_count - 1);
+        }
+        effective_view.base_array_layer = std::min(vptr->base_array_layer + layer, tex->array_layers - 1);
+    } else if (vptr->dimension == GPUTextureViewDimension::CUBE) {
+        uint face = 0;
+        dir_to_cube_face_uv(loc[0], loc[1], loc[2], face, u, v);
+        effective_view.base_array_layer = std::min(vptr->base_array_layer + face, tex->array_layers - 1);
+    } else if (vptr->dimension == GPUTextureViewDimension::CUBE_ARRAY) {
+        uint face = 0;
+        dir_to_cube_face_uv(loc[0], loc[1], loc[2], face, u, v);
+        uint cube_idx                   = static_cast<uint>(std::max(0.0f, std::round(loc[3])));
+        uint layer                      = cube_idx * 6 + face;
+        effective_view.base_array_layer = std::min(vptr->base_array_layer + layer, tex->array_layers - 1);
+    }
+
+    Vector4 c;
     if (s) {
-        c = s->sample_2d(*tex, *vptr, u, v, level);
+        c = s->sample_2d(*tex, effective_view, u, v, level);
     } else {
         uint px = static_cast<uint>(std::clamp(u * tex->extent.width, 0.0f, float(tex->extent.width > 0 ? tex->extent.width - 1 : 0)));
         uint py = static_cast<uint>(std::clamp(v * tex->extent.height, 0.0f, float(tex->extent.height > 0 ? tex->extent.height - 1 : 0)));
-        c       = tex->read_rgba(px, py, 0, static_cast<uint>(std::max(0.0f, level)));
+        c       = tex->read_rgba(px, py, 0, static_cast<uint>(std::max(0.0f, level)), effective_view.base_array_layer);
     }
 
     if (dataSize == sizeof(float)) {

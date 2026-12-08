@@ -16,6 +16,8 @@
 
 namespace lyra
 {
+    struct ShadowMapPass;
+
     /**
      * @brief outputs of the forward rasterization pass.
      */
@@ -24,6 +26,8 @@ namespace lyra
         FrameGraphHandle<FrameGraphTexture> color_target;
         FrameGraphHandle<FrameGraphTexture> depth_target;
         FrameGraphHandle<FrameGraphTexture> shadow_map;
+        FrameGraphHandle<FrameGraphTexture> spot_shadow_maps;
+        FrameGraphHandle<FrameGraphTexture> point_shadow_cubes;
         FrameGraphHandle<FrameGraphBuffer>  cluster_grid_buffer;
         FrameGraphHandle<FrameGraphBuffer>  light_index_list;
         uint                                draw_calls         = 0;
@@ -38,6 +42,9 @@ namespace lyra
         FrameGraphHandle<FrameGraphTexture> color_target;
         FrameGraphHandle<FrameGraphTexture> depth_target;
         FrameGraphHandle<FrameGraphTexture> shadow_map;
+        FrameGraphHandle<FrameGraphTexture> spot_shadow_maps;
+        FrameGraphHandle<FrameGraphTexture> point_shadow_cubes;
+        const ShadowMapPass*                shadow_pass = nullptr;
         FrameGraphHandle<FrameGraphBuffer>  cluster_grid_buffer;
         FrameGraphHandle<FrameGraphBuffer>  light_index_list;
         GPUBufferSlice                      lights_slice{};
@@ -157,6 +164,11 @@ namespace lyra
         GPUSampler                                    shadow_sampler;
         GPUTexture                                    default_shadow_map;
         GPUTextureView                                default_shadow_view;
+        GPUTexture                                    default_spot_shadow_map;
+        GPUTextureView                                default_spot_shadow_view;
+        GPUTexture                                    default_point_shadow_map;
+        GPUTextureView                                default_point_shadow_view;
+        GPUBuffer                                     default_spot_shadows_buffer;
         GPUSampler                                    environment_sampler;
         GPUTexture                                    default_env_map;
         GPUTextureView                                default_env_view;

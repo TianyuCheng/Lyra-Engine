@@ -11,16 +11,24 @@
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/RenderScene.h>
+#include <Lyra/Rendering/SceneLighting.h>
+#include <Lyra/Rendering/ShadingBuffers.h>
 #include <Lyra/Rendering/GeometryBindGroupCache.h>
 
 namespace lyra
 {
     /**
-     * @brief outputs of the cascaded shadow mapping pass.
+     * @brief outputs of the shadow mapping pass (directional cascades, spotlights, and point lights).
      */
     struct ShadowMapData
     {
         FrameGraphHandle<FrameGraphTexture> shadow_map_array;
+        FrameGraphHandle<FrameGraphTexture> spot_shadow_maps;
+        FrameGraphHandle<FrameGraphTexture> point_shadow_cubes;
+        FrameGraphHandle<FrameGraphTexture> point_shadow_depth;
+        GPUBufferSlice                      spot_shadows_slice{};
+        uint                                spot_shadow_count  = 0;
+        uint                                point_shadow_count = 0;
     };
 
     /**
@@ -52,20 +60,25 @@ namespace lyra
         Ref<GeometryBindGroupCache> get_geometry_cache() const { return geometry_cache; }
         GPUBindGroupLayoutHandle get_vertex_layout() const { return pipeline.layout.bind_group_layouts.size() > 1 ? pipeline.layout.bind_group_layouts[1].handle : GPUBindGroupLayoutHandle{}; }
 
-        bool valid() const { return pipeline.valid() && geometry_cache && geometry_cache->valid(); }
+        bool valid() const { return pipeline.valid() && point_pipeline.valid() && geometry_cache && geometry_cache->valid(); }
         const Matrix4x4& get_light_view_proj() const { return light_vp; }
+        GPUTextureViewHandle get_spot_array_view() const { return cached_spot_array_view.handle; }
+        GPUTextureViewHandle get_point_cube_view() const { return cached_point_cube_view.handle; }
+        GPUBufferSlice get_spot_shadows_slice() const { return cached_spot_shadows_slice; }
 
         auto add(
             FrameGraphBuilder& builder,
             const RenderView&  view,
             const RenderScene& scene,
-            uint               cascade_count = 1,
-            uint               resolution    = 2048) -> ShadowMapData;
+            uint               cascade_count    = 1,
+            uint               resolution       = 2048,
+            uint               local_resolution = 1024) -> ShadowMapData;
 
     private:
         struct ShadowCascadeData
         {
             Matrix4x4 light_view_proj;
+            Vector4   light_pos_and_range{0.0f};
         };
 
         /**
@@ -87,9 +100,20 @@ namespace lyra
 
         GPUDevice                   device;
         RenderPipelineBundle        pipeline;
+        RenderPipelineBundle        point_pipeline;
         Ref<GeometryBindGroupCache> geometry_cache;
         GPUTextureFormat            cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
         Matrix4x4                   light_vp{1.0f};
+
+        GPUTextureHandle        cached_spot_texture{};
+        GPUTextureView          cached_spot_array_view{};
+        Vector<GPUTextureView>  cached_spot_layer_views;
+
+        GPUTextureHandle        cached_point_texture{};
+        GPUTextureView          cached_point_cube_view{};
+        Vector<GPUTextureView>  cached_point_face_views;
+
+        GPUBufferSlice cached_spot_shadows_slice{};
     };
 
 } // namespace lyra

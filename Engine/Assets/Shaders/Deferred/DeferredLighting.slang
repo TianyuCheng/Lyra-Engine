@@ -2,6 +2,7 @@ import lyra;
 import Common.BSDF;
 import Common.Packing;
 import Common.Lighting;
+import Common.Shadows;
 import Common.SphericalHarmonics;
 
 // Deferred lighting & hybrid ray tracing composition pass
@@ -54,6 +55,9 @@ StructuredBuffer<LightData> lights;
 [[lyra::binding(11, 0)]] TextureCube<float4> environment_map;
 [[lyra::binding(12, 0)]] Texture2D<float4>   brdf_lut;
 [[lyra::binding(13, 0)]] SamplerState        environment_sampler;
+[[lyra::binding(14, 0)]] Texture2DArray<float>           spot_shadow_maps;
+[[lyra::binding(15, 0)]] TextureCubeArray<float>         point_shadow_cubes;
+[[lyra::binding(16, 0)]] StructuredBuffer<SpotShadowData> spot_shadows;
 
 struct VertexOutput
 {
@@ -196,7 +200,30 @@ FragmentOutput fsmain(VertexOutput input)
             uint light_idx = light_index_list[record.offset + li];
             EvaluatedLight eval_light;
             if (evaluate_analytical_light(lights[light_idx], world_pos.xyz, eval_light)) {
-                direct += mat.evaluate(V, eval_light.direction, N) * eval_light.radiance;
+                float local_shadow = 1.0;
+                if (lights[light_idx].cast_shadows != 0 && lights[light_idx].shadow_index >= 0) {
+                    if (lights[light_idx].type == 2) {
+                        SpotShadowData ssd = spot_shadows[lights[light_idx].shadow_index];
+                        local_shadow = sample_spot_shadow(
+                            spot_shadow_maps,
+                            shadow_sampler,
+                            ssd,
+                            lights[light_idx].shadow_index,
+                            world_pos.xyz,
+                            N,
+                            eval_light.direction);
+                    } else if (lights[light_idx].type == 1) {
+                        local_shadow = sample_point_shadow(
+                            point_shadow_cubes,
+                            shadow_sampler,
+                            world_pos.xyz,
+                            N,
+                            lights[light_idx].position,
+                            lights[light_idx].range,
+                            lights[light_idx].shadow_index);
+                    }
+                }
+                direct += mat.evaluate(V, eval_light.direction, N) * eval_light.radiance * local_shadow;
             }
         }
     }

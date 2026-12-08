@@ -18,6 +18,11 @@ public struct LightData
     public float  spot_outer_angle;
     public uint   cast_shadows;
     public uint   profile; // IES photometric light profile index (0 = uniform)
+
+    public int    shadow_index; // -1 if no shadow map assigned
+    public float  padding0;
+    public float  padding1;
+    public float  padding2;
 };
 
 public struct ClusterRecord

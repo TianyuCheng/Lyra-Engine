@@ -619,7 +619,7 @@ GPUTextureView GPUTexture::create_view()
             desc.dimension = GPUTextureViewDimension::x1D;
             break;
         case GPUTextureDimension::x2D:
-            desc.dimension = GPUTextureViewDimension::x2D;
+            desc.dimension = (array_layers > 1) ? GPUTextureViewDimension::x2D_ARRAY : GPUTextureViewDimension::x2D;
             break;
         case GPUTextureDimension::x3D:
             desc.dimension = GPUTextureViewDimension::x3D;

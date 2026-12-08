@@ -228,6 +228,8 @@ def main():
             print("\n>>> Server stopped.")
 
     if server is not None:
+        if not args.serve:
+            time.sleep(2)
         server.shutdown()
         server.server_close()
 

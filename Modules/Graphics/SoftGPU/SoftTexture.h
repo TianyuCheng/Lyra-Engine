@@ -49,7 +49,7 @@ namespace lyra::softgpu
         void write_stencil(uint x, uint y, ubyte stencil, uint mip = 0, uint layer = 0);
 
         void clear_color(const GPUColor& color, uint mip = 0, uint layer = 0);
-        void clear_depth_stencil(float depth, ubyte stencil, bool clear_depth = true, bool clear_stencil = true);
+        void clear_depth_stencil(float depth, ubyte stencil, bool clear_depth = true, bool clear_stencil = true, int target_layer = -1);
 
         void destroy();
     };

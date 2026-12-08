@@ -48,8 +48,11 @@ static void setup_draw_params(SoftDevice& device, const ExecutionContext& ctx, S
         pb.fill(0);
 
     p.r_ctx.color_attachment         = ctx.color_attachment;
+    p.r_ctx.color_layer              = ctx.color_layer;
     p.r_ctx.color_attachments        = ctx.color_attachments;
+    p.r_ctx.color_layers             = ctx.color_layers;
     p.r_ctx.depth_stencil_attachment = ctx.depth_stencil_attachment;
+    p.r_ctx.depth_layer              = ctx.depth_layer;
     p.r_ctx.viewport                 = ctx.viewport;
     p.r_ctx.scissor                  = ctx.scissor;
     p.r_ctx.stencil_reference        = ctx.stencil_reference;
@@ -1064,6 +1067,10 @@ static void execute_dispatch_workgroups(SoftDevice& device, ExecutionContext& ct
                         float   spot_outer_angle;
                         uint    cast_shadows;
                         uint    profile;
+                        int     shadow_index;
+                        float   padding0;
+                        float   padding1;
+                        float   padding2;
                     };
 
                     auto       grid_records    = reinterpret_cast<ClusterRecord*>(b_grid->data.data() + e_tlas->buffer.offset);
@@ -1370,24 +1377,30 @@ void SoftCommandBuffer::begin_render_pass(const GPURenderPassDescriptor& desc)
     auto ds = desc.depth_stencil_attachment;
     commands.push_back([cas = std::move(cas), ds](SoftDevice& device, ExecutionContext& ctx) {
         ctx.color_attachment = nullptr;
+        ctx.color_layer      = 0;
         ctx.color_attachments.clear();
+        ctx.color_layers.clear();
         ctx.depth_stencil_attachment = nullptr;
+        ctx.depth_layer              = 0;
         ctx.vertex_buffers.clear();
         ctx.index_buffer = {};
 
         for (const auto& ca : cas) {
             if (!ca.view.valid()) {
                 ctx.color_attachments.push_back(nullptr);
+                ctx.color_layers.push_back(0);
                 continue;
             }
             auto view = device.texture_views.find(ca.view.to_slotmap_handle<SoftTextureView>());
             if (!view) {
                 ctx.color_attachments.push_back(nullptr);
+                ctx.color_layers.push_back(0);
                 continue;
             }
             auto tex = device.textures.find(view->texture.to_slotmap_handle<SoftTexture>());
             if (!tex) {
                 ctx.color_attachments.push_back(nullptr);
+                ctx.color_layers.push_back(0);
                 continue;
             }
 
@@ -1395,8 +1408,10 @@ void SoftCommandBuffer::begin_render_pass(const GPURenderPassDescriptor& desc)
                 tex->clear_color(ca.clear_value, view->base_mip_level, view->base_array_layer);
             }
             ctx.color_attachments.push_back(tex);
+            ctx.color_layers.push_back(view->base_array_layer);
             if (!ctx.color_attachment) {
                 ctx.color_attachment = tex;
+                ctx.color_layer      = view->base_array_layer;
             }
         }
 
@@ -1410,9 +1425,11 @@ void SoftCommandBuffer::begin_render_pass(const GPURenderPassDescriptor& desc)
                     if (clear_d || clear_s) {
                         tex->clear_depth_stencil(ds.depth_clear_value,
                             ds.stencil_clear_value,
-                            clear_d, clear_s);
+                            clear_d, clear_s,
+                            static_cast<int>(view->base_array_layer));
                     }
                     ctx.depth_stencil_attachment = tex;
+                    ctx.depth_layer              = view->base_array_layer;
                 }
             }
         }
@@ -1423,8 +1440,11 @@ void SoftCommandBuffer::end_render_pass()
 {
     commands.push_back([](SoftDevice&, ExecutionContext& ctx) {
         ctx.color_attachment = nullptr;
+        ctx.color_layer      = 0;
         ctx.color_attachments.clear();
+        ctx.color_layers.clear();
         ctx.depth_stencil_attachment = nullptr;
+        ctx.depth_layer              = 0;
     });
 }
 

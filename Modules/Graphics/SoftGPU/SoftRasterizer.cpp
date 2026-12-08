@@ -404,7 +404,7 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
         // depth test
         bool depth_passed = true;
         if (ctx.depth_stencil_attachment && ctx.depth_stencil.depth_compare != GPUCompareFunction::ALWAYS) {
-            float current_depth = ctx.depth_stencil_attachment->read_depth(x, y);
+            float current_depth = ctx.depth_stencil_attachment->read_depth(x, y, 0, ctx.depth_layer);
             if (!test_depth(test_write_z, current_depth, ctx.depth_stencil.depth_compare)) {
                 depth_passed = false;
             }
@@ -412,7 +412,7 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
 
         // stencil test
         bool  stencil_passed = true;
-        ubyte curr_stencil   = ctx.depth_stencil_attachment ? ctx.depth_stencil_attachment->read_stencil(x, y) : 0;
+        ubyte curr_stencil   = ctx.depth_stencil_attachment ? ctx.depth_stencil_attachment->read_stencil(x, y, 0, ctx.depth_layer) : 0;
         if (ctx.depth_stencil_attachment && ctx.depth_stencil.stencil_front.compare != GPUCompareFunction::ALWAYS) {
             stencil_passed = test_stencil(static_cast<ubyte>(ctx.stencil_reference),
                 curr_stencil,
@@ -427,7 +427,7 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
                     curr_stencil,
                     static_cast<ubyte>(ctx.stencil_reference),
                     static_cast<ubyte>(ctx.depth_stencil.stencil_write_mask));
-                ctx.depth_stencil_attachment->write_stencil(x, y, new_val);
+                ctx.depth_stencil_attachment->write_stencil(x, y, new_val, 0, ctx.depth_layer);
             }
             return;
         }
@@ -439,7 +439,7 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
                     curr_stencil,
                     static_cast<ubyte>(ctx.stencil_reference),
                     static_cast<ubyte>(ctx.depth_stencil.stencil_write_mask));
-                ctx.depth_stencil_attachment->write_stencil(x, y, new_val);
+                ctx.depth_stencil_attachment->write_stencil(x, y, new_val, 0, ctx.depth_layer);
             }
             return;
         }
@@ -531,7 +531,7 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
             if (ctx.depth_offset != 0xFFFF) {
                 test_write_z = *reinterpret_cast<const float*>(reinterpret_cast<const ubyte*>(f_out) + ctx.depth_offset);
                 if (ctx.depth_stencil_attachment) {
-                    float current_depth = ctx.depth_stencil_attachment->read_depth(x, y);
+                    float current_depth = ctx.depth_stencil_attachment->read_depth(x, y, 0, ctx.depth_layer);
                     if (!test_depth(test_write_z, current_depth, ctx.depth_stencil.depth_compare)) {
                         if (ctx.depth_stencil.stencil_write_mask != 0 &&
                             ctx.depth_stencil.stencil_front.depth_fail_op != GPUStencilOperation::KEEP) {
@@ -539,7 +539,7 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
                                 curr_stencil,
                                 static_cast<ubyte>(ctx.stencil_reference),
                                 static_cast<ubyte>(ctx.depth_stencil.stencil_write_mask));
-                            ctx.depth_stencil_attachment->write_stencil(x, y, new_val);
+                            ctx.depth_stencil_attachment->write_stencil(x, y, new_val, 0, ctx.depth_layer);
                         }
                         return;
                     }
@@ -559,19 +559,20 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
                 curr_stencil,
                 static_cast<ubyte>(ctx.stencil_reference),
                 static_cast<ubyte>(ctx.depth_stencil.stencil_write_mask));
-            ctx.depth_stencil_attachment->write_stencil(x, y, new_val);
+            ctx.depth_stencil_attachment->write_stencil(x, y, new_val, 0, ctx.depth_layer);
         }
 
         // write depth
         if (ctx.depth_stencil_attachment && ctx.depth_stencil.depth_write_enabled) {
-            ctx.depth_stencil_attachment->write_depth(x, y, test_write_z);
+            ctx.depth_stencil_attachment->write_depth(x, y, test_write_z, 0, ctx.depth_layer);
         }
 
         if (has_colors) {
 
             if (!ctx.color_attachments.empty()) {
                 for (usize i = 0; i < ctx.color_attachments.size(); ++i) {
-                    auto* tex = ctx.color_attachments[i];
+                    auto* tex   = ctx.color_attachments[i];
+                    uint  layer = (i < ctx.color_layers.size()) ? ctx.color_layers[i] : 0u;
                     if (!tex) continue;
                     const auto& ct = (i < ctx.color_targets.size()) ? ctx.color_targets[i] : ctx.color_target;
                     if (ct.write_mask.value == 0) continue;
@@ -579,7 +580,7 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
                     Vector4 frag_color = out_colors[i];
                     Vector4 out_color  = frag_color;
                     if (ct.blend_enable) {
-                        Vector4 dst = tex->read_rgba(x, y);
+                        Vector4 dst = tex->read_rgba(x, y, 0, 0, layer);
                         out_color   = apply_blend(frag_color, dst, ct.blend);
                     }
 
@@ -587,21 +588,21 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
                         if (tex->format == GPUTextureFormat::RGBA32UINT ||
                             tex->format == GPUTextureFormat::RGBA32SINT ||
                             tex->format == GPUTextureFormat::RGBA32FLOAT) {
-                            ubyte* ptr = tex->get_texel_ptr(x, y);
+                            ubyte* ptr = tex->get_texel_ptr(x, y, 0, 0, layer);
                             if (ptr) std::memcpy(ptr, &out_colors[i], 16);
                         } else if (tex->format == GPUTextureFormat::RG32UINT ||
                                    tex->format == GPUTextureFormat::RG32SINT ||
                                    tex->format == GPUTextureFormat::RG32FLOAT) {
-                            ubyte* ptr = tex->get_texel_ptr(x, y);
+                            ubyte* ptr = tex->get_texel_ptr(x, y, 0, 0, layer);
                             if (ptr) std::memcpy(ptr, &out_colors[i], 8);
                         } else if (tex->format == GPUTextureFormat::R32UINT ||
                                    tex->format == GPUTextureFormat::R32SINT ||
                                    tex->format == GPUTextureFormat::R32FLOAT) {
-                            ubyte* ptr = tex->get_texel_ptr(x, y);
+                            ubyte* ptr = tex->get_texel_ptr(x, y, 0, 0, layer);
                             if (ptr) std::memcpy(ptr, &out_colors[i], 4);
                         } else if (tex->format == GPUTextureFormat::RG8UINT ||
                                    tex->format == GPUTextureFormat::RG8SINT) {
-                            ubyte* ptr = tex->get_texel_ptr(x, y);
+                            ubyte* ptr = tex->get_texel_ptr(x, y, 0, 0, layer);
                             if (ptr) {
                                 const uint* u = reinterpret_cast<const uint*>(&out_colors[i]);
                                 ptr[0]        = static_cast<ubyte>(u[0]);
@@ -609,15 +610,15 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
                             }
                         } else if (tex->format == GPUTextureFormat::R8UINT ||
                                    tex->format == GPUTextureFormat::R8SINT) {
-                            ubyte* ptr = tex->get_texel_ptr(x, y);
+                            ubyte* ptr = tex->get_texel_ptr(x, y, 0, 0, layer);
                             if (ptr) *ptr = static_cast<ubyte>(reinterpret_cast<const uint*>(&out_colors[i])[0]);
                         } else {
-                            tex->write_rgba(x, y, out_color);
+                            tex->write_rgba(x, y, out_color, 0, 0, layer);
                         }
                     } else {
                         if (tex->format == GPUTextureFormat::RG8UINT ||
                             tex->format == GPUTextureFormat::RG8SINT) {
-                            ubyte* ptr = tex->get_texel_ptr(x, y);
+                            ubyte* ptr = tex->get_texel_ptr(x, y, 0, 0, layer);
                             if (ptr) {
                                 const uint* u = reinterpret_cast<const uint*>(&out_color);
                                 if (ct.write_mask.contains(GPUColorWrite::RED)) {
@@ -629,17 +630,17 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
                             }
                         } else if (tex->format == GPUTextureFormat::R8UINT ||
                                    tex->format == GPUTextureFormat::R8SINT) {
-                            ubyte* ptr = tex->get_texel_ptr(x, y);
+                            ubyte* ptr = tex->get_texel_ptr(x, y, 0, 0, layer);
                             if (ptr && ct.write_mask.contains(GPUColorWrite::RED)) {
                                 *ptr = static_cast<ubyte>(reinterpret_cast<const uint*>(&out_color)[0]);
                             }
                         } else {
-                            Vector4 cur = tex->read_rgba(x, y);
+                            Vector4 cur = tex->read_rgba(x, y, 0, 0, layer);
                             if (ct.write_mask.contains(GPUColorWrite::RED)) cur.r = out_color.r;
                             if (ct.write_mask.contains(GPUColorWrite::GREEN)) cur.g = out_color.g;
                             if (ct.write_mask.contains(GPUColorWrite::BLUE)) cur.b = out_color.b;
                             if (ct.write_mask.contains(GPUColorWrite::ALPHA)) cur.a = out_color.a;
-                            tex->write_rgba(x, y, cur);
+                            tex->write_rgba(x, y, cur, 0, 0, layer);
                         }
                     }
                 }
@@ -647,7 +648,7 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
                 Vector4 frag_color = out_colors[0];
                 Vector4 out_color  = frag_color;
                 if (ctx.color_target.blend_enable) {
-                    Vector4 dst = ctx.color_attachment->read_rgba(x, y);
+                    Vector4 dst = ctx.color_attachment->read_rgba(x, y, 0, 0, ctx.color_layer);
                     out_color   = apply_blend(frag_color, dst, ctx.color_target.blend);
                 }
 
@@ -655,28 +656,28 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
                     if (ctx.color_attachment->format == GPUTextureFormat::RGBA32UINT ||
                         ctx.color_attachment->format == GPUTextureFormat::RGBA32SINT ||
                         ctx.color_attachment->format == GPUTextureFormat::RGBA32FLOAT) {
-                        ubyte* ptr = ctx.color_attachment->get_texel_ptr(x, y);
+                        ubyte* ptr = ctx.color_attachment->get_texel_ptr(x, y, 0, 0, ctx.color_layer);
                         if (ptr) std::memcpy(ptr, &out_colors[0], 16);
                     } else if (ctx.color_attachment->format == GPUTextureFormat::RG32UINT ||
                                ctx.color_attachment->format == GPUTextureFormat::RG32SINT ||
                                ctx.color_attachment->format == GPUTextureFormat::RG32FLOAT) {
-                        ubyte* ptr = ctx.color_attachment->get_texel_ptr(x, y);
+                        ubyte* ptr = ctx.color_attachment->get_texel_ptr(x, y, 0, 0, ctx.color_layer);
                         if (ptr) std::memcpy(ptr, &out_colors[0], 8);
                     } else if (ctx.color_attachment->format == GPUTextureFormat::R32UINT ||
                                ctx.color_attachment->format == GPUTextureFormat::R32SINT ||
                                ctx.color_attachment->format == GPUTextureFormat::R32FLOAT) {
-                        ubyte* ptr = ctx.color_attachment->get_texel_ptr(x, y);
+                        ubyte* ptr = ctx.color_attachment->get_texel_ptr(x, y, 0, 0, ctx.color_layer);
                         if (ptr) std::memcpy(ptr, &out_colors[0], 4);
                     } else {
-                        ctx.color_attachment->write_rgba(x, y, out_color);
+                        ctx.color_attachment->write_rgba(x, y, out_color, 0, 0, ctx.color_layer);
                     }
                 } else {
-                    Vector4 cur = ctx.color_attachment->read_rgba(x, y);
+                    Vector4 cur = ctx.color_attachment->read_rgba(x, y, 0, 0, ctx.color_layer);
                     if (ctx.color_target.write_mask.contains(GPUColorWrite::RED)) cur.r = out_color.r;
                     if (ctx.color_target.write_mask.contains(GPUColorWrite::GREEN)) cur.g = out_color.g;
                     if (ctx.color_target.write_mask.contains(GPUColorWrite::BLUE)) cur.b = out_color.b;
                     if (ctx.color_target.write_mask.contains(GPUColorWrite::ALPHA)) cur.a = out_color.a;
-                    ctx.color_attachment->write_rgba(x, y, cur);
+                    ctx.color_attachment->write_rgba(x, y, cur, 0, 0, ctx.color_layer);
                 }
             }
         }

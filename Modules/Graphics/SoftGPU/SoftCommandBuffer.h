@@ -48,8 +48,11 @@ namespace lyra::softgpu
         uint                                  stencil_reference = 0;
 
         Vector<SoftTexture*> color_attachments;
+        Vector<uint>         color_layers;
         SoftTexture*         color_attachment         = nullptr;
+        uint                 color_layer              = 0;
         SoftTexture*         depth_stencil_attachment = nullptr;
+        uint                 depth_layer              = 0;
     };
 
     struct SoftCommandBuffer

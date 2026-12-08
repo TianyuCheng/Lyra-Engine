@@ -153,11 +153,22 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
         needs_depth_clear = true;
     }
 
-    // 1. Cascaded shadow mapping pass (if shadows enabled and directional lights exist)
+    // 1. Shadow mapping pass (if shadows enabled and any directional/spot/point light casts shadows)
     FrameGraphHandle<FrameGraphTexture> shadow_map_h{};
-    if (settings.enable_shadows && !ctx.scene.directional_lights.empty() && shadow_pass.valid()) {
-        auto s_data  = shadow_pass.add(builder, view, ctx.scene);
-        shadow_map_h = s_data.shadow_map_array;
+    FrameGraphHandle<FrameGraphTexture> spot_shadow_h{};
+    FrameGraphHandle<FrameGraphTexture> point_shadow_h{};
+    bool has_local_shadows = false;
+    for (const auto& ll : ctx.scene.local_lights) {
+        if (ll.cast_shadows && ll.range > 0.0f) {
+            has_local_shadows = true;
+            break;
+        }
+    }
+    if (settings.enable_shadows && (!ctx.scene.directional_lights.empty() || has_local_shadows) && shadow_pass.valid()) {
+        auto s_data    = shadow_pass.add(builder, view, ctx.scene);
+        shadow_map_h   = s_data.shadow_map_array;
+        spot_shadow_h  = s_data.spot_shadow_maps;
+        point_shadow_h = s_data.point_shadow_cubes;
     }
 
     // 2. Depth Prepass (only when explicitly requested or in depth debug mode)
@@ -235,6 +246,9 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
         .color_target         = current_color,
         .depth_target         = depth_h,
         .shadow_map           = shadow_map_h,
+        .spot_shadow_maps     = spot_shadow_h,
+        .point_shadow_cubes   = point_shadow_h,
+        .shadow_pass          = &shadow_pass,
         .cluster_grid_buffer  = culling_data.cluster_grid_buffer,
         .light_index_list     = culling_data.light_index_list,
         .lights_slice         = lights_slice,

@@ -57,6 +57,11 @@ struct DeferredRendererInstance
     GPUSampler     shadow_sampler;
     GPUTexture     default_shadow_map;
     GPUTextureView default_shadow_view;
+    GPUTexture     default_spot_shadow_map;
+    GPUTextureView default_spot_shadow_view;
+    GPUTexture     default_point_shadow_map;
+    GPUTextureView default_point_shadow_view;
+    GPUBuffer      default_spot_shadows_buffer;
     GPUSampler     environment_sampler;
     GPUTexture     default_env_map;
     GPUTextureView default_env_view;
@@ -188,8 +193,8 @@ struct DeferredRendererInstance
         shadow_sampler = execute([&]() {
             auto sdesc           = GPUSamplerDescriptor{};
             sdesc.label          = "deferred_shadow_sampler";
-            sdesc.min_filter     = GPUFilterMode::LINEAR;
-            sdesc.mag_filter     = GPUFilterMode::LINEAR;
+            sdesc.min_filter     = GPUFilterMode::NEAREST;
+            sdesc.mag_filter     = GPUFilterMode::NEAREST;
             sdesc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
             sdesc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
             return device.create_sampler(sdesc);
@@ -204,6 +209,58 @@ struct DeferredRendererInstance
             return device.create_texture(sdesc);
         });
         default_shadow_view = default_shadow_map.create_view();
+
+        default_spot_shadow_map = execute([&]() {
+            auto sdesc         = GPUTextureDescriptor{};
+            sdesc.label        = "deferred_default_spot_shadow_map";
+            sdesc.size         = {1, 1, 1};
+            sdesc.array_layers = 1;
+            sdesc.dimension    = GPUTextureDimension::x2D;
+            sdesc.format       = GPUTextureFormat::DEPTH32FLOAT;
+            sdesc.usage        = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::RENDER_ATTACHMENT;
+            return device.create_texture(sdesc);
+        });
+        {
+            GPUTextureViewDescriptor svdesc{};
+            svdesc.aspect            = GPUTextureAspect::DEPTH;
+            svdesc.dimension         = GPUTextureViewDimension::x2D_ARRAY;
+            svdesc.format            = GPUTextureFormat::DEPTH32FLOAT;
+            svdesc.base_array_layer  = 0;
+            svdesc.array_layer_count = 1;
+            svdesc.base_mip_level    = 0;
+            svdesc.mip_level_count   = 1;
+            default_spot_shadow_view = default_spot_shadow_map.create_view(svdesc);
+        }
+
+        default_point_shadow_map = execute([&]() {
+            auto sdesc         = GPUTextureDescriptor{};
+            sdesc.label        = "deferred_default_point_shadow_map";
+            sdesc.size         = {1, 1, 1};
+            sdesc.array_layers = 6;
+            sdesc.dimension    = GPUTextureDimension::x2D;
+            sdesc.format       = GPUTextureFormat::R32FLOAT;
+            sdesc.usage        = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::RENDER_ATTACHMENT;
+            return device.create_texture(sdesc);
+        });
+        {
+            GPUTextureViewDescriptor pvdesc{};
+            pvdesc.aspect             = GPUTextureAspect::COLOR;
+            pvdesc.dimension          = GPUTextureViewDimension::CUBE_ARRAY;
+            pvdesc.format             = GPUTextureFormat::R32FLOAT;
+            pvdesc.base_array_layer   = 0;
+            pvdesc.array_layer_count  = 6;
+            pvdesc.base_mip_level     = 0;
+            pvdesc.mip_level_count    = 1;
+            default_point_shadow_view = default_point_shadow_map.create_view(pvdesc);
+        }
+
+        default_spot_shadows_buffer = execute([&]() {
+            auto bdesc  = GPUBufferDescriptor{};
+            bdesc.label = "deferred_default_spot_shadows_buffer";
+            bdesc.size  = sizeof(GPUSpotShadowData);
+            bdesc.usage = GPUBufferUsage::STORAGE;
+            return device.create_buffer(bdesc);
+        });
 
         environment_sampler = execute([&]() {
             auto sdesc           = GPUSamplerDescriptor{};
@@ -257,6 +314,8 @@ struct DeferredRendererInstance
             auto cmdbuf    = device.create_command_buffer(cmd_desc);
             cmdbuf.resource_barrier(state_transition(default_env_map, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING), 0, 6));
             cmdbuf.resource_barrier(state_transition(default_brdf_lut, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING)));
+            cmdbuf.resource_barrier(state_transition(default_spot_shadow_map, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING), 0, 1));
+            cmdbuf.resource_barrier(state_transition(default_point_shadow_map, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING), 0, 6));
             cmdbuf.submit();
             device.wait();
         });
@@ -288,6 +347,11 @@ struct DeferredRendererInstance
         if (shadow_sampler.valid()) shadow_sampler.destroy();
         if (default_shadow_view.valid()) default_shadow_view.destroy();
         if (default_shadow_map.valid()) default_shadow_map.destroy();
+        if (default_spot_shadow_view.valid()) default_spot_shadow_view.destroy();
+        if (default_spot_shadow_map.valid()) default_spot_shadow_map.destroy();
+        if (default_point_shadow_view.valid()) default_point_shadow_view.destroy();
+        if (default_point_shadow_map.valid()) default_point_shadow_map.destroy();
+        if (default_spot_shadows_buffer.valid()) default_spot_shadows_buffer.destroy();
         if (environment_sampler.valid()) environment_sampler.destroy();
         if (default_env_view.valid()) default_env_view.destroy();
         if (default_env_map.valid()) default_env_map.destroy();
@@ -430,11 +494,22 @@ FrameGraph::TextureHandle render(
     RenderView view    = ctx.view;
     view.render_extent = extent;
 
-    // 0. Cascaded shadow mapping pass (if shadows enabled and directional lights exist)
+    // 0. Shadow mapping pass (if shadows enabled and any directional/spot/point light casts shadows)
     FrameGraphHandle<FrameGraphTexture> shadow_map_h{};
-    if (renderer->settings.enable_shadows && !ctx.scene.directional_lights.empty() && renderer->shadow_pass.valid()) {
-        auto s_data  = renderer->shadow_pass.add(ctx.builder, view, ctx.scene);
-        shadow_map_h = s_data.shadow_map_array;
+    FrameGraphHandle<FrameGraphTexture> spot_shadow_h{};
+    FrameGraphHandle<FrameGraphTexture> point_shadow_h{};
+    bool has_local_shadows = false;
+    for (const auto& ll : ctx.scene.local_lights) {
+        if (ll.cast_shadows && ll.range > 0.0f) {
+            has_local_shadows = true;
+            break;
+        }
+    }
+    if (renderer->settings.enable_shadows && (!ctx.scene.directional_lights.empty() || has_local_shadows) && renderer->shadow_pass.valid()) {
+        auto s_data    = renderer->shadow_pass.add(ctx.builder, view, ctx.scene);
+        shadow_map_h   = s_data.shadow_map_array;
+        spot_shadow_h  = s_data.spot_shadow_maps;
+        point_shadow_h = s_data.point_shadow_cubes;
     }
 
     // 1. G-Buffer pass
@@ -492,6 +567,8 @@ FrameGraph::TextureHandle render(
         FrameGraphHandle<FrameGraphTexture> shading_model;
         FrameGraphHandle<FrameGraphTexture> depth;
         FrameGraphHandle<FrameGraphTexture> shadow_map;
+        FrameGraphHandle<FrameGraphTexture> spot_shadow_maps;
+        FrameGraphHandle<FrameGraphTexture> point_shadow_cubes;
         FrameGraphHandle<FrameGraphBuffer>  cluster_grid;
         FrameGraphHandle<FrameGraphBuffer>  light_index_list;
         FrameGraphHandle<FrameGraphTexture> lit_output;
@@ -508,6 +585,12 @@ FrameGraph::TextureHandle render(
             data.depth         = pass_builder.sample(gbuffer.depth_stencil);
             if (shadow_map_h.valid()) {
                 data.shadow_map = pass_builder.sample(shadow_map_h);
+            }
+            if (spot_shadow_h.valid()) {
+                data.spot_shadow_maps = pass_builder.sample(spot_shadow_h);
+            }
+            if (point_shadow_h.valid()) {
+                data.point_shadow_cubes = pass_builder.sample(point_shadow_h);
             }
             data.cluster_grid     = pass_builder.read(culling.cluster_grid_buffer);
             data.light_index_list = pass_builder.read(culling.light_index_list);
@@ -545,7 +628,19 @@ FrameGraph::TextureHandle render(
                 }
             }
 
-            Array<GPUBindGroupEntry, 14> entries{};
+            GPUTextureViewHandle spot_view  = renderer->default_spot_shadow_view.handle;
+            if (data.spot_shadow_maps.valid() && renderer->shadow_pass.get_spot_array_view().valid()) {
+                spot_view = renderer->shadow_pass.get_spot_array_view();
+            }
+
+            GPUTextureViewHandle point_view = renderer->default_point_shadow_view.handle;
+            if (data.point_shadow_cubes.valid() && renderer->shadow_pass.get_point_cube_view().valid()) {
+                point_view = renderer->shadow_pass.get_point_cube_view();
+            }
+
+            GPUBufferSlice spot_slice = renderer->shadow_pass.get_spot_shadows_slice();
+
+            Array<GPUBindGroupEntry, 17> entries{};
             entries[0].type    = GPUResourceType::TEXTURE;
             entries[0].binding = 0;
             entries[0].texture = albedo_tex->view;
@@ -622,6 +717,24 @@ FrameGraph::TextureHandle render(
             entries[13].type    = GPUResourceType::SAMPLER;
             entries[13].binding = 13;
             entries[13].sampler = renderer->environment_sampler.handle;
+
+            entries[14].type    = GPUResourceType::TEXTURE;
+            entries[14].binding = 14;
+            entries[14].texture = spot_view;
+
+            entries[15].type    = GPUResourceType::TEXTURE;
+            entries[15].binding = 15;
+            entries[15].texture = point_view;
+
+            entries[16].type    = GPUResourceType::BUFFER;
+            entries[16].binding = 16;
+            if (spot_slice.valid()) {
+                entries[16].buffer = spot_slice;
+            } else {
+                entries[16].buffer.buffer = renderer->default_spot_shadows_buffer.handle;
+                entries[16].buffer.offset = 0;
+                entries[16].buffer.size   = sizeof(GPUSpotShadowData);
+            }
 
             auto bg_desc    = GPUBindGroupDescriptor{};
             bg_desc.layout  = renderer->blayouts.at(0);

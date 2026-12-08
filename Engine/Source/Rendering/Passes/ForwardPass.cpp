@@ -1,6 +1,7 @@
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Rendering/SceneLighting.h>
 #include <Lyra/Rendering/Passes/ForwardPass.h>
+#include <Lyra/Rendering/Passes/ShadowMapPass.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
 
 using namespace lyra;
@@ -46,8 +47,8 @@ bool ForwardPass::init(
     shadow_sampler = execute([&]() {
         auto desc           = GPUSamplerDescriptor{};
         desc.label          = "forward_shadow_sampler";
-        desc.min_filter     = GPUFilterMode::LINEAR;
-        desc.mag_filter     = GPUFilterMode::LINEAR;
+        desc.min_filter     = GPUFilterMode::NEAREST;
+        desc.mag_filter     = GPUFilterMode::NEAREST;
         desc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
         desc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
         return device.create_sampler(desc);
@@ -62,6 +63,58 @@ bool ForwardPass::init(
         return device.create_texture(desc);
     });
     default_shadow_view = default_shadow_map.create_view();
+
+    default_spot_shadow_map = execute([&]() {
+        auto desc         = GPUTextureDescriptor{};
+        desc.label        = "forward_default_spot_shadow_map";
+        desc.size         = {1, 1, 1};
+        desc.array_layers = 1;
+        desc.dimension    = GPUTextureDimension::x2D;
+        desc.format       = GPUTextureFormat::DEPTH32FLOAT;
+        desc.usage        = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::RENDER_ATTACHMENT;
+        return device.create_texture(desc);
+    });
+    {
+        GPUTextureViewDescriptor svdesc{};
+        svdesc.aspect            = GPUTextureAspect::DEPTH;
+        svdesc.dimension         = GPUTextureViewDimension::x2D_ARRAY;
+        svdesc.format            = GPUTextureFormat::DEPTH32FLOAT;
+        svdesc.base_array_layer  = 0;
+        svdesc.array_layer_count = 1;
+        svdesc.base_mip_level    = 0;
+        svdesc.mip_level_count   = 1;
+        default_spot_shadow_view = default_spot_shadow_map.create_view(svdesc);
+    }
+
+    default_point_shadow_map = execute([&]() {
+        auto desc         = GPUTextureDescriptor{};
+        desc.label        = "forward_default_point_shadow_map";
+        desc.size         = {1, 1, 1};
+        desc.array_layers = 6;
+        desc.dimension    = GPUTextureDimension::x2D;
+        desc.format       = GPUTextureFormat::R32FLOAT;
+        desc.usage        = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::RENDER_ATTACHMENT;
+        return device.create_texture(desc);
+    });
+    {
+        GPUTextureViewDescriptor pvdesc{};
+        pvdesc.aspect            = GPUTextureAspect::COLOR;
+        pvdesc.dimension         = GPUTextureViewDimension::CUBE_ARRAY;
+        pvdesc.format            = GPUTextureFormat::R32FLOAT;
+        pvdesc.base_array_layer  = 0;
+        pvdesc.array_layer_count = 6;
+        pvdesc.base_mip_level    = 0;
+        pvdesc.mip_level_count   = 1;
+        default_point_shadow_view = default_point_shadow_map.create_view(pvdesc);
+    }
+
+    default_spot_shadows_buffer = execute([&]() {
+        auto desc  = GPUBufferDescriptor{};
+        desc.label = "forward_default_spot_shadows_buffer";
+        desc.size  = sizeof(GPUSpotShadowData);
+        desc.usage = GPUBufferUsage::STORAGE;
+        return device.create_buffer(desc);
+    });
 
     default_cluster_grid_buffer = execute([&]() {
         auto desc  = GPUBufferDescriptor{};
@@ -131,6 +184,8 @@ bool ForwardPass::init(
         auto cmdbuf    = device.create_command_buffer(cmd_desc);
         cmdbuf.resource_barrier(state_transition(default_env_map, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING), 0, 6));
         cmdbuf.resource_barrier(state_transition(default_brdf_lut, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING)));
+        cmdbuf.resource_barrier(state_transition(default_spot_shadow_map, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING), 0, 1));
+        cmdbuf.resource_barrier(state_transition(default_point_shadow_map, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING), 0, 6));
         cmdbuf.submit();
         device.wait();
     });
@@ -182,6 +237,21 @@ void ForwardPass::destroy()
     }
     if (default_shadow_map.valid()) {
         default_shadow_map.destroy();
+    }
+    if (default_spot_shadow_view.valid()) {
+        default_spot_shadow_view.destroy();
+    }
+    if (default_spot_shadow_map.valid()) {
+        default_spot_shadow_map.destroy();
+    }
+    if (default_point_shadow_view.valid()) {
+        default_point_shadow_view.destroy();
+    }
+    if (default_point_shadow_map.valid()) {
+        default_point_shadow_map.destroy();
+    }
+    if (default_spot_shadows_buffer.valid()) {
+        default_spot_shadows_buffer.destroy();
     }
 
     pipeline_layout.destroy();
@@ -389,6 +459,12 @@ ForwardPassData ForwardPass::add(
             if (params.shadow_map.valid()) {
                 data.shadow_map = pass_builder.sample(params.shadow_map);
             }
+            if (params.spot_shadow_maps.valid()) {
+                data.spot_shadow_maps = pass_builder.sample(params.spot_shadow_maps);
+            }
+            if (params.point_shadow_cubes.valid()) {
+                data.point_shadow_cubes = pass_builder.sample(params.point_shadow_cubes);
+            }
             if (params.cluster_grid_buffer.valid()) {
                 data.cluster_grid_buffer = pass_builder.read(params.cluster_grid_buffer);
             }
@@ -454,7 +530,20 @@ ForwardPassData ForwardPass::add(
 
             auto u_slice = ctx->create_uniform(forward_uniforms);
 
-            Array<GPUBindGroupEntry, 9> entries{};
+            GPUTextureViewHandle spot_view  = default_spot_shadow_view.handle;
+            GPUTextureViewHandle point_view = default_point_shadow_view.handle;
+            GPUBufferSlice       spot_slice{};
+            if (params.shadow_pass) {
+                if (data.spot_shadow_maps.valid() && params.shadow_pass->get_spot_array_view().valid()) {
+                    spot_view = params.shadow_pass->get_spot_array_view();
+                }
+                if (data.point_shadow_cubes.valid() && params.shadow_pass->get_point_cube_view().valid()) {
+                    point_view = params.shadow_pass->get_point_cube_view();
+                }
+                spot_slice = params.shadow_pass->get_spot_shadows_slice();
+            }
+
+            Array<GPUBindGroupEntry, 12> entries{};
             entries[0].type    = GPUResourceType::BUFFER;
             entries[0].binding = 0;
             entries[0].buffer  = u_slice;
@@ -494,6 +583,24 @@ ForwardPassData ForwardPass::add(
             entries[8].type    = GPUResourceType::SAMPLER;
             entries[8].binding = 8;
             entries[8].sampler = environment_sampler.handle;
+
+            entries[9].type    = GPUResourceType::TEXTURE;
+            entries[9].binding = 9;
+            entries[9].texture = spot_view;
+
+            entries[10].type    = GPUResourceType::TEXTURE;
+            entries[10].binding = 10;
+            entries[10].texture = point_view;
+
+            entries[11].type    = GPUResourceType::BUFFER;
+            entries[11].binding = 11;
+            if (spot_slice.valid()) {
+                entries[11].buffer = spot_slice;
+            } else {
+                entries[11].buffer.buffer = default_spot_shadows_buffer.handle;
+                entries[11].buffer.offset = 0;
+                entries[11].buffer.size   = sizeof(GPUSpotShadowData);
+            }
 
             auto bg_desc = GPUBindGroupDescriptor{};
             if (!pipeline_layout.bind_group_layouts.empty()) {

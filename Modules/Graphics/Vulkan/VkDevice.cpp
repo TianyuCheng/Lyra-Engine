@@ -112,6 +112,7 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
     features.features.shaderInt64       = VK_TRUE;
     features.features.multiDrawIndirect = VK_TRUE;
     features.features.fillModeNonSolid  = VK_TRUE;
+    features.features.imageCubeArray    = VK_TRUE;
 
     // append to features linked list
     auto append_feature = [&](VulkanBase* feature) {

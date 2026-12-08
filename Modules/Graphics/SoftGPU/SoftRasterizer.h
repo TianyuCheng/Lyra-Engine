@@ -59,8 +59,11 @@ namespace lyra::softgpu
         GPUStencilValue             stencil_reference = 0;
 
         SoftTexture*         color_attachment = nullptr;
+        uint                 color_layer      = 0;
         Vector<SoftTexture*> color_attachments;
+        Vector<uint>         color_layers;
         SoftTexture*         depth_stencil_attachment = nullptr;
+        uint                 depth_layer              = 0;
 
         // fragment shader callable
         void*                                                                                  fshader_func  = nullptr;

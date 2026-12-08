@@ -3,6 +3,7 @@ module Forward;
 import lyra;
 import Common.BSDF;
 import Common.Lighting;
+import Common.Shadows;
 import Common.ShadingModel;
 import Common.SphericalHarmonics;
 import Shading.BuiltinShading;
@@ -58,6 +59,15 @@ public Texture2D<float4> brdf_lut;
 
 [[lyra::binding(8, 0)]]
 public SamplerState environment_sampler;
+
+[[lyra::binding(9, 0)]]
+public Texture2DArray<float> spot_shadow_maps;
+
+[[lyra::binding(10, 0)]]
+public TextureCubeArray<float> point_shadow_cubes;
+
+[[lyra::binding(11, 0)]]
+public StructuredBuffer<SpotShadowData> spot_shadows;
 
 [[lyra::binding(0, 1)]]
 public ByteAddressBuffer vertex_buffer;
@@ -189,7 +199,30 @@ public float4 evaluate_forward_shading<TModel : IShadingModel>(VertexOutput inpu
             uint light_idx = light_index_list[record.offset + li];
             EvaluatedLight eval_light;
             if (evaluate_analytical_light(lights[light_idx], surf.world_pos, eval_light)) {
-                direct += mat.evaluate(surf.view_dir, eval_light.direction, surf.normal) * eval_light.radiance;
+                float local_shadow = 1.0;
+                if (lights[light_idx].cast_shadows != 0 && lights[light_idx].shadow_index >= 0) {
+                    if (lights[light_idx].type == 2) {
+                        SpotShadowData ssd = spot_shadows[lights[light_idx].shadow_index];
+                        local_shadow = sample_spot_shadow(
+                            spot_shadow_maps,
+                            shadow_sampler,
+                            ssd,
+                            lights[light_idx].shadow_index,
+                            surf.world_pos,
+                            surf.normal,
+                            eval_light.direction);
+                    } else if (lights[light_idx].type == 1) {
+                        local_shadow = sample_point_shadow(
+                            point_shadow_cubes,
+                            shadow_sampler,
+                            surf.world_pos,
+                            surf.normal,
+                            lights[light_idx].position,
+                            lights[light_idx].range,
+                            lights[light_idx].shadow_index);
+                    }
+                }
+                direct += mat.evaluate(surf.view_dir, eval_light.direction, surf.normal) * eval_light.radiance * local_shadow;
             }
         }
     }

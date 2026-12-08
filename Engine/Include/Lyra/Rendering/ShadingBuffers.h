@@ -54,7 +54,7 @@ namespace lyra
     static_assert(sizeof(CameraUniforms) == 496, "CameraUniforms must be 496 bytes matching Camera.slang");
 
     /**
-     * @brief GPU storage buffer layout for a single analytical light (64 bytes).
+     * @brief GPU storage buffer layout for a single analytical light (80 bytes).
      */
     struct alignas(16) GPULightData
     {
@@ -70,10 +70,28 @@ namespace lyra
         float spot_inner_angle;
         float spot_outer_angle;
         uint  cast_shadows;
-        float padding;
+        uint  profile; // IES photometric light profile index (0 = uniform)
+
+        int   shadow_index; // -1 if no shadow map assigned
+        float padding0;
+        float padding1;
+        float padding2;
     };
 
-    static_assert(sizeof(GPULightData) == 64, "GPULightData must be 64 bytes aligned for GPU storage buffers");
+    static_assert(sizeof(GPULightData) == 80, "GPULightData must be 80 bytes aligned for GPU storage buffers");
+
+    /**
+     * @brief GPU storage buffer layout for per-spotlight shadow projection and filtering parameters (80 bytes).
+     */
+    struct alignas(16) GPUSpotShadowData
+    {
+        Matrix4x4 light_view_proj;
+        float     bias       = 0.002f;
+        float     texel_size = 1.0f / 1024.0f;
+        float     range      = 10.0f;
+        float     padding    = 0.0f;
+    };
+    static_assert(sizeof(GPUSpotShadowData) == 80, "GPUSpotShadowData must be 80 bytes aligned for GPU storage buffers");
 
     /**
      * @brief GPU storage buffer layout for a single instance transform and bounds.
