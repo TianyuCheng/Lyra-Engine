@@ -15,6 +15,7 @@
 #include <Lyra/Rendering/RenderFeature.h>
 #include <Lyra/Rendering/Passes/SkyPass.h>
 #include <Lyra/Rendering/Passes/ForwardPass.h>
+#include <Lyra/Rendering/Passes/GPUSortPass.h>
 #include <Lyra/Rendering/Passes/ShadowMapPass.h>
 #include <Lyra/Rendering/Passes/HiZPyramidPass.h>
 #include <Lyra/Rendering/GeometryBindGroupCache.h>
@@ -207,12 +208,9 @@ private:
     RenderPipelineBundle                           vis_buffer_alpha_pipeline;
     GPUBindGroupLayout                             vis_buffer_bgl;
     GPUPipelineLayout                              vis_buffer_pl;
-    ComputePipelineBundle                          mat_classify_clear_pipeline;
-    GPUBindGroupLayout                             mat_classify_clear_bgl;
-    GPUPipelineLayout                              mat_classify_clear_pl;
     ComputePipelineBundle                          mat_classify_pipeline;
-    GPUBindGroupLayout                             mat_classify_bgl;
-    GPUPipelineLayout                              mat_classify_pl;
+    ComputePipelineBundle                          mat_compact_pipeline;
+    PrefixSumPass                                  prefix_sum_pass;
     GPUBindGroupLayout                             vis_shading_cs_bgl;
     GPUPipelineLayout                              vis_shading_cs_pl;
     HashMap<ShadingModelID, ComputePipelineBundle> vis_shading_cs_pipelines;

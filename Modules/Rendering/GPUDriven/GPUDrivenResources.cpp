@@ -154,6 +154,8 @@ void GPUDrivenResources::destroy()
     destroy_buffer_if_valid(dummy_storage_buffer);
     destroy_buffer_if_valid(vis_dispatch_args_buffer);
     destroy_buffer_if_valid(vis_tile_coords_buffer);
+    destroy_buffer_if_valid(vis_tile_flags_buffer);
+    destroy_buffer_if_valid(vis_tile_offsets_buffer);
 
     reset_hiz_history();
 
@@ -425,6 +427,10 @@ void GPUDrivenResources::ensure_tile_capacity(GPUDevice device, uint required_ti
 
     uint new_capacity = compute_grown_capacity(current_vis_tile_capacity, required_tile_slots);
     destroy_buffer_if_valid(vis_tile_coords_buffer);
+    destroy_buffer_if_valid(vis_tile_flags_buffer);
+    destroy_buffer_if_valid(vis_tile_offsets_buffer);
     vis_tile_coords_buffer    = make_storage_buffer(device, sizeof(uint) * new_capacity, "gpudriven_vis_tile_coords");
+    vis_tile_flags_buffer     = make_storage_buffer(device, sizeof(uint) * new_capacity, "gpudriven_vis_tile_flags");
+    vis_tile_offsets_buffer   = make_storage_buffer(device, sizeof(uint) * new_capacity, "gpudriven_vis_tile_offsets");
     current_vis_tile_capacity = new_capacity;
 }

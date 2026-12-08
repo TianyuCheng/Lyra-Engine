@@ -131,6 +131,7 @@ add_subdirectory(volumetric_clouds)
 add_subdirectory(volumetric_fog)
 add_subdirectory(skinning_lbs)
 add_subdirectory(skinning_dqs)
+add_subdirectory(gpu_sort)
 
 # non-rhi / unit test cases
 add_subdirectory(spatial)

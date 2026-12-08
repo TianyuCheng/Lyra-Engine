@@ -419,115 +419,26 @@ void GPUDrivenRenderer::init_visibility_pipelines()
         }
     }
 
-    // 3a. Compute Material Classification Clear Pipeline (cs_clear_buckets)
+    // 3. Compute Material Classification & Deterministic Tile Compaction (cs_classify_tiles + PrefixSum + cs_compact_tiles)
+    prefix_sum_pass.init(device, compiler, descriptor.shader_cache, descriptor.file_loader);
     {
-        auto desc = CompileDescriptor{};
-        desc.path = "sys://Shaders/GPUDriven/MaterialClassifyClear.slang";
+        PipelineShaderDescriptor cls_desc{};
+        cls_desc.module        = "sys://Shaders/GPUDriven/MaterialClassify.slang";
+        cls_desc.compute_entry = "cs_classify_tiles";
+        mat_classify_pipeline  = ComputePipelineBuilder(device, compiler, descriptor.file_loader)
+                                     .with_shader(cls_desc)
+                                     .with_shader_cache(descriptor.shader_cache)
+                                     .with_label("gpudriven_mat_classify_pipeline")
+                                     .build();
 
-        if (auto compiled = compiler.compile(desc)) {
-            auto code = (*compiled)->get_shader_blob("cs_clear_buckets");
-            if (code) {
-                auto sdesc    = GPUShaderModuleDescriptor{};
-                sdesc.label   = "gpudriven_mat_classify_clear_cs";
-                sdesc.data    = code->data;
-                sdesc.size    = code->size;
-                auto cs_clear = device.create_shader_module(sdesc);
-                if (cs_clear.valid()) {
-                    Array<GPUBindGroupLayoutEntry, 2> bgl_entries{};
-                    bgl_entries[0].binding     = GPUBindingIndex{0};
-                    bgl_entries[0].visibility  = GPUShaderStage::COMPUTE;
-                    bgl_entries[0].buffer.type = GPUBufferBindingType::UNIFORM;
-
-                    bgl_entries[1].binding     = GPUBindingIndex{1};
-                    bgl_entries[1].visibility  = GPUShaderStage::COMPUTE;
-                    bgl_entries[1].buffer.type = GPUBufferBindingType::STORAGE;
-
-                    auto bgl_desc          = GPUBindGroupLayoutDescriptor{};
-                    bgl_desc.label         = "gpudriven_mat_classify_clear_bgl";
-                    bgl_desc.entries       = bgl_entries;
-                    mat_classify_clear_bgl = device.create_bind_group_layout(bgl_desc);
-
-                    Array<GPUBindGroupLayoutHandle, 1> bgls    = {mat_classify_clear_bgl.handle};
-                    auto                               pl_desc = GPUPipelineLayoutDescriptor{};
-                    pl_desc.label                              = "gpudriven_mat_classify_clear_pl";
-                    pl_desc.bind_group_layouts                 = bgls;
-                    mat_classify_clear_pl                      = device.create_pipeline_layout(pl_desc);
-
-                    auto clear_desc                = GPUComputePipelineDescriptor{};
-                    clear_desc.label               = "gpudriven_mat_classify_clear_pipeline";
-                    clear_desc.layout              = mat_classify_clear_pl;
-                    clear_desc.compute.module      = cs_clear;
-                    clear_desc.compute.entry_point = "cs_clear_buckets";
-                    mat_classify_clear_pipeline.shaders.push_back(cs_clear);
-                    mat_classify_clear_pipeline.pipeline = device.create_compute_pipeline(clear_desc);
-                    if (!mat_classify_clear_pipeline.pipeline.valid()) {
-                        mat_classify_clear_pipeline.destroy();
-                    }
-                }
-            }
-        }
-    }
-
-    // 3b. Compute Material Classification Pipeline (cs_classify_tiles)
-    {
-        auto desc = CompileDescriptor{};
-        desc.path = "sys://Shaders/GPUDriven/MaterialClassify.slang";
-
-        if (auto compiled = compiler.compile(desc)) {
-            auto code = (*compiled)->get_shader_blob("cs_classify_tiles");
-            if (code) {
-                auto sdesc       = GPUShaderModuleDescriptor{};
-                sdesc.label      = "gpudriven_mat_classify_cs";
-                sdesc.data       = code->data;
-                sdesc.size       = code->size;
-                auto cs_classify = device.create_shader_module(sdesc);
-                if (cs_classify.valid()) {
-                    Array<GPUBindGroupLayoutEntry, 5> bgl_entries{};
-                    bgl_entries[0].binding     = GPUBindingIndex{0};
-                    bgl_entries[0].visibility  = GPUShaderStage::COMPUTE;
-                    bgl_entries[0].buffer.type = GPUBufferBindingType::UNIFORM;
-
-                    bgl_entries[1].binding             = GPUBindingIndex{1};
-                    bgl_entries[1].type                = GPUResourceType::TEXTURE;
-                    bgl_entries[1].visibility          = GPUShaderStage::COMPUTE;
-                    bgl_entries[1].texture.sample_type = GPUTextureSampleType::UINT;
-
-                    bgl_entries[2].binding     = GPUBindingIndex{2};
-                    bgl_entries[2].visibility  = GPUShaderStage::COMPUTE;
-                    bgl_entries[2].buffer.type = GPUBufferBindingType::READ_ONLY_STORAGE;
-
-                    bgl_entries[3].binding     = GPUBindingIndex{3};
-                    bgl_entries[3].visibility  = GPUShaderStage::COMPUTE;
-                    bgl_entries[3].buffer.type = GPUBufferBindingType::STORAGE;
-
-                    bgl_entries[4].binding     = GPUBindingIndex{4};
-                    bgl_entries[4].visibility  = GPUShaderStage::COMPUTE;
-                    bgl_entries[4].buffer.type = GPUBufferBindingType::STORAGE;
-
-                    auto bgl_desc    = GPUBindGroupLayoutDescriptor{};
-                    bgl_desc.label   = "gpudriven_mat_classify_bgl";
-                    bgl_desc.entries = bgl_entries;
-                    mat_classify_bgl = device.create_bind_group_layout(bgl_desc);
-
-                    Array<GPUBindGroupLayoutHandle, 1> bgls    = {mat_classify_bgl.handle};
-                    auto                               pl_desc = GPUPipelineLayoutDescriptor{};
-                    pl_desc.label                              = "gpudriven_mat_classify_pl";
-                    pl_desc.bind_group_layouts                 = bgls;
-                    mat_classify_pl                            = device.create_pipeline_layout(pl_desc);
-
-                    auto cls_desc                = GPUComputePipelineDescriptor{};
-                    cls_desc.label               = "gpudriven_mat_classify_pipeline";
-                    cls_desc.layout              = mat_classify_pl;
-                    cls_desc.compute.module      = cs_classify;
-                    cls_desc.compute.entry_point = "cs_classify_tiles";
-                    mat_classify_pipeline.shaders.push_back(cs_classify);
-                    mat_classify_pipeline.pipeline = device.create_compute_pipeline(cls_desc);
-                    if (!mat_classify_pipeline.pipeline.valid()) {
-                        mat_classify_pipeline.destroy();
-                    }
-                }
-            }
-        }
+        PipelineShaderDescriptor cmp_desc{};
+        cmp_desc.module        = "sys://Shaders/GPUDriven/MaterialClassify.slang";
+        cmp_desc.compute_entry = "cs_compact_tiles";
+        mat_compact_pipeline   = ComputePipelineBuilder(device, compiler, descriptor.file_loader)
+                                     .with_shader(cmp_desc)
+                                     .with_shader_cache(descriptor.shader_cache)
+                                     .with_label("gpudriven_mat_compact_pipeline")
+                                     .build();
     }
 
     // 4. Compute Visibility Shading Pipelines (per-ShadingModelID indirect tile shading)
@@ -950,24 +861,9 @@ void GPUDrivenRenderer::shutdown()
         vis_shading_cs_bgl.destroy();
         vis_shading_cs_bgl = {};
     }
+    prefix_sum_pass.destroy();
+    mat_compact_pipeline.destroy();
     mat_classify_pipeline.destroy();
-    mat_classify_clear_pipeline.destroy();
-    if (mat_classify_clear_pl.valid()) {
-        mat_classify_clear_pl.destroy();
-        mat_classify_clear_pl = {};
-    }
-    if (mat_classify_clear_bgl.valid()) {
-        mat_classify_clear_bgl.destroy();
-        mat_classify_clear_bgl = {};
-    }
-    if (mat_classify_pl.valid()) {
-        mat_classify_pl.destroy();
-        mat_classify_pl = {};
-    }
-    if (mat_classify_bgl.valid()) {
-        mat_classify_bgl.destroy();
-        mat_classify_bgl = {};
-    }
     vis_buffer_alpha_pipeline.destroy();
     vis_buffer_double_sided_pipeline.destroy();
     vis_buffer_pipeline.destroy();
@@ -1518,7 +1414,7 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
     const Vector<ShadingModelID>&        active_shading_models,
     const HashMap<ShadingModelID, uint>& shading_buckets)
 {
-    if (!mat_classify_clear_pipeline.valid() || !mat_classify_pipeline.valid() || !vis_shading_cs_bgl.valid() || active_shading_models.empty()) {
+    if (!prefix_sum_pass.valid() || !mat_classify_pipeline.valid() || !mat_compact_pipeline.valid() || !vis_shading_cs_bgl.valid() || active_shading_models.empty()) {
         return hdr_color;
     }
 
@@ -1545,7 +1441,7 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
             }
             auto vis_tex   = fg_resources.get<FrameGraphTexture>(data.vis);
             auto color_tex = fg_resources.get<FrameGraphTexture>(data.color);
-            if (!vis_tex || !color_tex || !resources.vis_dispatch_args_buffer.valid() || !resources.vis_tile_coords_buffer.valid()) {
+            if (!vis_tex || !color_tex || !resources.vis_dispatch_args_buffer.valid() || !resources.vis_tile_coords_buffer.valid() || !resources.vis_tile_flags_buffer.valid() || !resources.vis_tile_offsets_buffer.valid()) {
                 return;
             }
 
@@ -1553,8 +1449,9 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
             const uint tiles_y              = std::max(1u, (extent.height + 7u) / 8u);
             const uint max_tiles_per_bucket = tiles_x * tiles_y;
             const uint num_buckets          = std::min(32u, std::max(1u, static_cast<uint>(active_shading_models.size())));
+            const uint total_tile_slots     = num_buckets * max_tiles_per_bucket;
 
-            // 1. Classify 8x8 tiles by shading model bucket into indirect dispatch args + tile coordinate lists
+            // 1. Classify 8x8 tiles by shading model bucket into deterministic scanline-ordered tile lists via PrefixSum
             GPUMaterialClassifyParams classify_params{};
             classify_params.width                = extent.width;
             classify_params.height               = extent.height;
@@ -1564,7 +1461,7 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
             classify_params.max_tiles_per_bucket = max_tiles_per_bucket;
             auto classify_slice                  = fctx->create_uniform(classify_params);
 
-            Array<GPUBindGroupEntry, 5> classify_entries{};
+            Array<GPUBindGroupEntry, 4> classify_entries{};
             classify_entries[0].type    = GPUResourceType::BUFFER;
             classify_entries[0].binding = 0;
             classify_entries[0].buffer  = classify_slice;
@@ -1578,54 +1475,65 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
             classify_entries[2].buffer.buffer = resources.instance_buffer.handle;
 
             classify_entries[3].type          = GPUResourceType::BUFFER;
-            classify_entries[3].binding       = 3;
-            classify_entries[3].buffer.buffer = resources.vis_dispatch_args_buffer.handle;
-
-            classify_entries[4].type          = GPUResourceType::BUFFER;
-            classify_entries[4].binding       = 4;
-            classify_entries[4].buffer.buffer = resources.vis_tile_coords_buffer.handle;
+            classify_entries[3].binding       = 5;
+            classify_entries[3].buffer.buffer = resources.vis_tile_flags_buffer.handle;
 
             auto classify_bg_desc    = GPUBindGroupDescriptor{};
-            classify_bg_desc.layout  = mat_classify_bgl;
+            classify_bg_desc.layout  = mat_classify_pipeline.layout.get_bind_group_layout(0);
             classify_bg_desc.entries = classify_entries;
             auto classify_bg         = fctx->allocate(classify_bg_desc);
 
-            struct
-            {
-                uint num_buckets;
-                uint pad0;
-                uint pad1;
-                uint pad2;
-            } clear_params{num_buckets, 0, 0, 0};
-            auto clear_slice = fctx->create_uniform(clear_params);
+            Array<GPUBindGroupEntry, 5> compact_entries{};
+            compact_entries[0].type    = GPUResourceType::BUFFER;
+            compact_entries[0].binding = 0;
+            compact_entries[0].buffer  = classify_slice;
 
-            Array<GPUBindGroupEntry, 2> clear_entries{};
-            clear_entries[0].type    = GPUResourceType::BUFFER;
-            clear_entries[0].binding = 0;
-            clear_entries[0].buffer  = clear_slice;
+            compact_entries[1].type          = GPUResourceType::BUFFER;
+            compact_entries[1].binding       = 3;
+            compact_entries[1].buffer.buffer = resources.vis_dispatch_args_buffer.handle;
 
-            clear_entries[1].type          = GPUResourceType::BUFFER;
-            clear_entries[1].binding       = 1;
-            clear_entries[1].buffer.buffer = resources.vis_dispatch_args_buffer.handle;
+            compact_entries[2].type          = GPUResourceType::BUFFER;
+            compact_entries[2].binding       = 4;
+            compact_entries[2].buffer.buffer = resources.vis_tile_coords_buffer.handle;
 
-            auto clear_bg_desc    = GPUBindGroupDescriptor{};
-            clear_bg_desc.layout  = mat_classify_clear_bgl;
-            clear_bg_desc.entries = clear_entries;
-            auto clear_bg         = fctx->allocate(clear_bg_desc);
+            compact_entries[3].type          = GPUResourceType::BUFFER;
+            compact_entries[3].binding       = 5;
+            compact_entries[3].buffer.buffer = resources.vis_tile_flags_buffer.handle;
+
+            compact_entries[4].type          = GPUResourceType::BUFFER;
+            compact_entries[4].binding       = 6;
+            compact_entries[4].buffer.buffer = resources.vis_tile_offsets_buffer.handle;
+
+            auto compact_bg_desc    = GPUBindGroupDescriptor{};
+            compact_bg_desc.layout  = mat_compact_pipeline.layout.get_bind_group_layout(0);
+            compact_bg_desc.entries = compact_entries;
+            auto compact_bg         = fctx->allocate(compact_bg_desc);
 
             auto cmd = fctx->cmdlist;
-            cmd.set_pipeline(mat_classify_clear_pipeline.pipeline);
-            cmd.set_bind_group(0, clear_bg);
-            cmd.dispatch_workgroups(1, 1, 1);
+            cmd.set_pipeline(mat_classify_pipeline);
+            cmd.set_bind_group(0, classify_bg);
+            cmd.dispatch_workgroups(tiles_x, tiles_y, 1);
 
             cmd.resource_barrier(state_transition(
-                resources.vis_dispatch_args_buffer.handle,
+                resources.vis_tile_flags_buffer.handle,
                 unordered_access_buffer_state(GPUBarrierSync::COMPUTE),
                 unordered_access_buffer_state(GPUBarrierSync::COMPUTE)));
 
-            cmd.set_pipeline(mat_classify_pipeline.pipeline);
-            cmd.set_bind_group(0, classify_bg);
-            cmd.dispatch_workgroups(tiles_x, tiles_y, 1);
+            prefix_sum_pass.execute(
+                cmd,
+                *fctx->arena,
+                resources.vis_tile_flags_buffer.handle,
+                resources.vis_tile_offsets_buffer.handle,
+                total_tile_slots);
+
+            cmd.resource_barrier(state_transition(
+                resources.vis_tile_offsets_buffer.handle,
+                unordered_access_buffer_state(GPUBarrierSync::COMPUTE),
+                unordered_access_buffer_state(GPUBarrierSync::COMPUTE)));
+
+            cmd.set_pipeline(mat_compact_pipeline);
+            cmd.set_bind_group(0, compact_bg);
+            cmd.dispatch_workgroups((total_tile_slots + 255u) / 256u, 1u, 1u);
 
             cmd.resource_barrier(state_transition(
                 resources.vis_dispatch_args_buffer.handle,

@@ -34,6 +34,8 @@ struct GPUDrivenResources
     GPUBuffer dummy_storage_buffer;
     GPUBuffer vis_dispatch_args_buffer;
     GPUBuffer vis_tile_coords_buffer;
+    GPUBuffer vis_tile_flags_buffer;
+    GPUBuffer vis_tile_offsets_buffer;
 
     // Temporal Hi-Z depth history
     GPUTexture     hiz_history_texture;
