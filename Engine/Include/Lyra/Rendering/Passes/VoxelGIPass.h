@@ -86,7 +86,7 @@ namespace lyra
         auto destroy() -> void;
         auto reset_history() -> void;
 
-        auto valid() const -> bool
+        bool valid() const
         {
             return clear_pipeline.valid() &&
                    inject_screen_pipeline.valid() &&

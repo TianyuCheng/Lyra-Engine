@@ -1,0 +1,117 @@
+#pragma once
+
+#ifndef LYRA_ENGINE_RENDERING_PASSES_SURFEL_GI_PASS_H
+#define LYRA_ENGINE_RENDERING_PASSES_SURFEL_GI_PASS_H
+
+#include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Rendering/Pipeline.h>
+#include <Lyra/Rendering/FrameGraph.h>
+#include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Rendering/RenderScene.h>
+
+namespace lyra
+{
+    /**
+     * @brief Parameters for a single frame of world-space Surfel GI.
+     */
+    struct SurfelGIPassParams
+    {
+        FrameGraphHandle<FrameGraphTexture> color_target;
+        FrameGraphHandle<FrameGraphTexture> depth_target;
+        FrameGraphHandle<FrameGraphTexture> normal_target;
+        RenderView                          view{};
+        RenderScene                         scene{};
+        float                               time = 0.0f;
+
+        // World-space surfel cache configuration
+        uint  max_surfels        = 32768;
+        float surfel_radius      = 0.35f;
+        float cell_size          = 0.50f;
+        uint  rays_per_surfel    = 8;
+        float temporal_blend     = 0.90f;
+        float indirect_intensity = 1.0f;
+        float max_ray_distance   = 24.0f;
+        bool  use_ray_tracing    = true;
+    };
+
+    /**
+     * @brief FrameGraph outputs from SurfelGIPass.
+     */
+    struct SurfelGIPassData
+    {
+        FrameGraphHandle<FrameGraphTexture> color_input;
+        FrameGraphHandle<FrameGraphTexture> depth_tex;
+        FrameGraphHandle<FrameGraphTexture> gi_tex;
+        FrameGraphHandle<FrameGraphTexture> color_output;
+        FrameGraphHandle<FrameGraphBuffer>  surfel_buf;
+        FrameGraphHandle<FrameGraphBuffer>  counter_buf;
+        FrameGraphHandle<FrameGraphBuffer>  hash_buf;
+    };
+
+    /**
+     * @brief World-space Surfel GI surface cache pass (placement, spatial hash, radiance update, evaluate).
+     */
+    struct SurfelGIPass
+    {
+    public:
+        static constexpr uint HASH_BUCKETS = 65536u;
+        static constexpr uint BUCKET_SLOTS = 64u;
+
+        SurfelGIPass()  = default;
+        ~SurfelGIPass() = default;
+
+        SurfelGIPass(const SurfelGIPass&)            = delete;
+        SurfelGIPass& operator=(const SurfelGIPass&) = delete;
+
+        SurfelGIPass(SurfelGIPass&&) noexcept            = default;
+        SurfelGIPass& operator=(SurfelGIPass&&) noexcept = default;
+
+        auto init(
+            GPUDevice        device,
+            Compiler         compiler,
+            GPUTextureFormat color_format,
+            ShaderCache*     shader_cache = nullptr,
+            FileLoader*      file_loader  = nullptr) -> bool;
+        auto destroy() -> void;
+        auto reset_history() -> void;
+
+        auto valid() const -> bool
+        {
+            return clear_hash_pipeline.valid() &&
+                   hash_insert_pipeline.valid() &&
+                   spawn_pipeline.valid() &&
+                   update_pipeline.valid() &&
+                   evaluate_pipeline.valid() &&
+                   composite_pipeline.valid();
+        }
+
+        auto add(FrameGraphBuilder& builder, const SurfelGIPassParams& params) -> SurfelGIPassData;
+
+    private:
+        auto ensure_storage(uint max_surfels) -> void;
+        auto destroy_storage() -> void;
+
+        GPUDevice        device;
+        GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA16FLOAT;
+
+        ComputePipelineBundle clear_hash_pipeline;
+        ComputePipelineBundle hash_insert_pipeline;
+        ComputePipelineBundle spawn_pipeline;
+        ComputePipelineBundle update_pipeline;
+        ComputePipelineBundle evaluate_pipeline;
+        ComputePipelineBundle composite_pipeline;
+
+        uint      cached_max_surfels = 0;
+        uint      frame_index        = 0;
+        bool      hash_initialized   = false;
+        GPUBuffer surfel_buffer;
+        GPUBuffer counter_buffer;
+        GPUBuffer hash_buffer;
+    };
+
+} // namespace lyra
+
+#endif // LYRA_ENGINE_RENDERING_PASSES_SURFEL_GI_PASS_H

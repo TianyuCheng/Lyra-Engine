@@ -19,8 +19,8 @@ namespace lyra
         VoxelGIFeature()           = default;
         ~VoxelGIFeature() override = default;
 
-        auto get_name() const -> StringView override { return "VoxelGI"; }
-        auto priority(RenderEvent event) const -> int override { return -30; }
+        StringView get_name() const override { return "VoxelGI"; }
+        int priority(RenderEvent event) const override { return -30; }
 
         auto bind(RenderFeatureSet& features) -> void override;
         auto init(

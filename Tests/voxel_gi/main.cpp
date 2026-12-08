@@ -1,10 +1,14 @@
 #include "helper.h"
 #include <Lyra/Utilities/Logger.h>
-#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RenderWorld.h>
 #include <Lyra/Rendering/ProceduralMesh.h>
 #include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/ShadingBuffers.h>
+#include <Lyra/Rendering/Passes/ShadowMapPass.h>
+#include <Lyra/Rendering/Passes/LightCullingPass.h>
+#include <Lyra/Rendering/Passes/ForwardPass.h>
+#include <Lyra/Rendering/Passes/VoxelGIPass.h>
+#include <Lyra/Rendering/Passes/TonemappingPass.h>
 #include <Lyra/Components/Camera.h>
 #include <Lyra/Components/Light.h>
 #include <Lyra/Components/Mesh.h>
@@ -14,14 +18,19 @@ using namespace lyra;
 
 struct VoxelGIApp : public TestApp
 {
-    RendererPlugin        plugin;
-    RendererHandle        renderer_handle;
-    ResourceRetire        retire;
-    Own<GeometryCache>    geo_cache;
-    Own<RenderWorld>      render_world;
-    World                 ecs_world;
-    FrameGraph::Allocator fg_allocator;
-    FrameArena            arena;
+    ResourceRetire              retire;
+    Own<GeometryCache>          geo_cache;
+    Ref<GeometryBindGroupCache> geometry_bind_group_cache;
+    Own<RenderWorld>            render_world;
+    World                       ecs_world;
+    FrameGraph::Allocator       fg_allocator;
+    FrameArena                  arena;
+
+    ShadowMapPass    shadow_pass;
+    LightCullingPass light_culling_pass;
+    ForwardPass      forward_pass;
+    VoxelGIPass      voxel_gi_pass;
+    TonemappingPass  tonemap_pass;
 
     explicit VoxelGIApp(const TestAppDescriptor& desc) : TestApp(desc)
     {
@@ -32,42 +41,20 @@ struct VoxelGIApp : public TestApp
         }
 
         auto& device = RHI::get_current_device();
+        retire.init(3);
+        arena.init(device);
+        geometry_bind_group_cache = make_ref<GeometryBindGroupCache>();
 
-        REQUIRE(plugin.load("lyra-forward"));
-        auto api = plugin.get_api();
-        REQUIRE(api != nullptr);
-
-        RendererDescriptor rdesc{};
-        rdesc.device         = device;
-        rdesc.compiler       = *compiler;
-        rdesc.initial_extent = {desc.width, desc.height};
-        rdesc.color_format   = get_backbuffer_format();
-        rdesc.depth_format   = GPUTextureFormat::DEPTH32FLOAT;
-        REQUIRE(api->create_renderer(renderer_handle, rdesc));
-        REQUIRE(renderer_handle.valid());
-
-        api->configure(renderer_handle, toml::parse(R"(
-            enable_shadows = true
-            exposure = 1.0
-
-            [features.VoxelGI]
-            enabled = true
-            clipmap_resolution = 64
-            cascade_count = 3
-            base_voxel_size = 0.25
-            diffuse_intensity = 2.0
-            specular_intensity = 0.8
-            max_trace_distance = 24.0
-            normal_offset = 1.5
-            diffuse_cones = 6
-            enable_specular = true
-        )"));
+        REQUIRE(shadow_pass.init(device, *compiler, GPUTextureFormat::DEPTH32FLOAT, "sys://Shaders", geometry_bind_group_cache));
+        REQUIRE(light_culling_pass.init(device, *compiler));
+        REQUIRE(forward_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT, "sys://Shaders", geometry_bind_group_cache));
+        REQUIRE(voxel_gi_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT));
+        REQUIRE(tonemap_pass.init(device, *compiler, get_backbuffer_format()));
 
         geo_cache = make_own<GeometryCache>(retire);
         init_procedural_meshes(*geo_cache);
 
         render_world = make_own<RenderWorld>(*geo_cache);
-
         setup_scene();
     }
 
@@ -78,15 +65,18 @@ struct VoxelGIApp : public TestApp
         }
         auto& device = RHI::get_current_device();
         device.wait();
-        if (renderer_handle.valid()) {
-            plugin.get_api()->delete_renderer(renderer_handle);
-        }
+        tonemap_pass.destroy();
+        voxel_gi_pass.destroy();
+        forward_pass.destroy();
+        light_culling_pass.destroy();
+        shadow_pass.destroy();
+        arena.destroy();
+        retire.drain();
     }
 
     void setup_scene()
     {
-        // 1. Camera viewing both sides of the separating plane:
-        //    Left side has the light + red-orange bounce wall; Right side has the ball in complete direct shadow.
+        // 1. Camera viewing both sides of the separating plane
         auto  cam_entity = ecs_world.create("MainCamera");
         auto& cam        = ecs_world.add_component<Camera>(cam_entity);
         cam.fov          = 48.0f;
@@ -99,8 +89,7 @@ struct VoxelGIApp : public TestApp
         cam_xform.position = Vector3(0.4f, 2.6f, 6.2f);
         cam_xform.rotation = glm::quatLookAt(glm::normalize(Vector3(0.0f, 1.0f, -1.5f) - cam_xform.position), Vector3(0.0f, 1.0f, 0.0f));
 
-        // 2. Single warm spotlight on the left side, aimed down-left onto the red-orange wall and left floor.
-        //    No sunlight anywhere in the scene.
+        // 2. Single warm spotlight on the left side aimed at the red-orange wall & left floor
         {
             auto  spot_entity = ecs_world.create("LeftSpotLight");
             auto& sl          = ecs_world.add_component<SpotLight>(spot_entity);
@@ -145,7 +134,7 @@ struct VoxelGIApp : public TestApp
             lw_xform.scale    = Vector3(0.5f, 4.0f, 5.5f);
         }
 
-        // 6. Central separating wall/plane blocking all direct light from reaching the ball
+        // 6. Central separating wall/plane blocking direct light from reaching the ball
         {
             auto  div_entity   = ecs_world.create("SeparatingPlane");
             auto& div_mesh     = ecs_world.add_component<Mesh>(div_entity);
@@ -174,6 +163,8 @@ struct VoxelGIApp : public TestApp
             return;
         }
         auto& device = RHI::get_current_device();
+        retire.tick();
+        arena.tick();
 
         auto command = execute([&]() {
             auto cmd_desc  = GPUCommandBufferDescriptor{};
@@ -185,8 +176,6 @@ struct VoxelGIApp : public TestApp
             command.wait(backbuffer.available, GPUBarrierSync::PIXEL_SHADING);
             command.signal(backbuffer.complete, GPUBarrierSync::RENDER_TARGET);
         }
-
-        auto api = plugin.get_api();
 
         auto update_xform = [&](Entity e) {
             if (auto tl = ecs_world.registry.try_get<TransformLocal>(e)) {
@@ -200,12 +189,17 @@ struct VoxelGIApp : public TestApp
             update_xform(entity);
         }
 
-        render_world->extract(ecs_world, api->get_capabilities());
+        RendererCapabilities caps{};
+        caps.features             = RendererFeature::RASTERIZATION;
+        caps.supported_primitives = PrimitiveSupport::MESH;
+        caps.max_directional_lights = 4;
+        caps.max_local_lights       = 4096;
+        render_world->extract(ecs_world, caps);
+
         auto& scene             = render_world->get_scene();
-        scene.clear_color       = Vector4(0.01f, 0.01f, 0.015f, 1.0f);
+        scene.clear_color       = Vector4(0.0f, 0.0f, 0.0f, 1.0f);
         scene.ambient_color     = Vector3(0.0f);
         scene.ambient_intensity = 0.0f;
-        // Minimal non-zero SH0 so Forward.slang stays dark without triggering its sun_intensity*0.15 fallback
         scene.env_sh.fill(Vector4(0.0f));
         scene.env_sh[0] = Vector4(0.001f, 0.001f, 0.0015f, 0.0f);
         if (!scene.local_lights.empty()) {
@@ -221,8 +215,9 @@ struct VoxelGIApp : public TestApp
         backbuffer_tex.state   = undefined_texture_state();
         auto color_target      = builder.import(backbuffer_tex);
 
-        RenderView view    = render_world->get_view();
-        view.render_extent = {desc.width, desc.height};
+        const GPUExtent2D extent{desc.width, desc.height};
+        RenderView        view = render_world->get_view();
+        view.render_extent     = extent;
 
         ViewUniforms view_uniforms;
         view_uniforms.init(view, arena);
@@ -230,23 +225,74 @@ struct VoxelGIApp : public TestApp
         SceneLighting scene_lighting;
         scene_lighting.init(scene, arena, device);
 
-        RenderFrameOutputs outputs{};
-        RenderFrameContext ctx{
-            .builder        = builder,
-            .view           = view,
-            .scene          = scene,
-            .view_uniforms  = &view_uniforms,
-            .scene_lighting = &scene_lighting,
-            .color_target   = color_target,
-            .depth_target   = {},
-            .color_format   = get_backbuffer_format(),
-            .depth_format   = GPUTextureFormat::DEPTH32FLOAT,
-            .render_extent  = {desc.width, desc.height},
-            .display_extent = {desc.width, desc.height},
-            .outputs        = &outputs,
-        };
+        // 1. Shadow maps
+        auto s_data = shadow_pass.add(builder, view, scene);
 
-        auto final_color = api->render(renderer_handle, ctx);
+        // 2. Clustered light culling
+        auto culling_data = light_culling_pass.add(builder, view, scene, scene_lighting.lights_slice);
+
+        // 3. Linear HDR color & depth via ForwardPass
+        struct HDRAllocPassData
+        {
+            FrameGraphHandle<FrameGraphTexture> color;
+        };
+        auto hdr_alloc = builder.add_pass<HDRAllocPassData>(
+            "HDRAllocPass",
+            [&](HDRAllocPassData& data, FrameGraphPassBuilder& pass_builder) {
+                auto hdr_desc   = GPUTextureDescriptor{};
+                hdr_desc.label  = "voxel_gi_hdr_color";
+                hdr_desc.size   = {extent.width, extent.height, 1};
+                hdr_desc.format = GPUTextureFormat::RGBA16FLOAT;
+                hdr_desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING;
+                data.color      = pass_builder.create<FrameGraphTexture>(hdr_desc);
+            },
+            [](const HDRAllocPassData&, FrameGraphResources&, FrameGraphContext*) {});
+
+        ForwardPassParams fp_params{
+            .color_target        = hdr_alloc.color,
+            .depth_target        = {},
+            .shadow_map          = s_data.shadow_map_array,
+            .spot_shadow_maps    = s_data.spot_shadow_maps,
+            .point_shadow_cubes  = s_data.point_shadow_cubes,
+            .shadow_pass         = &shadow_pass,
+            .cluster_grid_buffer = culling_data.cluster_grid_buffer,
+            .light_index_list    = culling_data.light_index_list,
+            .lights_slice        = scene_lighting.lights_slice,
+            .cluster_grid_x      = culling_data.cluster_grid_x,
+            .cluster_grid_y      = culling_data.cluster_grid_y,
+            .cluster_grid_z      = culling_data.cluster_grid_z,
+            .num_lights          = scene_lighting.total_light_count,
+            .light_view_proj     = shadow_pass.get_light_view_proj(),
+            .view                = view,
+            .scene               = scene,
+            .extent              = extent,
+            .color_format        = GPUTextureFormat::RGBA16FLOAT,
+            .depth_format        = GPUTextureFormat::DEPTH32FLOAT,
+            .color_load_op       = GPULoadOp::CLEAR,
+            .depth_load_op       = GPULoadOp::CLEAR,
+        };
+        auto fp_data = forward_pass.add(builder, fp_params);
+
+        // 4. Voxel GI Pass
+        VoxelGIPassParams gi_params{};
+        gi_params.color_target       = fp_data.color_target;
+        gi_params.depth_target       = fp_data.depth_target;
+        gi_params.view               = view;
+        gi_params.scene              = scene;
+        gi_params.clipmap_resolution = 64;
+        gi_params.cascade_count      = 3;
+        gi_params.base_voxel_size    = 0.25f;
+        gi_params.diffuse_intensity  = 2.0f;
+        gi_params.specular_intensity = 0.8f;
+        gi_params.max_trace_distance = 24.0f;
+        gi_params.normal_offset      = 1.5f;
+        gi_params.diffuse_cones      = 6;
+        gi_params.enable_specular    = true;
+        auto gi_data                 = voxel_gi_pass.add(builder, gi_params);
+
+        // 5. Tonemap HDR -> LDR
+        auto tm_data     = tonemap_pass.add(builder, gi_data.color_output, extent, {}, {}, TonemappingSettings{}, GPUTextureFormat::RGBA8UNORM, color_target);
+        auto final_color = tm_data.ldr_output;
 
         builder.add_pass(
             "present_pass",

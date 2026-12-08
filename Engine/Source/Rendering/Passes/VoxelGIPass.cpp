@@ -1,15 +1,10 @@
-#include <algorithm>
-#include <cmath>
-
 #include <Lyra/Rendering/Passes/VoxelGIPass.h>
 
 using namespace lyra;
 
-namespace
-{
-    /**
-     * @brief GPU uniform layout matching `VoxelGIParams` in `sys://Shaders/GI/VoxelGICommon.slang`.
-     */
+/**
+ * @brief GPU uniform layout matching `VoxelGIParams` in `sys://Shaders/GI/VoxelGICommon.slang`.
+ */
     struct alignas(16) VoxelGIUniform
     {
         Matrix4x4 inv_view_proj = Matrix4x4(1.0f);
@@ -67,7 +62,7 @@ namespace
         uint _pad2         = 0u;
     };
 
-    uint sanitize_clipmap_resolution(uint res)
+    static uint sanitize_clipmap_resolution(uint res)
     {
         if (res <= 32u) {
             return 32u;
@@ -78,7 +73,7 @@ namespace
         return 128u;
     }
 
-    uint compute_aniso_mip_count(uint res)
+    static uint compute_aniso_mip_count(uint res)
     {
         uint half_res = std::max(1u, res >> 1u);
         uint mips     = 1u;
@@ -89,7 +84,7 @@ namespace
         return mips;
     }
 
-    VoxelGIUniform build_uniform(
+    static VoxelGIUniform build_uniform(
         const VoxelGIPassParams& params,
         uint                     res,
         uint                     cascades,
@@ -143,7 +138,6 @@ namespace
         u.frame_index         = frame_index;
         return u;
     }
-} // namespace
 
 bool VoxelGIPass::init(
     GPUDevice        in_device,

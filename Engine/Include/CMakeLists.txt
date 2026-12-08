@@ -104,6 +104,7 @@ target_sources(lyra-headers INTERFACE
     Lyra/Rendering/Passes/VolumetricCloudPass.h
     Lyra/Rendering/Passes/VolumetricFogPass.h
     Lyra/Rendering/Passes/VoxelGIPass.h
+    Lyra/Rendering/Passes/SurfelGIPass.h
     Lyra/Rendering/Features/AutoExposureFeature.h
     Lyra/Rendering/Features/BloomFeature.h
     Lyra/Rendering/Features/DepthOfFieldFeature.h
@@ -114,6 +115,7 @@ target_sources(lyra-headers INTERFACE
     Lyra/Rendering/Features/VolumetricCloudFeature.h
     Lyra/Rendering/Features/VolumetricFogFeature.h
     Lyra/Rendering/Features/VoxelGIFeature.h
+    Lyra/Rendering/Features/SurfelGIFeature.h
 
     # compiler
     Lyra/Compiler/SLCAPI.h
