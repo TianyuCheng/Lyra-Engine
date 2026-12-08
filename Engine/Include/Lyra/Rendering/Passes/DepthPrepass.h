@@ -70,7 +70,7 @@ namespace lyra
             const RenderScene& scene,
             GPUExtent2D        extent) -> DepthPrepassData;
 
-        bool valid() const { return initialized && pipeline.valid(); }
+        bool valid() const { return pipeline.valid() && geometry_cache && geometry_cache->valid(); }
 
     private:
         /**
@@ -96,7 +96,6 @@ namespace lyra
         Ref<GeometryBindGroupCache> geometry_cache;
 
         GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
-        bool             initialized         = false;
     };
 
 } // namespace lyra

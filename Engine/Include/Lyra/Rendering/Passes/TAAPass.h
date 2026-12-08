@@ -53,7 +53,7 @@ namespace lyra
         void destroy();
         void reset_history();
 
-        bool valid() const { return initialized && pipeline.valid(); }
+        bool valid() const { return pipeline.valid(); }
 
         auto add(
             FrameGraphBuilder&                  builder,
@@ -88,7 +88,6 @@ namespace lyra
         GPUExtent2D    history_extent{0, 0};
         uint           history_index = 0;
         bool           history_valid = false;
-        bool           initialized   = false;
     };
 
 } // namespace lyra

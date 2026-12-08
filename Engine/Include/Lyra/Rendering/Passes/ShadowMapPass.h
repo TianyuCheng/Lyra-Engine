@@ -52,7 +52,7 @@ namespace lyra
         Ref<GeometryBindGroupCache> get_geometry_cache() const { return geometry_cache; }
         GPUBindGroupLayoutHandle get_vertex_layout() const { return pipeline.layout.bind_group_layouts.size() > 1 ? pipeline.layout.bind_group_layouts[1].handle : GPUBindGroupLayoutHandle{}; }
 
-        bool valid() const { return initialized && pipeline.valid(); }
+        bool valid() const { return pipeline.valid() && geometry_cache && geometry_cache->valid(); }
         const Matrix4x4& get_light_view_proj() const { return light_vp; }
 
         auto add(
@@ -90,7 +90,6 @@ namespace lyra
         Ref<GeometryBindGroupCache> geometry_cache;
         GPUTextureFormat            cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
         Matrix4x4                   light_vp{1.0f};
-        bool                        initialized = false;
     };
 
 } // namespace lyra

@@ -78,7 +78,7 @@ bool SkyPass::init(
     GPUTextureFormat color_format,
     GPUTextureFormat depth_format)
 {
-    if (initialized) {
+    if (valid()) {
         if (cached_color_format == color_format && cached_depth_format == depth_format) {
             return true;
         }
@@ -203,8 +203,7 @@ bool SkyPass::init(
     // 7. precompute static Transmittance LUT and Multi-Scattering LUT
     precompute_static_luts();
 
-    initialized = true;
-    return true;
+    return valid();
 }
 
 void SkyPass::precompute_static_luts()
@@ -281,7 +280,7 @@ void SkyPass::precompute_static_luts()
 
 void SkyPass::destroy()
 {
-    if (!initialized) {
+    if (!device.valid()) {
         return;
     }
 
@@ -308,7 +307,7 @@ void SkyPass::destroy()
     multiscatter_pipeline.destroy();
     sky_view_pipeline.destroy();
 
-    initialized = false;
+    device = {};
 }
 
 SkyData SkyPass::add(

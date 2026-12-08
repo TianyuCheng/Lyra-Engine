@@ -47,7 +47,7 @@ bool VolumetricCloudPass::init(
     GPUTextureFormat color_format,
     ShaderCache*     shader_cache)
 {
-    if (initialized) {
+    if (valid()) {
         if (cached_color_format == color_format) {
             return true;
         }
@@ -141,13 +141,12 @@ bool VolumetricCloudPass::init(
                               .build();
     }
 
-    initialized = pipeline.valid() && shadow_pipeline.valid();
-    return initialized;
+    return valid() && shadow_pipeline.valid();
 }
 
 void VolumetricCloudPass::destroy()
 {
-    if (!initialized) {
+    if (!device.valid()) {
         return;
     }
 
@@ -159,7 +158,7 @@ void VolumetricCloudPass::destroy()
     shadow_pipeline.destroy();
     pipeline.destroy();
 
-    initialized = false;
+    device = {};
 }
 
 VolumetricCloudPassData VolumetricCloudPass::add(FrameGraphBuilder& builder, const VolumetricCloudPassParams& params)
@@ -272,7 +271,7 @@ VolumetricCloudPassData VolumetricCloudPass::add(FrameGraphBuilder& builder, con
 CloudShadowData VolumetricCloudPass::add_shadow_map(FrameGraphBuilder& builder, const VolumetricCloudPassParams& params)
 {
     CloudShadowData result{};
-    if (!initialized || !shadow_pipeline.valid() || !params.enable_cloud_shadows) {
+    if (!valid() || !shadow_pipeline.valid() || !params.enable_cloud_shadows) {
         return result;
     }
 

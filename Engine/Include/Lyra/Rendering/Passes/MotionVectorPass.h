@@ -58,7 +58,7 @@ namespace lyra
 
         void destroy();
 
-        bool valid() const { return initialized && camera_pipeline.valid(); }
+        bool valid() const { return camera_pipeline.valid(); }
 
         auto add(
             FrameGraphBuilder&                  builder,
@@ -105,7 +105,6 @@ namespace lyra
         ComputePipelineBundle camera_pipeline;
         RenderPipelineBundle  object_pipeline;
         GPUTextureFormat      cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
-        bool                  initialized         = false;
     };
 
 } // namespace lyra

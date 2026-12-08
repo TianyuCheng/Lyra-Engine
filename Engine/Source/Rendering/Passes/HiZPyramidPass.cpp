@@ -5,7 +5,7 @@ using namespace lyra;
 
 bool HiZPyramidPass::init(GPUDevice dev, Compiler compiler)
 {
-    if (initialized) {
+    if (valid()) {
         return true;
     }
 
@@ -24,13 +24,12 @@ bool HiZPyramidPass::init(GPUDevice dev, Compiler compiler)
         return false;
     }
 
-    initialized = true;
-    return initialized;
+    return valid();
 }
 
 void HiZPyramidPass::destroy()
 {
-    if (!initialized) {
+    if (!device.valid()) {
         return;
     }
 
@@ -45,7 +44,7 @@ void HiZPyramidPass::destroy()
     cached_hiz_texture = {};
 
     pipeline.destroy();
-    initialized = false;
+    device = {};
 }
 
 HiZPyramidData HiZPyramidPass::add(

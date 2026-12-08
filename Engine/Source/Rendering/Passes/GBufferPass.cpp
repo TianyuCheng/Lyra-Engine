@@ -57,7 +57,7 @@ bool GBufferPass::init(
     Compiler         compiler,
     GPUTextureFormat depth_format)
 {
-    if (initialized) {
+    if (valid()) {
         if (cached_depth_format == depth_format) {
             return true;
         }
@@ -146,20 +146,19 @@ bool GBufferPass::init(
         return false;
     }
 
-    initialized = pipeline.valid();
-    return initialized;
+    return valid();
 }
 
 void GBufferPass::destroy()
 {
-    if (!initialized) {
+    if (!device.valid()) {
         return;
     }
 
     device.wait();
 
     pipeline.destroy();
-    initialized = false;
+    device = {};
 }
 
 GBufferData GBufferPass::add(

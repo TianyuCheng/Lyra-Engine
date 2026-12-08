@@ -79,7 +79,7 @@ bool VolumetricFogPass::init(
     GPUTextureFormat color_format,
     ShaderCache*     shader_cache)
 {
-    if (initialized) {
+    if (valid()) {
         if (cached_color_format == color_format) {
             return true;
         }
@@ -169,18 +169,14 @@ bool VolumetricFogPass::init(
         device.wait();
     }
 
-    initialized = inject_pipeline.valid() &&
-                  light_pipeline.valid() &&
-                  integrate_pipeline.valid() &&
-                  composite_pipeline.valid() &&
-                  linear_sampler.valid() &&
-                  fallback_cloud_view.valid();
-    return initialized;
+    return valid() &&
+           linear_sampler.valid() &&
+           fallback_cloud_view.valid();
 }
 
 void VolumetricFogPass::destroy()
 {
-    if (!initialized) {
+    if (!device.valid()) {
         return;
     }
 
@@ -217,7 +213,7 @@ void VolumetricFogPass::destroy()
     integrate_pipeline.destroy();
     composite_pipeline.destroy();
 
-    initialized = false;
+    device = {};
 }
 
 void VolumetricFogPass::reset_history()

@@ -13,7 +13,7 @@ bool EditorGridPass::init(
     ShaderCache*     shader_cache)
 {
     // check idempotency and handle format updates
-    if (initialized) {
+    if (valid()) {
         if (cached_color_format == color_format && cached_depth_format == depth_format) {
             return true;
         }
@@ -44,20 +44,19 @@ bool EditorGridPass::init(
         return false;
     }
 
-    initialized = true;
-    return initialized;
+    return valid();
 }
 
 void EditorGridPass::destroy()
 {
-    if (!initialized) {
+    if (!device.valid()) {
         return;
     }
 
     device.wait();
 
     pipeline.destroy();
-    initialized = false;
+    device = {};
 }
 
 EditorGridData EditorGridPass::add(

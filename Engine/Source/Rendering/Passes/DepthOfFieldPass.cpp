@@ -7,7 +7,7 @@ using namespace lyra;
 
 bool DepthOfFieldPass::init(GPUDevice dev, Compiler compiler, ShaderCache* shader_cache)
 {
-    if (initialized) {
+    if (valid()) {
         return true;
     }
 
@@ -40,13 +40,12 @@ bool DepthOfFieldPass::init(GPUDevice dev, Compiler compiler, ShaderCache* shade
         return device.create_sampler(desc);
     });
 
-    initialized = pipeline.valid();
-    return initialized;
+    return valid();
 }
 
 void DepthOfFieldPass::destroy()
 {
-    if (!initialized) {
+    if (!device.valid()) {
         return;
     }
 
@@ -54,7 +53,7 @@ void DepthOfFieldPass::destroy()
 
     linear_sampler.destroy();
     pipeline.destroy();
-    initialized = false;
+    device = {};
 }
 
 DOFData DepthOfFieldPass::add(

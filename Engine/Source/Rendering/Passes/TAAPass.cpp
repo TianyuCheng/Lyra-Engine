@@ -6,7 +6,7 @@ using namespace lyra;
 
 bool TAAPass::init(GPUDevice dev, Compiler compiler, ShaderCache* shader_cache)
 {
-    if (initialized) {
+    if (valid()) {
         return true;
     }
 
@@ -34,13 +34,12 @@ bool TAAPass::init(GPUDevice dev, Compiler compiler, ShaderCache* shader_cache)
     sampler_desc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
     linear_sampler              = device.create_sampler(sampler_desc);
 
-    initialized = pipeline.valid() && linear_sampler.valid();
-    return initialized;
+    return valid() && linear_sampler.valid();
 }
 
 void TAAPass::destroy()
 {
-    if (!initialized) {
+    if (!device.valid()) {
         return;
     }
 
@@ -64,7 +63,7 @@ void TAAPass::destroy()
         linear_sampler = {};
     }
     pipeline.destroy();
-    initialized = false;
+    device = {};
 }
 
 void TAAPass::reset_history()
@@ -136,7 +135,7 @@ TAAData TAAPass::add(
     const TAASettings&                  settings)
 {
     TAAData result{};
-    if (!initialized || !pipeline.valid() || !settings.enabled ||
+    if (!valid() || !settings.enabled ||
         !input_color.valid() || !depth_buffer.valid() || !motion_vectors.valid() ||
         extent.width == 0 || extent.height == 0) {
         result.color_output = input_color;

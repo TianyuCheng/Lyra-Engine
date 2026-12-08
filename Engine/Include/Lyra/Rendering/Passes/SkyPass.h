@@ -102,7 +102,7 @@ namespace lyra
             float                               exposure      = 1.0f,
             float                               rotation      = 0.0f);
 
-        bool valid() const { return initialized && atmosphere_pipeline.valid(); }
+        bool valid() const { return atmosphere_pipeline.valid(); }
 
     private:
         void precompute_static_luts();
@@ -143,7 +143,6 @@ namespace lyra
 
         GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;
         GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
-        bool             initialized         = false;
     };
 
 } // namespace lyra

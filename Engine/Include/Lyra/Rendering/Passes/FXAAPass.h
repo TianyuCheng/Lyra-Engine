@@ -55,7 +55,7 @@ namespace lyra
 
         void destroy();
 
-        bool valid() const { return initialized && pipeline.valid(); }
+        bool valid() const { return pipeline.valid(); }
 
         auto add(
             FrameGraphBuilder&                  builder,
@@ -83,8 +83,6 @@ namespace lyra
         RenderPipelineBundle pipeline;
         GPUSampler           linear_sampler;
         GPUTextureFormat     cached_output_format = GPUTextureFormat::RGBA8UNORM;
-
-        bool initialized = false;
     };
 
 } // namespace lyra

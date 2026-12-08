@@ -6,7 +6,7 @@ using namespace lyra;
 
 bool LightCullingPass::init(GPUDevice dev, Compiler compiler)
 {
-    if (initialized) {
+    if (valid()) {
         return true;
     }
 
@@ -25,13 +25,12 @@ bool LightCullingPass::init(GPUDevice dev, Compiler compiler)
         return false;
     }
 
-    initialized = true;
-    return initialized;
+    return valid();
 }
 
 void LightCullingPass::destroy()
 {
-    if (!initialized) {
+    if (!device.valid()) {
         return;
     }
 
@@ -39,7 +38,7 @@ void LightCullingPass::destroy()
 
     pipeline.destroy();
     lights_slice = {};
-    initialized  = false;
+    device       = {};
 }
 
 LightCullingData LightCullingPass::add(

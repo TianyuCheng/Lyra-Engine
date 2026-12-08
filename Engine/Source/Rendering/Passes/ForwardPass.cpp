@@ -14,7 +14,7 @@ bool ForwardPass::init(
     const Path&                 shaders_root,
     Ref<GeometryBindGroupCache> cache)
 {
-    if (initialized) {
+    if (valid()) {
         if (cached_color_format == color_format && cached_depth_format == depth_format) {
             return true;
         }
@@ -135,13 +135,12 @@ bool ForwardPass::init(
         device.wait();
     });
 
-    initialized = true;
-    return true;
+    return valid();
 }
 
 void ForwardPass::destroy()
 {
-    if (!initialized) {
+    if (!device.valid()) {
         return;
     }
 
@@ -186,7 +185,7 @@ void ForwardPass::destroy()
     }
 
     pipeline_layout.destroy();
-    initialized = false;
+    device = {};
 }
 
 ForwardPass::ForwardPassUniforms ForwardPass::make_uniforms(

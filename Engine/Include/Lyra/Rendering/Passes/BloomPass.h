@@ -65,7 +65,7 @@ namespace lyra
         bool init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr);
         void destroy();
 
-        bool valid() const { return initialized && downsample_pipeline.valid() && upsample_pipeline.valid(); }
+        bool valid() const { return downsample_pipeline.valid() && upsample_pipeline.valid(); }
 
         auto add(
             FrameGraphBuilder&                  builder,
@@ -91,8 +91,6 @@ namespace lyra
         ComputePipelineBundle downsample_pipeline;
         ComputePipelineBundle upsample_pipeline;
         GPUSampler            linear_sampler;
-
-        bool initialized = false;
     };
 
 } // namespace lyra

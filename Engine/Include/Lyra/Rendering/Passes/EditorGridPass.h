@@ -81,7 +81,7 @@ namespace lyra
             const RenderView&                   view,
             const EditorGridSettings&           settings = {}) -> EditorGridData;
 
-        bool valid() const { return initialized && pipeline.valid(); }
+        bool valid() const { return pipeline.valid(); }
 
     private:
         GPUDevice            device;
@@ -89,7 +89,6 @@ namespace lyra
 
         GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;
         GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
-        bool             initialized         = false;
     };
 
 } // namespace lyra

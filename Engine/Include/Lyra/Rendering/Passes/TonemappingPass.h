@@ -70,7 +70,7 @@ namespace lyra
             GPUTextureFormat                    output_format  = GPUTextureFormat::RGBA8UNORM,
             FrameGraphHandle<FrameGraphTexture> output_target  = {}) -> TonemappingData;
 
-        bool valid() const { return initialized && pipeline.valid(); }
+        bool valid() const { return pipeline.valid(); }
 
     private:
         GPUDevice            device;
@@ -86,8 +86,6 @@ namespace lyra
 
         GPUTextureFormat cached_output_format = GPUTextureFormat::RGBA8UNORM;
         TonemapOperator  cached_operator      = TonemapOperator::ACES;
-
-        bool initialized = false;
     };
 
 } // namespace lyra

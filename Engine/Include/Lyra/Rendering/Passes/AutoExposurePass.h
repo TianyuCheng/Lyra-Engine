@@ -59,7 +59,7 @@ namespace lyra
         bool init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr);
         void destroy();
 
-        bool valid() const { return initialized && histogram_pipeline.valid() && adapt_pipeline.valid(); }
+        bool valid() const { return histogram_pipeline.valid() && adapt_pipeline.valid(); }
 
         AutoExposureData add(
             FrameGraphBuilder&                  builder,
@@ -97,8 +97,6 @@ namespace lyra
         GPUBuffer      histogram_buffer; // 64 uints (256 bytes)
         GPUTexture     exposure_texture; // 1x1 RGBA16FLOAT
         GPUTextureView exposure_view;
-
-        bool initialized = false;
     };
 
 } // namespace lyra

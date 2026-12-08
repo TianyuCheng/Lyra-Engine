@@ -36,7 +36,7 @@ bool OceanPass::init(
     float            grid_depth,
     ShaderCache*     shader_cache)
 {
-    if (initialized) {
+    if (valid()) {
         if (cached_color_format == color_format && cached_depth_format == depth_format) {
             return true;
         }
@@ -160,13 +160,12 @@ bool OceanPass::init(
         return false;
     }
 
-    initialized = true;
-    return initialized;
+    return valid();
 }
 
 void OceanPass::destroy()
 {
-    if (!initialized) {
+    if (!device.valid()) {
         return;
     }
 
@@ -176,7 +175,7 @@ void OceanPass::destroy()
     if (grid_ibuffer.valid()) grid_ibuffer.destroy();
     pipeline.destroy();
 
-    initialized = false;
+    device = {};
 }
 
 OceanPassData OceanPass::add(FrameGraphBuilder& builder, const OceanPassParams& params)

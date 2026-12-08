@@ -31,7 +31,7 @@ bool MotionVectorPass::init(
     GPUTextureFormat depth_format,
     ShaderCache*     shader_cache)
 {
-    if (initialized) {
+    if (valid()) {
         if (cached_depth_format == depth_format) {
             return true;
         }
@@ -86,20 +86,19 @@ bool MotionVectorPass::init(
                           .with_label("object_motion_vectors_pipeline")
                           .build();
 
-    initialized = camera_pipeline.valid();
-    return initialized;
+    return valid();
 }
 
 void MotionVectorPass::destroy()
 {
-    if (!initialized) {
+    if (!device.valid()) {
         return;
     }
 
     device.wait();
     object_pipeline.destroy();
     camera_pipeline.destroy();
-    initialized = false;
+    device = {};
 }
 
 MotionVectorData MotionVectorPass::add_camera_motion_pass(
@@ -257,7 +256,7 @@ MotionVectorData MotionVectorPass::add(
     GPUExtent2D                         extent)
 {
     MotionVectorData result{};
-    if (!initialized || !camera_pipeline.valid() || !depth_buffer.valid() ||
+    if (!valid() || !depth_buffer.valid() ||
         extent.width == 0 || extent.height == 0) {
         return result;
     }

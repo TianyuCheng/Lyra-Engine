@@ -46,7 +46,7 @@ namespace lyra
         bool init(GPUDevice device, Compiler compiler);
         void destroy();
 
-        bool valid() const { return initialized && pipeline.valid(); }
+        bool valid() const { return pipeline.valid(); }
 
         GPUBufferSlice get_lights_slice() const { return lights_slice; }
 
@@ -82,7 +82,6 @@ namespace lyra
         GPUDevice             device;
         ComputePipelineBundle pipeline;
         GPUBufferSlice        lights_slice{};
-        bool                  initialized = false;
     };
 
 } // namespace lyra

@@ -12,7 +12,7 @@ bool ShadowMapPass::init(
     const Path&                 shaders_root,
     Ref<GeometryBindGroupCache> cache)
 {
-    if (initialized) {
+    if (valid()) {
         if (cached_depth_format == depth_format) {
             return true;
         }
@@ -58,13 +58,12 @@ bool ShadowMapPass::init(
         geometry_cache->init(device, blayouts.size() > 1 ? blayouts[1].handle : GPUBindGroupLayoutHandle{});
     }
 
-    initialized = geometry_cache && geometry_cache->valid();
-    return initialized;
+    return valid();
 }
 
 void ShadowMapPass::destroy()
 {
-    if (!initialized) {
+    if (!device.valid()) {
         return;
     }
 
@@ -72,7 +71,7 @@ void ShadowMapPass::destroy()
 
     pipeline.destroy();
     geometry_cache.reset();
-    initialized = false;
+    device = {};
 }
 
 ShadowMapData ShadowMapPass::add(

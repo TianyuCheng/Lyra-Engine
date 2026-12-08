@@ -8,7 +8,7 @@ using namespace lyra;
 
 bool BloomPass::init(GPUDevice dev, Compiler compiler, ShaderCache* shader_cache)
 {
-    if (initialized) {
+    if (valid()) {
         return true;
     }
 
@@ -55,13 +55,12 @@ bool BloomPass::init(GPUDevice dev, Compiler compiler, ShaderCache* shader_cache
         return device.create_sampler(desc);
     });
 
-    initialized = true;
-    return initialized;
+    return valid();
 }
 
 void BloomPass::destroy()
 {
-    if (!initialized) {
+    if (!device.valid()) {
         return;
     }
 
@@ -70,7 +69,7 @@ void BloomPass::destroy()
     linear_sampler.destroy();
     downsample_pipeline.destroy();
     upsample_pipeline.destroy();
-    initialized = false;
+    device = {};
 }
 
 struct BloomDownsamplePassData

@@ -6,7 +6,7 @@ using namespace lyra;
 
 bool AutoExposurePass::init(GPUDevice dev, Compiler compiler, ShaderCache* shader_cache)
 {
-    if (initialized) {
+    if (valid()) {
         return true;
     }
 
@@ -72,14 +72,12 @@ bool AutoExposurePass::init(GPUDevice dev, Compiler compiler, ShaderCache* shade
         device.wait();
     });
 
-    initialized = histogram_pipeline.valid() && adapt_pipeline.valid() &&
-                  histogram_buffer.valid() && exposure_texture.valid();
-    return initialized;
+    return valid() && histogram_buffer.valid() && exposure_texture.valid();
 }
 
 void AutoExposurePass::destroy()
 {
-    if (!initialized) {
+    if (!device.valid()) {
         return;
     }
 
@@ -90,7 +88,7 @@ void AutoExposurePass::destroy()
     histogram_buffer.destroy();
     histogram_pipeline.destroy();
     adapt_pipeline.destroy();
-    initialized = false;
+    device = {};
 }
 
 AutoExposureData AutoExposurePass::add(

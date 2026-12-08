@@ -64,14 +64,13 @@ namespace lyra
             const RenderScene& scene,
             GPUExtent2D        extent) -> GBufferData;
 
-        bool valid() const { return initialized && pipeline.valid(); }
+        bool valid() const { return pipeline.valid(); }
 
     private:
         GPUDevice            device;
         RenderPipelineBundle pipeline;
 
         GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
-        bool             initialized         = false;
     };
 
 } // namespace lyra

@@ -114,7 +114,7 @@ namespace lyra
         auto add(FrameGraphBuilder& builder, const VolumetricCloudPassParams& params) -> VolumetricCloudPassData;
         auto add_shadow_map(FrameGraphBuilder& builder, const VolumetricCloudPassParams& params) -> CloudShadowData;
 
-        bool valid() const { return initialized && pipeline.valid(); }
+        bool valid() const { return pipeline.valid(); }
 
     private:
         GPUDevice             device;
@@ -125,7 +125,6 @@ namespace lyra
         GPUTextureView        default_depth_view;
 
         GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;
-        bool             initialized         = false;
     };
 } // namespace lyra
 

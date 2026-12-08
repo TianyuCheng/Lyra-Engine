@@ -51,7 +51,7 @@ namespace lyra
         bool init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr);
         void destroy();
 
-        bool valid() const { return initialized && pipeline.valid(); }
+        bool valid() const { return pipeline.valid(); }
 
         auto add(
             FrameGraphBuilder&                  builder,
@@ -82,8 +82,6 @@ namespace lyra
         GPUDevice             device;
         ComputePipelineBundle pipeline;
         GPUSampler            linear_sampler;
-
-        bool initialized = false;
     };
 
 } // namespace lyra

@@ -20,7 +20,7 @@ bool TonemappingPass::init(
     GPUTextureFormat output_format,
     TonemapOperator  op)
 {
-    if (initialized) {
+    if (valid()) {
         if (cached_output_format == output_format && cached_operator == op) {
             return true;
         }
@@ -103,13 +103,12 @@ bool TonemappingPass::init(
         device.wait();
     });
 
-    initialized = pipeline.valid();
-    return initialized;
+    return valid();
 }
 
 void TonemappingPass::destroy()
 {
-    if (!initialized) {
+    if (!device.valid()) {
         return;
     }
 
@@ -122,7 +121,7 @@ void TonemappingPass::destroy()
     sampler.destroy();
     pipeline.destroy();
 
-    initialized = false;
+    device = {};
 }
 
 TonemappingData TonemappingPass::add(
@@ -136,7 +135,7 @@ TonemappingData TonemappingPass::add(
     FrameGraphHandle<FrameGraphTexture> output_target)
 {
     const auto requested_op = settings.get_operator();
-    if (initialized && (cached_operator != requested_op || cached_output_format != output_format)) {
+    if (valid() && (cached_operator != requested_op || cached_output_format != output_format)) {
         if (device.valid()) {
             device.wait();
         }

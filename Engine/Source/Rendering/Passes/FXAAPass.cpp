@@ -7,7 +7,7 @@ using namespace lyra;
 
 bool FXAAPass::init(GPUDevice dev, Compiler compiler, GPUTextureFormat output_format, ShaderCache* shader_cache)
 {
-    if (initialized) {
+    if (valid()) {
         if (cached_output_format == output_format) {
             return true;
         }
@@ -51,13 +51,12 @@ bool FXAAPass::init(GPUDevice dev, Compiler compiler, GPUTextureFormat output_fo
         return false;
     }
 
-    initialized = true;
-    return initialized;
+    return valid();
 }
 
 void FXAAPass::destroy()
 {
-    if (!initialized) {
+    if (!device.valid()) {
         return;
     }
 
@@ -65,7 +64,7 @@ void FXAAPass::destroy()
 
     linear_sampler.destroy();
     pipeline.destroy();
-    initialized = false;
+    device = {};
 }
 
 FXAAData FXAAPass::add(

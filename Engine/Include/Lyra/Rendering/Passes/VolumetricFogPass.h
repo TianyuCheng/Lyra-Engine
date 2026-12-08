@@ -89,8 +89,7 @@ namespace lyra
 
         bool valid() const
         {
-            return initialized &&
-                   inject_pipeline.valid() &&
+            return inject_pipeline.valid() &&
                    light_pipeline.valid() &&
                    integrate_pipeline.valid() &&
                    composite_pipeline.valid();
@@ -115,7 +114,6 @@ namespace lyra
         GPUExtent3D           history_extent{0, 0, 0};
         uint                  history_index = 0;
         bool                  history_valid = false;
-        bool                  initialized   = false;
     };
 
 } // namespace lyra

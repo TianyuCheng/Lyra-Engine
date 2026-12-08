@@ -98,7 +98,7 @@ namespace lyra
             FrameGraphBuilder&       builder,
             const ForwardPassParams& params) -> ForwardPassData;
 
-        bool valid() const { return initialized; }
+        bool valid() const { return pipeline_layout.valid(); }
 
         GPUBindGroupLayoutHandle get_vertex_layout() const
         {
@@ -165,8 +165,6 @@ namespace lyra
 
         GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;
         GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
-
-        bool initialized = false;
     };
 
 } // namespace lyra

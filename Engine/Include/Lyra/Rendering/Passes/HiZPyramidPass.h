@@ -38,7 +38,7 @@ namespace lyra
         bool init(GPUDevice device, Compiler compiler);
         void destroy();
 
-        bool valid() const { return initialized && pipeline.valid(); }
+        bool valid() const { return pipeline.valid(); }
 
         auto add(
             FrameGraphBuilder&                  builder,
@@ -60,7 +60,6 @@ namespace lyra
         ComputePipelineBundle  pipeline;
         GPUTextureHandle       cached_hiz_texture;
         Vector<GPUTextureView> cached_mip_views;
-        bool                   initialized = false;
     };
 
 } // namespace lyra
