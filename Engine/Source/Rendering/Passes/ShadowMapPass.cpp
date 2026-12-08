@@ -19,10 +19,10 @@ static Matrix4x4 compute_spot_view_proj(const RenderLight& light)
                       ? Vector3(0.0f, 0.0f, 1.0f)
                       : Vector3(0.0f, 1.0f, 0.0f);
 
-    float fov = std::clamp(light.spot_outer_angle * 2.0f, 0.05f, glm::radians(175.0f));
-    float far_plane = std::max(light.range, 0.2f);
-    Matrix4x4 l_view = glm::lookAt(light.position, light.position + dir, up);
-    Matrix4x4 l_proj = glm::perspective(fov, 1.0f, 0.05f, far_plane);
+    float     fov       = std::clamp(light.spot_outer_angle * 2.0f, 0.05f, glm::radians(175.0f));
+    float     far_plane = std::max(light.range, 0.2f);
+    Matrix4x4 l_view    = glm::lookAt(light.position, light.position + dir, up);
+    Matrix4x4 l_proj    = glm::perspective(fov, 1.0f, 0.05f, far_plane);
     return l_proj * l_view;
 }
 
@@ -46,9 +46,9 @@ static Matrix4x4 compute_point_face_view_proj(const Vector3& pos, float range, u
         Vector3(0.0f, -1.0f, 0.0f),
     };
 
-    float far_plane  = std::max(range, 0.2f);
-    Matrix4x4 l_view = glm::lookAt(pos, pos + FACE_DIRS[face], FACE_UPS[face]);
-    Matrix4x4 l_proj = glm::perspective(glm::half_pi<float>(), 1.0f, 0.05f, far_plane);
+    float     far_plane = std::max(range, 0.2f);
+    Matrix4x4 l_view    = glm::lookAt(pos, pos + FACE_DIRS[face], FACE_UPS[face]);
+    Matrix4x4 l_proj    = glm::perspective(glm::half_pi<float>(), 1.0f, 0.05f, far_plane);
     l_proj[1][1] *= -1.0f;
     return l_proj * l_view;
 }
@@ -92,7 +92,7 @@ static void render_shadow_pass_for_view(
     depth_attachment.depth_load_op     = GPULoadOp::CLEAR;
     depth_attachment.depth_store_op    = GPUStoreOp::STORE;
 
-    auto desc                     = GPURenderPassDescriptor{};
+    auto desc = GPURenderPassDescriptor{};
     if (color_view.valid()) {
         desc.color_attachments = color_attachments;
     }
@@ -342,17 +342,17 @@ ShadowMapData ShadowMapPass::add(
             }
 
             if (point_count > 0) {
-                auto point_desc          = GPUTextureDescriptor{};
-                point_desc.label         = "point_shadow_cubes";
-                point_desc.size.width    = local_resolution;
-                point_desc.size.height   = local_resolution;
-                point_desc.size.depth    = 1;
-                point_desc.array_layers  = point_count * 6;
-                point_desc.dimension     = GPUTextureDimension::x2D;
-                point_desc.format        = GPUTextureFormat::R32FLOAT;
-                point_desc.usage         = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING;
-                data.point_shadow_cubes  = pass_builder.create<FrameGraphTexture>(point_desc);
-                data.point_shadow_cubes  = pass_builder.render(data.point_shadow_cubes);
+                auto point_desc         = GPUTextureDescriptor{};
+                point_desc.label        = "point_shadow_cubes";
+                point_desc.size.width   = local_resolution;
+                point_desc.size.height  = local_resolution;
+                point_desc.size.depth   = 1;
+                point_desc.array_layers = point_count * 6;
+                point_desc.dimension    = GPUTextureDimension::x2D;
+                point_desc.format       = GPUTextureFormat::R32FLOAT;
+                point_desc.usage        = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING;
+                data.point_shadow_cubes = pass_builder.create<FrameGraphTexture>(point_desc);
+                data.point_shadow_cubes = pass_builder.render(data.point_shadow_cubes);
 
                 auto pdepth_desc         = GPUTextureDescriptor{};
                 pdepth_desc.label        = "point_shadow_depth";

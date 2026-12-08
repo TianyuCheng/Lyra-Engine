@@ -105,13 +105,13 @@ namespace lyra
         GPUTextureFormat            cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
         Matrix4x4                   light_vp{1.0f};
 
-        GPUTextureHandle        cached_spot_texture{};
-        GPUTextureView          cached_spot_array_view{};
-        Vector<GPUTextureView>  cached_spot_layer_views;
+        GPUTextureHandle       cached_spot_texture{};
+        GPUTextureView         cached_spot_array_view{};
+        Vector<GPUTextureView> cached_spot_layer_views;
 
-        GPUTextureHandle        cached_point_texture{};
-        GPUTextureView          cached_point_cube_view{};
-        Vector<GPUTextureView>  cached_point_face_views;
+        GPUTextureHandle       cached_point_texture{};
+        GPUTextureView         cached_point_cube_view{};
+        Vector<GPUTextureView> cached_point_face_views;
 
         GPUBufferSlice cached_spot_shadows_slice{};
     };

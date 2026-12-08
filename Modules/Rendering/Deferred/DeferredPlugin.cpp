@@ -498,7 +498,7 @@ FrameGraph::TextureHandle render(
     FrameGraphHandle<FrameGraphTexture> shadow_map_h{};
     FrameGraphHandle<FrameGraphTexture> spot_shadow_h{};
     FrameGraphHandle<FrameGraphTexture> point_shadow_h{};
-    bool has_local_shadows = false;
+    bool                                has_local_shadows = false;
     for (const auto& ll : ctx.scene.local_lights) {
         if (ll.cast_shadows && ll.range > 0.0f) {
             has_local_shadows = true;
@@ -628,7 +628,7 @@ FrameGraph::TextureHandle render(
                 }
             }
 
-            GPUTextureViewHandle spot_view  = renderer->default_spot_shadow_view.handle;
+            GPUTextureViewHandle spot_view = renderer->default_spot_shadow_view.handle;
             if (data.spot_shadow_maps.valid() && renderer->shadow_pass.get_spot_array_view().valid()) {
                 spot_view = renderer->shadow_pass.get_spot_array_view();
             }

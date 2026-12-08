@@ -98,13 +98,13 @@ bool ForwardPass::init(
     });
     {
         GPUTextureViewDescriptor pvdesc{};
-        pvdesc.aspect            = GPUTextureAspect::COLOR;
-        pvdesc.dimension         = GPUTextureViewDimension::CUBE_ARRAY;
-        pvdesc.format            = GPUTextureFormat::R32FLOAT;
-        pvdesc.base_array_layer  = 0;
-        pvdesc.array_layer_count = 6;
-        pvdesc.base_mip_level    = 0;
-        pvdesc.mip_level_count   = 1;
+        pvdesc.aspect             = GPUTextureAspect::COLOR;
+        pvdesc.dimension          = GPUTextureViewDimension::CUBE_ARRAY;
+        pvdesc.format             = GPUTextureFormat::R32FLOAT;
+        pvdesc.base_array_layer   = 0;
+        pvdesc.array_layer_count  = 6;
+        pvdesc.base_mip_level     = 0;
+        pvdesc.mip_level_count    = 1;
         default_point_shadow_view = default_point_shadow_map.create_view(pvdesc);
     }
 

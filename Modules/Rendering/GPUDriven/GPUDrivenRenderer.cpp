@@ -780,6 +780,7 @@ bool GPUDrivenRenderer::init(
     resources.init(device, settings);
 
     if (features.get_features().empty()) {
+        features.add_feature<VoxelGIFeature>()->enabled         = false;
         features.add_feature<VolumetricFogFeature>()->enabled   = false;
         features.add_feature<VolumetricCloudFeature>()->enabled = false;
         features.add_feature<OceanFeature>()->enabled           = false;

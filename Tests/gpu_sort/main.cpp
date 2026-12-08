@@ -79,12 +79,36 @@ void csmain(uint3 tid : SV_DispatchThreadID)
         float r = 0.0f, g = 0.0f, b = 0.0f;
         int   sector = static_cast<int>(h * 6.0f) % 6;
         switch (sector) {
-            case 0: r = c; g = x; b = 0; break;
-            case 1: r = x; g = c; b = 0; break;
-            case 2: r = 0; g = c; b = x; break;
-            case 3: r = 0; g = x; b = c; break;
-            case 4: r = x; g = 0; b = c; break;
-            default: r = c; g = 0; b = x; break;
+            case 0:
+                r = c;
+                g = x;
+                b = 0;
+                break;
+            case 1:
+                r = x;
+                g = c;
+                b = 0;
+                break;
+            case 2:
+                r = 0;
+                g = c;
+                b = x;
+                break;
+            case 3:
+                r = 0;
+                g = x;
+                b = c;
+                break;
+            case 4:
+                r = x;
+                g = 0;
+                b = c;
+                break;
+            default:
+                r = c;
+                g = 0;
+                b = x;
+                break;
         }
         uint ri = static_cast<uint>(std::clamp((r + m) * 255.0f, 0.0f, 255.0f));
         uint gi = static_cast<uint>(std::clamp((g + m) * 255.0f, 0.0f, 255.0f));
@@ -100,8 +124,8 @@ void csmain(uint3 tid : SV_DispatchThreadID)
         RadixSortPass   radix_sort;
 
         SimpleComputePipeline vis_pipeline;
-        GPUBindGroupHeap vis_heap;
-        GPUBindGroup     vis_bg;
+        GPUBindGroupHeap      vis_heap;
+        GPUBindGroup          vis_bg;
 
         GPUBuffer vis_radix_vals;
         GPUBuffer vis_bitonic_vals;
@@ -140,7 +164,7 @@ void csmain(uint3 tid : SV_DispatchThreadID)
 
         static GPUBuffer upload_storage(GPUDevice device, const Vector<uint>& data, CString label)
         {
-            const GPUSize64 bytes = data.size() * sizeof(uint);
+            const GPUSize64     bytes = data.size() * sizeof(uint);
             GPUBufferDescriptor bdesc{};
             bdesc.label = label;
             bdesc.size  = std::max<GPUSize64>(bytes, 16);
@@ -166,11 +190,11 @@ void csmain(uint3 tid : SV_DispatchThreadID)
 
         static Vector<uint> readback_storage(GPUDevice device, GPUBuffer buf, usize count)
         {
-            const GPUSize64 bytes = count * sizeof(uint);
+            const GPUSize64     bytes = count * sizeof(uint);
             GPUBufferDescriptor rdesc{};
-            rdesc.label = "readback_staging";
-            rdesc.size  = std::max<GPUSize64>(bytes, 16);
-            rdesc.usage = GPUBufferUsage::COPY_DST | GPUBufferUsage::MAP_READ;
+            rdesc.label  = "readback_staging";
+            rdesc.size   = std::max<GPUSize64>(bytes, 16);
+            rdesc.usage  = GPUBufferUsage::COPY_DST | GPUBufferUsage::MAP_READ;
             auto staging = device.create_buffer(rdesc);
 
             auto cmd = device.create_command_buffer({});
@@ -307,7 +331,8 @@ void csmain(uint3 tid : SV_DispatchThreadID)
 
             // Deterministic shuffle of (key, value) pairs
             Vector<uint> perm(N);
-            for (uint i = 0; i < N; ++i) perm[i] = i;
+            for (uint i = 0; i < N; ++i)
+                perm[i] = i;
             std::mt19937 rng(2026);
             std::shuffle(perm.begin(), perm.end(), rng);
 

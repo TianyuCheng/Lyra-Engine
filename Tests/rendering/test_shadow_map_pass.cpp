@@ -30,7 +30,7 @@ TEST_CASE("rendering::scene_lighting_shadow_indices")
     spot0.cast_shadows     = true;
     scene.local_lights.push_back(spot0);
 
-    RenderLight spot_no_shadow = spot0;
+    RenderLight spot_no_shadow  = spot0;
     spot_no_shadow.cast_shadows = false;
     scene.local_lights.push_back(spot_no_shadow);
 

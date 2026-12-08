@@ -165,7 +165,7 @@ TEST_CASE("rendering::shading_model_variant_compilation" * doctest::description(
     REQUIRE(layouts.has_value());
     REQUIRE_EQ(layouts->size(), 2);
     CHECK_EQ((*layouts)[0].entries.size(), 12); // Camera, shadow map, shadow sampler, cluster grid, light index, lights, env_map, brdf_lut, env_sampler, spot_shadow_maps, point_shadow_cubes, spot_shadows in set 0
-    CHECK_EQ((*layouts)[1].entries.size(), 1); // Vertex buffer in set 1
+    CHECK_EQ((*layouts)[1].entries.size(), 1);  // Vertex buffer in set 1
 
     // 3. Reflect specialized Clearcoat variant
     auto refl_clearcoat = compiler->reflect({

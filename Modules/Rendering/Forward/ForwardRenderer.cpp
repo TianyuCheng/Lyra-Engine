@@ -56,6 +56,7 @@ bool ForwardRenderer::init(
 
     // 7. register and initialize pluggable features
     if (features.get_features().empty()) {
+        features.add_feature<VoxelGIFeature>()->enabled         = false;
         features.add_feature<VolumetricFogFeature>()->enabled   = false;
         features.add_feature<VolumetricCloudFeature>()->enabled = false;
         features.add_feature<OceanFeature>()->enabled           = false;
@@ -157,7 +158,7 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
     FrameGraphHandle<FrameGraphTexture> shadow_map_h{};
     FrameGraphHandle<FrameGraphTexture> spot_shadow_h{};
     FrameGraphHandle<FrameGraphTexture> point_shadow_h{};
-    bool has_local_shadows = false;
+    bool                                has_local_shadows = false;
     for (const auto& ll : ctx.scene.local_lights) {
         if (ll.cast_shadows && ll.range > 0.0f) {
             has_local_shadows = true;
