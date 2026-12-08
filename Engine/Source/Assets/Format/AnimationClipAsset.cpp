@@ -1,5 +1,4 @@
 #include <fstream>
-#include <cstring>
 
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/FileSystem/VFSAPI.h>

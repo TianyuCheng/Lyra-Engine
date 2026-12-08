@@ -58,17 +58,17 @@ TEST_CASE("rendering::skeleton_and_animation" * doctest::description("Skeleton h
         clip.duration  = 2.0f;
 
         AnimationChannel root_ch;
-        root_ch.target_bone             = "root";
+        root_ch.target_bone               = "root";
         root_ch.translation.interpolation = AnimationInterpolation::LINEAR;
-        root_ch.translation.times       = {0.0f, 2.0f};
-        root_ch.translation.values      = {Vector3(0.0f, 1.0f, 0.0f), Vector3(0.0f, 5.0f, 0.0f)};
+        root_ch.translation.times         = {0.0f, 2.0f};
+        root_ch.translation.values        = {Vector3(0.0f, 1.0f, 0.0f), Vector3(0.0f, 5.0f, 0.0f)};
         clip.channels.push_back(root_ch);
 
         AnimationChannel child_ch;
-        child_ch.target_bone        = "child";
+        child_ch.target_bone         = "child";
         child_ch.scale.interpolation = AnimationInterpolation::STEP;
-        child_ch.scale.times        = {0.0f, 1.0f};
-        child_ch.scale.values       = {Vector3(1.0f), Vector3(2.0f)};
+        child_ch.scale.times         = {0.0f, 1.0f};
+        child_ch.scale.values        = {Vector3(1.0f), Vector3(2.0f)};
         clip.channels.push_back(child_ch);
 
         Vector<Matrix4x4> matrices(skel.bones.size(), Matrix4x4(1.0f));
@@ -107,7 +107,7 @@ TEST_CASE("rendering::skinning_shader_compile" * doctest::description("Compile a
         REQUIRE(comp.get() != nullptr);
 
         StringView entries[] = {"csmain_lbs", "csmain_dqs"};
-        auto       compiled  = cache.get_or_compile(*comp, &vfs, target, "sys://Shaders/Common/SkinningPass.slang", {}, entries);
+        auto       compiled  = cache.get_or_compile(*comp, &vfs, target, "sys://Shaders/Skinning/SkinningPass.slang", {}, entries);
         REQUIRE(compiled.has_value());
         CHECK(compiled->valid());
         for (StringView entry : entries) {

@@ -46,6 +46,7 @@ target_sources(lyra-unit-tests PRIVATE
   ./common/test_physics.cpp
   ./common/test_shader_cache.cpp
   ./common/test_skinning.cpp
+  ./common/test_gpu_sort.cpp
 )
 target_link_libraries(lyra-unit-tests PRIVATE doctest::doctest)
 target_include_directories(lyra-unit-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/common)

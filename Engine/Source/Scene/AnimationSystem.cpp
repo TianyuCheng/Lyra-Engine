@@ -1,6 +1,3 @@
-#include <cmath>
-#include <algorithm>
-
 #include <Lyra/Scene/AnimationSystem.h>
 #include <Lyra/Components/SkinnedMesh.h>
 
@@ -9,25 +6,21 @@ using namespace lyra;
 template <typename T>
 static T lerp_value(const T& a, const T& b, float t)
 {
-    return glm::mix(a, b, t);
-}
-
-template <>
-Quaternion lerp_value<Quaternion>(const Quaternion& a, const Quaternion& b, float t)
-{
-    return glm::normalize(glm::slerp(a, b, t));
+    if constexpr (std::is_same_v<T, Quaternion>) {
+        return glm::normalize(glm::slerp(a, b, t));
+    } else {
+        return glm::mix(a, b, t);
+    }
 }
 
 template <typename T>
 static T normalize_if_quat(const T& v)
 {
-    return v;
-}
-
-template <>
-Quaternion normalize_if_quat<Quaternion>(const Quaternion& v)
-{
-    return glm::normalize(v);
+    if constexpr (std::is_same_v<T, Quaternion>) {
+        return glm::normalize(v);
+    } else {
+        return v;
+    }
 }
 
 template <typename T>
@@ -65,8 +58,8 @@ static T sample_track(const AnimationTrack<T>& track, float time, const T& fallb
         const T& a1 = track.values[nxt * 3 + 0];
         const T& p1 = track.values[nxt * 3 + 1];
 
-        float u2 = u * u;
-        float u3 = u2 * u;
+        float u2  = u * u;
+        float u3  = u2 * u;
         float h00 = 2.0f * u3 - 3.0f * u2 + 1.0f;
         float h10 = u3 - 2.0f * u2 + u;
         float h01 = -2.0f * u3 + 3.0f * u2;
@@ -78,11 +71,11 @@ static T sample_track(const AnimationTrack<T>& track, float time, const T& fallb
 }
 
 static void compute_world_bone_recursive(
-    usize                  idx,
-    const SkeletonAsset&   skeleton,
-    View<Matrix4x4>        local_transforms,
-    Vector<Matrix4x4>&     world_transforms,
-    Vector<bool>&          visited)
+    usize                idx,
+    const SkeletonAsset& skeleton,
+    View<Matrix4x4>      local_transforms,
+    Vector<Matrix4x4>&   world_transforms,
+    Vector<bool>&        visited)
 {
     if (visited[idx]) return;
     int parent = skeleton.bones[idx].parent;

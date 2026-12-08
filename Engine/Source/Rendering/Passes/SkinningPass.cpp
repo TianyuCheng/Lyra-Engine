@@ -1,6 +1,3 @@
-#include <cstring>
-#include <algorithm>
-
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Graphics/RHIInits.h>
 #include <Lyra/Rendering/Passes/SkinningPass.h>
@@ -69,7 +66,7 @@ bool SkinningPass::init(GPUDevice dev, Compiler compiler, ResourceRetire* in_ret
     retire = in_retire;
 
     PipelineShaderDescriptor lbs_desc{};
-    lbs_desc.module        = "sys://Shaders/Common/SkinningPass.slang";
+    lbs_desc.module        = "sys://Shaders/Skinning/SkinningPass.slang";
     lbs_desc.compute_entry = "csmain_lbs";
 
     pipeline_lbs = ComputePipelineBuilder(device, compiler, file_loader)
@@ -82,7 +79,7 @@ bool SkinningPass::init(GPUDevice dev, Compiler compiler, ResourceRetire* in_ret
     }
 
     PipelineShaderDescriptor dqs_desc{};
-    dqs_desc.module        = "sys://Shaders/Common/SkinningPass.slang";
+    dqs_desc.module        = "sys://Shaders/Skinning/SkinningPass.slang";
     dqs_desc.compute_entry = "csmain_dqs";
 
     pipeline_dqs = ComputePipelineBuilder(device, compiler, file_loader)
@@ -112,7 +109,7 @@ void SkinningPass::destroy()
     device = {};
 }
 
-IndexedGeometry SkinningPass::acquire_deformed_geometry( uint                   entity_id, const IndexedGeometry& src, bool&                  out_needs_static_copy)
+IndexedGeometry SkinningPass::acquire_deformed_geometry(uint entity_id, const IndexedGeometry& src, bool& out_needs_static_copy)
 {
     out_needs_static_copy = false;
     IndexedGeometry dst   = src;

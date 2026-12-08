@@ -30,9 +30,9 @@ namespace lyra
      */
     struct SkeletonAsset
     {
-        static constexpr CString     name                  = "SkeletonAsset";
-        static constexpr AssetTypeID type                  = make_uuid("a9c372f8-0002-4f6e-9821-3810a9c8f002");
-        static constexpr uint        SKELETON_MAGIC        = 0x4B53594C; // 'LYSK'
+        static constexpr CString     name                   = "SkeletonAsset";
+        static constexpr AssetTypeID type                   = make_uuid("a9c372f8-0002-4f6e-9821-3810a9c8f002");
+        static constexpr uint        SKELETON_MAGIC         = 0x4B53594C; // 'LYSK'
         static constexpr uint        SKELETON_ASSET_VERSION = 1;
 
         static auto loader() -> AssetLoaderAPI;

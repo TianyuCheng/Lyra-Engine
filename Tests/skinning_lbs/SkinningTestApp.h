@@ -254,10 +254,11 @@ namespace lyra::skinning_test
 
             auto floor_node = ecs_world.create("floor");
             ecs_world.add_component<Mesh>(floor_node, Mesh{.mesh = MeshAssetHandle(PROCEDURAL_PLANE_GUID), .material = floor_mat_handle});
-            ecs_world.add_component<TransformLocal>(floor_node, TransformLocal{
-                                                                  .position = Vector3(0.0f, -2.1f, 0.0f),
-                                                                  .scale    = Vector3(3.0f, 1.0f, 3.0f),
-                                                              });
+            ecs_world.add_component<TransformLocal>(floor_node,
+                TransformLocal{
+                    .position = Vector3(0.0f, -2.1f, 0.0f),
+                    .scale    = Vector3(3.0f, 1.0f, 3.0f),
+                });
 
             SkeletonAsset      skel = build_two_bone_skeleton();
             AnimationClipAsset clip = build_bend_animation();
@@ -271,9 +272,10 @@ namespace lyra::skinning_test
 
             auto bar_node = ecs_world.create("skinned_bar");
             ecs_world.add_component<SkinnedMesh>(bar_node, std::move(skinned));
-            ecs_world.add_component<TransformLocal>(bar_node, TransformLocal{
-                                                                .position = Vector3(0.0f, 0.0f, 0.0f),
-                                                            });
+            ecs_world.add_component<TransformLocal>(bar_node,
+                TransformLocal{
+                    .position = Vector3(0.0f, 0.0f, 0.0f),
+                });
         }
 
         void render(const GPUSurfaceTexture& backbuffer) override

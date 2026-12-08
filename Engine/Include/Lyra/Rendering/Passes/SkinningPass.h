@@ -8,8 +8,8 @@
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Rendering/Geometry.h>
 #include <Lyra/Rendering/Pipeline.h>
-#include <Lyra/Rendering/FrameArena.h>
 #include <Lyra/Compiler/ShaderCache.h>
+#include <Lyra/Rendering/FrameArena.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Components/SkinnedMesh.h>
 #include <Lyra/Rendering/ResourceRetire.h>
