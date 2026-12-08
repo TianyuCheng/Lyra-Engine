@@ -213,6 +213,60 @@ public SkinnedVertex skin_dqs_4(
     return out_v;
 }
 
+/**
+ * @brief 8-bone Dual Quaternion Skinning (DQS).
+ */
+public SkinnedVertex skin_dqs_8(
+    float3 position,
+    float3 normal,
+    float3 tangent,
+    uint4  joints0,
+    uint4  joints1,
+    float4 weights0,
+    float4 weights1,
+    StructuredBuffer<DualQuat> bone_dual_quats)
+{
+    normalize_weights_8(weights0, weights1);
+
+    DualQuat dq0 = bone_dual_quats[joints0.x];
+    DualQuat dq1 = bone_dual_quats[joints0.y];
+    DualQuat dq2 = bone_dual_quats[joints0.z];
+    DualQuat dq3 = bone_dual_quats[joints0.w];
+    DualQuat dq4 = bone_dual_quats[joints1.x];
+    DualQuat dq5 = bone_dual_quats[joints1.y];
+    DualQuat dq6 = bone_dual_quats[joints1.z];
+    DualQuat dq7 = bone_dual_quats[joints1.w];
+
+    if (dot(dq0.real, dq1.real) < 0.0) dq1 = dq1.negate();
+    if (dot(dq0.real, dq2.real) < 0.0) dq2 = dq2.negate();
+    if (dot(dq0.real, dq3.real) < 0.0) dq3 = dq3.negate();
+    if (dot(dq0.real, dq4.real) < 0.0) dq4 = dq4.negate();
+    if (dot(dq0.real, dq5.real) < 0.0) dq5 = dq5.negate();
+    if (dot(dq0.real, dq6.real) < 0.0) dq6 = dq6.negate();
+    if (dot(dq0.real, dq7.real) < 0.0) dq7 = dq7.negate();
+
+    DualQuat blended;
+    blended.real =
+        dq0.real * weights0.x + dq1.real * weights0.y + dq2.real * weights0.z + dq3.real * weights0.w +
+        dq4.real * weights1.x + dq5.real * weights1.y + dq6.real * weights1.z + dq7.real * weights1.w;
+    blended.dual =
+        dq0.dual * weights0.x + dq1.dual * weights0.y + dq2.dual * weights0.z + dq3.dual * weights0.w +
+        dq4.dual * weights1.x + dq5.dual * weights1.y + dq6.dual * weights1.z + dq7.dual * weights1.w;
+
+    float len = length(blended.real);
+    if (len > EPSILON) {
+        float inv_len = 1.0 / len;
+        blended.real *= inv_len;
+        blended.dual *= inv_len;
+    }
+
+    SkinnedVertex out_v;
+    out_v.position = blended.transform_point(position);
+    out_v.normal   = normalize(blended.transform_vector(normal));
+    out_v.tangent  = normalize(blended.transform_vector(tangent));
+    return out_v;
+}
+
 // =============================================================================
 // 6. Morph Target / Blend Shape Blending
 // =============================================================================

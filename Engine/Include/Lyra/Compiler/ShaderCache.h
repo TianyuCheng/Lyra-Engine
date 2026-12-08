@@ -51,6 +51,7 @@ namespace lyra
 
         bool is_enabled() const { return enabled; }
         bool is_read_only() const { return read_only; }
+
         const Path& cache_dir() const { return root_dir; }
 
         /**

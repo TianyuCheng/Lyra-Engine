@@ -25,9 +25,10 @@ void EditorRenderer::init(AppContext& context)
     auto device       = context.services.get<GPUDevice*>();
     auto compiler     = context.services.get<Compiler*>();
     auto shader_cache = context.services.try_get<ShaderCache*>();
+    auto file_loader  = context.services.try_get<FileLoader*>();
 
     features.add_feature<EditorGridFeature>();
-    features.init(*device, *compiler, shader_cache);
+    features.init(*device, *compiler, shader_cache, file_loader);
 
     // load forward renderer if none active
     if (auto rm = context.services.try_get<RendererManager*>()) {

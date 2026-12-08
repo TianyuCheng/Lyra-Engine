@@ -10,6 +10,7 @@
 #include <Lyra/Graphics/RHIEnums.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
+#include <Lyra/Assets/Format/SkeletonAsset.h>
 
 namespace lyra
 {
@@ -182,8 +183,7 @@ namespace lyra
         Vector3 min_bounds; ///< Global AABB min.
         Vector3 max_bounds;
 
-        // future room for skeleton (placeholder)
-        // AssetHandle<SkeletonAsset> skeleton;
+        SkeletonAssetHandle skeleton; ///< Optional skeleton for skinned meshes.
     };
 
     using MeshAssetHandle = AssetHandle<MeshAsset>;

@@ -122,7 +122,7 @@ TestApp::TestApp(const TestAppDescriptor& app_desc) : desc(app_desc)
     });
 
     cache = make_own<ShaderCache>(ShaderCacheDescriptor{
-        .search_dirs   = {engine_shaders_str},
+        .search_dirs   = {"sys://Shaders"},
         .compile_flags = app_desc.compile_flags,
     });
 

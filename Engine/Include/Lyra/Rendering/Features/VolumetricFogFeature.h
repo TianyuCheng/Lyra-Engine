@@ -23,7 +23,11 @@ namespace lyra
         int priority(RenderEvent event) const override { return -10; }
 
         auto bind(RenderFeatureSet& features) -> void override;
-        auto init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr) -> bool override;
+        auto init(
+            GPUDevice    device,
+            Compiler     compiler,
+            ShaderCache* shader_cache = nullptr,
+            FileLoader*  file_loader  = nullptr) -> bool override;
         auto shutdown() -> void override;
         auto resize(uint width, uint height) -> void override;
 
@@ -43,6 +47,7 @@ namespace lyra
         GPUDevice         device;
         Compiler          compiler;
         ShaderCache*      shader_cache        = nullptr;
+        FileLoader*       file_loader         = nullptr;
         GPUTextureFormat  cached_color_format = GPUTextureFormat::RGBA16FLOAT;
         bool              initialized         = false;
     };

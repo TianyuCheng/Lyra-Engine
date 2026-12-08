@@ -11,7 +11,8 @@ bool ForwardRenderer::init(
     Compiler         in_compiler,
     GPUTextureFormat in_color_format,
     GPUTextureFormat in_depth_format,
-    ShaderCache*     shader_cache)
+    ShaderCache*     shader_cache,
+    FileLoader*      file_loader)
 {
     if (initialized) {
         if (cached_color_format == in_color_format && cached_depth_format == in_depth_format) {
@@ -49,8 +50,8 @@ bool ForwardRenderer::init(
     skybox_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
 
     // 6. initialize motion vectors, TAA, and tonemapping pass (HDR -> display format)
-    motion_vector_pass.init(device, compiler, cached_depth_format);
-    taa_pass.init(device, compiler);
+    motion_vector_pass.init(device, compiler, cached_depth_format, shader_cache, file_loader);
+    taa_pass.init(device, compiler, shader_cache, file_loader);
     tonemap_pass.init(device, compiler, cached_color_format);
 
     // 7. register and initialize pluggable features
@@ -64,7 +65,7 @@ bool ForwardRenderer::init(
         features.add_feature<DepthOfFieldFeature>()->enabled    = false;
         features.add_feature<FXAAFeature>()->enabled            = false;
     }
-    features.init(device, compiler, shader_cache);
+    features.init(device, compiler, shader_cache, file_loader);
 
     initialized = forward_pass.valid();
     return initialized;

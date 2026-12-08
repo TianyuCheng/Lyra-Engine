@@ -7,6 +7,7 @@
 #include <Lyra/Components/SDFVolume.h>
 #include <Lyra/Components/Transform.h>
 #include <Lyra/Rendering/RenderWorld.h>
+#include <Lyra/Components/SkinnedMesh.h>
 #include <Lyra/Components/VolumeMedium.h>
 #include <Lyra/Rendering/ProceduralMesh.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
@@ -57,7 +58,7 @@ static Vector2 compute_taa_jitter_pixels(uint frame_index)
 }
 
 RenderWorld::RenderWorld(GeometryCache& geometry_cache, AssetServer* ams)
-    : geometry_cache(geometry_cache), ams(ams)
+    : geometry_cache(geometry_cache), asset_server(ams)
 {
     // do nothing
 }
@@ -74,12 +75,10 @@ void RenderWorld::reset_temporal_history()
 //   1. spatial acceleration (octree/bvh) for camera frustum extraction
 //   2. dirty transform tracking to avoid full re-extraction of static geometry
 //   3. persistent gpu instance buffers with compute culling
-void RenderWorld::extract(
-    const World&                ecs_world,
-    const RendererCapabilities& capabilities,
-    float /*delta_time*/)
+void RenderWorld::extract(const World& ecs_world, const RendererCapabilities& capabilities, float /*delta_time*/)
 {
     scene.clear();
+    skinning_jobs.clear();
 
     extract_view(ecs_world);
     extract_lights(ecs_world);
@@ -262,11 +261,16 @@ void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilit
     }
 
     HashMap<Entity, Matrix4x4> next_prev_transforms;
-    auto                       mesh_view = ecs_world.registry.view<Mesh>();
-    for (auto entity : mesh_view) {
-        auto& mesh_comp = mesh_view.get<Mesh>(entity);
-        if (!mesh_comp.mesh.valid()) {
-            continue;
+    HashSet<uint>              active_skinned_entities;
+
+    auto extract_entity = [&](
+                              Entity              entity,
+                              MeshAssetHandle     mesh_handle,
+                              MaterialAssetHandle mat_handle,
+                              GeometryForms       preferred_forms,
+                              const SkinnedMesh*  skinned_comp) {
+        if (!mesh_handle.valid()) {
+            return;
         }
 
         Matrix4x4 world_xform = get_entity_world_transform(ecs_world, entity);
@@ -277,51 +281,47 @@ void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilit
         next_prev_transforms[entity] = world_xform;
 
         // resolve or acquire gpu geometry
-        const MeshGeometryEntry* entry = geometry_cache.get(mesh_comp.mesh);
+        const MeshGeometryEntry* entry = geometry_cache.get(mesh_handle);
         if (!entry) {
-            // 1. check standard procedural mesh primitives
-            if (const auto proc = find_procedural_mesh(mesh_comp.mesh.guid)) {
-                entry = geometry_cache.acquire(mesh_comp.mesh, *proc, requested | mesh_comp.preferred_forms);
-            }
-            // 2. check asset server for cooked/imported assets
-            else if (ams) {
-                auto mesh_asset = ams->get_asset(mesh_comp.mesh);
+            if (const auto proc = find_procedural_mesh(mesh_handle.guid)) {
+                entry = geometry_cache.acquire(mesh_handle, *proc, requested | preferred_forms);
+            } else if (asset_server) {
+                auto mesh_asset = asset_server->get_asset(mesh_handle);
                 if (!mesh_asset) {
-                    (void)ams->load_asset<MeshAsset>(mesh_comp.mesh.guid);
-                    mesh_asset = ams->get_asset(mesh_comp.mesh);
+                    (void)asset_server->load_asset<MeshAsset>(mesh_handle.guid);
+                    mesh_asset = asset_server->get_asset(mesh_handle);
                 }
                 if (mesh_asset) {
-                    entry = geometry_cache.acquire(mesh_comp.mesh, *mesh_asset, requested | mesh_comp.preferred_forms);
+                    entry = geometry_cache.acquire(mesh_handle, *mesh_asset, requested | preferred_forms);
                 }
             }
         } else {
-            // ensure any newly requested geometry forms are loaded
-            auto needed = (requested | mesh_comp.preferred_forms);
+            auto needed = (requested | preferred_forms);
             if ((entry->loaded_forms & needed) != needed) {
-                if (const auto proc = find_procedural_mesh(mesh_comp.mesh.guid)) {
-                    entry = geometry_cache.acquire(mesh_comp.mesh, *proc, needed);
-                } else if (ams) {
-                    if (auto mesh_asset = ams->get_asset(mesh_comp.mesh)) {
-                        entry = geometry_cache.acquire(mesh_comp.mesh, *mesh_asset, needed);
+                if (const auto proc = find_procedural_mesh(mesh_handle.guid)) {
+                    entry = geometry_cache.acquire(mesh_handle, *proc, needed);
+                } else if (asset_server) {
+                    if (auto mesh_asset = asset_server->get_asset(mesh_handle)) {
+                        entry = geometry_cache.acquire(mesh_handle, *mesh_asset, needed);
                     }
                 }
             }
         }
 
         if (!entry || entry->lods.empty()) {
-            continue;
+            return;
         }
 
         const Bounds3D world_bounds = entry->local_bounds.transformed(world_xform);
         const uint     lod_index    = MeshLODSelector::select(*entry, world_bounds, view);
         const auto&    selected_lod = entry->lods[lod_index];
 
-        // resolve material properties
         auto resolve_material = [&](MaterialAssetHandle handle) -> std::tuple<ShadingModel, ShadingModelID, MaterialParams, CustomPipelineID> {
             ShadingModel     model    = ShadingModel::STANDARD;
             ShadingModelID   model_id = BuiltinShadingModels::STANDARD;
             MaterialParams   params   = {};
             CustomPipelineID pipe     = CustomPipelineID::standard();
+
             if (handle.valid()) {
                 const MaterialAsset* mat_ptr = nullptr;
 
@@ -330,11 +330,11 @@ void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilit
                     mat_ptr = &it->second;
                 } else if (auto proc_mat = find_procedural_material(handle.guid)) {
                     mat_ptr = proc_mat;
-                } else if (ams) {
-                    mat_ptr = ams->get_asset(handle);
+                } else if (asset_server) {
+                    mat_ptr = asset_server->get_asset(handle);
                     if (!mat_ptr) {
-                        (void)ams->load_asset<MaterialAsset>(handle.guid);
-                        mat_ptr = ams->get_asset(handle);
+                        (void)asset_server->load_asset<MaterialAsset>(handle.guid);
+                        mat_ptr = asset_server->get_asset(handle);
                     }
                 }
 
@@ -354,21 +354,43 @@ void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilit
             return {model, model_id, params, pipe};
         };
 
-        auto [default_model, default_model_id, default_params, default_pipe] = resolve_material(mesh_comp.material);
+        auto [default_model, default_model_id, default_params, default_pipe] = resolve_material(mat_handle);
+
+        // prepare deformed geometry if this is a skinned mesh with valid skinning attributes & bones
+        Optional<IndexedGeometry> deformed_indexed;
+
+        const uint entity_id = static_cast<uint>(entt::to_integral(entity));
+        if (skinned_comp && skinning_pass && skinning_pass->is_initialized() &&
+            selected_lod.indexed.has_value() && selected_lod.indexed->stream_offsets.has_skinning() &&
+            !skinned_comp->bone_matrices.empty()) {
+            bool needs_copy  = false;
+            deformed_indexed = skinning_pass->acquire_deformed_geometry(entity_id, *selected_lod.indexed, needs_copy);
+            active_skinned_entities.insert(entity_id);
+
+            SkinningJob job{};
+            job.entity_id          = entity_id;
+            job.source_geometry    = *selected_lod.indexed;
+            job.deformed_geometry  = *deformed_indexed;
+            job.bone_matrices      = skinned_comp->bone_matrices;
+            job.mode               = skinned_comp->mode;
+            job.needs_static_copy  = needs_copy;
+            job.tangent_components = 4;
+            skinning_jobs.push_back(std::move(job));
+        }
 
         // 1. indexed trimesh extraction
         if (capabilities.supported_primitives.contains(PrimitiveSupport::MESH) && selected_lod.indexed.has_value()) {
-            const auto& geom = *selected_lod.indexed;
+            const auto& geom = deformed_indexed.has_value() ? *deformed_indexed : *selected_lod.indexed;
             if (selected_lod.surfaces.empty()) {
                 auto prim               = MeshPrimitive{};
                 prim.geometry           = geom;
                 prim.first_index        = 0;
                 prim.index_count        = geom.index_count;
-                prim.material           = mesh_comp.material;
+                prim.material           = mat_handle;
                 prim.transform          = world_xform;
                 prim.prev_transform     = prev_xform;
                 prim.world_bounds       = entry->local_bounds.transformed(world_xform);
-                prim.instance_id        = static_cast<uint>(entt::to_integral(entity));
+                prim.instance_id        = entity_id;
                 prim.material_id        = static_cast<uint>(prim.material.guid & 0xFFFFFFFF);
                 prim.shading_model      = default_model;
                 prim.shading_model_id   = default_model_id;
@@ -383,14 +405,14 @@ void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilit
                     prim.submesh_index  = s_idx;
                     prim.first_index    = surf.slice.first_index;
                     prim.index_count    = surf.slice.index_count;
-                    prim.material       = surf.material.valid() ? surf.material : mesh_comp.material;
+                    prim.material       = surf.material.valid() ? surf.material : mat_handle;
                     prim.transform      = world_xform;
                     prim.prev_transform = prev_xform;
                     prim.world_bounds   = Bounds3D(surf.min_bounds, surf.max_bounds).transformed(world_xform);
-                    prim.instance_id    = static_cast<uint>(entt::to_integral(entity));
+                    prim.instance_id    = entity_id;
                     prim.material_id    = static_cast<uint>(prim.material.guid & 0xFFFFFFFF);
 
-                    if (surf.material.valid() && surf.material != mesh_comp.material) {
+                    if (surf.material.valid() && surf.material != mat_handle) {
                         auto [surf_model, surf_model_id, surf_params, surf_pipe] = resolve_material(surf.material);
                         prim.shading_model                                       = surf_model;
                         prim.shading_model_id                                    = surf_model_id;
@@ -410,14 +432,17 @@ void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilit
 
         // 2. meshlet cluster presentation extraction
         if (capabilities.supported_primitives.contains(PrimitiveSupport::MESHLET) && selected_lod.meshlet.has_value()) {
-            auto prim               = MeshletPrimitive{};
-            prim.geometry           = *selected_lod.meshlet;
+            auto prim     = MeshletPrimitive{};
+            prim.geometry = *selected_lod.meshlet;
+            if (deformed_indexed.has_value()) {
+                prim.geometry.vertex_storage_slice = deformed_indexed->vertex_slice;
+            }
             prim.meshlet_offset     = 0;
             prim.meshlet_count      = selected_lod.meshlet->meshlet_count;
-            prim.material           = mesh_comp.material;
+            prim.material           = mat_handle;
             prim.transform          = world_xform;
             prim.world_bounds       = entry->local_bounds.transformed(world_xform);
-            prim.instance_id        = static_cast<uint>(entt::to_integral(entity));
+            prim.instance_id        = entity_id;
             prim.material_id        = static_cast<uint>(prim.material.guid & 0xFFFFFFFF);
             prim.shading_model      = default_model;
             prim.shading_model_id   = default_model_id;
@@ -430,12 +455,28 @@ void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilit
         if (capabilities.supported_primitives.contains(PrimitiveSupport::BVH) && selected_lod.ray_tracing.has_value()) {
             auto prim                  = BVHPrimitive{};
             prim.blas                  = selected_lod.ray_tracing->blas.handle;
-            prim.instance_custom_index = static_cast<uint>(entt::to_integral(entity));
+            prim.instance_custom_index = entity_id;
             prim.mask                  = 0xFF;
             prim.transform             = world_xform;
             prim.world_bounds          = entry->local_bounds.transformed(world_xform);
             scene.bvh_instances.push_back(prim);
         }
+    };
+
+    auto mesh_view = ecs_world.registry.view<Mesh>();
+    for (auto entity : mesh_view) {
+        auto& mesh_comp = mesh_view.get<Mesh>(entity);
+        extract_entity(entity, mesh_comp.mesh, mesh_comp.material, mesh_comp.preferred_forms, nullptr);
+    }
+
+    auto skinned_view = ecs_world.registry.view<SkinnedMesh>();
+    for (auto entity : skinned_view) {
+        auto& skinned_comp = skinned_view.get<SkinnedMesh>(entity);
+        extract_entity(entity, skinned_comp.mesh, skinned_comp.material, skinned_comp.preferred_forms, &skinned_comp);
+    }
+
+    if (skinning_pass && skinning_pass->is_initialized()) {
+        skinning_pass->prune_unused(active_skinned_entities);
     }
 
     prev_entity_transforms = std::move(next_prev_transforms);
@@ -463,11 +504,11 @@ void RenderWorld::extract_sdfs(const World& ecs_world)
         prim.custom_pipeline_id = CustomPipelineID::standard();
         prim.material_params    = MaterialParams{};
 
-        if (sdf_comp.material.valid() && ams) {
-            auto mat_ptr = ams->get_asset(sdf_comp.material);
+        if (sdf_comp.material.valid() && asset_server) {
+            auto mat_ptr = asset_server->get_asset(sdf_comp.material);
             if (!mat_ptr) {
-                (void)ams->load_asset<MaterialAsset>(sdf_comp.material.guid);
-                mat_ptr = ams->get_asset(sdf_comp.material);
+                (void)asset_server->load_asset<MaterialAsset>(sdf_comp.material.guid);
+                mat_ptr = asset_server->get_asset(sdf_comp.material);
             }
             if (mat_ptr) {
                 prim.shading_model                = mat_ptr->shading_model;

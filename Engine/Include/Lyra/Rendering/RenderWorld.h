@@ -12,6 +12,7 @@
 #include <Lyra/Rendering/GeometryCache.h>
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
+#include <Lyra/Rendering/Passes/SkinningPass.h>
 
 namespace lyra
 {
@@ -43,9 +44,14 @@ namespace lyra
         const RenderView& get_view() const { return view; }
         RenderView& get_view() { return view; }
 
-        void set_asset_server(AssetServer* in_ams) { ams = in_ams; }
+        void set_asset_server(AssetServer* in_ams) { asset_server = in_ams; }
+
+        void set_skinning_pass(SkinningPass* pass) { skinning_pass = pass; }
+        auto get_skinning_jobs() const { return skinning_jobs; }
+
         void set_taa_jitter(bool enabled) { taa_jitter_enabled = enabled; }
         bool is_taa_jitter_enabled() const { return taa_jitter_enabled; }
+
         void reset_temporal_history();
 
         /**
@@ -72,7 +78,9 @@ namespace lyra
 
     private:
         GeometryCache&                  geometry_cache;
-        AssetServer*                    ams = nullptr;
+        AssetServer*                    asset_server  = nullptr;
+        SkinningPass*                   skinning_pass = nullptr;
+        Vector<SkinningJob>             skinning_jobs;
         HashMap<AssetID, MaterialAsset> registered_materials;
         RenderScene                     scene;
         RenderView                      view;

@@ -83,7 +83,8 @@ namespace lyra
             GPUDevice        device,
             Compiler         compiler,
             GPUTextureFormat color_format,
-            ShaderCache*     shader_cache = nullptr);
+            ShaderCache*     shader_cache = nullptr,
+            FileLoader*      file_loader  = nullptr);
         void destroy();
         void reset_history();
 

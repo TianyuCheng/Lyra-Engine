@@ -107,7 +107,8 @@ namespace lyra
             GPUDevice        device,
             Compiler         compiler,
             GPUTextureFormat color_format = GPUTextureFormat::RGBA8UNORM,
-            ShaderCache*     shader_cache = nullptr);
+            ShaderCache*     shader_cache = nullptr,
+            FileLoader*      file_loader  = nullptr);
 
         void destroy();
 

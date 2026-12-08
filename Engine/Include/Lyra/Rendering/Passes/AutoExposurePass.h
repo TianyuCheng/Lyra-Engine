@@ -56,7 +56,7 @@ namespace lyra
         AutoExposurePass(AutoExposurePass&&) noexcept            = default;
         AutoExposurePass& operator=(AutoExposurePass&&) noexcept = default;
 
-        bool init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr);
+        bool init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr, FileLoader* file_loader = nullptr);
         void destroy();
 
         bool valid() const { return histogram_pipeline.valid() && adapt_pipeline.valid(); }

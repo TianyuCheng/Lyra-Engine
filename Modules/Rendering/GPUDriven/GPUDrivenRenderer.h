@@ -39,7 +39,8 @@ struct GPUDrivenRenderer
         Compiler         in_compiler,
         GPUTextureFormat color_fmt    = GPUTextureFormat::RGBA8UNORM,
         GPUTextureFormat depth_fmt    = GPUTextureFormat::DEPTH32FLOAT,
-        ShaderCache*     shader_cache = nullptr);
+        ShaderCache*     shader_cache = nullptr,
+        FileLoader*      file_loader  = nullptr);
 
     /**
      * @brief Release all owned GPU resources and pipelines.

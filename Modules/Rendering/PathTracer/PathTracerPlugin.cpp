@@ -38,7 +38,7 @@ static bool create_renderer(RendererHandle& out_handle, const RendererDescriptor
         instance->features.add_feature<AutoExposureFeature>()->enabled = false;
         instance->features.add_feature<BloomFeature>()->enabled        = false;
         instance->features.add_feature<FXAAFeature>()->enabled         = false;
-        instance->features.init(descriptor.device, descriptor.compiler, descriptor.shader_cache);
+        instance->features.init(descriptor.device, descriptor.compiler, descriptor.shader_cache, descriptor.file_loader);
     }
 
     out_handle = RendererHandle(instance.release());

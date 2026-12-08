@@ -45,6 +45,7 @@ target_sources(lyra-unit-tests PRIVATE
   ./common/test_audio.cpp
   ./common/test_physics.cpp
   ./common/test_shader_cache.cpp
+  ./common/test_skinning.cpp
 )
 target_link_libraries(lyra-unit-tests PRIVATE doctest::doctest)
 target_include_directories(lyra-unit-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/common)
@@ -127,6 +128,8 @@ add_subdirectory(postprocess_fxaa)
 add_subdirectory(ocean)
 add_subdirectory(volumetric_clouds)
 add_subdirectory(volumetric_fog)
+add_subdirectory(skinning_lbs)
+add_subdirectory(skinning_dqs)
 
 # non-rhi / unit test cases
 add_subdirectory(spatial)

@@ -4,6 +4,7 @@
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Components/Camera.h>
 #include <Lyra/Runtime/RenderLayer.h>
+#include <Lyra/Scene/AnimationSystem.h>
 #include <Lyra/Rendering/ProceduralMesh.h>
 
 using namespace lyra;
@@ -55,12 +56,15 @@ void RenderLayer::bind(Application& app)
             desc.compiler = *p_compiler;
         }
         desc.shader_cache    = app.get_services().try_get<ShaderCache*>();
+        desc.file_loader     = app.get_services().try_get<FileLoader*>();
         desc.system_textures = &system_textures;
 
         desc.color_format   = surface->get_current_format();
         desc.initial_extent = surface->get_current_extent();
 
         renderer_manager.init(app.get_context(), desc);
+        skinning_pass.init(device, compiler, &resource_retire, desc.shader_cache, desc.file_loader);
+        render_world.set_skinning_pass(&skinning_pass);
         init_procedural_meshes(geometry_cache);
     }
 
@@ -87,6 +91,8 @@ void RenderLayer::update(AppContext& context)
 {
     if (auto world = context.services.try_get<World>()) {
         update_camera_projection(*world);
+        auto ams = context.services.try_get<AssetServer*>();
+        update_skinned_animations(*world, ams, 1.0f / 60.0f);
     }
 }
 
@@ -107,6 +113,16 @@ void RenderLayer::pre_render(AppContext& context)
         }
 
         render_world.extract(*world, caps);
+
+        if (skinning_pass.is_initialized() && !render_world.get_skinning_jobs().empty()) {
+            if (auto device = context.services.try_get<GPUDevice*>()) {
+                auto cmd_desc  = GPUCommandBufferDescriptor{};
+                cmd_desc.label = "compute_skinning_cmd";
+                auto cmd       = device->create_command_buffer(cmd_desc);
+                skinning_pass.execute(cmd, render_world.get_skinning_jobs(), renderer_manager.get_arena());
+                cmd.submit();
+            }
+        }
     }
 }
 
@@ -118,6 +134,7 @@ void RenderLayer::drain()
 void RenderLayer::destroy(AppContext& context)
 {
     renderer_manager.shutdown(context);
+    skinning_pass.destroy();
     system_textures.shutdown();
     geometry_cache.clear();
 

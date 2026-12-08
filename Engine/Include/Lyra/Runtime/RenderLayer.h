@@ -11,6 +11,7 @@
 #include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/SystemTextures.h>
 #include <Lyra/Rendering/RendererManager.h>
+#include <Lyra/Rendering/Passes/SkinningPass.h>
 
 // local import
 #include <Lyra/Runtime/Application.h>
@@ -145,6 +146,9 @@ namespace lyra
 
         // -- system fallback textures & procedural LUTs --
         SystemTextures system_textures;
+
+        // -- GPU compute skinning pass --
+        SkinningPass skinning_pass;
 
         // -- GPU render world & extracted per-frame scene --
         RenderWorld render_world;

@@ -29,7 +29,8 @@ bool MotionVectorPass::init(
     GPUDevice        dev,
     Compiler         compiler,
     GPUTextureFormat depth_format,
-    ShaderCache*     shader_cache)
+    ShaderCache*     shader_cache,
+    FileLoader*      file_loader)
 {
     if (valid()) {
         if (cached_depth_format == depth_format) {
@@ -45,7 +46,7 @@ bool MotionVectorPass::init(
     cam_desc.module        = "sys://Shaders/PostProcess/MotionVectors.slang";
     cam_desc.compute_entry = "cs_camera_motion";
 
-    camera_pipeline = ComputePipelineBuilder(device, compiler)
+    camera_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
                           .with_shader_cache(shader_cache)
                           .with_shader(cam_desc)
                           .with_label("camera_motion_vectors_pipeline")
@@ -76,7 +77,7 @@ bool MotionVectorPass::init(
     rstates[0].format       = GPUTextureFormat::RG16FLOAT;
     rstates[0].blend_enable = false;
 
-    object_pipeline = RenderPipelineBuilder(device, compiler)
+    object_pipeline = RenderPipelineBuilder(device, compiler, file_loader)
                           .with_shader_cache(shader_cache)
                           .with_shader(obj_desc)
                           .with_vertex_layouts(vlayouts)

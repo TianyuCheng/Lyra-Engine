@@ -127,7 +127,7 @@ GeometryBufferPool::Slab& GeometryBufferPool::create_slab(GPUSize64 capacity, bo
     auto desc  = GPUBufferDescriptor{};
     desc.label = dedicated ? "geometry_dedicated_slab" : "geometry_pool_slab";
     desc.size  = capacity;
-    desc.usage = GPUBufferUsage::VERTEX | GPUBufferUsage::INDEX | GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST;
+    desc.usage = GPUBufferUsage::VERTEX | GPUBufferUsage::INDEX | GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST | GPUBufferUsage::COPY_SRC;
 
     if (RHI::api()) {
         auto& device = RHI::get_current_device();

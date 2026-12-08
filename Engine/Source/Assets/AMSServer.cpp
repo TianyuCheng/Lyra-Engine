@@ -9,6 +9,8 @@
 #include <Lyra/Assets/Format/MeshAsset.h>
 #include <Lyra/Assets/Format/ModelAsset.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
+#include <Lyra/Assets/Format/SkeletonAsset.h>
+#include <Lyra/Assets/Format/AnimationClipAsset.h>
 
 using namespace lyra;
 
@@ -324,6 +326,8 @@ static auto try_resolve_from_convention(
         {ModelAsset::type, {"models", ".model"}},
         {MaterialAsset::type, {"materials", ".material"}},
         {MeshAsset::type, {"meshes", ".mesh"}},
+        {SkeletonAsset::type, {"skeletons", ".skel"}},
+        {AnimationClipAsset::type, {"animations", ".anim"}},
     };
 
     auto it = conventions.find(type_id);

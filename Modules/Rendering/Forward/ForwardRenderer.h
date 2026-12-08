@@ -27,7 +27,8 @@ struct ForwardRenderer
         Compiler         compiler,
         GPUTextureFormat color_format = GPUTextureFormat::RGBA8UNORM,
         GPUTextureFormat depth_format = GPUTextureFormat::DEPTH32FLOAT,
-        ShaderCache*     shader_cache = nullptr) -> bool;
+        ShaderCache*     shader_cache = nullptr,
+        FileLoader*      file_loader  = nullptr) -> bool;
     auto shutdown() -> void;
 
     auto render(const RenderFrameContext& ctx) -> FrameGraphHandle<FrameGraphTexture>;

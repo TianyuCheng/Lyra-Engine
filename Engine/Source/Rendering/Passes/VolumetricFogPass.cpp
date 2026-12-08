@@ -77,7 +77,8 @@ bool VolumetricFogPass::init(
     GPUDevice        in_device,
     Compiler         compiler,
     GPUTextureFormat color_format,
-    ShaderCache*     shader_cache)
+    ShaderCache*     shader_cache,
+    FileLoader*      file_loader)
 {
     if (valid()) {
         if (cached_color_format == color_format) {
@@ -94,7 +95,7 @@ bool VolumetricFogPass::init(
         PipelineShaderDescriptor desc{};
         desc.module        = "sys://Shaders/Fog/VolumetricFogInject.slang";
         desc.compute_entry = "csmain";
-        inject_pipeline    = ComputePipelineBuilder(device, compiler)
+        inject_pipeline    = ComputePipelineBuilder(device, compiler, file_loader)
                                  .with_shader_cache(shader_cache)
                                  .with_shader(desc)
                                  .with_label("volumetric_fog_inject")
@@ -104,7 +105,7 @@ bool VolumetricFogPass::init(
         PipelineShaderDescriptor desc{};
         desc.module        = "sys://Shaders/Fog/VolumetricFogLight.slang";
         desc.compute_entry = "csmain";
-        light_pipeline     = ComputePipelineBuilder(device, compiler)
+        light_pipeline     = ComputePipelineBuilder(device, compiler, file_loader)
                                  .with_shader_cache(shader_cache)
                                  .with_shader(desc)
                                  .with_label("volumetric_fog_light")
@@ -114,7 +115,7 @@ bool VolumetricFogPass::init(
         PipelineShaderDescriptor desc{};
         desc.module        = "sys://Shaders/Fog/VolumetricFogIntegrate.slang";
         desc.compute_entry = "csmain";
-        integrate_pipeline = ComputePipelineBuilder(device, compiler)
+        integrate_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
                                  .with_shader_cache(shader_cache)
                                  .with_shader(desc)
                                  .with_label("volumetric_fog_integrate")
@@ -127,7 +128,7 @@ bool VolumetricFogPass::init(
         desc.module        = "sys://Shaders/Fog/VolumetricFogComposite.slang";
         desc.compute_entry = "csmain";
 
-        composite_pipeline = ComputePipelineBuilder(device, compiler)
+        composite_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
                                  .with_shader_cache(shader_cache)
                                  .with_shader(desc)
                                  .with_label("volumetric_fog_composite")

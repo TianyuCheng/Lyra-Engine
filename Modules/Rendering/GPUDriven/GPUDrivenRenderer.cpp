@@ -836,7 +836,8 @@ bool GPUDrivenRenderer::init(
     Compiler         in_compiler,
     GPUTextureFormat color_fmt,
     GPUTextureFormat depth_fmt,
-    ShaderCache*     shader_cache)
+    ShaderCache*     shader_cache,
+    FileLoader*      file_loader)
 {
     if (initialized) {
         if (cached_color_format == color_fmt && cached_depth_format == depth_fmt) {
@@ -862,7 +863,7 @@ bool GPUDrivenRenderer::init(
     light_culling_pass.init(device, compiler);
     hiz_pass.init(device, compiler);
     skybox_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
-    taa_pass.init(device, compiler);
+    taa_pass.init(device, compiler, shader_cache, file_loader);
     tonemap_pass.init(device, compiler, cached_color_format);
 
     resources.init(device, settings);
@@ -877,7 +878,7 @@ bool GPUDrivenRenderer::init(
         features.add_feature<DepthOfFieldFeature>()->enabled    = false;
         features.add_feature<FXAAFeature>()->enabled            = false;
     }
-    features.init(device, compiler, shader_cache);
+    features.init(device, compiler, shader_cache, file_loader);
 
     initialized = true;
     return true;

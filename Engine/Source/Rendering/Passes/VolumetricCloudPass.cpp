@@ -45,7 +45,8 @@ bool VolumetricCloudPass::init(
     GPUDevice        device,
     Compiler         compiler,
     GPUTextureFormat color_format,
-    ShaderCache*     shader_cache)
+    ShaderCache*     shader_cache,
+    FileLoader*      file_loader)
 {
     if (valid()) {
         if (cached_color_format == color_format) {
@@ -114,7 +115,7 @@ bool VolumetricCloudPass::init(
     color_state.blend.alpha.dst_factor      = GPUBlendFactor::ONE_MINUS_SRC_ALPHA;
     rstates.push_back(color_state);
 
-    pipeline = RenderPipelineBuilder(device, compiler)
+    pipeline = RenderPipelineBuilder(device, compiler, file_loader)
                    .with_shader_cache(shader_cache)
                    .with_shader(shader_desc)
                    .with_cull_mode(GPUCullMode::NONE)
@@ -134,7 +135,7 @@ bool VolumetricCloudPass::init(
         shadow_desc.module        = "sys://Shaders/Sky/CloudShadowMap.slang";
         shadow_desc.compute_entry = "csmain";
 
-        shadow_pipeline = ComputePipelineBuilder(device, compiler)
+        shadow_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
                               .with_shader_cache(shader_cache)
                               .with_shader(shadow_desc)
                               .with_label("cloud_shadow_map_pipeline")

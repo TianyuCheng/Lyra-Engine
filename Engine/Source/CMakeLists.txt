@@ -105,6 +105,8 @@ target_sources(lyra-engine PRIVATE
   Assets/Format/TextAsset.cpp
   Assets/Format/MaterialAsset.cpp
   Assets/Format/ModelAsset.cpp
+  Assets/Format/SkeletonAsset.cpp
+  Assets/Format/AnimationClipAsset.cpp
   Assets/Format/SceneAsset.cpp
   Assets/Format/PipelineAsset.cpp
   Assets/Format/ShaderAsset.cpp
@@ -159,6 +161,7 @@ target_sources(lyra-engine PRIVATE
   Rendering/Passes/SkyPass.cpp
   Rendering/Passes/LightCullingPass.cpp
   Rendering/Passes/HiZPyramidPass.cpp
+  Rendering/Passes/SkinningPass.cpp
   Rendering/Passes/ShadowMapPass.cpp
   Rendering/Passes/ForwardPass.cpp
   Rendering/Passes/OceanPass.cpp
@@ -195,6 +198,7 @@ target_sources(lyra-engine PRIVATE
   # scene
   Scene/SceneTree.cpp
   Scene/SceneManager.cpp
+  Scene/AnimationSystem.cpp
 
   # jobs
   JobSystem/JobScheduler.cpp

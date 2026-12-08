@@ -4,7 +4,7 @@
 using namespace lyra;
 using namespace lyra;
 
-bool TAAPass::init(GPUDevice dev, Compiler compiler, ShaderCache* shader_cache)
+bool TAAPass::init(GPUDevice dev, Compiler compiler, ShaderCache* shader_cache, FileLoader* file_loader)
 {
     if (valid()) {
         return true;
@@ -16,7 +16,7 @@ bool TAAPass::init(GPUDevice dev, Compiler compiler, ShaderCache* shader_cache)
     desc.module        = "sys://Shaders/PostProcess/TAA.slang";
     desc.compute_entry = "csmain";
 
-    pipeline = ComputePipelineBuilder(device, compiler)
+    pipeline = ComputePipelineBuilder(device, compiler, file_loader)
                    .with_shader_cache(shader_cache)
                    .with_shader(desc)
                    .with_label("taa_compute_pipeline")

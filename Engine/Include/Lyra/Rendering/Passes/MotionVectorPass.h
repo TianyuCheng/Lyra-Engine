@@ -54,7 +54,8 @@ namespace lyra
             GPUDevice        device,
             Compiler         compiler,
             GPUTextureFormat depth_format = GPUTextureFormat::DEPTH32FLOAT,
-            ShaderCache*     shader_cache = nullptr);
+            ShaderCache*     shader_cache = nullptr,
+            FileLoader*      file_loader  = nullptr);
 
         void destroy();
 

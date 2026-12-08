@@ -233,6 +233,26 @@ static bool resolve_vertex_semantic(const String& attr_name, MeshSemantics& out_
         out_format   = GPUVertexFormat::FLOAT32x4;
         return true;
     }
+    if (attr_name == "JOINTS_0") {
+        out_semantic = MeshSemantics::JOINTS0;
+        out_format   = GPUVertexFormat::UINT16x4;
+        return true;
+    }
+    if (attr_name == "JOINTS_1") {
+        out_semantic = MeshSemantics::JOINTS1;
+        out_format   = GPUVertexFormat::UINT16x4;
+        return true;
+    }
+    if (attr_name == "WEIGHTS_0") {
+        out_semantic = MeshSemantics::WEIGHTS0;
+        out_format   = GPUVertexFormat::FLOAT32x4;
+        return true;
+    }
+    if (attr_name == "WEIGHTS_1") {
+        out_semantic = MeshSemantics::WEIGHTS1;
+        out_format   = GPUVertexFormat::FLOAT32x4;
+        return true;
+    }
     return false;
 }
 
@@ -292,12 +312,56 @@ static void extract_primitive_attribute(
     usize req_bytes = view.byteOffset + accessor.byteOffset + (accessor.count > 0 ? (accessor.count - 1) * stride + elem_size : 0);
     if (buffer.data.size() < req_bytes || accessor.count == 0 || elem_size == 0) return;
 
+    const uint8_t* src = buffer.data.data() + view.byteOffset + accessor.byteOffset;
+
+    if (semantic == MeshSemantics::JOINTS0 || semantic == MeshSemantics::JOINTS1) {
+        usize dst_elem_size = sizeof(ushort) * 4;
+        attr->element_count += static_cast<uint>(accessor.count);
+        attr->data.resize(attr->data.size() + accessor.count * dst_elem_size);
+        auto* dst = reinterpret_cast<ushort*>(attr->data.data() + surface.slice.first_vertex * dst_elem_size);
+
+        for (usize k = 0; k < accessor.count; ++k) {
+            const uint8_t* p = src + k * stride;
+            if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE) {
+                for (usize j = 0; j < 4; ++j)
+                    dst[k * 4 + j] = static_cast<ushort>(p[j]);
+            } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) {
+                memcpy(dst + k * 4, p, dst_elem_size);
+            } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT) {
+                const auto* u32 = reinterpret_cast<const uint*>(p);
+                for (usize j = 0; j < 4; ++j)
+                    dst[k * 4 + j] = static_cast<ushort>(u32[j]);
+            }
+        }
+        return;
+    }
+
+    if (semantic == MeshSemantics::WEIGHTS0 || semantic == MeshSemantics::WEIGHTS1) {
+        usize dst_elem_size = sizeof(float) * 4;
+        attr->element_count += static_cast<uint>(accessor.count);
+        attr->data.resize(attr->data.size() + accessor.count * dst_elem_size);
+        auto* dst = reinterpret_cast<float*>(attr->data.data() + surface.slice.first_vertex * dst_elem_size);
+
+        for (usize k = 0; k < accessor.count; ++k) {
+            const uint8_t* p = src + k * stride;
+            if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT) {
+                memcpy(dst + k * 4, p, dst_elem_size);
+            } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE) {
+                for (usize j = 0; j < 4; ++j)
+                    dst[k * 4 + j] = static_cast<float>(p[j]) / 255.0f;
+            } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) {
+                const auto* u16 = reinterpret_cast<const ushort*>(p);
+                for (usize j = 0; j < 4; ++j)
+                    dst[k * 4 + j] = static_cast<float>(u16[j]) / 65535.0f;
+            }
+        }
+        return;
+    }
+
     attr->element_count += static_cast<uint>(accessor.count);
     attr->data.resize(attr->data.size() + accessor.count * elem_size);
 
-    uint8_t*       dst = attr->data.data() + surface.slice.first_vertex * elem_size;
-    const uint8_t* src = buffer.data.data() + view.byteOffset + accessor.byteOffset;
-
+    uint8_t* dst = attr->data.data() + surface.slice.first_vertex * elem_size;
     for (usize k = 0; k < accessor.count; ++k) {
         memcpy(dst + k * elem_size, src + k * stride, elem_size);
     }
@@ -352,6 +416,188 @@ static PreviewMesh extract_preview_mesh(
     }
 
     return rmesh;
+}
+
+static TreeMap<int, AssetID> cook_skeletons(
+    const tinygltf::Model& gltf_model,
+    AssetID                model_id,
+    AssetDependencyScope&  deps,
+    const Path&            skeletons_dir)
+{
+    TreeMap<int, AssetID> skeleton_map;
+    if (gltf_model.skins.empty()) return skeleton_map;
+
+    // build child->parent map across glTF nodes
+    Vector<int> node_parents(gltf_model.nodes.size(), -1);
+    for (usize i = 0; i < gltf_model.nodes.size(); ++i) {
+        for (int child : gltf_model.nodes[i].children) {
+            if (child >= 0 && static_cast<usize>(child) < node_parents.size()) {
+                node_parents[child] = static_cast<int>(i);
+            }
+        }
+    }
+
+    for (usize s = 0; s < gltf_model.skins.size(); ++s) {
+        const auto&   g_skin = gltf_model.skins[s];
+        SkeletonAsset skel;
+        skel.bones.resize(g_skin.joints.size());
+
+        HashMap<int, int> node_to_bone;
+        for (usize j = 0; j < g_skin.joints.size(); ++j) {
+            node_to_bone[g_skin.joints[j]] = static_cast<int>(j);
+        }
+
+        // read inverseBindMatrices if present
+        Vector<Matrix4x4> ibms(g_skin.joints.size(), Matrix4x4(1.0f));
+        if (g_skin.inverseBindMatrices >= 0 && static_cast<usize>(g_skin.inverseBindMatrices) < gltf_model.accessors.size()) {
+            const auto& acc = gltf_model.accessors[g_skin.inverseBindMatrices];
+            if (acc.bufferView >= 0 && static_cast<usize>(acc.bufferView) < gltf_model.bufferViews.size()) {
+                const auto&  view   = gltf_model.bufferViews[acc.bufferView];
+                const auto&  buffer = gltf_model.buffers[view.buffer];
+                usize        stride = acc.ByteStride(view);
+                usize        count  = std::min(acc.count, g_skin.joints.size());
+                const ubyte* src    = buffer.data.data() + view.byteOffset + acc.byteOffset;
+                for (usize j = 0; j < count; ++j) {
+                    memcpy(&ibms[j], src + j * stride, sizeof(Matrix4x4));
+                }
+            }
+        }
+
+        for (usize j = 0; j < g_skin.joints.size(); ++j) {
+            int   node_idx           = g_skin.joints[j];
+            auto& bone               = skel.bones[j];
+            bone.inverse_bind_matrix = ibms[j];
+
+            if (node_idx >= 0 && static_cast<usize>(node_idx) < gltf_model.nodes.size()) {
+                const auto& g_node = gltf_model.nodes[node_idx];
+                bone.name          = g_node.name.empty() ? ("bone_" + std::to_string(j)) : g_node.name;
+
+                int  parent_node = node_parents[node_idx];
+                auto pit         = node_to_bone.find(parent_node);
+                bone.parent      = (pit != node_to_bone.end()) ? pit->second : -1;
+
+                if (g_node.translation.size() == 3) {
+                    bone.bind_translation = Vector3(
+                        static_cast<float>(g_node.translation[0]),
+                        static_cast<float>(g_node.translation[1]),
+                        static_cast<float>(g_node.translation[2]));
+                }
+                if (g_node.rotation.size() == 4) {
+                    bone.bind_rotation = Quaternion(
+                        static_cast<float>(g_node.rotation[3]),
+                        static_cast<float>(g_node.rotation[0]),
+                        static_cast<float>(g_node.rotation[1]),
+                        static_cast<float>(g_node.rotation[2]));
+                }
+                if (g_node.scale.size() == 3) {
+                    bone.bind_scale = Vector3(
+                        static_cast<float>(g_node.scale[0]),
+                        static_cast<float>(g_node.scale[1]),
+                        static_cast<float>(g_node.scale[2]));
+                }
+            }
+        }
+
+        String  skel_name = "skeleton/" + (g_skin.name.empty() ? std::to_string(s) : g_skin.name);
+        AssetID skel_id   = deps.resolve(model_id, skel_name, SkeletonAsset::type);
+        deps.set_path(skel_id, "skeletons/" + std::to_string(skel_id) + ".skel");
+        Path skel_path = skeletons_dir / (std::to_string(skel_id) + ".skel");
+        SkeletonAsset::saver().save(&skel, skel_path.c_str());
+        skeleton_map[static_cast<int>(s)] = skel_id;
+    }
+    return skeleton_map;
+}
+
+static AnimationInterpolation parse_gltf_interpolation(const String& mode)
+{
+    if (mode == "STEP") return AnimationInterpolation::STEP;
+    if (mode == "CUBICSPLINE") return AnimationInterpolation::CUBICSPLINE;
+    return AnimationInterpolation::LINEAR;
+}
+
+static Vector<AnimationClipAssetHandle> cook_animations(
+    const tinygltf::Model& gltf_model,
+    AssetID                model_id,
+    AssetDependencyScope&  deps,
+    const Path&            animations_dir)
+{
+    Vector<AnimationClipAssetHandle> clips;
+    for (usize a = 0; a < gltf_model.animations.size(); ++a) {
+        const auto&        g_anim = gltf_model.animations[a];
+        AnimationClipAsset clip;
+        clip.clip_name = g_anim.name.empty() ? ("anim_" + std::to_string(a)) : g_anim.name;
+
+        HashMap<int, usize> node_channel_map;
+
+        for (const auto& g_ch : g_anim.channels) {
+            if (g_ch.target_node < 0 || static_cast<usize>(g_ch.target_node) >= gltf_model.nodes.size()) continue;
+            if (g_ch.sampler < 0 || static_cast<usize>(g_ch.sampler) >= g_anim.samplers.size()) continue;
+
+            const auto& sampler = g_anim.samplers[g_ch.sampler];
+            if (sampler.input < 0 || sampler.output < 0) continue;
+
+            auto [it, inserted] = node_channel_map.emplace(g_ch.target_node, clip.channels.size());
+            if (inserted) {
+                auto&       ch = clip.channels.emplace_back();
+                const auto& gn = gltf_model.nodes[g_ch.target_node];
+                ch.target_bone = gn.name.empty() ? ("node_" + std::to_string(g_ch.target_node)) : gn.name;
+            }
+            auto& ch = clip.channels[it->second];
+
+            // read input timestamps
+            const auto&   in_acc    = gltf_model.accessors[sampler.input];
+            const auto&   in_view   = gltf_model.bufferViews[in_acc.bufferView];
+            const auto&   in_buf    = gltf_model.buffers[in_view.buffer];
+            usize         in_stride = in_acc.ByteStride(in_view);
+            Vector<float> times(in_acc.count);
+            const ubyte*  in_src = in_buf.data.data() + in_view.byteOffset + in_acc.byteOffset;
+            for (usize k = 0; k < in_acc.count; ++k) {
+                memcpy(&times[k], in_src + k * in_stride, sizeof(float));
+                clip.duration = std::max(clip.duration, times[k]);
+            }
+
+            // read output values
+            const auto&  out_acc    = gltf_model.accessors[sampler.output];
+            const auto&  out_view   = gltf_model.bufferViews[out_acc.bufferView];
+            const auto&  out_buf    = gltf_model.buffers[out_view.buffer];
+            usize        out_stride = out_acc.ByteStride(out_view);
+            const ubyte* out_src    = out_buf.data.data() + out_view.byteOffset + out_acc.byteOffset;
+            auto         interp     = parse_gltf_interpolation(sampler.interpolation);
+
+            if (g_ch.target_path == "translation") {
+                ch.translation.interpolation = interp;
+                ch.translation.times         = std::move(times);
+                ch.translation.values.resize(out_acc.count);
+                for (usize k = 0; k < out_acc.count; ++k) {
+                    memcpy(&ch.translation.values[k], out_src + k * out_stride, sizeof(Vector3));
+                }
+            } else if (g_ch.target_path == "scale") {
+                ch.scale.interpolation = interp;
+                ch.scale.times         = std::move(times);
+                ch.scale.values.resize(out_acc.count);
+                for (usize k = 0; k < out_acc.count; ++k) {
+                    memcpy(&ch.scale.values[k], out_src + k * out_stride, sizeof(Vector3));
+                }
+            } else if (g_ch.target_path == "rotation") {
+                ch.rotation.interpolation = interp;
+                ch.rotation.times         = std::move(times);
+                ch.rotation.values.resize(out_acc.count);
+                for (usize k = 0; k < out_acc.count; ++k) {
+                    float xyzw[4]{0.0f, 0.0f, 0.0f, 1.0f};
+                    memcpy(xyzw, out_src + k * out_stride, sizeof(xyzw));
+                    ch.rotation.values[k] = Quaternion(xyzw[3], xyzw[0], xyzw[1], xyzw[2]);
+                }
+            }
+        }
+
+        String  anim_name = "animation/" + clip.clip_name;
+        AssetID anim_id   = deps.resolve(model_id, anim_name, AnimationClipAsset::type);
+        deps.set_path(anim_id, "animations/" + std::to_string(anim_id) + ".anim");
+        Path anim_path = animations_dir / (std::to_string(anim_id) + ".anim");
+        AnimationClipAsset::saver().save(&clip, anim_path.c_str());
+        clips.push_back(AnimationClipAssetHandle(anim_id));
+    }
+    return clips;
 }
 
 static MeshAsset cook_mesh(
@@ -435,8 +681,13 @@ static bool process_gltf(JSON& metadata, OSPath source_path, OSPath caches_root)
             model.root = 0;
         }
 
-        TreeMap<int, AssetID> material_map  = cook_materials(gltf_model, model_id, deps, cache.materials);
-        PreviewScene          preview_scene = build_preview_scene(gltf_model);
+        TreeMap<int, AssetID> material_map = cook_materials(gltf_model, model_id, deps, cache.materials);
+        TreeMap<int, AssetID> skeleton_map = cook_skeletons(gltf_model, model_id, deps, cache.skeletons);
+        model.animations                   = cook_animations(gltf_model, model_id, deps, cache.animations);
+        if (!skeleton_map.empty()) {
+            model.skeleton = SkeletonAssetHandle(skeleton_map.begin()->second);
+        }
+        PreviewScene preview_scene = build_preview_scene(gltf_model);
 
         Vector<Matrix4x4> local_transforms;
         Vector<Matrix4x4> world_transforms;
@@ -452,6 +703,12 @@ static bool process_gltf(JSON& metadata, OSPath source_path, OSPath caches_root)
             if (g_node.mesh >= 0 && static_cast<usize>(g_node.mesh) < gltf_model.meshes.size()) {
                 const auto& g_mesh = gltf_model.meshes[g_node.mesh];
                 MeshAsset   mesh   = cook_mesh(gltf_model, g_mesh, material_map);
+                if (g_node.skin >= 0) {
+                    auto sit = skeleton_map.find(g_node.skin);
+                    if (sit != skeleton_map.end()) {
+                        mesh.skeleton = SkeletonAssetHandle(sit->second);
+                    }
+                }
 
                 String  mesh_name = "mesh/" + (g_mesh.name.empty() ? std::to_string(g_node.mesh) : g_mesh.name);
                 AssetID mesh_id   = deps.resolve(model_id, mesh_name, MeshAsset::type);

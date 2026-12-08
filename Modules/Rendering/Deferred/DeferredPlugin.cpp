@@ -101,8 +101,8 @@ struct DeferredRendererInstance
 
         // 3. Initialize skybox pass (linear HDR), motion vectors, TAA, and tonemapping pass
         skybox_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
-        motion_vector_pass.init(device, compiler, cached_depth_format);
-        taa_pass.init(device, compiler);
+        motion_vector_pass.init(device, compiler, cached_depth_format, descriptor.shader_cache, descriptor.file_loader);
+        taa_pass.init(device, compiler, descriptor.shader_cache, descriptor.file_loader);
         tonemap_pass.init(device, compiler, cached_color_format);
 
         // 4. Initialize clustered light culling pass

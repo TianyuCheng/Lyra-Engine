@@ -14,6 +14,7 @@
 
 namespace lyra
 {
+    struct FileLoader;
     struct ShaderCache;
     struct SystemTextures;
 
@@ -135,6 +136,7 @@ namespace lyra
         GPUDevice        device;
         Compiler         compiler;
         ShaderCache*     shader_cache    = nullptr;
+        FileLoader*      file_loader     = nullptr;
         SystemTextures*  system_textures = nullptr;
         GPUTextureFormat color_format    = GPUTextureFormat::BGRA8UNORM;
         GPUTextureFormat depth_format    = GPUTextureFormat::DEPTH32FLOAT;

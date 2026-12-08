@@ -9,17 +9,22 @@ void FXAAFeature::bind(RenderFeatureSet& features)
     features.bind<RenderEvent::OVERLAY, &FXAAFeature::execute>(*this);
 }
 
-bool FXAAFeature::init(GPUDevice in_device, Compiler in_compiler, ShaderCache* in_shader_cache)
+bool FXAAFeature::init(
+    GPUDevice    in_device,
+    Compiler     in_compiler,
+    ShaderCache* in_shader_cache,
+    FileLoader*  in_file_loader)
 {
     device       = in_device;
     compiler     = in_compiler;
     shader_cache = in_shader_cache;
+    file_loader  = in_file_loader;
 
     if (!device.valid()) {
         return false;
     }
 
-    if (!pass.init(device, compiler, cached_format, shader_cache)) {
+    if (!pass.init(device, compiler, cached_format, shader_cache, file_loader)) {
         return false;
     }
 
@@ -53,7 +58,7 @@ void FXAAFeature::execute(const RenderFrameContext& ctx)
 
     if (ctx.color_format != cached_format) {
         cached_format = ctx.color_format;
-        pass.init(device, compiler, cached_format, shader_cache);
+        pass.init(device, compiler, cached_format, shader_cache, file_loader);
     }
 
     if (!pass.valid()) {

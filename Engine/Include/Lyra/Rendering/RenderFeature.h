@@ -17,6 +17,7 @@
 
 namespace lyra
 {
+    struct FileLoader;
     struct RenderFeatureSet;
 
     /**
@@ -47,7 +48,14 @@ namespace lyra
         /**
          * @brief Initialize GPU resources and pipelines for this feature.
          */
-        virtual bool init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr) { return true; }
+        virtual bool init(
+            GPUDevice    device,
+            Compiler     compiler,
+            ShaderCache* shader_cache = nullptr,
+            FileLoader*  file_loader  = nullptr)
+        {
+            return true;
+        }
 
         /**
          * @brief Release all owned GPU resources.
@@ -105,7 +113,7 @@ namespace lyra
         /**
          * @brief Initialize all registered features with the given device, compiler, and optional shader cache.
          */
-        void init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr);
+        void init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr, FileLoader* file_loader = nullptr);
 
         /**
          * @brief Shut down and release all registered features and hooks.
@@ -232,6 +240,7 @@ namespace lyra
         GPUDevice                                   device;
         Compiler                                    compiler;
         ShaderCache*                                shader_cache = nullptr;
+        FileLoader*                                 file_loader  = nullptr;
         MemoryArena                                 frame_cpu_arena{4096};
         Vector<Own<RenderFeature>>                  features;
         Array<Vector<RenderEventHook>, EVENT_COUNT> event_hooks;

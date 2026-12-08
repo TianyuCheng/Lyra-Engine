@@ -11,16 +11,17 @@ static void invoke_feature_set_event(void* user_data, RenderEvent event, const R
     }
 }
 
-void RenderFeatureSet::init(GPUDevice in_device, Compiler in_compiler, ShaderCache* in_shader_cache)
+void RenderFeatureSet::init(GPUDevice in_device, Compiler in_compiler, ShaderCache* in_shader_cache, FileLoader* in_file_loader)
 {
     device       = in_device;
     compiler     = in_compiler;
     shader_cache = in_shader_cache;
+    file_loader  = in_file_loader;
     initialized  = true;
 
     for (auto& feature : features) {
         if (feature) {
-            feature->init(device, compiler, shader_cache);
+            feature->init(device, compiler, shader_cache, file_loader);
         }
     }
 }
@@ -58,7 +59,7 @@ RenderFeature* RenderFeatureSet::register_feature(Own<RenderFeature> feature)
 
     RenderFeature* ptr = feature.get();
     if (initialized) {
-        ptr->init(device, compiler, shader_cache);
+        ptr->init(device, compiler, shader_cache, file_loader);
     }
     ptr->bind(*this);
     features.push_back(std::move(feature));

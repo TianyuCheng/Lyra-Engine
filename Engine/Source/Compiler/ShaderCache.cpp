@@ -13,7 +13,7 @@ using namespace lyra;
 
 static Optional<String> read_shader_source(FileLoader* loader, const String& path)
 {
-    if (loader) {
+    if (loader && path.find("://") != String::npos) {
         auto data = loader->read<char>(path.c_str());
         if (data && !data->empty()) {
             usize len = data->size();
@@ -75,7 +75,8 @@ static Vector<String> extract_dependencies(StringView source)
             line_end = source.size();
         }
         auto line = trim_whitespace(source.substr(pos, line_end - pos));
-        pos       = line_end + 1;
+
+        pos = line_end + 1;
 
         if (line.empty()) continue;
 
@@ -329,9 +330,12 @@ Result<ShaderAsset> ShaderCache::get_or_compile(
         return tl::make_unexpected("ShaderCache: no entry points specified");
     }
 
+    // HOST target blobs contain in-process HostCallableShader pointers and cannot be cached across processes.
+    const bool cacheable = enabled && (target != CompileTarget::HOST);
+
     // 1. try cache lookup if enabled
     Optional<String> key;
-    if (enabled) {
+    if (cacheable) {
         auto key_res = compute_key(loader, target, module_path, defines, entry_points);
         if (key_res) {
             key = *key_res;
@@ -398,7 +402,7 @@ Result<ShaderAsset> ShaderCache::get_or_compile(
     }
 
     // 3. persist to disk cache (best-effort)
-    if (key && enabled && !read_only) {
+    if (key && cacheable && !read_only) {
         auto store_res = store(target, *key, asset);
         if (!store_res) {
             spdlog::warn("{}", store_res.error());

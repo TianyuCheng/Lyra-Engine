@@ -10,17 +10,22 @@ void VolumetricCloudFeature::bind(RenderFeatureSet& features)
     features.bind<RenderEvent::OPAQUE_POST, &VolumetricCloudFeature::execute>(*this);
 }
 
-bool VolumetricCloudFeature::init(GPUDevice in_device, Compiler in_compiler, ShaderCache* in_shader_cache)
+bool VolumetricCloudFeature::init(
+    GPUDevice    in_device,
+    Compiler     in_compiler,
+    ShaderCache* in_shader_cache,
+    FileLoader*  in_file_loader)
 {
     device       = in_device;
     compiler     = in_compiler;
     shader_cache = in_shader_cache;
+    file_loader  = in_file_loader;
 
     if (!device.valid()) {
         return false;
     }
 
-    if (!pass.init(device, compiler, cached_color_format, shader_cache)) {
+    if (!pass.init(device, compiler, cached_color_format, shader_cache, file_loader)) {
         return false;
     }
 

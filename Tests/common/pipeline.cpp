@@ -1,5 +1,14 @@
 #include "pipeline.h"
 
+static GPUShaderModule create_shader_from_blob(GPUDevice& device, CString label, const ShaderBlob& code)
+{
+    auto desc  = GPUShaderModuleDescriptor{};
+    desc.label = label;
+    desc.data  = code.data;
+    desc.size  = code.size;
+    return device.create_shader_module(desc);
+}
+
 void SimplePipeline::init_color_state(GPUTextureFormat format, bool color_write)
 {
     auto color_state         = GPUColorTargetState{};
@@ -77,15 +86,6 @@ void SimplePipeline::init_depth_stencil_state(GPUTextureFormat format)
     state.stencil_front.pass_op       = GPUStencilOperation::KEEP; // don't modify stencil
     state.stencil_front.fail_op       = GPUStencilOperation::KEEP; // don't modify stencil
     state.stencil_back                = state.stencil_front;
-}
-
-static GPUShaderModule create_shader_from_blob(GPUDevice& device, CString label, const ShaderBlob& code)
-{
-    auto desc  = GPUShaderModuleDescriptor{};
-    desc.label = label;
-    desc.data  = code.data;
-    desc.size  = code.size;
-    return device.create_shader_module(desc);
 }
 
 void SimplePipeline::init_vshader(GPUDevice& device, ShaderModule* module, CString entry)

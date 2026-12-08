@@ -9,13 +9,13 @@ void AutoExposureFeature::bind(RenderFeatureSet& features)
     features.bind<RenderEvent::POST_PROCESS, &AutoExposureFeature::execute>(*this);
 }
 
-bool AutoExposureFeature::init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache)
+bool AutoExposureFeature::init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache, FileLoader* file_loader)
 {
     if (!device.valid()) {
         return false;
     }
 
-    if (!pass.init(device, compiler, shader_cache)) {
+    if (!pass.init(device, compiler, shader_cache, file_loader)) {
         return false;
     }
 
