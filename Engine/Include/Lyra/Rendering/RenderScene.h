@@ -19,11 +19,12 @@ namespace lyra
     struct RenderScene
     {
         // instanced primitive collections
-        Vector<MeshPrimitive>    meshes;
-        Vector<MeshletPrimitive> meshlets;
-        Vector<SDFPrimitive>     sdfs;
-        Vector<BVHPrimitive>     bvh_instances;
-        Vector<VolumePrimitive>  volumes;
+        Vector<MeshPrimitive>          meshes;
+        Vector<MeshletPrimitive>       meshlets;
+        Vector<SDFPrimitive>           sdfs;
+        Vector<BVHPrimitive>           bvh_instances;
+        Vector<VolumePrimitive>        volumes;
+        Vector<GaussianSplatPrimitive> gaussian_splats;
 
         // hardware acceleration structure (built when ray tracing is active)
         GPUTlasHandle scene_tlas;
@@ -54,6 +55,7 @@ namespace lyra
             sdfs.clear();
             bvh_instances.clear();
             volumes.clear();
+            gaussian_splats.clear();
             directional_lights.clear();
             local_lights.clear();
             scene_tlas              = {};
@@ -69,7 +71,7 @@ namespace lyra
 
         bool empty() const
         {
-            return meshes.empty() && meshlets.empty() && sdfs.empty() && bvh_instances.empty();
+            return meshes.empty() && meshlets.empty() && sdfs.empty() && bvh_instances.empty() && gaussian_splats.empty();
         }
     };
 

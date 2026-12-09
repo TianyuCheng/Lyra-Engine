@@ -8,6 +8,7 @@
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Rendering/Geometry.h>
+#include <Lyra/Rendering/GaussianSplat.h>
 #include <Lyra/Rendering/MaterialParams.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
@@ -19,10 +20,11 @@ namespace lyra
      */
     enum struct PrimitiveType : uint
     {
-        MESH,    ///< traditional indexed triangle mesh
-        MESHLET, ///< clustered meshlet geometry
-        SDF,     ///< analytic or voxel signed distance field
-        BVH,     ///< bottom-level acceleration structure instance
+        MESH,           ///< traditional indexed triangle mesh
+        MESHLET,        ///< clustered meshlet geometry
+        SDF,            ///< analytic or voxel signed distance field
+        BVH,            ///< bottom-level acceleration structure instance
+        GAUSSIAN_SPLAT, ///< 3d gaussian splat cloud
     };
 
     /**
@@ -137,6 +139,19 @@ namespace lyra
         uint          sbt_offset            = 0;
         Matrix4x4     transform             = Matrix4x4(1.0f);
         Bounds3D      world_bounds          = {};
+    };
+
+    /**
+     * @brief an extracted 3d gaussian splat cloud primitive instance.
+     */
+    struct GaussianSplatPrimitive
+    {
+        GaussianSplatGeometry geometry;
+        Matrix4x4             transform      = Matrix4x4(1.0f);
+        Matrix4x4             prev_transform = Matrix4x4(1.0f);
+        Bounds3D              world_bounds   = {};
+        uint                  instance_id    = 0;
+        float                 opacity_scale  = 1.0f;
     };
 
 } // namespace lyra

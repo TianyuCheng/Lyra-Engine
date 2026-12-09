@@ -74,6 +74,7 @@ namespace lyra
         void extract_meshes(const World& ecs_world, const RendererCapabilities& capabilities);
         void extract_sdfs(const World& ecs_world);
         void extract_volumes(const World& ecs_world);
+        void extract_gaussian_splats(const World& ecs_world, const RendererCapabilities& capabilities);
         void build_acceleration_structures(const RendererCapabilities& capabilities);
 
     private:

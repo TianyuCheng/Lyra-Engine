@@ -87,11 +87,12 @@ namespace lyra
      */
     enum struct PrimitiveSupport : uint
     {
-        NONE    = 0,
-        MESH    = 1 << 0, ///< traditional indexed vbo/ibo
-        MESHLET = 1 << 1, ///< meshlet / cluster geometry
-        SDF     = 1 << 2, ///< signed distance field analytic / volume
-        BVH     = 1 << 3, ///< bottom/top level acceleration structures
+        NONE           = 0,
+        MESH           = 1 << 0, ///< traditional indexed vbo/ibo
+        MESHLET        = 1 << 1, ///< meshlet / cluster geometry
+        SDF            = 1 << 2, ///< signed distance field analytic / volume
+        BVH            = 1 << 3, ///< bottom/top level acceleration structures
+        GAUSSIAN_SPLAT = 1 << 4, ///< 3d gaussian splatting point clouds
     };
 } // namespace lyra
 

@@ -85,6 +85,7 @@ void RenderWorld::extract(const World& ecs_world, const RendererCapabilities& ca
     extract_meshes(ecs_world, capabilities);
     extract_sdfs(ecs_world);
     extract_volumes(ecs_world);
+    extract_gaussian_splats(ecs_world, capabilities);
     build_acceleration_structures(capabilities);
 }
 
@@ -587,4 +588,13 @@ void RenderWorld::extract_volumes(const World& ecs_world)
 
         scene.volumes.push_back(prim);
     }
+}
+
+void RenderWorld::extract_gaussian_splats(const World& /*ecs_world*/, const RendererCapabilities& capabilities)
+{
+    if (!capabilities.supported_primitives.contains(PrimitiveSupport::GAUSSIAN_SPLAT)) {
+        return;
+    }
+
+    // Hook for ECS GaussianSplatComponent extraction (Milestone 5.4 / #137).
 }
