@@ -315,6 +315,60 @@ void csmain(uint3 tid : SV_DispatchThreadID)
                 kbuf.destroy();
                 vbuf.destroy();
             }
+
+            // 4. RadixSortPass::execute_indirect (GPU count + GPUDrawIndirectCommand)
+            {
+                const uint   max_count    = 1500;
+                const uint   active_count = 777;
+                Vector<uint> keys(max_count);
+                Vector<uint> vals(max_count);
+                std::mt19937 rng(4242);
+                for (uint i = 0; i < max_count; ++i) {
+                    keys[i] = rng();
+                    vals[i] = i;
+                }
+
+                Vector<std::pair<uint, uint>> expected(active_count);
+                for (uint i = 0; i < active_count; ++i) {
+                    expected[i] = {keys[i], vals[i]};
+                }
+                std::stable_sort(expected.begin(), expected.end(), [](const auto& a, const auto& b) {
+                    return a.first < b.first;
+                });
+
+                Vector<uint> count_data = {active_count};
+                auto         kbuf       = upload_storage(device, keys, "radix_indirect_keys");
+                auto         vbuf       = upload_storage(device, vals, "radix_indirect_vals");
+                auto         cbuf       = upload_storage(device, count_data, "radix_indirect_count");
+
+                GPUBufferDescriptor draw_desc{};
+                draw_desc.label = "radix_indirect_draw";
+                draw_desc.size  = sizeof(GPUDrawIndirectCommand);
+                draw_desc.usage = GPUBufferUsage::STORAGE | GPUBufferUsage::INDIRECT | GPUBufferUsage::COPY_SRC;
+                auto draw_buf   = device.create_buffer(draw_desc);
+
+                auto cmd = device.create_command_buffer({});
+                radix_sort.execute_indirect(cmd, arena, kbuf.handle, vbuf.handle, cbuf.handle, max_count, 0u, draw_buf.handle);
+                cmd.submit();
+                device.wait();
+
+                auto out_k    = readback_storage(device, kbuf, active_count);
+                auto out_v    = readback_storage(device, vbuf, active_count);
+                auto out_draw = readback_storage(device, draw_buf, 4);
+                for (uint i = 0; i < active_count; ++i) {
+                    CHECK(out_k[i] == expected[i].first);
+                    CHECK(out_v[i] == expected[i].second);
+                }
+                CHECK(out_draw[0] == 6u);
+                CHECK(out_draw[1] == active_count);
+                CHECK(out_draw[2] == 0u);
+                CHECK(out_draw[3] == 0u);
+
+                kbuf.destroy();
+                vbuf.destroy();
+                cbuf.destroy();
+                draw_buf.destroy();
+            }
         }
 
         void prepare_visual_buffers()

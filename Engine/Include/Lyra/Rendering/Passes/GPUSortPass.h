@@ -29,40 +29,40 @@ namespace lyra
         PrefixSumPass(PrefixSumPass&&) noexcept            = default;
         PrefixSumPass& operator=(PrefixSumPass&&) noexcept = default;
 
-        auto init(
+        bool init(
             GPUDevice    device,
             Compiler     compiler,
             ShaderCache* shader_cache = nullptr,
-            FileLoader*  file_loader  = nullptr) -> bool;
-        auto destroy() -> void;
+            FileLoader*  file_loader  = nullptr);
+        void destroy();
 
         bool valid() const { return scan_local_pipeline.valid() && scan_add_pipeline.valid(); }
 
         /**
          * @brief Ensure internal scratch buffers can accommodate at least `max_count` elements.
          */
-        auto ensure_capacity(uint max_count) -> void;
+        void ensure_capacity(uint max_count);
 
         /**
          * @brief Compute exclusive prefix sum of `count` uint32 elements from `src` into `dst`.
          *
          * `src` and `dst` may be distinct buffers; `dst` must be writable as STORAGE.
          */
-        auto execute(
+        void execute(
             GPUCommandBuffer cmd,
             FrameArena&      arena,
             GPUBufferHandle  src,
             GPUBufferHandle  dst,
-            uint             count) -> void;
+            uint             count);
 
     private:
-        auto scan_recursive(
+        void scan_recursive(
             GPUCommandBuffer cmd,
             FrameArena&      arena,
             GPUBufferHandle  src,
             GPUBufferHandle  dst,
             uint             count,
-            uint             level) -> void;
+            uint             level);
 
         GPUDevice             device;
         ComputePipelineBundle scan_local_pipeline;
@@ -94,25 +94,25 @@ namespace lyra
         BitonicSortPass(BitonicSortPass&&) noexcept            = default;
         BitonicSortPass& operator=(BitonicSortPass&&) noexcept = default;
 
-        auto init(
+        bool init(
             GPUDevice    device,
             Compiler     compiler,
             ShaderCache* shader_cache = nullptr,
-            FileLoader*  file_loader  = nullptr) -> bool;
-        auto destroy() -> void;
+            FileLoader*  file_loader  = nullptr);
+        void destroy();
 
         bool valid() const { return local_pipeline.valid() && global_pipeline.valid(); }
 
         /**
          * @brief Sort `count` (key, value) pairs in-place in `keys` and `values`.
          */
-        auto execute(
+        void execute(
             GPUCommandBuffer cmd,
             FrameArena&      arena,
             GPUBufferHandle  keys,
             GPUBufferHandle  values,
             uint             count,
-            bool             descending = false) -> void;
+            bool             descending = false);
 
     private:
         GPUDevice             device;
@@ -138,39 +138,70 @@ namespace lyra
         RadixSortPass(RadixSortPass&&) noexcept            = default;
         RadixSortPass& operator=(RadixSortPass&&) noexcept = default;
 
-        auto init(
+        bool init(
             GPUDevice    device,
             Compiler     compiler,
             ShaderCache* shader_cache = nullptr,
-            FileLoader*  file_loader  = nullptr) -> bool;
-        auto destroy() -> void;
+            FileLoader*  file_loader  = nullptr);
+        void destroy();
 
-        bool valid() const { return histogram_pipeline.valid() && scatter_pipeline.valid() && prefix_sum.valid(); }
+        bool valid() const
+        {
+            return histogram_pipeline.valid() &&
+                   scatter_pipeline.valid() &&
+                   prepare_indirect_pipeline.valid() &&
+                   histogram_indirect_pipeline.valid() &&
+                   scatter_indirect_pipeline.valid() &&
+                   prefix_sum.valid();
+        }
 
         /**
          * @brief Ensure internal ping-pong and histogram buffers support `max_count` elements.
          */
-        auto ensure_capacity(uint max_count) -> void;
+        void ensure_capacity(uint max_count);
 
         /**
          * @brief Sort `count` (key, value) pairs ascending in-place via internal ping-pong buffers.
          */
-        auto execute(
+        void execute(
             GPUCommandBuffer cmd,
             FrameArena&      arena,
             GPUBufferHandle  keys,
             GPUBufferHandle  values,
-            uint             count) -> void;
+            uint             count);
+
+        /**
+         * @brief Sort a GPU-determined number of (key, value) pairs ascending in-place.
+         *
+         * Reads the active element count from `count_buffer` at `count_offset`, clamps to `max_count`,
+         * and executes all radix passes via `dispatch_workgroups_indirect` without CPU readback.
+         * Optionally populates `out_draw_indirect` with `GPUDrawIndirectCommand{6, count, 0, 0}`.
+         */
+        void execute_indirect(
+            GPUCommandBuffer cmd,
+            FrameArena&      arena,
+            GPUBufferHandle  keys,
+            GPUBufferHandle  values,
+            GPUBufferHandle  count_buffer,
+            uint             max_count,
+            GPUSize64        count_offset      = 0,
+            GPUBufferHandle  out_draw_indirect = {});
 
     private:
         GPUDevice             device;
         ComputePipelineBundle histogram_pipeline;
         ComputePipelineBundle scatter_pipeline;
+        ComputePipelineBundle prepare_indirect_pipeline;
+        ComputePipelineBundle histogram_indirect_pipeline;
+        ComputePipelineBundle scatter_indirect_pipeline;
         PrefixSumPass         prefix_sum;
         GPUBuffer             temp_keys;
         GPUBuffer             temp_values;
         GPUBuffer             histograms;
         GPUBuffer             scanned_histograms;
+        GPUBuffer             indirect_dispatch_args;
+        GPUBuffer             indirect_sort_state;
+        GPUBuffer             dummy_draw_indirect;
         uint                  element_capacity = 0;
         uint                  hist_capacity    = 0;
     };
