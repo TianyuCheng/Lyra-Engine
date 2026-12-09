@@ -83,6 +83,7 @@ add_subdirectory(texture_sampler_modes)
 add_subdirectory(texture_perspective_correction)
 add_subdirectory(texture_lod)
 add_subdirectory(texture_anisotropic_filtering)
+add_subdirectory(texture_cube)
 add_subdirectory(binding_arrays)
 
 # 5. Render Targets & Framebuffer

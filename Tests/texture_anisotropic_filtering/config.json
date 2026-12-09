@@ -1,5 +1,7 @@
 {
     "tier": "primitive",
+    "complexity": 0.35,
+    "category": "Textures & Samplers",
     "rmse_threshold": 7.0,
     "mismatch_threshold": 20.0
 }

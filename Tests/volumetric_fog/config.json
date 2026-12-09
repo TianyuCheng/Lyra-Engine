@@ -1,7 +1,10 @@
 {
-    "tier": "usecase",
-    "complexity": 0.90,
+    "tier": "effects",
+    "complexity": 0.85,
+    "category": "Volumetrics",
     "rmse_threshold": 2.5,
     "mismatch_threshold": 10.0,
-    "expensive": ["softgpu"]
+    "expensive": [
+        "softgpu"
+    ]
 }

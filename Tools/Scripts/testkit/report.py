@@ -9,8 +9,10 @@ import platform
 import datetime
 
 from .config import (
+    TIER_ORDER,
     check_vulkan_info,
     find_git_root,
+    format_tier_label,
     get_test_expensive_info,
     get_test_metadata,
     infer_test_aspect,
@@ -256,6 +258,125 @@ _HTML_CSS = """
         .filter-btn.active .filter-count {
             border-color: rgba(224, 108, 117, 0.5);
         }
+        .tier-filter-group {
+            display: flex;
+            align-items: center;
+            gap: 0.45rem;
+            flex-wrap: wrap;
+        }
+        .tier-filter-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            padding: 0.4rem 0.8rem;
+            background-color: var(--surface);
+            color: var(--text-muted);
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            font-family: var(--font-code);
+            font-size: 0.76rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .tier-filter-btn:hover {
+            border-color: var(--accent);
+            color: var(--text);
+        }
+        .tier-filter-btn.active {
+            background-color: rgba(97, 175, 239, 0.16);
+            border-color: var(--accent);
+            color: var(--accent);
+        }
+        .tier-filter-btn[data-tier="subsystem"].active {
+            background-color: rgba(86, 182, 194, 0.16);
+            border-color: #56b6c2;
+            color: #56b6c2;
+        }
+        .tier-filter-btn[data-tier="effects"].active {
+            background-color: rgba(229, 192, 123, 0.16);
+            border-color: var(--warning);
+            color: var(--warning);
+        }
+        .tier-filter-btn[data-tier="gi"].active {
+            background-color: rgba(152, 195, 121, 0.16);
+            border-color: #98c379;
+            color: #98c379;
+        }
+        .tier-filter-btn[data-tier="forward"].active,
+        .tier-filter-btn[data-tier="deferred"].active,
+        .tier-filter-btn[data-tier="gpudriven"].active,
+        .tier-filter-btn[data-tier="pathtracer"].active {
+            background-color: rgba(198, 120, 221, 0.16);
+            border-color: #c678dd;
+            color: #c678dd;
+        }
+        .tier-filter-btn.active .filter-count {
+            border-color: currentColor;
+            color: inherit;
+        }
+        tr.group-header-row td {
+            background-color: var(--surface-low);
+            padding: 0.6rem 0.9rem;
+            border-bottom: 1px solid var(--border);
+            border-top: 1px solid var(--border);
+        }
+        tr.group-header-row:hover td {
+            background-color: var(--surface-low);
+        }
+        .group-header-cell {
+            display: flex;
+            align-items: center;
+            gap: 0.65rem;
+            font-family: var(--font-code);
+        }
+        .group-title {
+            font-size: 0.82rem;
+            font-weight: 700;
+            color: var(--text);
+            letter-spacing: 0.02em;
+        }
+        .group-tier-badge {
+            display: inline-block;
+            padding: 0.12rem 0.5rem;
+            border-radius: 999px;
+            font-size: 0.68rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            border: 1px solid var(--border);
+        }
+        .group-tier-badge.primitive {
+            color: var(--accent);
+            background: rgba(97, 175, 239, 0.12);
+            border-color: rgba(97, 175, 239, 0.35);
+        }
+        .group-tier-badge.subsystem {
+            color: #56b6c2;
+            background: rgba(86, 182, 194, 0.12);
+            border-color: rgba(86, 182, 194, 0.35);
+        }
+        .group-tier-badge.effects {
+            color: var(--warning);
+            background: rgba(229, 192, 123, 0.12);
+            border-color: rgba(229, 192, 123, 0.35);
+        }
+        .group-tier-badge.gi {
+            color: #98c379;
+            background: rgba(152, 195, 121, 0.12);
+            border-color: rgba(152, 195, 121, 0.35);
+        }
+        .group-tier-badge.forward,
+        .group-tier-badge.deferred,
+        .group-tier-badge.gpudriven,
+        .group-tier-badge.pathtracer {
+            color: #c678dd;
+            background: rgba(198, 120, 221, 0.12);
+            border-color: rgba(198, 120, 221, 0.35);
+        }
+        .group-count {
+            font-size: 0.72rem;
+            color: var(--text-muted);
+        }
         .search-input {
             background: var(--surface);
             color: var(--text);
@@ -356,8 +477,13 @@ _HTML_CSS = """
         .test-row-label { color: var(--text-muted); }
         .test-row-val { color: var(--text); font-weight: 600; }
         .test-row-val.primitive { color: var(--accent); }
-        .test-row-val.usecase { color: var(--warning); }
-        .test-row-val.renderer { color: #c678dd; }
+        .test-row-val.subsystem { color: #56b6c2; }
+        .test-row-val.effects { color: var(--warning); }
+        .test-row-val.gi { color: #98c379; }
+        .test-row-val.forward,
+        .test-row-val.deferred,
+        .test-row-val.gpudriven,
+        .test-row-val.pathtracer { color: #c678dd; }
         .test-docs-row { margin-top: 0.35rem; }
 
         .docs-btn {
@@ -608,10 +734,12 @@ _HTML_JS = """
 
         const failToggleBtn = document.getElementById('toggleFailuresOnly');
         const failCountBadge = document.getElementById('failCountBadge');
+        const tierFilterBtns = document.querySelectorAll('.tier-filter-btn');
         const searchInput = document.getElementById('testSearchInput');
         const noMatchesBanner = document.getElementById('noMatchesBanner');
 
         let failuresOnly = false;
+        let activeTier = 'all';
         let searchQuery = '';
 
         function escapeHtml(str) {
@@ -658,8 +786,15 @@ _HTML_JS = """
 
         function applyRowFilters() {
             const rows = document.querySelectorAll('tbody tr.test-row-item');
+            const groupRows = document.querySelectorAll('tbody tr.group-header-row');
             let failingRowCount = 0;
             let visibleCount = 0;
+            const tierCounts = { all: 0 };
+            tierFilterBtns.forEach(btn => {
+                const t = btn.dataset.tier || 'all';
+                if (t !== 'all') tierCounts[t] = 0;
+            });
+            const groupVisibleCounts = new Map();
 
             rows.forEach(row => {
                 const hasFailure = row.querySelector('.badge-fail') !== null;
@@ -667,11 +802,40 @@ _HTML_JS = """
                 if (hasFailure) failingRowCount++;
 
                 const name = (row.dataset.testName || '').toLowerCase();
-                const matchesSearch = !searchQuery || name.includes(searchQuery);
+                const cat = (row.dataset.category || '').toLowerCase();
+                const tier = (row.dataset.tier || 'primitive').toLowerCase();
+                const matchesSearch = !searchQuery || name.includes(searchQuery) || cat.includes(searchQuery);
                 const matchesFailure = !failuresOnly || hasFailure;
-                const show = matchesSearch && matchesFailure;
+
+                if (matchesSearch && matchesFailure) {
+                    tierCounts.all++;
+                    if (tierCounts[tier] !== undefined) tierCounts[tier]++;
+                }
+
+                const matchesTier = activeTier === 'all' || tier === activeTier;
+                const show = matchesSearch && matchesFailure && matchesTier;
                 row.style.display = show ? '' : 'none';
-                if (show) visibleCount++;
+                if (show) {
+                    visibleCount++;
+                    const gKey = tier + '::' + cat;
+                    groupVisibleCounts.set(gKey, (groupVisibleCounts.get(gKey) || 0) + 1);
+                }
+            });
+
+            groupRows.forEach(gRow => {
+                const gKey = (gRow.dataset.tier || '').toLowerCase() + '::' + (gRow.dataset.category || '').toLowerCase();
+                const cnt = groupVisibleCounts.get(gKey) || 0;
+                gRow.style.display = cnt > 0 ? '' : 'none';
+                const cntEl = gRow.querySelector('.group-count');
+                if (cntEl) cntEl.textContent = cnt + (cnt === 1 ? ' test' : ' tests');
+            });
+
+            tierFilterBtns.forEach(btn => {
+                const t = btn.dataset.tier || 'all';
+                const cntBadge = btn.querySelector('.filter-count');
+                if (cntBadge && tierCounts[t] !== undefined) {
+                    cntBadge.textContent = tierCounts[t];
+                }
             });
 
             if (failCountBadge) {
@@ -682,12 +846,24 @@ _HTML_JS = """
                     noMatchesBanner.style.display = 'block';
                     noMatchesBanner.textContent = failuresOnly
                         ? 'No failing tests match the current filter.'
-                        : 'No tests match the search query.';
+                        : 'No tests match the current filter.';
                 } else {
                     noMatchesBanner.style.display = 'none';
                 }
             }
         }
+
+        tierFilterBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                activeTier = btn.dataset.tier || 'all';
+                tierFilterBtns.forEach(b => {
+                    const isActive = b === btn;
+                    b.classList.toggle('active', isActive);
+                    b.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+                });
+                applyRowFilters();
+            });
+        });
 
         if (failToggleBtn) {
             failToggleBtn.addEventListener('click', () => {
@@ -886,12 +1062,25 @@ def generate_html_report(args, results, unit_success=True, finished=True, for_we
         </div>
         <div class="toolbar">
             <div class="filter-group">
+                <div class="tier-filter-group" role="group" aria-label="Filter by tier">
+                    <button type="button" class="tier-filter-btn active" data-tier="all" aria-pressed="true">
+                        <span>All</span>
+                        <span class="filter-count">0</span>
+                    </button>
+''')
+    for tier_id, tier_label in TIER_ORDER:
+        html_content.append(f'''                    <button type="button" class="tier-filter-btn" data-tier="{html.escape(tier_id, quote=True)}" aria-pressed="false">
+                        <span>{html.escape(tier_label)}</span>
+                        <span class="filter-count">0</span>
+                    </button>
+''')
+    html_content.append('''                </div>
                 <button type="button" class="filter-btn" id="toggleFailuresOnly" aria-pressed="false">
                     <span>Failures Only</span>
                     <span class="filter-count" id="failCountBadge">0</span>
                 </button>
             </div>
-            <input type="search" class="search-input" id="testSearchInput" placeholder="Filter tests by name..." aria-label="Filter tests by name">
+            <input type="search" class="search-input" id="testSearchInput" placeholder="Filter tests by name or category..." aria-label="Filter tests by name or category">
         </div>
     </header>
 ''')
@@ -903,6 +1092,8 @@ def generate_html_report(args, results, unit_success=True, finished=True, for_we
     html_content.append("</tr></thead><tbody>")
 
     git_root = find_git_root()
+    total_cols = 1 + len(sequence)
+    current_group = None
     for test_name, buckets in snap.items():
         tier_int, complexity, tier_name, cfg_aspect = get_test_metadata(test_name, git_root)
         aspect_name = infer_test_aspect(test_name, cfg_aspect)
@@ -917,6 +1108,22 @@ def generate_html_report(args, results, unit_success=True, finished=True, for_we
         encoded_docs = base64.b64encode(readme_content.encode("utf-8")).decode("ascii")
         esc_test_name = html.escape(test_name, quote=True)
         esc_aspect = html.escape(aspect_name)
+        esc_tier = html.escape(tier_name, quote=True)
+        esc_tier_label = html.escape(format_tier_label(tier_name))
+
+        group_key = (tier_name, aspect_name)
+        if group_key != current_group:
+            current_group = group_key
+            html_content.append(f'''
+        <tr class="group-header-row" data-tier="{esc_tier}" data-category="{html.escape(aspect_name, quote=True)}">
+            <td colspan="{total_cols}">
+                <div class="group-header-cell">
+                    <span class="group-tier-badge {esc_tier}">{esc_tier_label}</span>
+                    <span class="group-title">{esc_aspect}</span>
+                    <span class="group-count"></span>
+                </div>
+            </td>
+        </tr>''')
 
         expensive_row_html = f'''
                     <div class="test-row">
@@ -924,7 +1131,7 @@ def generate_html_report(args, results, unit_success=True, finished=True, for_we
                         <span class="test-row-val">{html.escape(expensive_backends)}</span>
                     </div>''' if is_expensive else ""
 
-        html_content.append(f'<tr class="test-row-item" data-test-name="{esc_test_name}">')
+        html_content.append(f'<tr class="test-row-item" data-test-name="{esc_test_name}" data-tier="{esc_tier}" data-category="{html.escape(aspect_name, quote=True)}">')
         html_content.append(f'''
             <td class="test-info">
                 <div class="test-card">
@@ -932,7 +1139,7 @@ def generate_html_report(args, results, unit_success=True, finished=True, for_we
                     <span class="test-tag">{esc_aspect}</span>
                     <div class="test-row">
                         <span class="test-row-label">Tier</span>
-                        <span class="test-row-val {html.escape(tier_name)}">{html.escape(tier_name.capitalize())}</span>
+                        <span class="test-row-val {esc_tier}">{esc_tier_label}</span>
                     </div>
                     <div class="test-row">
                         <span class="test-row-label">Complexity</span>

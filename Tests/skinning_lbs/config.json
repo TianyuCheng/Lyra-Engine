@@ -1,4 +1,5 @@
 {
-    "tier": "usecase",
-    "complexity": 0.70
+    "tier": "subsystem",
+    "complexity": 0.55,
+    "category": "Geometry & Skinning"
 }

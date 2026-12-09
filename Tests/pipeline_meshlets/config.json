@@ -1,5 +1,7 @@
 {
-    "complexity": 0.4,
+    "tier": "primitive",
+    "complexity": 0.45,
+    "category": "Pipeline & Geometry",
     "rmse_threshold": 3.0,
     "mismatch_threshold": 1.0
 }

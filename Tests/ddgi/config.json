@@ -1,5 +1,5 @@
 {
-    "tier": "usecase",
-    "complexity": 0.6,
-    "category": "lighting"
+    "tier": "gi",
+    "complexity": 0.8,
+    "category": "Global Illumination"
 }

@@ -1,4 +1,5 @@
 {
-    "tier": "renderer",
-    "complexity": 0.85
+    "tier": "pathtracer",
+    "complexity": 0.9,
+    "category": "Path Tracer"
 }

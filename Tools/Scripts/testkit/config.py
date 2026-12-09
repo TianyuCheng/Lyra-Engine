@@ -6,6 +6,49 @@ import threading
 import functools
 import subprocess
 
+TIER_ORDER = (
+    ("primitive", "Primitive"),
+    ("subsystem", "Subsystem"),
+    ("effects", "Effects"),
+    ("gi", "GI"),
+    ("forward", "Forward"),
+    ("deferred", "Deferred"),
+    ("gpudriven", "GPU-Driven"),
+    ("pathtracer", "PathTracer"),
+)
+
+_TIER_MAP = {tier_id: idx for idx, (tier_id, _) in enumerate(TIER_ORDER)}
+_TIER_LABELS = {tier_id: label for tier_id, label in TIER_ORDER}
+
+_TIER_ALIASES = {
+    "primitives": "primitive",
+    "core": "primitive",
+    "usecase": "subsystem",
+    "use_case": "subsystem",
+    "usecases": "subsystem",
+    "subsystems": "subsystem",
+    "effect": "effects",
+    "postprocess": "effects",
+    "postprocessing": "effects",
+    "landscape": "effects",
+    "terrain": "effects",
+    "environment": "effects",
+    "volumetrics": "effects",
+    "global_illumination": "gi",
+    "lighting": "gi",
+    "forward_renderer": "forward",
+    "deferred_renderer": "deferred",
+    "gpudriven_renderer": "gpudriven",
+    "gpu_driven": "gpudriven",
+    "path_tracer": "pathtracer",
+    "renderer": "forward",
+    "renderers": "forward",
+}
+
+def format_tier_label(tier_name):
+    """Return human-readable display label for a tier identifier."""
+    return _TIER_LABELS.get(str(tier_name).lower(), str(tier_name).capitalize())
+
 _ASPECT_PREFIX_RULES = (
     ("pipeline_", "Pipeline & Geometry"),
     ("raster_", "Rasterizer & State"),
@@ -23,9 +66,15 @@ _ASPECT_PREFIX_RULES = (
     ("forward_renderer", "Scene Renderers"),
     ("deferred_renderer", "Scene Renderers"),
     ("gpudriven_renderer", "Scene Renderers"),
-    ("path_tracer", "Scene Renderers"),
+    ("path_tracer", "Path Tracing"),
     ("ocean", "Specialized Renderers"),
     ("volumetric_", "Specialized Renderers"),
+    ("gaussian_splat", "Specialized Renderers"),
+    ("voxel_gi", "Global Illumination"),
+    ("surfel_gi", "Global Illumination"),
+    ("ddgi", "Global Illumination"),
+    ("skinning_", "Geometry & Skinning"),
+    ("gpu_sort", "Compute Algorithms"),
     ("ui_", "UI System"),
 )
 
@@ -71,16 +120,17 @@ def infer_test_aspect(test_name, cfg_aspect=None):
 def get_test_sort_key(test_name, git_root):
     """
     Natural sort key derived from Tests/<test_name>/config.json:
-    (tier_int, order, complexity, test_name).
+    (tier_int, order, category/aspect, complexity, test_name).
     """
-    tier_int, complexity, _, _ = get_test_metadata(test_name, git_root)
+    tier_int, complexity, _, cfg_aspect = get_test_metadata(test_name, git_root)
+    aspect_name = infer_test_aspect(test_name, cfg_aspect)
     data = load_test_config(test_name, git_root)
     order_val = data.get("order", 0)
     try:
         order_num = float(order_val)
     except (ValueError, TypeError):
         order_num = 0.0
-    return (tier_int, order_num, complexity, test_name)
+    return (tier_int, order_num, aspect_name, complexity, test_name)
 
 def load_test_config(test_name, git_root):
     """Load and cache Tests/<test_name>/config.json as a dict (empty dict if missing/invalid)."""
@@ -107,7 +157,8 @@ def load_test_config(test_name, git_root):
 def get_test_metadata(test_name, git_root):
     """
     Return (tier_int, complexity_float, tier_name, aspect_str) for a test.
-    tier 0 -> "primitive" (default), tier 1 -> "usecase", tier 2 -> "renderer".
+    Supports 8 tiers: primitive (0), subsystem (1), effects (2), gi (3),
+    forward (4), deferred (5), gpudriven (6), pathtracer (7).
     """
     data = load_test_config(test_name, git_root)
     tier_int, tier_name = 0, "primitive"
@@ -117,21 +168,15 @@ def get_test_metadata(test_name, git_root):
     tier_val = data.get("tier")
     if tier_val is not None:
         if isinstance(tier_val, int):
-            tier_int = tier_val
-            if tier_int >= 2:
-                tier_name = "renderer"
-            elif tier_int > 0:
-                tier_name = "usecase"
-            else:
-                tier_name = "primitive"
+            idx = max(0, min(len(TIER_ORDER) - 1, tier_val))
+            tier_int = idx
+            tier_name = TIER_ORDER[idx][0]
         else:
             tier_str = str(tier_val).strip().lower()
-            if tier_str in ("renderer", "renderers"):
-                tier_int, tier_name = 2, "renderer"
-            elif tier_str in ("usecase", "use_case", "usecases"):
-                tier_int, tier_name = 1, "usecase"
-            elif tier_str in ("primitive", "primitives", "core"):
-                tier_int, tier_name = 0, "primitive"
+            canonical = _TIER_ALIASES.get(tier_str, tier_str)
+            if canonical in _TIER_MAP:
+                tier_int = _TIER_MAP[canonical]
+                tier_name = canonical
 
     comp_val = data.get("complexity")
     if comp_val is not None:

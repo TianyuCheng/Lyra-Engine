@@ -1,4 +1,5 @@
 {
-    "tier": "usecase",
-    "complexity": 0.50
+    "tier": "subsystem",
+    "complexity": 0.65,
+    "category": "Gaussian Splatting"
 }

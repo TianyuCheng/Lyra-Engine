@@ -1,6 +1,7 @@
 {
-    "tier": "usecase",
-    "complexity": 0.95,
+    "tier": "effects",
+    "complexity": 0.8,
+    "category": "Shading & Atmosphere",
     "rmse_threshold": 2.0,
     "mismatch_threshold": 1.0
 }

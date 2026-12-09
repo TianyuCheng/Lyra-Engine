@@ -1,6 +1,7 @@
 {
-    "tier": "usecase",
+    "tier": "subsystem",
     "complexity": 0.4,
+    "category": "UI System",
     "rmse_threshold": 3.0,
     "mismatch_threshold": 1.0
 }

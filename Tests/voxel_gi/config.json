@@ -1,7 +1,7 @@
 {
-    "tier": "usecase",
-    "complexity": 0.6,
-    "category": "lighting",
+    "tier": "gi",
+    "complexity": 0.75,
+    "category": "Global Illumination",
     "rmse_threshold": 2.0,
     "mismatch_threshold": 10.0
 }

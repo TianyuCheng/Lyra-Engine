@@ -37,7 +37,15 @@ def parse_args(argv=None):
     mode_group.add_argument("--non-interactive", "--headless", dest="non_interactive", action="store_true", default=False, help="run in non-interactive / headless mode without opening the browser")
 
     parser.add_argument("--serve", action="store_true", default=False, help="keep the live HTTP server running after tests finish until Ctrl+C")
-    parser.add_argument("--stage", choices=["all", "primitive", "usecase", "renderer"], default="all", help="filter tests by stage tier: 'primitive', 'usecase', 'renderer', or 'all' (default: all)")
+    parser.add_argument(
+        "--stage",
+        choices=[
+            "all", "primitive", "subsystem", "effects", "gi",
+            "forward", "deferred", "gpudriven", "pathtracer", "usecase", "renderer",
+        ],
+        default="all",
+        help="filter tests by stage tier (default: all)",
+    )
 
     exp_group = parser.add_mutually_exclusive_group()
     exp_group.add_argument("--skip-expensive", "--skip-long", dest="skip_expensive", action="store_true", default=None, help="skip computationally expensive tests marked in their config.json")
@@ -84,7 +92,12 @@ def main():
     prepare_run(args)
     tests = filter_rhi_tests(list_tests(args))
     if args.stage != "all":
-        tests = [t for t in tests if get_test_metadata(t["components"][-1], git_root)[2] == args.stage]
+        stage_groups = {
+            "usecase": {"subsystem", "effects", "gi"},
+            "renderer": {"forward", "deferred", "gpudriven", "pathtracer"},
+        }
+        allowed_tiers = stage_groups.get(args.stage, {args.stage})
+        tests = [t for t in tests if get_test_metadata(t["components"][-1], git_root)[2] in allowed_tiers]
 
     raw_buckets = bucketize_tests(tests) if tests else {}
     sorted_names = sorted(

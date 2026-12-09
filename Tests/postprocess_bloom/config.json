@@ -1,6 +1,7 @@
 {
-    "tier": "usecase",
-    "complexity": 0.8,
+    "tier": "effects",
+    "complexity": 0.65,
+    "category": "Post-Processing",
     "rmse_threshold": 2.0,
     "mismatch_threshold": 1.0
 }

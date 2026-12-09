@@ -53,6 +53,37 @@ static void dir_to_cube_face_uv(float dx, float dy, float dz, uint& out_face, fl
     out_v = 0.5f * (tc / ma + 1.0f);
 }
 
+static void resolve_view_sample_coords(
+    const SoftTexture&     tex,
+    const SoftTextureView& view,
+    const float*           loc,
+    SoftTextureView&       out_view,
+    float&                 out_u,
+    float&                 out_v)
+{
+    out_view = view;
+    out_u    = loc[0];
+    out_v    = loc[1];
+
+    if (view.dimension == GPUTextureViewDimension::x2D_ARRAY) {
+        uint layer = static_cast<uint>(std::max(0.0f, std::round(loc[2])));
+        if (view.array_layer_count > 0) {
+            layer = std::min(layer, view.array_layer_count - 1);
+        }
+        out_view.base_array_layer = std::min(view.base_array_layer + layer, tex.array_layers - 1);
+    } else if (view.dimension == GPUTextureViewDimension::CUBE) {
+        uint face = 0;
+        dir_to_cube_face_uv(loc[0], loc[1], loc[2], face, out_u, out_v);
+        out_view.base_array_layer = std::min(view.base_array_layer + face, tex.array_layers - 1);
+    } else if (view.dimension == GPUTextureViewDimension::CUBE_ARRAY) {
+        uint face = 0;
+        dir_to_cube_face_uv(loc[0], loc[1], loc[2], face, out_u, out_v);
+        uint cube_idx             = static_cast<uint>(std::max(0.0f, std::round(loc[3])));
+        uint layer                = cube_idx * 6 + face;
+        out_view.base_array_layer = std::min(view.base_array_layer + layer, tex.array_layers - 1);
+    }
+}
+
 static usize get_bytes_per_pixel(GPUTextureFormat format)
 {
     switch (format) {
@@ -590,23 +621,27 @@ void SoftHostTextureWrapper::Load(const int32_t* v, void* outData, usize dataSiz
 void SoftHostTextureWrapper::Sample(void* samplerState, const float* loc, void* outData, usize dataSize)
 {
     if (!tex || !outData || !loc) return;
-    float                  u = loc[0];
-    float                  v = loc[1];
     const SoftSampler*     s = reinterpret_cast<const SoftSampler*>(samplerState);
     SoftTextureView        default_view;
     const SoftTextureView* vptr = view ? view : &default_view;
-    Vector4                c;
+
+    SoftTextureView effective_view;
+    float           u = 0.0f;
+    float           v = 0.0f;
+    resolve_view_sample_coords(*tex, *vptr, loc, effective_view, u, v);
+
+    Vector4 c;
     if (s) {
-        if (SoftSamplerTLS::current_gradients.has_gradients) {
+        if (SoftSamplerTLS::current_gradients.has_gradients && vptr->dimension != GPUTextureViewDimension::CUBE && vptr->dimension != GPUTextureViewDimension::CUBE_ARRAY) {
             const auto& g = SoftSamplerTLS::current_gradients;
-            c             = s->sample_2d_grad(*tex, *vptr, u, v, g.dudx, g.dvdx, g.dudy, g.dvdy);
+            c             = s->sample_2d_grad(*tex, effective_view, u, v, g.dudx, g.dvdx, g.dudy, g.dvdy);
         } else {
-            c = s->sample_2d(*tex, *vptr, u, v, 0.0f);
+            c = s->sample_2d(*tex, effective_view, u, v, 0.0f);
         }
     } else {
         uint px = static_cast<uint>(std::clamp(u * tex->extent.width, 0.0f, float(tex->extent.width > 0 ? tex->extent.width - 1 : 0)));
         uint py = static_cast<uint>(std::clamp(v * tex->extent.height, 0.0f, float(tex->extent.height > 0 ? tex->extent.height - 1 : 0)));
-        c       = tex->read_rgba(px, py);
+        c       = tex->read_rgba(px, py, 0, effective_view.base_mip_level, effective_view.base_array_layer);
     }
 
     if (dataSize == sizeof(float)) {
@@ -621,30 +656,14 @@ void SoftHostTextureWrapper::Sample(void* samplerState, const float* loc, void* 
 void SoftHostTextureWrapper::SampleLevel(void* samplerState, const float* loc, float level, void* outData, usize dataSize)
 {
     if (!tex || !outData || !loc) return;
-    float                  u = loc[0];
-    float                  v = loc[1];
     const SoftSampler*     s = reinterpret_cast<const SoftSampler*>(samplerState);
     SoftTextureView        default_view;
     const SoftTextureView* vptr = view ? view : &default_view;
 
-    SoftTextureView effective_view = *vptr;
-    if (vptr->dimension == GPUTextureViewDimension::x2D_ARRAY) {
-        uint layer = static_cast<uint>(std::max(0.0f, std::round(loc[2])));
-        if (vptr->array_layer_count > 0) {
-            layer = std::min(layer, vptr->array_layer_count - 1);
-        }
-        effective_view.base_array_layer = std::min(vptr->base_array_layer + layer, tex->array_layers - 1);
-    } else if (vptr->dimension == GPUTextureViewDimension::CUBE) {
-        uint face = 0;
-        dir_to_cube_face_uv(loc[0], loc[1], loc[2], face, u, v);
-        effective_view.base_array_layer = std::min(vptr->base_array_layer + face, tex->array_layers - 1);
-    } else if (vptr->dimension == GPUTextureViewDimension::CUBE_ARRAY) {
-        uint face = 0;
-        dir_to_cube_face_uv(loc[0], loc[1], loc[2], face, u, v);
-        uint cube_idx                   = static_cast<uint>(std::max(0.0f, std::round(loc[3])));
-        uint layer                      = cube_idx * 6 + face;
-        effective_view.base_array_layer = std::min(vptr->base_array_layer + layer, tex->array_layers - 1);
-    }
+    SoftTextureView effective_view;
+    float           u = 0.0f;
+    float           v = 0.0f;
+    resolve_view_sample_coords(*tex, *vptr, loc, effective_view, u, v);
 
     Vector4 c;
     if (s) {

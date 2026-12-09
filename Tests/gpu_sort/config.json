@@ -1,4 +1,5 @@
 {
-    "tier": "usecase",
-    "complexity": 0.40
+    "tier": "subsystem",
+    "complexity": 0.45,
+    "category": "Compute Algorithms"
 }
