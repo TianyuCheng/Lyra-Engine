@@ -20,9 +20,15 @@ namespace lyra
     using Quaternion = glm::quat;
 
     // vector type alias
-    using Vector2 = glm::mediump_vec2;
-    using Vector3 = glm::mediump_vec3;
-    using Vector4 = glm::mediump_vec4;
+    using Vector2  = glm::mediump_vec2;
+    using Vector3  = glm::mediump_vec3;
+    using Vector4  = glm::mediump_vec4;
+    using Vector2i = glm::ivec2;
+    using Vector3i = glm::ivec3;
+    using Vector4i = glm::ivec4;
+    using Vector2u = glm::uvec2;
+    using Vector3u = glm::uvec3;
+    using Vector4u = glm::uvec4;
 
     // matrix type alias
     using Matrix2x2 = glm::mediump_mat2x2;
