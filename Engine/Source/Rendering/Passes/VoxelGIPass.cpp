@@ -56,10 +56,10 @@ using namespace lyra;
 
     struct ConeTracePushConstants
     {
-        uint cascade_index = 0u;
-        uint _pad0         = 0u;
-        uint _pad1         = 0u;
-        uint _pad2         = 0u;
+        uint cascade_index  = 0u;
+        uint has_normal_tex = 0u;
+        uint _pad1          = 0u;
+        uint _pad2          = 0u;
     };
 
     static uint sanitize_clipmap_resolution(uint res)
@@ -270,9 +270,10 @@ void VoxelGIPass::destroy_clipmap()
         }
     }
     accum_buffer.destroy();
-    cached_resolution = 0u;
-    cached_cascades   = 0u;
-    cached_aniso_mips = 0u;
+    cached_resolution   = 0u;
+    cached_cascades     = 0u;
+    cached_aniso_mips   = 0u;
+    clipmap_initialized = false;
 }
 
 void VoxelGIPass::ensure_clipmap(uint resolution, uint cascade_count)
@@ -388,22 +389,29 @@ VoxelGIPassData VoxelGIPass::add(FrameGraphBuilder& builder, const VoxelGIPassPa
     imported_accum.state  = unordered_access_buffer_state(GPUBarrierSync::COMPUTE);
     auto accum_buf_h      = builder.import(imported_accum);
 
-    Array<FrameGraphHandle<FrameGraphTexture>, MAX_CASCADES> radiance_handles{};
-    Array<FrameGraphHandle<FrameGraphTexture>, MAX_CASCADES> aniso_handles{};
+    Array<FrameGraphHandle<FrameGraphTexture>, MAX_CASCADES>                   radiance_handles{};
+    Array<Array<FrameGraphHandle<FrameGraphTexture>, ANISO_DIRS>, MAX_CASCADES> aniso_handles{};
+    const auto init_tex_state = clipmap_initialized
+                                    ? shader_resource_texture_state(GPUBarrierSync::COMPUTE)
+                                    : undefined_texture_state();
+    clipmap_initialized       = true;
+
     for (uint c = 0u; c < cascades; ++c) {
         FrameGraphTexture imported_rad{};
         imported_rad.texture = radiance_textures[c];
         imported_rad.view    = radiance_views[c];
         imported_rad.format  = GPUTextureFormat::RGBA16FLOAT;
-        imported_rad.state   = shader_resource_texture_state(GPUBarrierSync::COMPUTE);
+        imported_rad.state   = init_tex_state;
         radiance_handles[c]  = builder.import(imported_rad);
 
-        FrameGraphTexture imported_aniso{};
-        imported_aniso.texture = aniso_textures[c][0];
-        imported_aniso.view    = aniso_full_views[c][0];
-        imported_aniso.format  = GPUTextureFormat::RGBA16FLOAT;
-        imported_aniso.state   = shader_resource_texture_state(GPUBarrierSync::COMPUTE);
-        aniso_handles[c]       = builder.import(imported_aniso);
+        for (uint d = 0u; d < ANISO_DIRS; ++d) {
+            FrameGraphTexture imported_aniso{};
+            imported_aniso.texture = aniso_textures[c][d];
+            imported_aniso.view    = aniso_full_views[c][d];
+            imported_aniso.format  = GPUTextureFormat::RGBA16FLOAT;
+            imported_aniso.state   = init_tex_state;
+            aniso_handles[c][d]    = builder.import(imported_aniso);
+        }
     }
 
     const uint current_frame = frame_index++;
@@ -588,7 +596,9 @@ VoxelGIPassData VoxelGIPass::add(FrameGraphBuilder& builder, const VoxelGIPassPa
         [&](VoxelGIPassData& data, FrameGraphPassBuilder& pb) {
             for (uint c = 0u; c < cascades; ++c) {
                 data.radiance_cascades[c] = pb.sample(resolve_data.radiance_cascades[c]);
-                data.aniso_cascades[c]    = pb.write(aniso_handles[c]);
+                for (uint d = 0u; d < ANISO_DIRS; ++d) {
+                    data.aniso_cascades[c][d] = pb.write(aniso_handles[c][d]);
+                }
             }
         },
         [this, res, cascades](const VoxelGIPassData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
@@ -611,15 +621,6 @@ VoxelGIPassData VoxelGIPass::add(FrameGraphBuilder& builder, const VoxelGIPassPa
                         const GPUTextureViewHandle src_view =
                             (mip == 0u) ? rad_tex->view : aniso_mip_views[c][d][mip - 1u].handle;
                         const GPUTextureViewHandle dst_view = aniso_mip_views[c][d][mip].handle;
-
-                        command.resource_barrier(state_transition(
-                            aniso_textures[c][d],
-                            shader_resource_texture_state(GPUBarrierSync::COMPUTE),
-                            unordered_access_texture_state(GPUBarrierSync::COMPUTE),
-                            0,
-                            1,
-                            mip,
-                            1));
 
                         Array<GPUBindGroupEntry, 2> entries{};
                         entries[0].type    = GPUResourceType::TEXTURE;
@@ -645,14 +646,28 @@ VoxelGIPassData VoxelGIPass::add(FrameGraphBuilder& builder, const VoxelGIPassPa
                         const uint groups = (dst_res + 3u) / 4u;
                         command.dispatch_workgroups(groups, groups, groups);
 
+                        if (mip + 1u < cached_aniso_mips) {
+                            command.resource_barrier(state_transition(
+                                aniso_textures[c][d],
+                                unordered_access_texture_state(GPUBarrierSync::COMPUTE),
+                                shader_resource_texture_state(GPUBarrierSync::COMPUTE),
+                                0,
+                                1,
+                                mip,
+                                1));
+                        }
+                    }
+
+                    // Restore mips 0..N-2 to UNORDERED_ACCESS so all mips match FrameGraph's GENERAL state
+                    if (cached_aniso_mips > 1u) {
                         command.resource_barrier(state_transition(
                             aniso_textures[c][d],
-                            unordered_access_texture_state(GPUBarrierSync::COMPUTE),
                             shader_resource_texture_state(GPUBarrierSync::COMPUTE),
+                            unordered_access_texture_state(GPUBarrierSync::COMPUTE),
                             0,
                             1,
-                            mip,
-                            1));
+                            0,
+                            cached_aniso_mips - 1u));
                     }
                 }
             }
@@ -663,8 +678,13 @@ VoxelGIPassData VoxelGIPass::add(FrameGraphBuilder& builder, const VoxelGIPassPa
         "VoxelGIConeTrace",
         [&](VoxelGIPassData& data, FrameGraphPassBuilder& pb) {
             data.depth_tex = pb.sample(params.depth_target);
+            if (params.normal_target.valid()) {
+                data.normal_tex = pb.sample(params.normal_target);
+            }
             for (uint c = 0u; c < cascades; ++c) {
-                data.aniso_cascades[c] = pb.sample(mip_data.aniso_cascades[c]);
+                for (uint d = 0u; d < ANISO_DIRS; ++d) {
+                    data.aniso_cascades[c][d] = pb.sample(mip_data.aniso_cascades[c][d]);
+                }
             }
 
             GPUTextureDescriptor gdesc{};
@@ -681,8 +701,9 @@ VoxelGIPassData VoxelGIPass::add(FrameGraphBuilder& builder, const VoxelGIPassPa
             if (!ctx || !ctx->cmdlist.handle.valid() || !ctx->arena) {
                 return;
             }
-            auto depth_tex = resources.get<FrameGraphTexture>(data.depth_tex);
-            auto gi_tex    = resources.get<FrameGraphTexture>(data.gi_accum_tex);
+            auto depth_tex  = resources.get<FrameGraphTexture>(data.depth_tex);
+            auto normal_tex = data.normal_tex.valid() ? resources.get<FrameGraphTexture>(data.normal_tex) : nullptr;
+            auto gi_tex     = resources.get<FrameGraphTexture>(data.gi_accum_tex);
             if (!depth_tex || !gi_tex) {
                 return;
             }
@@ -696,7 +717,7 @@ VoxelGIPassData VoxelGIPass::add(FrameGraphBuilder& builder, const VoxelGIPassPa
             const uint gy = (params.view.render_extent.height + 7u) / 8u;
 
             for (uint c = 0u; c < cascades; ++c) {
-                Array<GPUBindGroupEntry, 10> entries{};
+                Array<GPUBindGroupEntry, 11> entries{};
                 entries[0].type    = GPUResourceType::BUFFER;
                 entries[0].binding = 0;
                 entries[0].buffer  = u_slice;
@@ -719,6 +740,10 @@ VoxelGIPassData VoxelGIPass::add(FrameGraphBuilder& builder, const VoxelGIPassPa
                 entries[9].binding = 9;
                 entries[9].texture = gi_tex->view;
 
+                entries[10].type    = GPUResourceType::TEXTURE;
+                entries[10].binding = 10;
+                entries[10].texture = normal_tex ? normal_tex->view : depth_tex->view;
+
                 GPUBindGroupDescriptor bg_desc{};
                 bg_desc.label   = "voxel_gi_cone_trace_bg";
                 bg_desc.layout  = cone_trace_pipeline.layout.get_bind_group_layout(0);
@@ -726,7 +751,8 @@ VoxelGIPassData VoxelGIPass::add(FrameGraphBuilder& builder, const VoxelGIPassPa
                 auto bg         = ctx->allocate(bg_desc);
 
                 ConeTracePushConstants push{};
-                push.cascade_index = c;
+                push.cascade_index  = c;
+                push.has_normal_tex = normal_tex ? 1u : 0u;
 
                 command.set_bind_group(0, bg);
                 command.set_immediates(0, push);

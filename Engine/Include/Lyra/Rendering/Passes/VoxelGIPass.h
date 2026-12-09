@@ -48,15 +48,17 @@ namespace lyra
     struct VoxelGIPassData
     {
         static constexpr uint MAX_CASCADES = 6;
+        static constexpr uint ANISO_DIRS   = 6;
 
         FrameGraphHandle<FrameGraphTexture> color_input;
         FrameGraphHandle<FrameGraphTexture> depth_tex;
+        FrameGraphHandle<FrameGraphTexture> normal_tex;
         FrameGraphHandle<FrameGraphTexture> gi_accum_tex;
         FrameGraphHandle<FrameGraphTexture> color_output;
         FrameGraphHandle<FrameGraphBuffer>  accum_buf;
 
-        Array<FrameGraphHandle<FrameGraphTexture>, MAX_CASCADES> radiance_cascades{};
-        Array<FrameGraphHandle<FrameGraphTexture>, MAX_CASCADES> aniso_cascades{};
+        Array<FrameGraphHandle<FrameGraphTexture>, MAX_CASCADES>                   radiance_cascades{};
+        Array<Array<FrameGraphHandle<FrameGraphTexture>, ANISO_DIRS>, MAX_CASCADES> aniso_cascades{};
     };
 
     /**
@@ -119,6 +121,7 @@ namespace lyra
         uint                                                         cached_cascades   = 0;
         uint                                                         cached_aniso_mips = 0;
         uint                                                         frame_index       = 0;
+        bool                                                         clipmap_initialized = false;
         GPUBuffer                                                    accum_buffer;
         Array<GPUTexture, MAX_CASCADES>                              radiance_textures{};
         Array<GPUTextureView, MAX_CASCADES>                          radiance_views{};

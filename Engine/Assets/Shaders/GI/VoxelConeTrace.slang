@@ -1,10 +1,11 @@
 import lyra;
+import Common.Packing;
 import GI.VoxelGICommon;
 
 struct ConeTracePush
 {
     uint cascade_index;
-    uint _pad0;
+    uint has_normal_tex;
     uint _pad1;
     uint _pad2;
 };
@@ -32,6 +33,8 @@ Texture3D<float4>             aniso_pz;
 Texture3D<float4>             aniso_nz;
 [[lyra::binding(9, 0)]]
 RWTexture2D<float4>           rw_gi_accum;
+[[lyra::binding(10, 0)]]
+Texture2D<float4>             normal_tex;
 
 static const float3 k_diffuse_dirs[6] = {
     float3( 0.000000,  1.000000,  0.000000),
@@ -149,7 +152,9 @@ void csmain(uint3 tid : SV_DispatchThreadID)
 
     float3 world_p  = reconstruct_world_pos(int2(tid.xy), raw_depth);
     float3 view_dir = normalize(params.camera_pos_trace.xyz - world_p);
-    float3 normal   = reconstruct_world_normal(int2(tid.xy), screen_dim, world_p, view_dir);
+    float3 normal   = push.has_normal_tex != 0u
+                        ? normalize(oct_decode(normal_tex.Load(int3(tid.xy, 0)).rg))
+                        : reconstruct_world_normal(int2(tid.xy), screen_dim, world_p, view_dir);
 
     float4 origin_size = params.cascade_origin_size[push.cascade_index];
     float  voxel_size  = origin_size.w;

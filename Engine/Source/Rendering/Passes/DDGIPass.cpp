@@ -84,7 +84,8 @@ static DDGIUniform build_ddgi_uniform(
     u.irradiance_gamma   = std::max(params.irradiance_gamma, 1.0f);
     u.flags              = (params.enable_relocation ? 1u : 0u) |
                            (params.enable_classify ? 2u : 0u) |
-                           (reset_history ? 4u : 0u);
+                           (reset_history ? 4u : 0u) |
+                           (params.normal_target.valid() ? 8u : 0u);
     return u;
 }
 
@@ -587,6 +588,9 @@ DDGIPassData DDGIPass::add(FrameGraphBuilder& builder, const DDGIPassParams& par
         "DDGIEvaluate",
         [&](DDGIPassData& data, FrameGraphPassBuilder& pb) {
             data.depth_tex       = pb.sample(params.depth_target);
+            if (params.normal_target.valid()) {
+                data.normal_tex = pb.sample(params.normal_target);
+            }
             data.irr_atlas       = pb.sample(irr_data.irr_atlas);
             data.dist_atlas      = pb.sample(dist_data.dist_atlas);
             data.probe_state_buf = pb.read(reloc_data.probe_state_buf);
@@ -607,6 +611,7 @@ DDGIPassData DDGIPass::add(FrameGraphBuilder& builder, const DDGIPassParams& par
                 return;
             }
             auto depth_tex = resources.get<FrameGraphTexture>(data.depth_tex);
+            auto normal_tex = data.normal_tex.valid() ? resources.get<FrameGraphTexture>(data.normal_tex) : nullptr;
             auto irr_tex   = resources.get<FrameGraphTexture>(data.irr_atlas);
             auto dist_tex  = resources.get<FrameGraphTexture>(data.dist_atlas);
             auto gi_tex    = resources.get<FrameGraphTexture>(data.gi_tex);
@@ -615,7 +620,7 @@ DDGIPassData DDGIPass::add(FrameGraphBuilder& builder, const DDGIPassParams& par
             }
             auto u_slice = ctx->create_uniform(uniform_data);
 
-            Array<GPUBindGroupEntry, 7> entries{};
+            Array<GPUBindGroupEntry, 8> entries{};
             entries[0].type    = GPUResourceType::BUFFER;
             entries[0].binding = 0;
             entries[0].buffer  = u_slice;
@@ -643,6 +648,10 @@ DDGIPassData DDGIPass::add(FrameGraphBuilder& builder, const DDGIPassParams& par
             entries[6].type    = GPUResourceType::STORAGE_TEXTURE;
             entries[6].binding = 6;
             entries[6].texture = gi_tex->view;
+
+            entries[7].type    = GPUResourceType::TEXTURE;
+            entries[7].binding = 7;
+            entries[7].texture = normal_tex ? normal_tex->view : irr_tex->view;
 
             GPUBindGroupDescriptor bg_desc{};
             bg_desc.label   = "ddgi_evaluate_bg";

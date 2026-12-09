@@ -8,6 +8,7 @@
 #include <Lyra/Rendering/Passes/ShadowMapPass.h>
 #include <Lyra/Rendering/Passes/LightCullingPass.h>
 #include <Lyra/Rendering/Passes/ForwardPass.h>
+#include <Lyra/Rendering/Passes/GBufferPass.h>
 #include <Lyra/Rendering/Passes/DDGIPass.h>
 #include <Lyra/Rendering/Passes/TonemappingPass.h>
 #include <Lyra/Components/Camera.h>
@@ -29,6 +30,7 @@ struct DDGIApp : public TestApp
 
     ShadowMapPass    shadow_pass;
     LightCullingPass light_culling_pass;
+    GBufferPass      gbuffer_pass;
     ForwardPass      forward_pass;
     DDGIPass         ddgi_pass;
     TonemappingPass  tonemap_pass;
@@ -57,6 +59,7 @@ struct DDGIApp : public TestApp
 
         REQUIRE(shadow_pass.init(device, *compiler, GPUTextureFormat::DEPTH32FLOAT, "sys://Shaders", geometry_bind_group_cache));
         REQUIRE(light_culling_pass.init(device, *compiler));
+        REQUIRE(gbuffer_pass.init(device, *compiler, GPUTextureFormat::DEPTH32FLOAT));
         REQUIRE(forward_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT, "sys://Shaders", geometry_bind_group_cache));
         REQUIRE(ddgi_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT));
         REQUIRE(tonemap_pass.init(device, *compiler, get_backbuffer_format()));
@@ -85,6 +88,7 @@ struct DDGIApp : public TestApp
         tonemap_pass.destroy();
         ddgi_pass.destroy();
         forward_pass.destroy();
+        gbuffer_pass.destroy();
         light_culling_pass.destroy();
         shadow_pass.destroy();
         arena.destroy();
@@ -106,16 +110,14 @@ struct DDGIApp : public TestApp
         cam_xform.position = Vector3(0.4f, 2.6f, 6.2f);
         cam_xform.rotation = glm::quatLookAt(glm::normalize(Vector3(0.0f, 1.0f, -1.5f) - cam_xform.position), Vector3(0.0f, 1.0f, 0.0f));
 
-        // 2. Single warm spotlight on the left side aimed at the red-orange wall & left floor
+        // 2. Single warm point light on the left side (low enough to stay occluded from the ball)
         {
-            auto  spot_entity = ecs_world.create("LeftSpotLight");
-            auto& sl          = ecs_world.add_component<SpotLight>(spot_entity);
-            sl.position       = Vector3(-2.0f, 2.8f, -0.5f);
-            sl.direction      = glm::normalize(Vector3(-0.65f, -0.75f, -0.15f));
-            sl.color          = Vector3(1.0f, 0.88f, 0.72f);
-            sl.intensity      = 350.0f;
-            sl.falloff        = 16.0f;
-            sl.angle          = Vector2(0.45f, 0.85f);
+            auto  point_entity = ecs_world.create("LeftPointLight");
+            auto& pl           = ecs_world.add_component<PointLight>(point_entity);
+            pl.position        = Vector3(-2.0f, 1.5f, -0.5f);
+            pl.color           = Vector3(1.0f, 0.88f, 0.72f);
+            pl.intensity       = 40.0f;
+            pl.falloff         = 16.0f;
         }
 
         // 3. Neutral light-gray ground plane
@@ -147,8 +149,8 @@ struct DDGIApp : public TestApp
             lw_mesh.mesh      = MeshAssetHandle(PROCEDURAL_CUBE_GUID);
             lw_mesh.material  = MaterialAssetHandle(PROCEDURAL_MATERIAL_CUBE_GUID);
             auto& lw_xform    = ecs_world.add_component<TransformLocal>(left_wall);
-            lw_xform.position = Vector3(-3.8f, 2.0f, -1.2f);
-            lw_xform.scale    = Vector3(0.5f, 4.0f, 5.5f);
+            lw_xform.position = Vector3(-3.8f, 2.2f, -1.2f);
+            lw_xform.scale    = Vector3(0.5f, 4.4f, 5.5f);
         }
 
         // 6. Central separating wall/plane blocking all direct light from reaching the ball
@@ -495,11 +497,13 @@ struct DDGIApp : public TestApp
                 .depth_load_op       = GPULoadOp::CLEAR,
             };
             auto fp_data = forward_pass.add(builder, fp_params);
+            auto gb_data = gbuffer_pass.add(builder, view, scene, extent);
 
             // 4. DDGI Pass (hardware RayQuery against scene_tlas)
             DDGIPassParams gi_params{};
             gi_params.color_target       = fp_data.color_target;
             gi_params.depth_target       = fp_data.depth_target;
+            gi_params.normal_target      = gb_data.normal_roughness_metallic;
             gi_params.view               = view;
             gi_params.scene              = scene;
             gi_params.volume_origin      = Vector3(-3.3f, 0.45f, -3.9f);

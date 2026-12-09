@@ -1,4 +1,5 @@
 import lyra;
+import Common.Packing;
 import GI.DDGICommon;
 
 [[lyra::binding(0, 0)]]
@@ -15,6 +16,8 @@ StructuredBuffer<DDGIProbeState> probe_states;
 SamplerState                     linear_sampler;
 [[lyra::binding(6, 0)]]
 RWTexture2D<float4>              rw_gi_tex;
+[[lyra::binding(7, 0)]]
+Texture2D<float4>                normal_tex;
 
 float3 reconstruct_world_pos(int2 pix, float raw_depth)
 {
@@ -78,7 +81,9 @@ void csmain(uint3 tid : SV_DispatchThreadID)
 
     float3 world_p  = reconstruct_world_pos(int2(tid.xy), raw_depth);
     float3 view_dir = normalize(params.camera_pos_max_dist.xyz - world_p);
-    float3 normal   = reconstruct_world_normal(int2(tid.xy), screen_dim, world_p, raw_depth, view_dir);
+    float3 normal   = (params.flags & 8u) != 0u
+                        ? normalize(oct_decode(normal_tex.Load(int3(tid.xy, 0)).rg))
+                        : reconstruct_world_normal(int2(tid.xy), screen_dim, world_p, raw_depth, view_dir);
 
     float3 irr = ddgi_sample_irradiance(
         irr_atlas,

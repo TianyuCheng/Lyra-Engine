@@ -1,8 +1,13 @@
 module SurfelGICommon;
 
+import Common.RayTracing;
+
 public static const uint SURFEL_HASH_BUCKETS = 65536u;
 public static const uint SURFEL_BUCKET_SLOTS = 64u;
 public static const uint SURFEL_INVALID_ID    = 0xFFFFFFFFu;
+public static const uint SURFEL_OCC_COLS     = 256u;
+public static const uint SURFEL_OCC_INTERIOR = 4u;
+public static const uint SURFEL_OCC_TEXELS   = 6u;
 
 /**
  * @brief Shared uniform parameters for Surfel GI passes.
@@ -73,4 +78,20 @@ public float2 surfel_oct_rand(uint seed)
     float u = float(s0 & 0xFFFFu) / 65536.0;
     float v = float(s1 & 0xFFFFu) / 65536.0;
     return float2(u, v);
+}
+
+public uint2 surfel_occ_atlas_origin(uint sid)
+{
+    uint col = sid % SURFEL_OCC_COLS;
+    uint row = sid / SURFEL_OCC_COLS;
+    return uint2(col * SURFEL_OCC_TEXELS, row * SURFEL_OCC_TEXELS);
+}
+
+public float2 surfel_occ_uv_for_dir(uint sid, uint max_surfels, float3 dir)
+{
+    uint   rows     = (max_surfels + SURFEL_OCC_COLS - 1u) / SURFEL_OCC_COLS;
+    float2 inv_size = 1.0 / float2(float(SURFEL_OCC_COLS * SURFEL_OCC_TEXELS), float(rows * SURFEL_OCC_TEXELS));
+    float2 oct_uv   = encode_octahedral(normalize(dir)) * 0.5 + 0.5;
+    float2 local_px = 1.0 + oct_uv * float(SURFEL_OCC_INTERIOR);
+    return (float2(surfel_occ_atlas_origin(sid)) + local_px) * inv_size;
 }

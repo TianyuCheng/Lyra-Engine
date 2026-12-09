@@ -44,11 +44,14 @@ namespace lyra
     {
         FrameGraphHandle<FrameGraphTexture> color_input;
         FrameGraphHandle<FrameGraphTexture> depth_tex;
+        FrameGraphHandle<FrameGraphTexture> normal_tex;
+        FrameGraphHandle<FrameGraphTexture> occlusion_atlas;
         FrameGraphHandle<FrameGraphTexture> gi_tex;
         FrameGraphHandle<FrameGraphTexture> color_output;
         FrameGraphHandle<FrameGraphBuffer>  surfel_buf;
         FrameGraphHandle<FrameGraphBuffer>  counter_buf;
         FrameGraphHandle<FrameGraphBuffer>  hash_buf;
+        FrameGraphHandle<FrameGraphBuffer>  free_list_buf;
     };
 
     /**
@@ -57,8 +60,10 @@ namespace lyra
     struct SurfelGIPass
     {
     public:
-        static constexpr uint HASH_BUCKETS = 65536u;
-        static constexpr uint BUCKET_SLOTS = 64u;
+        static constexpr uint HASH_BUCKETS              = 65536u;
+        static constexpr uint BUCKET_SLOTS              = 64u;
+        static constexpr uint OCCLUSION_ATLAS_COLS      = 256u;
+        static constexpr uint OCCLUSION_TEXELS_PER_SURFEL = 6u;
 
         SurfelGIPass()  = default;
         ~SurfelGIPass() = default;
@@ -85,7 +90,8 @@ namespace lyra
                    spawn_pipeline.valid() &&
                    update_pipeline.valid() &&
                    evaluate_pipeline.valid() &&
-                   composite_pipeline.valid();
+                   composite_pipeline.valid() &&
+                   linear_sampler.valid();
         }
 
         auto add(FrameGraphBuilder& builder, const SurfelGIPassParams& params) -> SurfelGIPassData;
@@ -103,13 +109,17 @@ namespace lyra
         ComputePipelineBundle update_pipeline;
         ComputePipelineBundle evaluate_pipeline;
         ComputePipelineBundle composite_pipeline;
+        GPUSampler            linear_sampler;
 
-        uint      cached_max_surfels = 0;
-        uint      frame_index        = 0;
-        bool      hash_initialized   = false;
-        GPUBuffer surfel_buffer;
-        GPUBuffer counter_buffer;
-        GPUBuffer hash_buffer;
+        uint           cached_max_surfels = 0;
+        uint           frame_index        = 0;
+        bool           hash_initialized   = false;
+        GPUBuffer      surfel_buffer;
+        GPUBuffer      counter_buffer;
+        GPUBuffer      hash_buffer;
+        GPUBuffer      free_list_buffer;
+        GPUTexture     occlusion_texture;
+        GPUTextureView occlusion_view;
     };
 
 } // namespace lyra

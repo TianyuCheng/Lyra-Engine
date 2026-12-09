@@ -1,4 +1,5 @@
 import lyra;
+import Common.Packing;
 import GI.SurfelGICommon;
 
 [[lyra::binding(0, 0)]]
@@ -11,6 +12,12 @@ StructuredBuffer<GPUSurfel>    surfels;
 StructuredBuffer<uint>         hash_table;
 [[lyra::binding(4, 0)]]
 RWTexture2D<float4>            rw_gi_tex;
+[[lyra::binding(5, 0)]]
+Texture2D<float4>              normal_tex;
+[[lyra::binding(6, 0)]]
+Texture2D<float2>              occlusion_atlas;
+[[lyra::binding(7, 0)]]
+SamplerState                   linear_sampler;
 
 float3 reconstruct_world_pos(int2 pix, float raw_depth)
 {
@@ -74,7 +81,9 @@ void csmain(uint3 tid : SV_DispatchThreadID)
 
     float3 world_p  = reconstruct_world_pos(int2(tid.xy), raw_depth);
     float3 view_dir = normalize(params.camera_pos_max_dist.xyz - world_p);
-    float3 normal   = reconstruct_world_normal(int2(tid.xy), screen_dim, world_p, raw_depth, view_dir);
+    float3 normal   = params._pad0 != 0u
+                        ? normalize(oct_decode(normal_tex.Load(int3(tid.xy, 0)).rg))
+                        : reconstruct_world_normal(int2(tid.xy), screen_dim, world_p, raw_depth, view_dir);
 
     int3   center_cell = world_to_surfel_cell(world_p, params.cell_size);
     float3 irr_sum     = float3(0.0);
@@ -89,14 +98,29 @@ void csmain(uint3 tid : SV_DispatchThreadID)
                     if (sid == SURFEL_INVALID_ID) {
                         break;
                     }
-                    GPUSurfel s = surfels[sid];
-                    float  dist   = length(world_p - s.pos_radius.xyz);
+                    GPUSurfel s      = surfels[sid];
+                    float3    to_p   = world_p - s.pos_radius.xyz;
+                    float     dist   = length(to_p);
                     // Clamp evaluation radius <= cell_size so 3x3x3 cell lookup never clips surfels on cell boundaries
                     float  radius = min(max(s.pos_radius.w * 2.0, 1e-4), params.cell_size);
                     float  ndot   = max(0.0, dot(normal, s.normal_frame.xyz));
                     if (dist < radius && ndot > 0.05) {
-                        float t = saturate(1.0 - dist / radius);
-                        float w = t * t * (3.0 - 2.0 * t) * ndot;
+                        float t          = saturate(1.0 - dist / radius);
+                        float plane_dist = abs(dot(to_p, s.normal_frame.xyz));
+                        float plane_w    = saturate(1.0 - plane_dist / max(s.pos_radius.w * 0.75, 0.05));
+                        float cheb_w     = 1.0;
+                        if (dist > 0.05) {
+                            float2 occ_uv = surfel_occ_uv_for_dir(sid, params.max_surfels, to_p / dist);
+                            float2 occ    = occlusion_atlas.SampleLevel(linear_sampler, occ_uv, 0.0).rg;
+                            float  mean_d = occ.x;
+                            if (dist > mean_d) {
+                                float var  = max(occ.y - mean_d * mean_d, 0.0025);
+                                float diff = dist - mean_d;
+                                float c    = var / (var + diff * diff + 0.005);
+                                cheb_w     = max(c * c * c, 0.02);
+                            }
+                        }
+                        float w = t * t * (3.0 - 2.0 * t) * ndot * plane_w * cheb_w;
                         irr_sum += s.irradiance_count.rgb * w;
                         w_sum   += w;
                     }

@@ -21,6 +21,7 @@ namespace lyra
     {
         FrameGraphHandle<FrameGraphTexture> color_target;
         FrameGraphHandle<FrameGraphTexture> depth_target;
+        FrameGraphHandle<FrameGraphTexture> normal_target;
         RenderView                          view{};
         RenderScene                         scene{};
 
@@ -47,6 +48,7 @@ namespace lyra
     {
         FrameGraphHandle<FrameGraphTexture> color_input;
         FrameGraphHandle<FrameGraphTexture> depth_tex;
+        FrameGraphHandle<FrameGraphTexture> normal_tex;
         FrameGraphHandle<FrameGraphTexture> irr_atlas;
         FrameGraphHandle<FrameGraphTexture> dist_atlas;
         FrameGraphHandle<FrameGraphTexture> gi_tex;

@@ -13,6 +13,8 @@ RWStructuredBuffer<GPUSurfel>  surfels;
 RWStructuredBuffer<uint>       counters;
 [[lyra::binding(5, 0)]]
 StructuredBuffer<uint>         hash_table;
+[[lyra::binding(6, 0)]]
+StructuredBuffer<uint>         free_list;
 
 float3 reconstruct_world_pos(int2 pix, float raw_depth)
 {
@@ -111,10 +113,25 @@ void csmain(uint3 tid : SV_DispatchThreadID)
         return;
     }
 
-    uint new_id;
-    InterlockedAdd(counters[0], 1u, new_id);
-    if (new_id >= params.max_surfels) {
-        return;
+    uint new_id = SURFEL_INVALID_ID;
+    while (true) {
+        uint cur_free = counters[1];
+        if (cur_free == 0u) {
+            break;
+        }
+        uint orig_free;
+        InterlockedCompareExchange(counters[1], cur_free, cur_free - 1u, orig_free);
+        if (orig_free == cur_free) {
+            new_id = free_list[cur_free - 1u];
+            break;
+        }
+    }
+
+    if (new_id == SURFEL_INVALID_ID) {
+        InterlockedAdd(counters[0], 1u, new_id);
+        if (new_id >= params.max_surfels) {
+            return;
+        }
     }
 
     float3 surface_rad = clamp(color_tex.Load(int3(pix, 0)).rgb, float3(0.0), float3(64.0));

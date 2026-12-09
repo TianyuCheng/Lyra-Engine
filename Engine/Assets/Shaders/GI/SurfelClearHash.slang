@@ -23,6 +23,7 @@ void csmain(uint3 tid : SV_DispatchThreadID)
 {
     if (push.clear_counters != 0u && tid.x == 0u) {
         counters[0] = 0u;
+        counters[1] = 0u;
     }
 
     uint total = SURFEL_HASH_BUCKETS * SURFEL_BUCKET_SLOTS;
