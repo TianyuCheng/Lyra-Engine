@@ -60,9 +60,9 @@ namespace lyra
     struct SurfelGIPass
     {
     public:
-        static constexpr uint HASH_BUCKETS              = 65536u;
-        static constexpr uint BUCKET_SLOTS              = 64u;
-        static constexpr uint OCCLUSION_ATLAS_COLS      = 256u;
+        static constexpr uint HASH_BUCKETS                = 65536u;
+        static constexpr uint BUCKET_SLOTS                = 64u;
+        static constexpr uint OCCLUSION_ATLAS_COLS        = 256u;
         static constexpr uint OCCLUSION_TEXELS_PER_SURFEL = 6u;
 
         SurfelGIPass()  = default;
@@ -74,16 +74,16 @@ namespace lyra
         SurfelGIPass(SurfelGIPass&&) noexcept            = default;
         SurfelGIPass& operator=(SurfelGIPass&&) noexcept = default;
 
-        auto init(
+        bool init(
             GPUDevice        device,
             Compiler         compiler,
             GPUTextureFormat color_format,
             ShaderCache*     shader_cache = nullptr,
-            FileLoader*      file_loader  = nullptr) -> bool;
-        auto destroy() -> void;
-        auto reset_history() -> void;
+            FileLoader*      file_loader  = nullptr);
+        void destroy();
+        void reset_history();
 
-        auto valid() const -> bool
+        bool valid() const
         {
             return clear_hash_pipeline.valid() &&
                    hash_insert_pipeline.valid() &&
@@ -97,8 +97,8 @@ namespace lyra
         auto add(FrameGraphBuilder& builder, const SurfelGIPassParams& params) -> SurfelGIPassData;
 
     private:
-        auto ensure_storage(uint max_surfels) -> void;
-        auto destroy_storage() -> void;
+        void ensure_storage(uint max_surfels);
+        void destroy_storage();
 
         GPUDevice        device;
         GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA16FLOAT;

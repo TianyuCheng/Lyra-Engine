@@ -235,15 +235,15 @@ struct SurfelGIApp : public TestApp
             all_positions.insert(all_positions.end(), pos_ptr, pos_ptr + pos_attr->element_count);
 
             if (indexed->index_format == GPUIndexFormat::UINT16) {
-                const uint  cnt = static_cast<uint>(indexed->index_data.size() / sizeof(uint16_t));
-                const auto* ptr = reinterpret_cast<const uint16_t*>(indexed->index_data.data());
+                const uint  cnt  = static_cast<uint>(indexed->index_data.size() / sizeof(uint16_t));
+                const auto* ptr  = reinterpret_cast<const uint16_t*>(indexed->index_data.data());
                 info.index_count = cnt;
                 for (uint k = 0; k < cnt; ++k) {
                     all_indices.push_back(static_cast<uint>(ptr[k]));
                 }
             } else {
-                const uint  cnt = static_cast<uint>(indexed->index_data.size() / sizeof(uint));
-                const auto* ptr = reinterpret_cast<const uint*>(indexed->index_data.data());
+                const uint  cnt  = static_cast<uint>(indexed->index_data.size() / sizeof(uint));
+                const auto* ptr  = reinterpret_cast<const uint*>(indexed->index_data.data());
                 info.index_count = cnt;
                 all_indices.insert(all_indices.end(), ptr, ptr + cnt);
             }
@@ -258,7 +258,7 @@ struct SurfelGIApp : public TestApp
             gsize.triangles.vertex_count  = info.vertex_count;
             gsize.triangles.index_count   = info.index_count;
             gsize.triangles.index_format  = GPUIndexFormat::UINT32;
-            info.blas = device.create_blas(bdesc, {gsize});
+            info.blas                     = device.create_blas(bdesc, {gsize});
             as_blases.push_back(info.blas);
             proc_infos.push_back(info);
         }
@@ -303,16 +303,16 @@ struct SurfelGIApp : public TestApp
         blas_entries.reserve(proc_infos.size());
         for (const auto& info : proc_infos) {
             GPUBlasTriangleGeometry& tri = blas_tris.emplace_back();
-            tri.size.flags              = GPUBVHGeometryFlag::BVH_OPAQUE;
-            tri.size.vertex_format      = GPUVertexFormat::FLOAT32x3;
-            tri.size.vertex_count       = info.vertex_count;
-            tri.size.index_count        = info.index_count;
-            tri.size.index_format       = GPUIndexFormat::UINT32;
-            tri.vertex_buffer           = as_geom_buffer;
-            tri.vertex_stride           = sizeof(Vector3);
-            tri.first_vertex            = info.first_vertex;
-            tri.index_buffer            = as_geom_buffer;
-            tri.first_index             = static_cast<uint>(idx_offset / sizeof(uint)) + info.first_index;
+            tri.size.flags               = GPUBVHGeometryFlag::BVH_OPAQUE;
+            tri.size.vertex_format       = GPUVertexFormat::FLOAT32x3;
+            tri.size.vertex_count        = info.vertex_count;
+            tri.size.index_count         = info.index_count;
+            tri.size.index_format        = GPUIndexFormat::UINT32;
+            tri.vertex_buffer            = as_geom_buffer;
+            tri.vertex_stride            = sizeof(Vector3);
+            tri.first_vertex             = info.first_vertex;
+            tri.index_buffer             = as_geom_buffer;
+            tri.first_index              = static_cast<uint>(idx_offset / sizeof(uint)) + info.first_index;
 
             GPUBlasBuildEntry b_entry{};
             b_entry.blas                 = info.blas;
@@ -337,8 +337,8 @@ struct SurfelGIApp : public TestApp
         uint                    inst_id   = 0u;
         auto                    mesh_view = ecs_world.registry.view<Mesh, TransformWorld>();
         for (auto entity : mesh_view) {
-            const auto& m  = mesh_view.get<Mesh>(entity);
-            const auto& tw = mesh_view.get<TransformWorld>(entity);
+            const auto&   m  = mesh_view.get<Mesh>(entity);
+            const auto&   tw = mesh_view.get<TransformWorld>(entity);
             GPUBlasHandle blas_h{};
             for (const auto& info : proc_infos) {
                 if (info.guid == m.mesh.guid) {
@@ -471,7 +471,8 @@ struct SurfelGIApp : public TestApp
                     hdr_desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING;
                     data.color      = pass_builder.create<FrameGraphTexture>(hdr_desc);
                 },
-                [](const HDRAllocPassData&, FrameGraphResources&, FrameGraphContext*) {});
+                [](const HDRAllocPassData&, FrameGraphResources&, FrameGraphContext*) {
+                });
 
             ForwardPassParams fp_params{
                 .color_target        = hdr_alloc.color,

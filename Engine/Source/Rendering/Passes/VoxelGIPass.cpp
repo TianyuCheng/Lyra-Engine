@@ -5,139 +5,139 @@ using namespace lyra;
 /**
  * @brief GPU uniform layout matching `VoxelGIParams` in `sys://Shaders/GI/VoxelGICommon.slang`.
  */
-    struct alignas(16) VoxelGIUniform
-    {
-        Matrix4x4 inv_view_proj = Matrix4x4(1.0f);
-        Matrix4x4 view_proj     = Matrix4x4(1.0f);
-        Vector4   cascade_origin_size[VoxelGIPass::MAX_CASCADES]{};
-        Vector4   sun_dir_intensity = Vector4(0.3f, 0.8f, 0.5f, 3.0f);
-        Vector4   sun_color_ambient = Vector4(1.0f, 0.95f, 0.85f, 1.0f);
-        Vector4   ambient_color_pad = Vector4(0.03f, 0.03f, 0.03f, 0.0f);
-        Vector4   camera_pos_trace  = Vector4(0.0f, 0.0f, 0.0f, 64.0f);
-        Vector2   screen_res        = Vector2(1.0f, 1.0f);
-        uint      clipmap_res       = 64u;
-        uint      cascade_count     = 4u;
-        uint      proxy_count       = 0u;
-        uint      diffuse_cones     = 6u;
-        float     diffuse_intensity  = 1.0f;
-        float     specular_intensity = 1.0f;
-        float     normal_offset      = 1.5f;
-        uint      enable_specular    = 1u;
-        uint      enable_multi_bounce = 0u;
-        uint      frame_index        = 0u;
-    };
+struct alignas(16) VoxelGIUniform
+{
+    Matrix4x4 inv_view_proj = Matrix4x4(1.0f);
+    Matrix4x4 view_proj     = Matrix4x4(1.0f);
+    Vector4   cascade_origin_size[VoxelGIPass::MAX_CASCADES]{};
+    Vector4   sun_dir_intensity   = Vector4(0.3f, 0.8f, 0.5f, 3.0f);
+    Vector4   sun_color_ambient   = Vector4(1.0f, 0.95f, 0.85f, 1.0f);
+    Vector4   ambient_color_pad   = Vector4(0.03f, 0.03f, 0.03f, 0.0f);
+    Vector4   camera_pos_trace    = Vector4(0.0f, 0.0f, 0.0f, 64.0f);
+    Vector2   screen_res          = Vector2(1.0f, 1.0f);
+    uint      clipmap_res         = 64u;
+    uint      cascade_count       = 4u;
+    uint      proxy_count         = 0u;
+    uint      diffuse_cones       = 6u;
+    float     diffuse_intensity   = 1.0f;
+    float     specular_intensity  = 1.0f;
+    float     normal_offset       = 1.5f;
+    uint      enable_specular     = 1u;
+    uint      enable_multi_bounce = 0u;
+    uint      frame_index         = 0u;
+};
 
-    /**
-     * @brief GPU proxy AABB layout matching `GPUVoxelProxy` in `sys://Shaders/GI/VoxelGICommon.slang`.
-     */
-    struct alignas(16) GPUVoxelProxy
-    {
-        Vector4 aabb_min_pad = Vector4(0.0f);
-        Vector4 aabb_max_pad = Vector4(0.0f);
-        Vector4 albedo_pad   = Vector4(0.5f, 0.5f, 0.5f, 0.0f);
-        Vector4 emissive_pad = Vector4(0.0f);
-    };
+/**
+ * @brief GPU proxy AABB layout matching `GPUVoxelProxy` in `sys://Shaders/GI/VoxelGICommon.slang`.
+ */
+struct alignas(16) GPUVoxelProxy
+{
+    Vector4 aabb_min_pad = Vector4(0.0f);
+    Vector4 aabb_max_pad = Vector4(0.0f);
+    Vector4 albedo_pad   = Vector4(0.5f, 0.5f, 0.5f, 0.0f);
+    Vector4 emissive_pad = Vector4(0.0f);
+};
 
-    struct ResolvePushConstants
-    {
-        uint cascade_index = 0u;
-        uint _pad0         = 0u;
-        uint _pad1         = 0u;
-        uint _pad2         = 0u;
-    };
+struct ResolvePushConstants
+{
+    uint cascade_index = 0u;
+    uint _pad0         = 0u;
+    uint _pad1         = 0u;
+    uint _pad2         = 0u;
+};
 
-    struct AnisoMipPushConstants
-    {
-        uint dst_res   = 1u;
-        uint dir_index = 0u;
-        uint _pad0     = 0u;
-        uint _pad1     = 0u;
-    };
+struct AnisoMipPushConstants
+{
+    uint dst_res   = 1u;
+    uint dir_index = 0u;
+    uint _pad0     = 0u;
+    uint _pad1     = 0u;
+};
 
-    struct ConeTracePushConstants
-    {
-        uint cascade_index  = 0u;
-        uint has_normal_tex = 0u;
-        uint _pad1          = 0u;
-        uint _pad2          = 0u;
-    };
+struct ConeTracePushConstants
+{
+    uint cascade_index  = 0u;
+    uint has_normal_tex = 0u;
+    uint _pad1          = 0u;
+    uint _pad2          = 0u;
+};
 
-    static uint sanitize_clipmap_resolution(uint res)
-    {
-        if (res <= 32u) {
-            return 32u;
-        }
-        if (res <= 64u) {
-            return 64u;
-        }
-        return 128u;
+static uint sanitize_clipmap_resolution(uint res)
+{
+    if (res <= 32u) {
+        return 32u;
+    }
+    if (res <= 64u) {
+        return 64u;
+    }
+    return 128u;
+}
+
+static uint compute_aniso_mip_count(uint res)
+{
+    uint half_res = std::max(1u, res >> 1u);
+    uint mips     = 1u;
+    while (half_res > 1u) {
+        half_res >>= 1u;
+        ++mips;
+    }
+    return mips;
+}
+
+static VoxelGIUniform build_uniform(
+    const VoxelGIPassParams& params,
+    uint                     res,
+    uint                     cascades,
+    uint                     proxy_count,
+    uint                     frame_index)
+{
+    VoxelGIUniform u{};
+    u.view_proj     = params.view.view_projection;
+    u.inv_view_proj = params.view.inv_view_projection;
+
+    const float   base_size = std::clamp(params.base_voxel_size, 0.05f, 4.0f);
+    const Vector3 cam_pos   = params.view.camera_position;
+    for (uint c = 0u; c < cascades; ++c) {
+        const float voxel_size = base_size * static_cast<float>(1u << c);
+        const float extent     = voxel_size * static_cast<float>(res);
+        // Snap clipmap center to voxel grid to avoid shimmering during camera motion
+        const Vector3 snapped_center = glm::floor(cam_pos / voxel_size) * voxel_size;
+        const Vector3 origin         = snapped_center - Vector3(extent * 0.5f);
+        u.cascade_origin_size[c]     = Vector4(origin, voxel_size);
     }
 
-    static uint compute_aniso_mip_count(uint res)
-    {
-        uint half_res = std::max(1u, res >> 1u);
-        uint mips     = 1u;
-        while (half_res > 1u) {
-            half_res >>= 1u;
-            ++mips;
+    const float exposure_scale = (params.view.exposure_scale > 0.0f) ? params.view.exposure_scale : (1.0f / (1.2f * 8192.0f));
+    Vector3     sun_dir        = glm::normalize(Vector3(0.3f, 0.8f, 0.5f));
+    Vector3     sun_color      = Vector3(1.0f, 0.95f, 0.85f);
+    float       sun_intensity  = 0.0f;
+    if (!params.scene.directional_lights.empty()) {
+        const auto& dl = params.scene.directional_lights[0];
+        if (glm::length(dl.direction) > 1e-4f) {
+            sun_dir = -glm::normalize(dl.direction);
         }
-        return mips;
+        sun_color     = dl.color;
+        sun_intensity = std::max(dl.intensity * exposure_scale, 0.0f);
     }
 
-    static VoxelGIUniform build_uniform(
-        const VoxelGIPassParams& params,
-        uint                     res,
-        uint                     cascades,
-        uint                     proxy_count,
-        uint                     frame_index)
-    {
-        VoxelGIUniform u{};
-        u.view_proj        = params.view.view_projection;
-        u.inv_view_proj    = params.view.inv_view_projection;
-
-        const float   base_size = std::clamp(params.base_voxel_size, 0.05f, 4.0f);
-        const Vector3 cam_pos   = params.view.camera_position;
-        for (uint c = 0u; c < cascades; ++c) {
-            const float voxel_size = base_size * static_cast<float>(1u << c);
-            const float extent     = voxel_size * static_cast<float>(res);
-            // Snap clipmap center to voxel grid to avoid shimmering during camera motion
-            const Vector3 snapped_center = glm::floor(cam_pos / voxel_size) * voxel_size;
-            const Vector3 origin         = snapped_center - Vector3(extent * 0.5f);
-            u.cascade_origin_size[c]     = Vector4(origin, voxel_size);
-        }
-
-        const float exposure_scale = (params.view.exposure_scale > 0.0f) ? params.view.exposure_scale : (1.0f / (1.2f * 8192.0f));
-        Vector3     sun_dir        = glm::normalize(Vector3(0.3f, 0.8f, 0.5f));
-        Vector3     sun_color      = Vector3(1.0f, 0.95f, 0.85f);
-        float       sun_intensity  = 0.0f;
-        if (!params.scene.directional_lights.empty()) {
-            const auto& dl = params.scene.directional_lights[0];
-            if (glm::length(dl.direction) > 1e-4f) {
-                sun_dir = -glm::normalize(dl.direction);
-            }
-            sun_color     = dl.color;
-            sun_intensity = std::max(dl.intensity * exposure_scale, 0.0f);
-        }
-
-        u.sun_dir_intensity   = Vector4(sun_dir, sun_intensity);
-        u.sun_color_ambient   = Vector4(sun_color, params.scene.ambient_intensity);
-        u.ambient_color_pad   = Vector4(params.scene.ambient_color, params.time);
-        u.camera_pos_trace    = Vector4(cam_pos, std::clamp(params.max_trace_distance, 4.0f, 256.0f));
-        u.screen_res          = Vector2(
-            static_cast<float>(std::max(1u, params.view.render_extent.width)),
-            static_cast<float>(std::max(1u, params.view.render_extent.height)));
-        u.clipmap_res         = res;
-        u.cascade_count       = cascades;
-        u.proxy_count         = proxy_count;
-        u.diffuse_cones       = std::clamp(params.diffuse_cones, 3u, 12u);
-        u.diffuse_intensity   = std::max(0.0f, params.diffuse_intensity);
-        u.specular_intensity  = std::max(0.0f, params.specular_intensity);
-        u.normal_offset       = std::clamp(params.normal_offset, 0.0f, 4.0f);
-        u.enable_specular     = params.enable_specular ? 1u : 0u;
-        u.enable_multi_bounce = params.enable_multi_bounce ? 1u : 0u;
-        u.frame_index         = frame_index;
-        return u;
-    }
+    u.sun_dir_intensity = Vector4(sun_dir, sun_intensity);
+    u.sun_color_ambient = Vector4(sun_color, params.scene.ambient_intensity);
+    u.ambient_color_pad = Vector4(params.scene.ambient_color, params.time);
+    u.camera_pos_trace  = Vector4(cam_pos, std::clamp(params.max_trace_distance, 4.0f, 256.0f));
+    u.screen_res        = Vector2(
+        static_cast<float>(std::max(1u, params.view.render_extent.width)),
+        static_cast<float>(std::max(1u, params.view.render_extent.height)));
+    u.clipmap_res         = res;
+    u.cascade_count       = cascades;
+    u.proxy_count         = proxy_count;
+    u.diffuse_cones       = std::clamp(params.diffuse_cones, 3u, 12u);
+    u.diffuse_intensity   = std::max(0.0f, params.diffuse_intensity);
+    u.specular_intensity  = std::max(0.0f, params.specular_intensity);
+    u.normal_offset       = std::clamp(params.normal_offset, 0.0f, 4.0f);
+    u.enable_specular     = params.enable_specular ? 1u : 0u;
+    u.enable_multi_bounce = params.enable_multi_bounce ? 1u : 0u;
+    u.frame_index         = frame_index;
+    return u;
+}
 
 bool VoxelGIPass::init(
     GPUDevice        in_device,
@@ -172,8 +172,8 @@ bool VoxelGIPass::init(
     }
     {
         PipelineShaderDescriptor desc{};
-        desc.module        = "sys://Shaders/GI/VoxelInjectScreen.slang";
-        desc.compute_entry = "csmain";
+        desc.module            = "sys://Shaders/GI/VoxelInjectScreen.slang";
+        desc.compute_entry     = "csmain";
         inject_screen_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
                                      .with_shader_cache(shader_cache)
                                      .with_shader(desc)
@@ -185,10 +185,10 @@ bool VoxelGIPass::init(
         desc.module        = "sys://Shaders/GI/VoxelResolve.slang";
         desc.compute_entry = "csmain";
         resolve_pipeline   = ComputePipelineBuilder(device, compiler, file_loader)
-                                   .with_shader_cache(shader_cache)
-                                   .with_shader(desc)
-                                   .with_label("voxel_gi_resolve")
-                                   .build();
+                                 .with_shader_cache(shader_cache)
+                                 .with_shader(desc)
+                                 .with_label("voxel_gi_resolve")
+                                 .build();
     }
     {
         PipelineShaderDescriptor desc{};
@@ -290,11 +290,11 @@ void VoxelGIPass::ensure_clipmap(uint resolution, uint cascade_count)
     cached_cascades   = cascade_count;
     cached_aniso_mips = compute_aniso_mip_count(resolution);
 
-    const GPUSize64 voxel_count = static_cast<GPUSize64>(resolution) * resolution * resolution;
+    const GPUSize64     voxel_count = static_cast<GPUSize64>(resolution) * resolution * resolution;
     GPUBufferDescriptor bdesc{};
-    bdesc.label = "voxel_gi_accum_buffer";
-    bdesc.size  = static_cast<GPUSize64>(cascade_count) * voxel_count * 4u * sizeof(uint);
-    bdesc.usage = GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST;
+    bdesc.label  = "voxel_gi_accum_buffer";
+    bdesc.size   = static_cast<GPUSize64>(cascade_count) * voxel_count * 4u * sizeof(uint);
+    bdesc.usage  = GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST;
     accum_buffer = device.create_buffer(bdesc);
 
     const uint half_res = std::max(1u, resolution >> 1u);
@@ -341,11 +341,11 @@ void VoxelGIPass::ensure_clipmap(uint resolution, uint cascade_count)
             aniso_mip_views[c][d].resize(cached_aniso_mips);
             for (uint m = 0u; m < cached_aniso_mips; ++m) {
                 GPUTextureViewDescriptor mvdesc{};
-                mvdesc.format          = GPUTextureFormat::RGBA16FLOAT;
-                mvdesc.dimension       = GPUTextureViewDimension::x3D;
-                mvdesc.aspect          = GPUTextureAspect::COLOR;
-                mvdesc.base_mip_level  = m;
-                mvdesc.mip_level_count = 1;
+                mvdesc.format            = GPUTextureFormat::RGBA16FLOAT;
+                mvdesc.dimension         = GPUTextureViewDimension::x3D;
+                mvdesc.aspect            = GPUTextureAspect::COLOR;
+                mvdesc.base_mip_level    = m;
+                mvdesc.mip_level_count   = 1;
                 aniso_mip_views[c][d][m] = aniso_textures[c][d].create_view(mvdesc);
             }
 
@@ -389,12 +389,12 @@ VoxelGIPassData VoxelGIPass::add(FrameGraphBuilder& builder, const VoxelGIPassPa
     imported_accum.state  = unordered_access_buffer_state(GPUBarrierSync::COMPUTE);
     auto accum_buf_h      = builder.import(imported_accum);
 
-    Array<FrameGraphHandle<FrameGraphTexture>, MAX_CASCADES>                   radiance_handles{};
+    Array<FrameGraphHandle<FrameGraphTexture>, MAX_CASCADES>                    radiance_handles{};
     Array<Array<FrameGraphHandle<FrameGraphTexture>, ANISO_DIRS>, MAX_CASCADES> aniso_handles{};
-    const auto init_tex_state = clipmap_initialized
-                                    ? shader_resource_texture_state(GPUBarrierSync::COMPUTE)
-                                    : undefined_texture_state();
-    clipmap_initialized       = true;
+    const auto                                                                  init_tex_state = clipmap_initialized
+                                                                                                     ? shader_resource_texture_state(GPUBarrierSync::COMPUTE)
+                                                                                                     : undefined_texture_state();
+    clipmap_initialized                                                                        = true;
 
     for (uint c = 0u; c < cascades; ++c) {
         FrameGraphTexture imported_rad{};
@@ -529,7 +529,7 @@ VoxelGIPassData VoxelGIPass::add(FrameGraphBuilder& builder, const VoxelGIPassPa
             Vector<GPUVoxelProxy> proxies;
             proxies.reserve(std::max<uint>(1u, proxy_count));
             for (uint i = 0u; i < proxy_count; ++i) {
-                const auto& mesh = params.scene.meshes[i];
+                const auto&   mesh = params.scene.meshes[i];
                 GPUVoxelProxy p{};
                 p.aabb_min_pad = Vector4(mesh.world_bounds.min, 0.0f);
                 p.aabb_max_pad = Vector4(mesh.world_bounds.max, 0.0f);
@@ -617,7 +617,7 @@ VoxelGIPassData VoxelGIPass::add(FrameGraphBuilder& builder, const VoxelGIPassPa
 
                 for (uint d = 0u; d < ANISO_DIRS; ++d) {
                     for (uint mip = 0u; mip < cached_aniso_mips; ++mip) {
-                        const uint dst_res = std::max(1u, (res >> 1u) >> mip);
+                        const uint                 dst_res = std::max(1u, (res >> 1u) >> mip);
                         const GPUTextureViewHandle src_view =
                             (mip == 0u) ? rad_tex->view : aniso_mip_views[c][d][mip - 1u].handle;
                         const GPUTextureViewHandle dst_view = aniso_mip_views[c][d][mip].handle;
@@ -776,14 +776,14 @@ VoxelGIPassData VoxelGIPass::add(FrameGraphBuilder& builder, const VoxelGIPassPa
             data.gi_accum_tex = pb.sample(cone_data.gi_accum_tex);
 
             GPUTextureDescriptor odesc{};
-            odesc.label           = "voxel_gi_color_out";
-            odesc.size            = {params.view.render_extent.width, params.view.render_extent.height, 1};
-            odesc.dimension       = GPUTextureDimension::x2D;
-            odesc.format          = cached_color_format;
-            odesc.usage           = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::COPY_SRC;
-            odesc.mip_level_count = 1;
-            data.color_output     = pb.create<FrameGraphTexture>(odesc);
-            data.color_output     = pb.write(data.color_output);
+            odesc.label            = "voxel_gi_color_out";
+            odesc.size             = {params.view.render_extent.width, params.view.render_extent.height, 1};
+            odesc.dimension        = GPUTextureDimension::x2D;
+            odesc.format           = cached_color_format;
+            odesc.usage            = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::COPY_SRC;
+            odesc.mip_level_count  = 1;
+            data.color_output      = pb.create<FrameGraphTexture>(odesc);
+            data.color_output      = pb.write(data.color_output);
             data.radiance_cascades = cone_data.radiance_cascades;
         },
         [this, params, uniform_data](const VoxelGIPassData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {

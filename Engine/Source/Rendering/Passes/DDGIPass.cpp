@@ -5,22 +5,22 @@ using namespace lyra;
 
 struct DDGIUniform
 {
-    Matrix4x4  inv_view_proj;
-    Matrix4x4  view_proj;
-    Vector4    camera_pos_max_dist;
-    Vector4    volume_origin_spacing;
-    glm::ivec4 probe_counts_rays;
-    glm::ivec4 scroll_offset_frame;
-    glm::ivec4 scroll_delta_count;
-    Vector4    sun_dir_intensity;
-    Vector4    sun_color_hysteresis;
-    Vector4    ambient_color_bias;
-    Vector2    screen_res;
-    float      indirect_intensity;
-    float      chebyshev_bias;
-    float      irradiance_gamma;
-    uint       flags;
-    Vector2    _pad0;
+    Matrix4x4 inv_view_proj;
+    Matrix4x4 view_proj;
+    Vector4   camera_pos_max_dist;
+    Vector4   volume_origin_spacing;
+    Vector4i  probe_counts_rays;
+    Vector4i  scroll_offset_frame;
+    Vector4i  scroll_delta_count;
+    Vector4   sun_dir_intensity;
+    Vector4   sun_color_hysteresis;
+    Vector4   ambient_color_bias;
+    Vector2   screen_res;
+    float     indirect_intensity;
+    float     chebyshev_bias;
+    float     irradiance_gamma;
+    uint      flags;
+    Vector2   _pad0;
 };
 
 struct GPUProbeState
@@ -28,14 +28,14 @@ struct GPUProbeState
     Vector4 offset_state;
 };
 
-static uint ddgi_total_probes(glm::ivec3 counts)
+static uint ddgi_total_probes(Vector3i counts)
 {
     return static_cast<uint>(std::max(counts.x, 1) * std::max(counts.y, 1) * std::max(counts.z, 1));
 }
 
-static glm::ivec3 ddgi_clamp_counts(glm::ivec3 counts)
+static Vector3i ddgi_clamp_counts(Vector3i counts)
 {
-    return glm::ivec3(
+    return Vector3i(
         std::clamp(counts.x, 2, 32),
         std::clamp(counts.y, 2, 16),
         std::clamp(counts.z, 2, 32));
@@ -43,22 +43,22 @@ static glm::ivec3 ddgi_clamp_counts(glm::ivec3 counts)
 
 static DDGIUniform build_ddgi_uniform(
     const DDGIPassParams& params,
-    glm::ivec3            probe_counts,
+    Vector3i              probe_counts,
     uint                  rays_per_probe,
     Vector3               origin,
-    glm::ivec3            scroll_offset,
-    glm::ivec3            scroll_delta,
+    Vector3i              scroll_offset,
+    Vector3i              scroll_delta,
     uint                  frame_index,
     bool                  reset_history)
 {
     DDGIUniform u{};
-    u.view_proj           = params.view.view_projection;
-    u.inv_view_proj       = params.view.inv_view_projection;
-    u.camera_pos_max_dist = Vector4(params.view.camera_position, std::max(params.max_ray_distance, 1.0f));
+    u.view_proj             = params.view.view_projection;
+    u.inv_view_proj         = params.view.inv_view_projection;
+    u.camera_pos_max_dist   = Vector4(params.view.camera_position, std::max(params.max_ray_distance, 1.0f));
     u.volume_origin_spacing = Vector4(origin, std::max(params.probe_spacing, 0.1f));
-    u.probe_counts_rays   = glm::ivec4(probe_counts.x, probe_counts.y, probe_counts.z, static_cast<int>(rays_per_probe));
-    u.scroll_offset_frame = glm::ivec4(scroll_offset.x, scroll_offset.y, scroll_offset.z, static_cast<int>(frame_index));
-    u.scroll_delta_count  = glm::ivec4(scroll_delta.x, scroll_delta.y, scroll_delta.z, static_cast<int>(ddgi_total_probes(probe_counts)));
+    u.probe_counts_rays     = Vector4i(probe_counts.x, probe_counts.y, probe_counts.z, static_cast<int>(rays_per_probe));
+    u.scroll_offset_frame   = Vector4i(scroll_offset.x, scroll_offset.y, scroll_offset.z, static_cast<int>(frame_index));
+    u.scroll_delta_count    = Vector4i(scroll_delta.x, scroll_delta.y, scroll_delta.z, static_cast<int>(ddgi_total_probes(probe_counts)));
 
     const float exposure_scale = (params.view.exposure_scale > 0.0f) ? params.view.exposure_scale : (1.0f / (1.2f * 8192.0f));
     Vector3     sun_dir        = glm::normalize(Vector3(0.3f, 0.8f, 0.5f));
@@ -120,10 +120,10 @@ bool DDGIPass::init(
         desc.module        = "sys://Shaders/GI/DDGIRayTrace.slang";
         desc.compute_entry = "csmain";
         raytrace_pipeline  = ComputePipelineBuilder(device, compiler, file_loader)
-                                .with_shader_cache(shader_cache)
-                                .with_shader(desc)
-                                .with_label("ddgi_raytrace")
-                                .build();
+                                 .with_shader_cache(shader_cache)
+                                 .with_shader(desc)
+                                 .with_label("ddgi_raytrace")
+                                 .build();
     }
     {
         PipelineShaderDescriptor desc{};
@@ -160,10 +160,10 @@ bool DDGIPass::init(
         desc.module        = "sys://Shaders/GI/DDGIEvaluate.slang";
         desc.compute_entry = "csmain";
         evaluate_pipeline  = ComputePipelineBuilder(device, compiler, file_loader)
-                                .with_shader_cache(shader_cache)
-                                .with_shader(desc)
-                                .with_label("ddgi_evaluate")
-                                .build();
+                                 .with_shader_cache(shader_cache)
+                                 .with_shader(desc)
+                                 .with_label("ddgi_evaluate")
+                                 .build();
     }
     {
         PipelineShaderDescriptor desc{};
@@ -208,11 +208,11 @@ void DDGIPass::destroy()
 void DDGIPass::reset_history()
 {
     history_initialized = false;
-    prev_scroll_offset  = glm::ivec3(0);
+    prev_scroll_offset  = Vector3i(0);
     frame_index         = 0;
 }
 
-void DDGIPass::ensure_storage(glm::ivec3 probe_counts, uint rays_per_probe)
+void DDGIPass::ensure_storage(Vector3i probe_counts, uint rays_per_probe)
 {
     if (cached_probe_counts == probe_counts && cached_rays == rays_per_probe &&
         irradiance_atlas.valid() && distance_atlas.valid() &&
@@ -255,7 +255,7 @@ void DDGIPass::ensure_storage(glm::ivec3 probe_counts, uint rays_per_probe)
     {
         GPUBufferDescriptor bdesc{};
         bdesc.label              = "ddgi_probe_states";
-        bdesc.size               = static_cast<uint64_t>(probe_count) * sizeof(GPUProbeState);
+        bdesc.size               = static_cast<GPUSize64>(probe_count) * sizeof(GPUProbeState);
         bdesc.usage              = GPUBufferUsage::MAP_WRITE | GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST;
         bdesc.mapped_at_creation = true;
         probe_state_buffer       = device.create_buffer(bdesc);
@@ -271,7 +271,7 @@ void DDGIPass::ensure_storage(glm::ivec3 probe_counts, uint rays_per_probe)
     {
         GPUBufferDescriptor bdesc{};
         bdesc.label = "ddgi_ray_buffer";
-        bdesc.size  = static_cast<uint64_t>(probe_count) * static_cast<uint64_t>(rays_per_probe) * sizeof(Vector4);
+        bdesc.size  = static_cast<GPUSize64>(probe_count) * static_cast<GPUSize64>(rays_per_probe) * sizeof(Vector4);
         bdesc.usage = GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST;
         ray_buffer  = device.create_buffer(bdesc);
     }
@@ -297,7 +297,7 @@ void DDGIPass::destroy_storage()
     if (irradiance_atlas.valid()) {
         irradiance_atlas.destroy();
     }
-    cached_probe_counts = glm::ivec3(0);
+    cached_probe_counts = Vector3i(0);
     cached_rays         = 0;
     history_initialized = false;
 }
@@ -312,9 +312,9 @@ DDGIPassData DDGIPass::add(FrameGraphBuilder& builder, const DDGIPassParams& par
         return result;
     }
 
-    const glm::ivec3 probe_counts   = ddgi_clamp_counts(params.probe_counts);
-    const uint       rays_per_probe = std::clamp(params.rays_per_probe, 16u, 256u);
-    const uint       probe_count    = ddgi_total_probes(probe_counts);
+    const Vector3i probe_counts   = ddgi_clamp_counts(params.probe_counts);
+    const uint     rays_per_probe = std::clamp(params.rays_per_probe, 16u, 256u);
+    const uint     probe_count    = ddgi_total_probes(probe_counts);
     ensure_storage(probe_counts, rays_per_probe);
 
     if (!irradiance_atlas.valid() || !distance_atlas.valid() ||
@@ -325,21 +325,21 @@ DDGIPassData DDGIPass::add(FrameGraphBuilder& builder, const DDGIPassParams& par
 
     const float spacing = std::max(params.probe_spacing, 0.1f);
     Vector3     origin  = params.volume_origin;
-    glm::ivec3  scroll_offset(0);
+    Vector3i    scroll_offset(0);
     if (params.follow_camera) {
-        glm::ivec3 cam_grid(
+        Vector3i cam_grid(
             static_cast<int>(std::floor(params.view.camera_position.x / spacing)),
             static_cast<int>(std::floor(params.view.camera_position.y / spacing)),
             static_cast<int>(std::floor(params.view.camera_position.z / spacing)));
-        glm::ivec3 min_grid = cam_grid - probe_counts / 2;
-        origin              = Vector3(min_grid) * spacing;
-        scroll_offset       = min_grid;
+        Vector3i min_grid = cam_grid - probe_counts / 2;
+        origin            = Vector3(min_grid) * spacing;
+        scroll_offset     = min_grid;
     }
 
-    const bool       reset        = !history_initialized;
-    const glm::ivec3 scroll_delta = reset ? glm::ivec3(0) : (scroll_offset - prev_scroll_offset);
-    prev_scroll_offset      = scroll_offset;
-    history_initialized     = true;
+    const bool     reset        = !history_initialized;
+    const Vector3i scroll_delta = reset ? Vector3i(0) : (scroll_offset - prev_scroll_offset);
+    prev_scroll_offset          = scroll_offset;
+    history_initialized         = true;
 
     const uint current_frame = frame_index++;
     const auto uniform_data  = build_ddgi_uniform(
@@ -587,7 +587,7 @@ DDGIPassData DDGIPass::add(FrameGraphBuilder& builder, const DDGIPassParams& par
     auto eval_data = builder.add_pass<DDGIPassData>(
         "DDGIEvaluate",
         [&](DDGIPassData& data, FrameGraphPassBuilder& pb) {
-            data.depth_tex       = pb.sample(params.depth_target);
+            data.depth_tex = pb.sample(params.depth_target);
             if (params.normal_target.valid()) {
                 data.normal_tex = pb.sample(params.normal_target);
             }
@@ -610,11 +610,11 @@ DDGIPassData DDGIPass::add(FrameGraphBuilder& builder, const DDGIPassParams& par
             if (!ctx || !ctx->cmdlist.handle.valid() || !ctx->arena) {
                 return;
             }
-            auto depth_tex = resources.get<FrameGraphTexture>(data.depth_tex);
+            auto depth_tex  = resources.get<FrameGraphTexture>(data.depth_tex);
             auto normal_tex = data.normal_tex.valid() ? resources.get<FrameGraphTexture>(data.normal_tex) : nullptr;
-            auto irr_tex   = resources.get<FrameGraphTexture>(data.irr_atlas);
-            auto dist_tex  = resources.get<FrameGraphTexture>(data.dist_atlas);
-            auto gi_tex    = resources.get<FrameGraphTexture>(data.gi_tex);
+            auto irr_tex    = resources.get<FrameGraphTexture>(data.irr_atlas);
+            auto dist_tex   = resources.get<FrameGraphTexture>(data.dist_atlas);
+            auto gi_tex     = resources.get<FrameGraphTexture>(data.gi_tex);
             if (!depth_tex || !irr_tex || !dist_tex || !gi_tex) {
                 return;
             }

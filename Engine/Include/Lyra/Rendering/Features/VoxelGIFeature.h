@@ -22,23 +22,23 @@ namespace lyra
         StringView get_name() const override { return "VoxelGI"; }
         int priority(RenderEvent event) const override { return -30; }
 
-        auto bind(RenderFeatureSet& features) -> void override;
-        auto init(
+        void bind(RenderFeatureSet& features) override;
+        bool init(
             GPUDevice    device,
             Compiler     compiler,
             ShaderCache* shader_cache = nullptr,
-            FileLoader*  file_loader  = nullptr) -> bool override;
-        auto shutdown() -> void override;
-        auto resize(uint width, uint height) -> void override;
+            FileLoader*  file_loader  = nullptr) override;
+        void shutdown() override;
+        void resize(uint width, uint height) override;
 
-        auto inspect() -> void override;
-        auto configure(const TOML& config) -> bool override;
+        void inspect() override;
+        bool configure(const TOML& config) override;
         auto serialize() const -> TOML override;
 
         /**
          * @brief FrameGraph hook invoked at RenderEvent::OPAQUE_POST.
          */
-        auto execute(const RenderFrameContext& ctx) -> void;
+        void execute(const RenderFrameContext& ctx);
 
         VoxelGIPassParams settings;
 

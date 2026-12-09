@@ -1,109 +1,103 @@
-#include <algorithm>
-#include <cstring>
-
 #include <Lyra/Rendering/Passes/SurfelGIPass.h>
 
 using namespace lyra;
 
-namespace
+/**
+ * @brief GPU uniform layout matching `SurfelGIParams` in `sys://Shaders/GI/SurfelGICommon.slang`.
+ */
+struct alignas(16) SurfelGIUniform
 {
-    /**
-     * @brief GPU uniform layout matching `SurfelGIParams` in `sys://Shaders/GI/SurfelGICommon.slang`.
-     */
-    struct alignas(16) SurfelGIUniform
-    {
-        Matrix4x4 inv_view_proj       = Matrix4x4(1.0f);
-        Matrix4x4 view_proj           = Matrix4x4(1.0f);
-        Vector4   camera_pos_max_dist = Vector4(0.0f, 0.0f, 0.0f, 24.0f);
-        Vector4   sun_dir_intensity   = Vector4(0.3f, 0.8f, 0.5f, 0.0f);
-        Vector4   sun_color_ambient   = Vector4(1.0f, 0.95f, 0.85f, 1.0f);
-        Vector4   ambient_color_time  = Vector4(0.0f);
-        Vector2   screen_res          = Vector2(1.0f, 1.0f);
-        uint      max_surfels         = 32768u;
-        float     surfel_radius       = 0.35f;
-        float     cell_size           = 0.50f;
-        uint      rays_per_surfel     = 8u;
-        float     temporal_blend      = 0.90f;
-        float     indirect_intensity  = 1.0f;
-        uint      proxy_count         = 0u;
-        uint      frame_index         = 0u;
-        uint      use_ray_tracing     = 1u;
-        uint      _pad0               = 0u;
-    };
+    Matrix4x4 inv_view_proj       = Matrix4x4(1.0f);
+    Matrix4x4 view_proj           = Matrix4x4(1.0f);
+    Vector4   camera_pos_max_dist = Vector4(0.0f, 0.0f, 0.0f, 24.0f);
+    Vector4   sun_dir_intensity   = Vector4(0.3f, 0.8f, 0.5f, 0.0f);
+    Vector4   sun_color_ambient   = Vector4(1.0f, 0.95f, 0.85f, 1.0f);
+    Vector4   ambient_color_time  = Vector4(0.0f);
+    Vector2   screen_res          = Vector2(1.0f, 1.0f);
+    uint      max_surfels         = 32768u;
+    float     surfel_radius       = 0.35f;
+    float     cell_size           = 0.50f;
+    uint      rays_per_surfel     = 8u;
+    float     temporal_blend      = 0.90f;
+    float     indirect_intensity  = 1.0f;
+    uint      proxy_count         = 0u;
+    uint      frame_index         = 0u;
+    uint      use_ray_tracing     = 1u;
+    uint      _pad0               = 0u;
+};
 
-    /**
-     * @brief GPU surfel record matching `GPUSurfel` in `sys://Shaders/GI/SurfelGICommon.slang`.
-     */
-    struct alignas(16) GPUSurfel
-    {
-        Vector4 pos_radius       = Vector4(0.0f);
-        Vector4 normal_frame     = Vector4(0.0f);
-        Vector4 irradiance_count = Vector4(0.0f);
-        Vector4 albedo_valid     = Vector4(0.0f);
-    };
+/**
+ * @brief GPU surfel record matching `GPUSurfel` in `sys://Shaders/GI/SurfelGICommon.slang`.
+ */
+struct alignas(16) GPUSurfel
+{
+    Vector4 pos_radius       = Vector4(0.0f);
+    Vector4 normal_frame     = Vector4(0.0f);
+    Vector4 irradiance_count = Vector4(0.0f);
+    Vector4 albedo_valid     = Vector4(0.0f);
+};
 
-    /**
-     * @brief GPU proxy AABB matching `GPUSurfelProxy` in `sys://Shaders/GI/SurfelGICommon.slang`.
-     */
-    struct alignas(16) GPUSurfelProxy
-    {
-        Vector4 aabb_min_pad = Vector4(0.0f);
-        Vector4 aabb_max_pad = Vector4(0.0f);
-        Vector4 albedo_pad   = Vector4(0.5f, 0.5f, 0.5f, 0.0f);
-        Vector4 emissive_pad = Vector4(0.0f);
-    };
+/**
+ * @brief GPU proxy AABB matching `GPUSurfelProxy` in `sys://Shaders/GI/SurfelGICommon.slang`.
+ */
+struct alignas(16) GPUSurfelProxy
+{
+    Vector4 aabb_min_pad = Vector4(0.0f);
+    Vector4 aabb_max_pad = Vector4(0.0f);
+    Vector4 albedo_pad   = Vector4(0.5f, 0.5f, 0.5f, 0.0f);
+    Vector4 emissive_pad = Vector4(0.0f);
+};
 
-    struct ClearHashPushConstants
-    {
-        uint clear_counters = 0u;
-        uint _pad0          = 0u;
-        uint _pad1          = 0u;
-        uint _pad2          = 0u;
-    };
+struct ClearHashPushConstants
+{
+    uint clear_counters = 0u;
+    uint _pad0          = 0u;
+    uint _pad1          = 0u;
+    uint _pad2          = 0u;
+};
 
-    SurfelGIUniform build_uniform(
-        const SurfelGIPassParams& params,
-        uint                      max_surfels,
-        uint                      proxy_count,
-        uint                      frame_index)
-    {
-        SurfelGIUniform u{};
-        u.view_proj           = params.view.view_projection;
-        u.inv_view_proj       = params.view.inv_view_projection;
-        u.camera_pos_max_dist = Vector4(params.view.camera_position, std::clamp(params.max_ray_distance, 2.0f, 128.0f));
+static SurfelGIUniform build_uniform(
+    const SurfelGIPassParams& params,
+    uint                      max_surfels,
+    uint                      proxy_count,
+    uint                      frame_index)
+{
+    SurfelGIUniform u{};
+    u.view_proj           = params.view.view_projection;
+    u.inv_view_proj       = params.view.inv_view_projection;
+    u.camera_pos_max_dist = Vector4(params.view.camera_position, std::clamp(params.max_ray_distance, 2.0f, 128.0f));
 
-        const float exposure_scale = (params.view.exposure_scale > 0.0f) ? params.view.exposure_scale : (1.0f / (1.2f * 8192.0f));
-        Vector3     sun_dir        = glm::normalize(Vector3(0.3f, 0.8f, 0.5f));
-        Vector3     sun_color      = Vector3(1.0f, 0.95f, 0.85f);
-        float       sun_intensity  = 0.0f;
-        if (!params.scene.directional_lights.empty()) {
-            const auto& dl = params.scene.directional_lights[0];
-            if (glm::length(dl.direction) > 1e-4f) {
-                sun_dir = -glm::normalize(dl.direction);
-            }
-            sun_color     = dl.color;
-            sun_intensity = std::max(dl.intensity * exposure_scale, 0.0f);
+    const float exposure_scale = (params.view.exposure_scale > 0.0f) ? params.view.exposure_scale : (1.0f / (1.2f * 8192.0f));
+    Vector3     sun_dir        = glm::normalize(Vector3(0.3f, 0.8f, 0.5f));
+    Vector3     sun_color      = Vector3(1.0f, 0.95f, 0.85f);
+    float       sun_intensity  = 0.0f;
+    if (!params.scene.directional_lights.empty()) {
+        const auto& dl = params.scene.directional_lights[0];
+        if (glm::length(dl.direction) > 1e-4f) {
+            sun_dir = -glm::normalize(dl.direction);
         }
-
-        u.sun_dir_intensity  = Vector4(sun_dir, sun_intensity);
-        u.sun_color_ambient  = Vector4(sun_color, params.scene.ambient_intensity);
-        u.ambient_color_time = Vector4(params.scene.ambient_color, params.time);
-        u.screen_res         = Vector2(
-            static_cast<float>(std::max(1u, params.view.render_extent.width)),
-            static_cast<float>(std::max(1u, params.view.render_extent.height)));
-        u.max_surfels        = max_surfels;
-        u.surfel_radius      = std::clamp(params.surfel_radius, 0.05f, 2.0f);
-        u.cell_size          = std::clamp(params.cell_size, 0.1f, 4.0f);
-        u.rays_per_surfel    = std::clamp(params.rays_per_surfel, 1u, 64u);
-        u.temporal_blend     = std::clamp(params.temporal_blend, 0.0f, 0.98f);
-        u.indirect_intensity = std::max(0.0f, params.indirect_intensity);
-        u.proxy_count        = proxy_count;
-        u.frame_index        = frame_index;
-        u.use_ray_tracing    = params.use_ray_tracing ? 1u : 0u;
-        u._pad0              = params.normal_target.valid() ? 1u : 0u;
-        return u;
+        sun_color     = dl.color;
+        sun_intensity = std::max(dl.intensity * exposure_scale, 0.0f);
     }
-} // namespace
+
+    u.sun_dir_intensity  = Vector4(sun_dir, sun_intensity);
+    u.sun_color_ambient  = Vector4(sun_color, params.scene.ambient_intensity);
+    u.ambient_color_time = Vector4(params.scene.ambient_color, params.time);
+    u.screen_res         = Vector2(
+        static_cast<float>(std::max(1u, params.view.render_extent.width)),
+        static_cast<float>(std::max(1u, params.view.render_extent.height)));
+    u.max_surfels        = max_surfels;
+    u.surfel_radius      = std::clamp(params.surfel_radius, 0.05f, 2.0f);
+    u.cell_size          = std::clamp(params.cell_size, 0.1f, 4.0f);
+    u.rays_per_surfel    = std::clamp(params.rays_per_surfel, 1u, 64u);
+    u.temporal_blend     = std::clamp(params.temporal_blend, 0.0f, 0.98f);
+    u.indirect_intensity = std::max(0.0f, params.indirect_intensity);
+    u.proxy_count        = proxy_count;
+    u.frame_index        = frame_index;
+    u.use_ray_tracing    = params.use_ray_tracing ? 1u : 0u;
+    u._pad0              = params.normal_target.valid() ? 1u : 0u;
+    return u;
+}
 
 bool SurfelGIPass::init(
     GPUDevice        in_device,
@@ -256,34 +250,34 @@ void SurfelGIPass::ensure_storage(uint max_surfels)
 
     {
         GPUBufferDescriptor desc{};
-        desc.label = "surfel_gi_surfels";
-        desc.size  = static_cast<GPUSize64>(max_surfels) * sizeof(GPUSurfel);
-        desc.usage = GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST;
+        desc.label    = "surfel_gi_surfels";
+        desc.size     = static_cast<GPUSize64>(max_surfels) * sizeof(GPUSurfel);
+        desc.usage    = GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST;
         surfel_buffer = device.create_buffer(desc);
     }
     {
         GPUBufferDescriptor desc{};
-        desc.label = "surfel_gi_counters";
-        desc.size  = 4u * sizeof(uint);
-        desc.usage = GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST;
+        desc.label     = "surfel_gi_counters";
+        desc.size      = 4u * sizeof(uint);
+        desc.usage     = GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST;
         counter_buffer = device.create_buffer(desc);
     }
     {
         GPUBufferDescriptor desc{};
-        desc.label = "surfel_gi_free_list";
-        desc.size  = static_cast<GPUSize64>(max_surfels) * sizeof(uint);
-        desc.usage = GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST;
+        desc.label       = "surfel_gi_free_list";
+        desc.size        = static_cast<GPUSize64>(max_surfels) * sizeof(uint);
+        desc.usage       = GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST;
         free_list_buffer = device.create_buffer(desc);
     }
     {
         GPUBufferDescriptor desc{};
-        desc.label = "surfel_gi_hash_table";
-        desc.size  = static_cast<GPUSize64>(HASH_BUCKETS) * BUCKET_SLOTS * sizeof(uint);
-        desc.usage = GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST;
+        desc.label  = "surfel_gi_hash_table";
+        desc.size   = static_cast<GPUSize64>(HASH_BUCKETS) * BUCKET_SLOTS * sizeof(uint);
+        desc.usage  = GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST;
         hash_buffer = device.create_buffer(desc);
     }
     {
-        const uint rows = (max_surfels + OCCLUSION_ATLAS_COLS - 1u) / OCCLUSION_ATLAS_COLS;
+        const uint           rows = (max_surfels + OCCLUSION_ATLAS_COLS - 1u) / OCCLUSION_ATLAS_COLS;
         GPUTextureDescriptor tdesc{};
         tdesc.label           = "surfel_gi_occlusion_atlas";
         tdesc.size            = {OCCLUSION_ATLAS_COLS * OCCLUSION_TEXELS_PER_SURFEL, rows * OCCLUSION_TEXELS_PER_SURFEL, 1};
@@ -368,8 +362,8 @@ SurfelGIPassData SurfelGIPass::add(FrameGraphBuilder& builder, const SurfelGIPas
                 ClearHashPushConstants push{};
                 push.clear_counters = 1u;
 
-                const uint total = HASH_BUCKETS * BUCKET_SLOTS;
-                auto command     = ctx->cmdlist;
+                const uint total   = HASH_BUCKETS * BUCKET_SLOTS;
+                auto       command = ctx->cmdlist;
                 command.set_pipeline(clear_hash_pipeline);
                 command.set_bind_group(0, bg);
                 command.set_immediates(0, push);
@@ -474,8 +468,8 @@ SurfelGIPassData SurfelGIPass::add(FrameGraphBuilder& builder, const SurfelGIPas
             ClearHashPushConstants push{};
             push.clear_counters = 0u;
 
-            const uint total = HASH_BUCKETS * BUCKET_SLOTS;
-            auto command     = ctx->cmdlist;
+            const uint total   = HASH_BUCKETS * BUCKET_SLOTS;
+            auto       command = ctx->cmdlist;
             command.set_pipeline(clear_hash_pipeline);
             command.set_bind_group(0, bg);
             command.set_immediates(0, push);
@@ -603,7 +597,7 @@ SurfelGIPassData SurfelGIPass::add(FrameGraphBuilder& builder, const SurfelGIPas
     auto eval_data = builder.add_pass<SurfelGIPassData>(
         "SurfelGIEvaluate",
         [&](SurfelGIPassData& data, FrameGraphPassBuilder& pb) {
-            data.depth_tex  = pb.sample(params.depth_target);
+            data.depth_tex = pb.sample(params.depth_target);
             if (params.normal_target.valid()) {
                 data.normal_tex = pb.sample(params.normal_target);
             }

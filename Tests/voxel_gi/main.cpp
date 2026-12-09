@@ -192,8 +192,8 @@ struct VoxelGIApp : public TestApp
         }
 
         RendererCapabilities caps{};
-        caps.features             = RendererFeature::RASTERIZATION;
-        caps.supported_primitives = PrimitiveSupport::MESH;
+        caps.features               = RendererFeature::RASTERIZATION;
+        caps.supported_primitives   = PrimitiveSupport::MESH;
         caps.max_directional_lights = 4;
         caps.max_local_lights       = 4096;
         render_world->extract(ecs_world, caps);
@@ -248,7 +248,8 @@ struct VoxelGIApp : public TestApp
                 hdr_desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING;
                 data.color      = pass_builder.create<FrameGraphTexture>(hdr_desc);
             },
-            [](const HDRAllocPassData&, FrameGraphResources&, FrameGraphContext*) {});
+            [](const HDRAllocPassData&, FrameGraphResources&, FrameGraphContext*) {
+            });
 
         ForwardPassParams fp_params{
             .color_target        = hdr_alloc.color,

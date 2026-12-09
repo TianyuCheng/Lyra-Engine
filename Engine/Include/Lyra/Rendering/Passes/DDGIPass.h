@@ -26,19 +26,19 @@ namespace lyra
         RenderScene                         scene{};
 
         // Probe volume configuration
-        Vector3 volume_origin      = Vector3(-6.0f, -1.0f, -6.0f);
-        bool    follow_camera      = false;
-        glm::ivec3 probe_counts    = glm::ivec3(10, 6, 10);
-        float   probe_spacing      = 1.5f;
-        uint    rays_per_probe     = 128;
-        float   hysteresis         = 0.96f;
-        float   indirect_intensity = 1.0f;
-        float   max_ray_distance   = 24.0f;
-        float   normal_bias        = 0.25f;
-        float   chebyshev_bias     = 0.01f;
-        float   irradiance_gamma   = 2.0f;
-        bool    enable_relocation  = true;
-        bool    enable_classify    = true;
+        Vector3  volume_origin      = Vector3(-6.0f, -1.0f, -6.0f);
+        bool     follow_camera      = false;
+        Vector3i probe_counts       = Vector3i(10, 6, 10);
+        float    probe_spacing      = 1.5f;
+        uint     rays_per_probe     = 128;
+        float    hysteresis         = 0.96f;
+        float    indirect_intensity = 1.0f;
+        float    max_ray_distance   = 24.0f;
+        float    normal_bias        = 0.25f;
+        float    chebyshev_bias     = 0.01f;
+        float    irradiance_gamma   = 2.0f;
+        bool     enable_relocation  = true;
+        bool     enable_classify    = true;
     };
 
     /**
@@ -75,16 +75,16 @@ namespace lyra
         DDGIPass(DDGIPass&&) noexcept            = default;
         DDGIPass& operator=(DDGIPass&&) noexcept = default;
 
-        auto init(
+        bool init(
             GPUDevice        device,
             Compiler         compiler,
             GPUTextureFormat color_format,
             ShaderCache*     shader_cache = nullptr,
-            FileLoader*      file_loader  = nullptr) -> bool;
-        auto destroy() -> void;
-        auto reset_history() -> void;
+            FileLoader*      file_loader  = nullptr);
+        void destroy();
+        void reset_history();
 
-        auto valid() const -> bool
+        bool valid() const
         {
             return raytrace_pipeline.valid() &&
                    relocate_classify_pipeline.valid() &&
@@ -98,8 +98,8 @@ namespace lyra
         auto add(FrameGraphBuilder& builder, const DDGIPassParams& params) -> DDGIPassData;
 
     private:
-        auto ensure_storage(glm::ivec3 probe_counts, uint rays_per_probe) -> void;
-        auto destroy_storage() -> void;
+        void ensure_storage(Vector3i probe_counts, uint rays_per_probe);
+        void destroy_storage();
 
         GPUDevice        device;
         GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA16FLOAT;
@@ -112,11 +112,11 @@ namespace lyra
         ComputePipelineBundle composite_pipeline;
         GPUSampler            linear_sampler;
 
-        glm::ivec3 cached_probe_counts = glm::ivec3(0);
-        uint       cached_rays         = 0;
-        glm::ivec3 prev_scroll_offset  = glm::ivec3(0);
-        uint       frame_index         = 0;
-        bool       history_initialized = false;
+        Vector3i cached_probe_counts = Vector3i(0);
+        uint     cached_rays         = 0;
+        Vector3i prev_scroll_offset  = Vector3i(0);
+        uint     frame_index         = 0;
+        bool     history_initialized = false;
 
         GPUTexture     irradiance_atlas;
         GPUTextureView irradiance_view;

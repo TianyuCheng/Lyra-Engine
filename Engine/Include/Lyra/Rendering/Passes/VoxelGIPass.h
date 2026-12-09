@@ -57,7 +57,7 @@ namespace lyra
         FrameGraphHandle<FrameGraphTexture> color_output;
         FrameGraphHandle<FrameGraphBuffer>  accum_buf;
 
-        Array<FrameGraphHandle<FrameGraphTexture>, MAX_CASCADES>                   radiance_cascades{};
+        Array<FrameGraphHandle<FrameGraphTexture>, MAX_CASCADES>                    radiance_cascades{};
         Array<Array<FrameGraphHandle<FrameGraphTexture>, ANISO_DIRS>, MAX_CASCADES> aniso_cascades{};
     };
 
@@ -79,14 +79,14 @@ namespace lyra
         VoxelGIPass(VoxelGIPass&&) noexcept            = default;
         VoxelGIPass& operator=(VoxelGIPass&&) noexcept = default;
 
-        auto init(
+        bool init(
             GPUDevice        device,
             Compiler         compiler,
             GPUTextureFormat color_format,
             ShaderCache*     shader_cache = nullptr,
-            FileLoader*      file_loader  = nullptr) -> bool;
-        auto destroy() -> void;
-        auto reset_history() -> void;
+            FileLoader*      file_loader  = nullptr);
+        void destroy();
+        void reset_history();
 
         bool valid() const
         {
@@ -102,8 +102,8 @@ namespace lyra
         auto add(FrameGraphBuilder& builder, const VoxelGIPassParams& params) -> VoxelGIPassData;
 
     private:
-        auto ensure_clipmap(uint resolution, uint cascade_count) -> void;
-        auto destroy_clipmap() -> void;
+        void ensure_clipmap(uint resolution, uint cascade_count);
+        void destroy_clipmap();
 
         GPUDevice        device;
         GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA16FLOAT;
@@ -117,16 +117,16 @@ namespace lyra
         GPUSampler            linear_sampler;
 
         // Persistent clipmap storage
-        uint                                                         cached_resolution = 0;
-        uint                                                         cached_cascades   = 0;
-        uint                                                         cached_aniso_mips = 0;
-        uint                                                         frame_index       = 0;
-        bool                                                         clipmap_initialized = false;
-        GPUBuffer                                                    accum_buffer;
-        Array<GPUTexture, MAX_CASCADES>                              radiance_textures{};
-        Array<GPUTextureView, MAX_CASCADES>                          radiance_views{};
-        Array<Array<GPUTexture, ANISO_DIRS>, MAX_CASCADES>           aniso_textures{};
-        Array<Array<GPUTextureView, ANISO_DIRS>, MAX_CASCADES>       aniso_full_views{};
+        uint                                                           cached_resolution   = 0;
+        uint                                                           cached_cascades     = 0;
+        uint                                                           cached_aniso_mips   = 0;
+        uint                                                           frame_index         = 0;
+        bool                                                           clipmap_initialized = false;
+        GPUBuffer                                                      accum_buffer;
+        Array<GPUTexture, MAX_CASCADES>                                radiance_textures{};
+        Array<GPUTextureView, MAX_CASCADES>                            radiance_views{};
+        Array<Array<GPUTexture, ANISO_DIRS>, MAX_CASCADES>             aniso_textures{};
+        Array<Array<GPUTextureView, ANISO_DIRS>, MAX_CASCADES>         aniso_full_views{};
         Array<Array<Vector<GPUTextureView>, ANISO_DIRS>, MAX_CASCADES> aniso_mip_views{};
     };
 
