@@ -35,6 +35,16 @@ void PathTracerSettings::draw_inspector()
         });
     });
 
+    ui::section("ReSTIR PT", LYRA_ICON_SETTINGS, [&]() {
+        ui::properties([&]() {
+            ui::toggle("Enable ReSTIR PT (Overrides DI/GI)", enable_restir_pt);
+            ui::integer("PT Temporal Max M", (int&)restir_pt_temporal_max_m, 1, 1, 64);
+            ui::integer("PT Spatial Neighbors", (int&)restir_pt_spatial_neighbors, 1, 0, 16);
+            ui::number("PT Spatial Radius", restir_pt_spatial_radius, {.speed = 0.5f, .min = 1.0f, .max = 64.0f});
+            ui::number("PT Roughness Threshold", restir_pt_roughness_threshold, {.speed = 0.01f, .min = 0.01f, .max = 1.0f});
+        });
+    });
+
     ui::section("World-Space Radiance Cache", LYRA_ICON_SETTINGS, [&]() {
         ui::properties([&]() {
             ui::toggle("Enable Radiance Cache", enable_radiance_cache);
@@ -83,6 +93,11 @@ TOML PathTracerSettings::to_toml() const
     tbl.insert("restir_gi_temporal_max_m", static_cast<int64_t>(restir_gi_temporal_max_m));
     tbl.insert("restir_gi_spatial_neighbors", static_cast<int64_t>(restir_gi_spatial_neighbors));
     tbl.insert("restir_gi_spatial_radius", static_cast<double>(restir_gi_spatial_radius));
+    tbl.insert("enable_restir_pt", enable_restir_pt);
+    tbl.insert("restir_pt_temporal_max_m", static_cast<int64_t>(restir_pt_temporal_max_m));
+    tbl.insert("restir_pt_spatial_neighbors", static_cast<int64_t>(restir_pt_spatial_neighbors));
+    tbl.insert("restir_pt_spatial_radius", static_cast<double>(restir_pt_spatial_radius));
+    tbl.insert("restir_pt_roughness_threshold", static_cast<double>(restir_pt_roughness_threshold));
     tbl.insert("enable_radiance_cache", enable_radiance_cache);
     tbl.insert("radiance_cache_cell_size", static_cast<double>(radiance_cache_cell_size));
     tbl.insert("radiance_cache_capacity", static_cast<int64_t>(radiance_cache_capacity));
@@ -124,6 +139,11 @@ void PathTracerSettings::from_toml(const TOML& tbl)
     if (auto val = tbl["restir_gi_temporal_max_m"].value<int64_t>()) restir_gi_temporal_max_m = static_cast<uint>(*val);
     if (auto val = tbl["restir_gi_spatial_neighbors"].value<int64_t>()) restir_gi_spatial_neighbors = static_cast<uint>(*val);
     if (auto val = tbl["restir_gi_spatial_radius"].value<double>()) restir_gi_spatial_radius = static_cast<float>(*val);
+    if (auto val = tbl["enable_restir_pt"].value<bool>()) enable_restir_pt = *val;
+    if (auto val = tbl["restir_pt_temporal_max_m"].value<int64_t>()) restir_pt_temporal_max_m = static_cast<uint>(*val);
+    if (auto val = tbl["restir_pt_spatial_neighbors"].value<int64_t>()) restir_pt_spatial_neighbors = static_cast<uint>(*val);
+    if (auto val = tbl["restir_pt_spatial_radius"].value<double>()) restir_pt_spatial_radius = static_cast<float>(*val);
+    if (auto val = tbl["restir_pt_roughness_threshold"].value<double>()) restir_pt_roughness_threshold = static_cast<float>(*val);
     if (auto val = tbl["enable_radiance_cache"].value<bool>()) enable_radiance_cache = *val;
     if (auto val = tbl["radiance_cache_cell_size"].value<double>()) radiance_cache_cell_size = static_cast<float>(*val);
     if (auto val = tbl["radiance_cache_capacity"].value<int64_t>()) radiance_cache_capacity = static_cast<uint>(*val);

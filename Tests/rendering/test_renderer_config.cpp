@@ -86,17 +86,23 @@ TEST_SUITE("rendering::renderer_config")
         CHECK_EQ(settings.samples_per_pixel, 1);
         CHECK_FALSE(settings.enable_denoiser);
         CHECK_FALSE(settings.enable_radiance_cache);
+        CHECK_FALSE(settings.enable_restir_pt);
 
-        settings.max_bounces                = 16;
-        settings.samples_per_pixel          = 8;
-        settings.enable_denoiser            = true;
-        settings.denoiser_iterations        = 5;
-        settings.enable_radiance_cache      = true;
-        settings.radiance_cache_cell_size   = 0.5f;
-        settings.radiance_cache_capacity    = 32768;
-        settings.radiance_cache_min_samples = 2;
-        settings.radiance_cache_max_samples = 32;
-        settings.radiance_cache_max_age     = 60;
+        settings.max_bounces                   = 16;
+        settings.samples_per_pixel             = 8;
+        settings.enable_denoiser               = true;
+        settings.denoiser_iterations           = 5;
+        settings.enable_radiance_cache         = true;
+        settings.radiance_cache_cell_size      = 0.5f;
+        settings.radiance_cache_capacity       = 32768;
+        settings.radiance_cache_min_samples    = 2;
+        settings.radiance_cache_max_samples    = 32;
+        settings.radiance_cache_max_age        = 60;
+        settings.enable_restir_pt              = true;
+        settings.restir_pt_temporal_max_m      = 24;
+        settings.restir_pt_spatial_neighbors   = 6;
+        settings.restir_pt_spatial_radius      = 24.0f;
+        settings.restir_pt_roughness_threshold = 0.35f;
 
         String toml_str = settings.serialize_toml();
         auto   restored = PathTracerSettings::deserialize_toml(toml_str);
@@ -110,6 +116,11 @@ TEST_SUITE("rendering::renderer_config")
         CHECK_EQ(restored.radiance_cache_min_samples, 2);
         CHECK_EQ(restored.radiance_cache_max_samples, 32);
         CHECK_EQ(restored.radiance_cache_max_age, 60);
+        CHECK(restored.enable_restir_pt);
+        CHECK_EQ(restored.restir_pt_temporal_max_m, 24);
+        CHECK_EQ(restored.restir_pt_spatial_neighbors, 6);
+        CHECK_EQ(restored.restir_pt_spatial_radius, doctest::Approx(24.0f));
+        CHECK_EQ(restored.restir_pt_roughness_threshold, doctest::Approx(0.35f));
     }
 
     TEST_CASE("BackgroundSettings and TonemappingSettings TOML round-trip")

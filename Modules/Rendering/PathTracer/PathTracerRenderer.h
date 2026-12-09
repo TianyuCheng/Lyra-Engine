@@ -34,7 +34,7 @@ struct alignas(16) PathTracerPushConstants
     uint    samples_per_pixel          = 1;
     uint    rr_min_depth               = 3;
     float   rr_threshold               = 0.1f;
-    uint    flags                      = 0; // bit 0: vndf, bit 1: mis, bit 2: restir_di, bit 3: has_materials, bit 4: restir_gi, bit 5: radiance_cache
+    uint    flags                      = 0; // bit 0: vndf, bit 1: mis, bit 2: restir_di, bit 3: has_materials, bit 4: restir_gi, bit 5: radiance_cache, bit 6: has_env_map, bit 7: restir_pt
     float   radiance_cache_cell_size   = 0.25f;
     uint    radiance_cache_capacity    = 0;
     uint    radiance_cache_min_samples = 4;
@@ -105,10 +105,32 @@ struct alignas(16) ReSTIRGIPushConstants
 };
 static_assert(sizeof(ReSTIRGIPushConstants) == 48, "ReSTIRGIPushConstants must be 48 bytes");
 
+struct alignas(16) ReSTIRPTPushConstants
+{
+    uint  width                      = 0;
+    uint  height                     = 0;
+    uint  frame_seed                 = 0;
+    uint  max_bounces                = 4;
+    uint  num_emissive_triangles     = 0;
+    uint  temporal_max_m             = 16;
+    uint  spatial_neighbors          = 4;
+    float spatial_radius             = 16.0f;
+    float roughness_threshold        = 0.25f;
+    uint  has_history                = 0;
+    uint  has_materials              = 0;
+    uint  use_radiance_cache         = 0;
+    float radiance_cache_cell_size   = 0.25f;
+    uint  radiance_cache_capacity    = 0;
+    uint  radiance_cache_min_samples = 4;
+    uint  reserved                   = 0;
+};
+static_assert(sizeof(ReSTIRPTPushConstants) == 64, "ReSTIRPTPushConstants must be 64 bytes");
+
 // gpu-side byte sizes matching Common/ReSTIR.slang & Common/RadianceCache.slang
 constexpr GPUSize64 RESTIR_SURFACE_SAMPLE_SIZE = 48;
 constexpr GPUSize64 RESTIR_DI_RESERVOIR_SIZE   = 32;
 constexpr GPUSize64 RESTIR_GI_RESERVOIR_SIZE   = 64;
+constexpr GPUSize64 RESTIR_PT_RESERVOIR_SIZE   = 80;
 constexpr GPUSize64 RADIANCE_CACHE_CELL_SIZE   = 32;
 constexpr GPUSize64 RADIANCE_CACHE_ACCUM_SIZE  = 32;
 
@@ -159,6 +181,16 @@ struct PathTracerRenderer
     GPUTextureView        restir_gi_view;
     bool                  restir_gi_init = false;
 
+    // restir pt pipelines & ping-pong resources
+    ComputePipelineBundle restir_pt_initial_pipeline;
+    ComputePipelineBundle restir_pt_temporal_pipeline;
+    ComputePipelineBundle restir_pt_spatial_pipeline;
+    GPUBuffer             restir_pt_reservoir_buffers[2];
+    GPUBuffer             restir_pt_temp_reservoir_buffer;
+    GPUTexture            restir_pt_tex;
+    GPUTextureView        restir_pt_view;
+    bool                  restir_pt_init = false;
+
     // world-space radiance cache pipeline & buffers
     ComputePipelineBundle radiance_cache_pipeline;
     GPUBuffer             radiance_cache_cells;
@@ -191,11 +223,12 @@ struct PathTracerRenderer
     auto init_atrous_pipeline() -> bool;
     auto init_restir_pipelines() -> bool;
     auto init_restir_gi_pipelines() -> bool;
+    auto init_restir_pt_pipelines() -> bool;
     auto init_radiance_cache_pipeline() -> bool;
     auto setup_sbt(GPUDevice dev) -> void;
     auto setup_fallback_as(GPUDevice dev) -> void;
     auto ensure_accumulation_texture(GPUExtent2D extent) -> void;
-    auto ensure_restir_resources(GPUExtent2D extent, bool need_di, bool need_gi) -> void;
+    auto ensure_restir_resources(GPUExtent2D extent, bool need_di, bool need_gi, bool need_pt = false) -> void;
     auto ensure_radiance_cache_resources(bool need_cache) -> void;
     auto destroy_restir_resources() -> void;
     auto destroy_radiance_cache_resources() -> void;
@@ -212,6 +245,12 @@ struct PathTracerRenderer
         GPUTlasHandle             active_tlas,
         bool                      has_surfaces) -> void;
 
+    auto add_restir_pt_pass(
+        const RenderFrameContext& ctx,
+        GPUExtent2D               extent,
+        GPUTlasHandle             active_tlas,
+        bool                      use_radiance_cache) -> void;
+
     auto add_path_tracer_pass(
         const RenderFrameContext&           ctx,
         GPUExtent2D                         extent,
@@ -219,6 +258,7 @@ struct PathTracerRenderer
         bool                                use_denoiser,
         bool                                use_restir_di,
         bool                                use_restir_gi,
+        bool                                use_restir_pt,
         bool                                use_radiance_cache,
         const GPUTextureDescriptor&         raw_desc,
         FrameGraphHandle<FrameGraphTexture> background_tex) -> FrameGraphHandle<FrameGraphTexture>;

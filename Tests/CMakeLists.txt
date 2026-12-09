@@ -119,6 +119,7 @@ add_subdirectory(path_tracer)
 add_subdirectory(path_tracer_glass)
 add_subdirectory(path_tracer_multilight)
 add_subdirectory(path_tracer_radiance_cache)
+add_subdirectory(path_tracer_restir_pt)
 
 # 11. Post Processing
 add_subdirectory(postprocess_bloom)

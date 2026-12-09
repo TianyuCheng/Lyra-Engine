@@ -164,12 +164,19 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
                         renderer->settings.denoiser_iterations > 0 &&
                         renderer->atrous_pipeline.valid();
 
-    bool use_restir_di = renderer->settings.enable_restir_di &&
+    bool use_restir_pt = renderer->settings.enable_restir_pt &&
+                         renderer->restir_pt_initial_pipeline.valid() &&
+                         renderer->restir_pt_temporal_pipeline.valid() &&
+                         renderer->restir_pt_spatial_pipeline.valid();
+
+    bool use_restir_di = !use_restir_pt &&
+                         renderer->settings.enable_restir_di &&
                          renderer->restir_initial_pipeline.valid() &&
                          renderer->restir_temporal_pipeline.valid() &&
                          renderer->restir_spatial_pipeline.valid();
 
-    bool use_restir_gi = renderer->settings.enable_restir_gi &&
+    bool use_restir_gi = !use_restir_pt &&
+                         renderer->settings.enable_restir_gi &&
                          renderer->restir_gi_initial_pipeline.valid() &&
                          renderer->restir_gi_temporal_pipeline.valid() &&
                          renderer->restir_gi_spatial_pipeline.valid();
@@ -177,14 +184,18 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
     bool use_radiance_cache = renderer->settings.enable_radiance_cache &&
                               renderer->radiance_cache_pipeline.valid();
 
-    renderer->ensure_restir_resources(extent, use_restir_di, use_restir_gi);
+    renderer->ensure_restir_resources(extent, use_restir_di, use_restir_gi, use_restir_pt);
     renderer->ensure_radiance_cache_resources(use_radiance_cache);
 
-    if (use_restir_di) {
-        renderer->add_restir_di_pass(ctx, extent, active_tlas);
-    }
-    if (use_restir_gi) {
-        renderer->add_restir_gi_pass(ctx, extent, active_tlas, use_restir_di);
+    if (use_restir_pt) {
+        renderer->add_restir_pt_pass(ctx, extent, active_tlas, use_radiance_cache);
+    } else {
+        if (use_restir_di) {
+            renderer->add_restir_di_pass(ctx, extent, active_tlas);
+        }
+        if (use_restir_gi) {
+            renderer->add_restir_gi_pass(ctx, extent, active_tlas, use_restir_di);
+        }
     }
 
     // Render primary background via ClearPass or SkyPass into a reusable HDR texture
@@ -249,7 +260,7 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
     raw_desc.usage           = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
     raw_desc.mip_level_count = 1;
 
-    FrameGraphHandle<FrameGraphTexture> final_output = renderer->add_path_tracer_pass(ctx, extent, active_tlas, use_denoiser, use_restir_di, use_restir_gi, use_radiance_cache, raw_desc, bg_color);
+    FrameGraphHandle<FrameGraphTexture> final_output = renderer->add_path_tracer_pass(ctx, extent, active_tlas, use_denoiser, use_restir_di, use_restir_gi, use_restir_pt, use_radiance_cache, raw_desc, bg_color);
     if (use_radiance_cache) {
         renderer->add_radiance_cache_pass(ctx, final_output);
     }
@@ -309,7 +320,7 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
     }
 
     renderer->accumulated_frames++;
-    if (use_restir_di || use_restir_gi) {
+    if (use_restir_di || use_restir_gi || use_restir_pt) {
         renderer->restir_history_index = 1u - renderer->restir_history_index;
         renderer->restir_history_valid = true;
     }

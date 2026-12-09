@@ -36,6 +36,13 @@ struct PathTracerSettings
     uint  restir_gi_spatial_neighbors = 4;
     float restir_gi_spatial_radius    = 16.0f;
 
+    // ReSTIR PT (Spatiotemporal Path Resampling - mutually exclusive with ReSTIR DI/GI)
+    bool  enable_restir_pt             = false;
+    uint  restir_pt_temporal_max_m     = 16;
+    uint  restir_pt_spatial_neighbors  = 4;
+    float restir_pt_spatial_radius     = 16.0f;
+    float restir_pt_roughness_threshold = 0.25f;
+
     // World-Space Radiance Cache
     bool  enable_radiance_cache      = false;
     float radiance_cache_cell_size   = 0.25f;

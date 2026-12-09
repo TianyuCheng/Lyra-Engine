@@ -50,7 +50,7 @@ public struct PathTracerPushConstants
     public uint  samples_per_pixel;
     public uint  rr_min_depth;
     public float rr_threshold;
-    public uint  flags; // bit 0: vndf, bit 1: mis, bit 2: restir_di, bit 3: has_materials, bit 4: restir_gi, bit 5: radiance_cache
+    public uint  flags; // bit 0: vndf, bit 1: mis, bit 2: restir_di, bit 3: has_materials, bit 4: restir_gi, bit 5: radiance_cache, bit 6: has_env_map, bit 7: restir_pt
     public float radiance_cache_cell_size;
     public uint  radiance_cache_capacity;
     public uint  radiance_cache_min_samples;
@@ -110,6 +110,9 @@ SamplerState env_sampler;
 
 [[lyra::binding(15, 0)]]
 StructuredBuffer<GPUVolumeMedium> scene_volumes;
+
+[[lyra::binding(16, 0)]]
+Texture2D<float4> restir_pt_lighting;
 
 static const float3 SUN_DIRECTION      = normalize(float3(0.4, 0.8, 0.3));
 static const float3 SUN_EMISSION       = float3(12.0, 11.5, 10.0);
@@ -501,6 +504,7 @@ float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_norm
     bool   has_materials          = (push.flags & 8u) != 0u;
     bool   restir_gi_enabled      = (push.flags & 16u) != 0u;
     bool   radiance_cache_enabled = (push.flags & 32u) != 0u;
+    bool   restir_pt_enabled      = (push.flags & 128u) != 0u;
 
     bool   rc_record_suffix = false;
     float3 rc_record_pos    = float3(0.0);
@@ -760,6 +764,14 @@ float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_norm
                     }
                 }
             }
+        }
+
+        // =====================================================================
+        // ReSTIR PT (replaces full path NEE + bounces when enabled)
+        // =====================================================================
+        if (restir_pt_enabled && bounce == 0u) {
+            accumulated_radiance += restir_pt_lighting[pixel].rgb;
+            break;
         }
 
         // =====================================================================

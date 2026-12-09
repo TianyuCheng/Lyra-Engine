@@ -192,3 +192,93 @@ public bool combine_gi_reservoir(inout GIReservoir dst, in GIReservoir src, floa
     }
     return false;
 }
+
+// =============================================================================
+// ReSTIR PT (Full-Path Spatiotemporal Resampling Reservoir, 80 bytes)
+// =============================================================================
+
+public static const uint RESTIR_PT_NO_RECONNECTION = 0xFFFFFFFFu;
+
+public struct PTReservoir
+{
+    public float4 rc_pos_seed;   // xyz = reconnection vertex pos (x_k), w = asfloat(rng_seed)
+    public float4 rc_normal_idx; // xyz = reconnection vertex normal,    w = asfloat(rc_vertex_idx)
+    public float4 rc_rad_weight; // xyz = suffix/path radiance,          w = weight_sum
+    public float4 prev_pos_m;    // xyz = prev vertex pos (x_{k-1}),     w = asfloat(M)
+    public float4 path_meta;     // x = target_pdf, y = W, z = asfloat(path_length), w = rc_roughness
+
+    public property float3 rc_pos        { get { return rc_pos_seed.xyz; }        set { rc_pos_seed.xyz = newValue; } }
+    public property uint   rng_seed      { get { return asuint(rc_pos_seed.w); }  set { rc_pos_seed.w = asfloat(newValue); } }
+    public property float3 rc_normal     { get { return rc_normal_idx.xyz; }      set { rc_normal_idx.xyz = newValue; } }
+    public property uint   rc_vertex_idx { get { return asuint(rc_normal_idx.w); } set { rc_normal_idx.w = asfloat(newValue); } }
+    public property float3 rc_radiance   { get { return rc_rad_weight.xyz; }      set { rc_rad_weight.xyz = newValue; } }
+    public property float  weight_sum    { get { return rc_rad_weight.w; }        set { rc_rad_weight.w = newValue; } }
+    public property float3 prev_pos      { get { return prev_pos_m.xyz; }         set { prev_pos_m.xyz = newValue; } }
+    public property uint   M             { get { return asuint(prev_pos_m.w); }   set { prev_pos_m.w = asfloat(newValue); } }
+    public property float  target_pdf    { get { return path_meta.x; }            set { path_meta.x = newValue; } }
+    public property float  W             { get { return path_meta.y; }            set { path_meta.y = newValue; } }
+    public property uint   path_length   { get { return asuint(path_meta.z); }    set { path_meta.z = asfloat(newValue); } }
+    public property float  rc_roughness  { get { return path_meta.w; }            set { path_meta.w = newValue; } }
+
+    public static PTReservoir create_empty()
+    {
+        PTReservoir r;
+        r.rc_pos_seed   = float4(0.0, 0.0, 0.0, asfloat(0u));
+        r.rc_normal_idx = float4(0.0, 1.0, 0.0, asfloat(RESTIR_PT_NO_RECONNECTION));
+        r.rc_rad_weight = float4(0.0);
+        r.prev_pos_m    = float4(0.0, 0.0, 0.0, asfloat(0u));
+        r.path_meta     = float4(0.0, 0.0, asfloat(0u), 0.0);
+        return r;
+    }
+
+    public bool is_valid()
+    {
+        return M > 0u && W > 0.0 && any(rc_radiance > 0.0);
+    }
+
+    [mutating]
+    public void finalize_mis()
+    {
+        if (M == 0u || target_pdf <= 0.0 || weight_sum <= 0.0) {
+            W = 0.0;
+        } else {
+            W = weight_sum / target_pdf;
+        }
+    }
+};
+
+/**
+ * @brief Combines a shifted neighbor/history PTReservoir into dst using pairwise MIS weight.
+ *        Note: `mis_weight` already incorporates M_i / (M_i + M_0), so src.W is not multiplied by src.M.
+ */
+public bool combine_pt_reservoir(
+    inout PTReservoir dst,
+    in PTReservoir    src,
+    float             target_pdf_at_dst,
+    float             jacobian,
+    float             mis_weight,
+    float3            shifted_radiance,
+    float3            new_prev_pos,
+    float             rand_u)
+{
+    if (src.M == 0u || jacobian <= 0.0 || mis_weight <= 0.0) return false;
+
+    float effective_pdf = target_pdf_at_dst * jacobian;
+    float ris_weight    = mis_weight * effective_pdf * src.W;
+    dst.weight_sum     += ris_weight;
+    dst.M              += src.M;
+
+    if (ris_weight > 0.0 && rand_u * dst.weight_sum < ris_weight) {
+        dst.rc_pos        = src.rc_pos;
+        dst.rng_seed      = src.rng_seed;
+        dst.rc_normal     = src.rc_normal;
+        dst.rc_vertex_idx = src.rc_vertex_idx;
+        dst.rc_radiance   = shifted_radiance;
+        dst.prev_pos      = new_prev_pos;
+        dst.target_pdf    = target_pdf_at_dst;
+        dst.path_length   = src.path_length;
+        dst.rc_roughness  = src.rc_roughness;
+        return true;
+    }
+    return false;
+}
