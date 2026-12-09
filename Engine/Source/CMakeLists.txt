@@ -99,6 +99,7 @@ target_sources(lyra-engine PRIVATE
 
   # format
   Assets/Format/MeshAsset.cpp
+  Assets/Format/GaussianSplatAsset.cpp
   Assets/Format/TextureAsset.cpp
   Assets/Format/JsonAsset.cpp
   Assets/Format/TomlAsset.cpp
@@ -171,6 +172,7 @@ target_sources(lyra-engine PRIVATE
   Rendering/Passes/VoxelGIPass.cpp
   Rendering/Passes/SurfelGIPass.cpp
   Rendering/Passes/DDGIPass.cpp
+  Rendering/Passes/GaussianSplatPass.cpp
   Rendering/Features/AutoExposureFeature.cpp
   Rendering/Features/BloomFeature.cpp
   Rendering/Features/DepthOfFieldFeature.cpp
@@ -183,6 +185,7 @@ target_sources(lyra-engine PRIVATE
   Rendering/Features/VoxelGIFeature.cpp
   Rendering/Features/SurfelGIFeature.cpp
   Rendering/Features/DDGIFeature.cpp
+  Rendering/Features/GaussianSplatFeature.cpp
 
   # windowing
   Windowing/WSIState.cpp
@@ -266,6 +269,7 @@ target_link_libraries(lyra-engine PRIVATE lyra::mesh)
 target_link_libraries(lyra-engine PRIVATE lyra::model)
 target_link_libraries(lyra-engine PRIVATE lyra::scene)
 target_link_libraries(lyra-engine PRIVATE lyra::imgui)
+target_link_libraries(lyra-engine PRIVATE lyra::gsplat)
 target_link_libraries(lyra-engine PRIVATE lyra::loader)
 target_link_libraries(lyra-engine PRIVATE lyra::packer)
 target_link_libraries(lyra-engine PRIVATE lyra::preview)

@@ -19,7 +19,8 @@ static RendererCapabilities get_capabilities()
                                   RendererFeature::DEBUG_VISUALIZATION;
     caps.supported_primitives   = PrimitiveSupport::MESH |
                                   PrimitiveSupport::MESHLET |
-                                  PrimitiveSupport::SDF;
+                                  PrimitiveSupport::SDF |
+                                  PrimitiveSupport::GAUSSIAN_SPLAT;
     caps.max_directional_lights = 4;
     caps.max_local_lights       = 4096;
     return caps;

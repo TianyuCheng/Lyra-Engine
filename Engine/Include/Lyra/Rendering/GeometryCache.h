@@ -7,7 +7,9 @@
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Rendering/Geometry.h>
 #include <Lyra/Utilities/Collections.h>
+#include <Lyra/Rendering/GaussianSplat.h>
 #include <Lyra/Rendering/GeometryBufferPool.h>
+#include <Lyra/Assets/Format/GaussianSplatAsset.h>
 
 namespace lyra
 {
@@ -25,8 +27,19 @@ namespace lyra
     };
 
     /**
+     * @brief Cached GPU buffers and metadata for an uploaded GaussianSplatAsset.
+     */
+    struct GaussianSplatEntry
+    {
+        GaussianSplatGeometry geometry;
+        Bounds3D              bounds = {};
+        GPUBuffer             splat_buffer;
+        GPUBuffer             sh_rest_buffer;
+    };
+
+    /**
      * @brief GeometryCache manages GPU memory residency, sub-allocation, multi-presentation,
-     * and two-tier LRU caching for MeshAssets.
+     * and two-tier LRU caching for MeshAssets and GaussianSplatAssets.
      */
     struct GeometryCache
     {
@@ -72,6 +85,19 @@ namespace lyra
          * @brief Fast lookup of an already resident mesh without modifying reference count.
          */
         auto get(const MeshAssetHandle& handle) const -> const MeshGeometryEntry*;
+
+        /**
+         * @brief Acquire or upload GPU buffers for a GaussianSplatAsset.
+         */
+        auto acquire_gaussian_splat(
+            const GaussianSplatAssetHandle& handle,
+            const GaussianSplatAsset&       asset)
+            -> const GaussianSplatEntry*;
+
+        /**
+         * @brief Fast lookup of an already resident GaussianSplatAsset.
+         */
+        auto get_gaussian_splat(const GaussianSplatAssetHandle& handle) const -> const GaussianSplatEntry*;
 
         /**
          * @brief Check if a mesh is currently GPU resident (active or standby).
@@ -137,13 +163,14 @@ namespace lyra
         void free_entry_geometry(MeshGeometryEntry& entry);
 
     private:
-        ResourceRetire&                             resource_retire;
-        GeometryBufferPool                          buffer_pool;
-        HashMap<MeshAssetHandle, MeshGeometryEntry> active_cache;
-        HashMap<MeshAssetHandle, MeshGeometryEntry> standby_cache;
-        usize                                       vram_budget        = DEFAULT_VRAM_BUDGET;
-        uint                                        standby_ttl_frames = DEFAULT_STANDBY_TTL;
-        uint                                        current_frame      = 0;
+        ResourceRetire&                                       retire;
+        GeometryBufferPool                                    buffer_pool;
+        HashMap<MeshAssetHandle, MeshGeometryEntry>           active_cache;
+        HashMap<MeshAssetHandle, MeshGeometryEntry>           standby_cache;
+        HashMap<GaussianSplatAssetHandle, GaussianSplatEntry> gaussian_splat_cache;
+        usize                                                 vram_budget        = DEFAULT_VRAM_BUDGET;
+        uint                                                  standby_ttl_frames = DEFAULT_STANDBY_TTL;
+        uint                                                  current_frame      = 0;
     };
 
 } // namespace lyra

@@ -12,7 +12,7 @@ static RendererCapabilities get_capabilities()
 {
     RendererCapabilities caps{};
     caps.features               = RendererFeature::RASTERIZATION | RendererFeature::POST_PROCESSING | RendererFeature::DEBUG_VISUALIZATION;
-    caps.supported_primitives   = PrimitiveSupport::MESH;
+    caps.supported_primitives   = PrimitiveSupport::MESH | PrimitiveSupport::GAUSSIAN_SPLAT;
     caps.max_directional_lights = 4;
     caps.max_local_lights       = 4096;
     caps.max_samples_per_pixel  = 1;

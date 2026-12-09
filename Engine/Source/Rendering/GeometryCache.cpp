@@ -5,7 +5,7 @@
 using namespace lyra;
 
 GeometryCache::GeometryCache(ResourceRetire& resource_retire, GPUSize64 slab_size)
-    : resource_retire(resource_retire), buffer_pool(resource_retire, slab_size)
+    : retire(resource_retire), buffer_pool(resource_retire, slab_size)
 {
     // do nothing else
 }
@@ -190,7 +190,76 @@ void GeometryCache::clear()
     }
     standby_cache.clear();
 
+    for (auto& [_, entry] : gaussian_splat_cache) {
+        if (entry.splat_buffer.valid()) {
+            entry.splat_buffer.destroy();
+        }
+        if (entry.sh_rest_buffer.valid()) {
+            entry.sh_rest_buffer.destroy();
+        }
+    }
+    gaussian_splat_cache.clear();
+
     buffer_pool.clear();
+}
+
+const GaussianSplatEntry* GeometryCache::get_gaussian_splat(const GaussianSplatAssetHandle& handle) const
+{
+    auto it = gaussian_splat_cache.find(handle);
+    return (it != gaussian_splat_cache.end()) ? &it->second : nullptr;
+}
+
+const GaussianSplatEntry* GeometryCache::acquire_gaussian_splat(
+    const GaussianSplatAssetHandle& handle,
+    const GaussianSplatAsset&       asset)
+{
+    if (!handle.valid() || asset.splats.empty()) {
+        return nullptr;
+    }
+
+    if (auto existing = get_gaussian_splat(handle)) {
+        return existing;
+    }
+
+    auto& device = RHI::get_current_device();
+    if (!device.valid()) {
+        return nullptr;
+    }
+
+    auto upload_buf = [&](const void* data, GPUSize64 bytes, CString label) -> GPUBuffer {
+        GPUBufferDescriptor desc{};
+        desc.label              = label;
+        desc.size               = std::max<GPUSize64>(bytes, 16);
+        desc.usage              = GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST | GPUBufferUsage::MAP_WRITE;
+        desc.mapped_at_creation = true;
+        GPUBuffer buf           = device.create_buffer(desc);
+        auto      mapped        = buf.get_mapped_range();
+        if (mapped.data && data && bytes > 0) {
+            std::memcpy(mapped.data, data, static_cast<usize>(bytes));
+        }
+        buf.unmap();
+        return buf;
+    };
+
+    GaussianSplatEntry entry{};
+    entry.bounds               = asset.bounds;
+    entry.geometry.splat_count = static_cast<uint>(asset.splats.size());
+    entry.geometry.sh_degree   = asset.sh_degree;
+
+    const GPUSize64 splat_bytes  = static_cast<GPUSize64>(asset.splats.size()) * sizeof(GPUGaussianSplat);
+    entry.splat_buffer           = upload_buf(asset.splats.data(), splat_bytes, "gsplat_buffer");
+    entry.geometry.splats.buffer = entry.splat_buffer.handle;
+    entry.geometry.splats.size   = splat_bytes;
+
+    if (!asset.sh_rest.empty()) {
+        const GPUSize64 sh_bytes      = static_cast<GPUSize64>(asset.sh_rest.size()) * sizeof(Vector4);
+        entry.sh_rest_buffer          = upload_buf(asset.sh_rest.data(), sh_bytes, "gsplat_sh_rest");
+        entry.geometry.sh_rest.buffer = entry.sh_rest_buffer.handle;
+        entry.geometry.sh_rest.size   = sh_bytes;
+    }
+
+    auto [it, _] = gaussian_splat_cache.emplace(handle, std::move(entry));
+    return &it->second;
 }
 
 usize GeometryCache::total_references() const
@@ -632,7 +701,7 @@ void GeometryCache::free_entry_geometry(MeshGeometryEntry& entry)
 
         if (lod.ray_tracing.has_value()) {
             if (lod.ray_tracing->blas.valid()) {
-                resource_retire.retire(lod.ray_tracing->blas);
+                retire.retire(lod.ray_tracing->blas);
             }
             lod.ray_tracing.reset();
         }

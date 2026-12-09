@@ -59,6 +59,7 @@ bool ForwardRenderer::init(
         features.add_feature<VolumetricFogFeature>()->enabled   = false;
         features.add_feature<VolumetricCloudFeature>()->enabled = false;
         features.add_feature<OceanFeature>()->enabled           = false;
+        features.add_feature<GaussianSplatFeature>()->enabled   = true;
         features.add_feature<TAAFeature>()->enabled             = false;
         features.add_feature<AutoExposureFeature>()->enabled    = false;
         features.add_feature<BloomFeature>()->enabled           = false;

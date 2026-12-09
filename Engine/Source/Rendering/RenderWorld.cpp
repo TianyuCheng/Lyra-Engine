@@ -9,9 +9,11 @@
 #include <Lyra/Rendering/RenderWorld.h>
 #include <Lyra/Components/SkinnedMesh.h>
 #include <Lyra/Components/VolumeMedium.h>
+#include <Lyra/Components/GaussianSplat.h>
 #include <Lyra/Rendering/ProceduralMesh.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
+#include <Lyra/Assets/Format/GaussianSplatAsset.h>
 
 using namespace lyra;
 
@@ -590,11 +592,47 @@ void RenderWorld::extract_volumes(const World& ecs_world)
     }
 }
 
-void RenderWorld::extract_gaussian_splats(const World& /*ecs_world*/, const RendererCapabilities& capabilities)
+void RenderWorld::extract_gaussian_splats(const World& ecs_world, const RendererCapabilities& capabilities)
 {
-    if (!capabilities.supported_primitives.contains(PrimitiveSupport::GAUSSIAN_SPLAT)) {
+    if (!capabilities.supported_primitives.contains(PrimitiveSupport::GAUSSIAN_SPLAT) || !asset_server) {
         return;
     }
 
-    // Hook for ECS GaussianSplatComponent extraction (Milestone 5.4 / #137).
+    auto gsplat_view = ecs_world.registry.view<GaussianSplatComponent>();
+    for (auto entity : gsplat_view) {
+        const auto& comp = gsplat_view.get<GaussianSplatComponent>(entity);
+        if (!comp.visible || !comp.asset.valid()) {
+            continue;
+        }
+
+        const GaussianSplatEntry* entry = geometry_cache.get_gaussian_splat(comp.asset);
+        if (!entry) {
+            auto asset_opt = asset_server->get_asset<GaussianSplatAsset>(comp.asset);
+            if (!asset_opt) {
+                (void)asset_server->load_asset<GaussianSplatAsset>(comp.asset.guid);
+                asset_opt = asset_server->get_asset<GaussianSplatAsset>(comp.asset);
+            }
+            if (!asset_opt) {
+                continue;
+            }
+            entry = geometry_cache.acquire_gaussian_splat(comp.asset, *asset_opt);
+        }
+
+        if (!entry || !entry->geometry.valid()) {
+            continue;
+        }
+
+        const Matrix4x4 world_xform = get_entity_world_transform(ecs_world, entity);
+
+        GaussianSplatPrimitive prim{};
+        prim.geometry           = entry->geometry;
+        prim.geometry.sh_degree = std::min(entry->geometry.sh_degree, comp.max_sh_degree);
+        prim.transform          = world_xform;
+        prim.prev_transform     = world_xform;
+        prim.world_bounds       = entry->bounds.transformed(world_xform);
+        prim.instance_id        = static_cast<uint>(entt::to_integral(entity));
+        prim.opacity_scale      = std::clamp(comp.opacity_scale, 0.0f, 2.0f);
+
+        scene.gaussian_splats.push_back(prim);
+    }
 }
