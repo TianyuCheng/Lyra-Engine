@@ -4,10 +4,10 @@
 #include <filesystem>
 #include <fstream>
 
-#include "../../Modules/Rendering/Forward/ForwardSettings.h"
-#include "../../Modules/Rendering/Deferred/DeferredSettings.h"
-#include "../../Modules/Rendering/GPUDriven/GPUDrivenSettings.h"
-#include "../../Modules/Rendering/PathTracer/PathTracerSettings.h"
+#include "../../Modules/Renderers/Forward/ForwardSettings.h"
+#include "../../Modules/Renderers/Deferred/DeferredSettings.h"
+#include <Lyra/Rendering/Passes/GPUDrivenSettings.h>
+#include <Lyra/Rendering/Passes/PathTracerSettings.h>
 
 using namespace lyra;
 
@@ -18,8 +18,8 @@ TEST_SUITE("rendering::renderer_config")
         ForwardSettings settings{};
         CHECK_EQ(settings.max_lights_per_cluster, 256);
         CHECK_EQ(settings.cluster_slices_z, 24);
-        CHECK_EQ(settings.shadow_map_resolution, 2048);
-        CHECK(settings.enable_shadows);
+        CHECK_EQ(settings.shadow.resolution, 2048);
+        CHECK(settings.shadow.enabled);
         CHECK(settings.enable_depth_prepass);
 
         // serialize to TOML
@@ -29,8 +29,8 @@ TEST_SUITE("rendering::renderer_config")
         // modify values
         settings.max_lights_per_cluster = 512;
         settings.cluster_slices_z       = 32;
-        settings.enable_shadows         = false;
-        settings.shadow_map_resolution  = 4096;
+        settings.shadow.enabled         = false;
+        settings.shadow.resolution      = 4096;
         settings.tonemapping.exposure   = 2.5f;
 
         String modified_toml = settings.serialize_toml();
@@ -40,25 +40,25 @@ TEST_SUITE("rendering::renderer_config")
         auto restored = ForwardSettings::deserialize_toml(modified_toml);
         CHECK_EQ(restored.max_lights_per_cluster, 512);
         CHECK_EQ(restored.cluster_slices_z, 32);
-        CHECK_FALSE(restored.enable_shadows);
-        CHECK_EQ(restored.shadow_map_resolution, 4096);
+        CHECK_FALSE(restored.shadow.enabled);
+        CHECK_EQ(restored.shadow.resolution, 4096);
         CHECK_EQ(restored.tonemapping.exposure, 2.5f);
     }
 
     TEST_CASE("DeferredSettings TOML round-trip and defaults")
     {
         DeferredSettings settings{};
-        CHECK(settings.enable_shadows);
-        CHECK_EQ(settings.pcf_samples, 16);
+        CHECK(settings.shadow.enabled);
+        CHECK_EQ(settings.shadow.pcf_samples, 16);
         CHECK_EQ(settings.ssr_max_step, 64);
 
-        settings.pcf_samples  = 32;
+        settings.shadow.pcf_samples = 32;
         settings.ssr_max_step = 128;
         settings.enable_ssr   = false;
 
         String toml_str = settings.serialize_toml();
         auto   restored = DeferredSettings::deserialize_toml(toml_str);
-        CHECK_EQ(restored.pcf_samples, 32);
+        CHECK_EQ(restored.shadow.pcf_samples, 32);
         CHECK_EQ(restored.ssr_max_step, 128);
         CHECK_FALSE(restored.enable_ssr);
     }

@@ -42,7 +42,6 @@ namespace lyra
 
     private:
         BloomPass pass;
-        bool      initialized = false;
     };
 
 } // namespace lyra

@@ -3,7 +3,7 @@
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/Passes/SkyPass.h>
 #include <Lyra/Rendering/Passes/TonemappingPass.h>
-#include <Lyra/Rendering/Passes/VolumetricCloudPass.h>
+#include <Lyra/Rendering/Passes/CloudPass.h>
 #include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/RenderScene.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -14,7 +14,7 @@ using namespace lyra;
 struct VolumetricCloudsApp : public TestApp
 {
     SkyPass               skybox_pass;
-    VolumetricCloudPass   cloud_pass;
+    CloudPass             cloud_pass;
     TonemappingPass       tonemap_pass;
     FrameGraph::Allocator fg_allocator;
     FrameArena            arena;
@@ -143,7 +143,7 @@ struct VolumetricCloudsApp : public TestApp
             GPULoadOp::CLEAR);
 
         // 5. Volumetric cloud pass
-        VolumetricCloudPassParams cloud_params{};
+        CloudPassParams cloud_params{};
         cloud_params.color_target         = sky_data.color_output;
         cloud_params.depth_target         = sky_data.depth_input;
         cloud_params.view                 = view;

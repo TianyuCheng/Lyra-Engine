@@ -82,7 +82,8 @@ namespace lyra
          */
         virtual TOML serialize() const { return TOML{}; }
 
-        bool enabled = true;
+        bool enabled     = true;
+        bool initialized = false; ///< Managed by RenderFeatureSet.
     };
 
     /**
@@ -96,9 +97,10 @@ namespace lyra
         struct RenderEventHook
         {
             RenderEventCallback callback;
-            int                 priority = 0;
-            uint                order    = 0;
-            const bool*         enabled  = nullptr;
+            int                 priority    = 0;
+            uint                order       = 0;
+            const bool*         enabled     = nullptr;
+            const bool*         initialized = nullptr;
         };
 
         RenderFeatureSet()  = default;
@@ -151,6 +153,21 @@ namespace lyra
         const Vector<Own<RenderFeature>>& get_features() const { return features; }
 
         /**
+         * @brief Find an existing RenderFeature by name, or construct and register T if missing.
+         */
+        template <typename T>
+        T* ensure_feature(StringView name)
+        {
+            if (auto* existing = find_feature(name)) {
+                if (initialized && existing->enabled && !existing->initialized) {
+                    existing->initialized = existing->init(device, compiler, shader_cache, file_loader);
+                }
+                return static_cast<T*>(existing);
+            }
+            return add_feature<T>();
+        }
+
+        /**
          * @brief Bind a feature/bundle that implements `bind(RenderFeatureSet&)`.
          */
         template <typename T>
@@ -163,9 +180,9 @@ namespace lyra
          * @brief Bind a callback to a RenderEvent with an explicit priority and optional enable flag.
          */
         template <RenderEvent E>
-        void bind(RenderEventCallback callback, int priority = 0, const bool* enabled = nullptr)
+        void bind(RenderEventCallback callback, int priority = 0, const bool* enabled = nullptr, const bool* initialized = nullptr)
         {
-            add_hook(E, std::move(callback), priority, enabled);
+            add_hook(E, std::move(callback), priority, enabled, initialized);
         }
 
         /**
@@ -182,24 +199,24 @@ namespace lyra
          * @brief Bind a member function of a class instance to a RenderEvent with explicit priority.
          */
         template <RenderEvent E, auto F, typename Class>
-        void bind(Class& instance, int priority, const bool* enabled = nullptr)
+        void bind(Class& instance, int priority, const bool* enabled = nullptr, const bool* initialized = nullptr)
         {
             auto cb = RenderEventCallback::create<Class, F>(instance);
-            add_hook(E, std::move(cb), priority, enabled);
+            add_hook(E, std::move(cb), priority, enabled, initialized);
         }
 
         /**
          * @brief Bind a member function of a class instance to a RenderEvent.
-         *        If Class derives from RenderFeature, automatically uses instance.priority(E) and &instance.enabled.
+         *        If Class derives from RenderFeature, automatically uses instance.priority(E), &instance.enabled, and &instance.initialized.
          */
         template <RenderEvent E, auto F, typename Class>
         void bind(Class& instance)
         {
             auto cb = RenderEventCallback::create<Class, F>(instance);
             if constexpr (std::is_base_of_v<RenderFeature, Class>) {
-                add_hook(E, std::move(cb), instance.priority(E), &instance.enabled);
+                add_hook(E, std::move(cb), instance.priority(E), &instance.enabled, &instance.initialized);
             } else {
-                add_hook(E, std::move(cb), 0, nullptr);
+                add_hook(E, std::move(cb), 0, nullptr, nullptr);
             }
         }
 
@@ -235,7 +252,7 @@ namespace lyra
         void serialize(TOML& out) const;
 
     private:
-        void add_hook(RenderEvent event, RenderEventCallback callback, int priority, const bool* enabled);
+        void add_hook(RenderEvent event, RenderEventCallback callback, int priority, const bool* enabled, const bool* initialized = nullptr);
 
         GPUDevice                                   device;
         Compiler                                    compiler;

@@ -1,6 +1,4 @@
-#include <cmath>
 #include <fstream>
-#include <sstream>
 
 #include <Lyra/Assets.hpp>
 #include <Lyra/Utilities.hpp>

@@ -42,14 +42,13 @@ namespace lyra
         GaussianSplatPassParams settings;
 
     private:
-        GaussianSplatPass pass;
-        GPUDevice         device;
-        Compiler          compiler;
-        ShaderCache*      shader_cache        = nullptr;
-        FileLoader*       file_loader         = nullptr;
+        GaussianSplatPass          pass;
+        GPUDevice                  device;
+        Compiler                   compiler;
+        ShaderCache*               shader_cache        = nullptr;
+        FileLoader*                file_loader         = nullptr;
         GPUTextureFormat           cached_color_format = GPUTextureFormat::RGBA16FLOAT;
         Optional<GPUTextureFormat> cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
-        bool              initialized         = false;
     };
 
 } // namespace lyra

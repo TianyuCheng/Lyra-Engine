@@ -131,12 +131,12 @@ struct TextureCubeApp : public TestApp
 
         // Distinct color per face: +X Red, -X Cyan, +Y Green, -Y Magenta, +Z Blue, -Z Yellow
         const uint8_t face_colors[6][3] = {
-            {230, 50, 50},   // +X
-            {50, 220, 220},  // -X
-            {50, 220, 70},   // +Y
-            {220, 60, 220},  // -Y
-            {60, 100, 235},  // +Z
-            {235, 215, 50},  // -Z
+            {230, 50, 50},  // +X
+            {50, 220, 220}, // -X
+            {50, 220, 70},  // +Y
+            {220, 60, 220}, // -Y
+            {60, 100, 235}, // +Z
+            {235, 215, 50}, // -Z
         };
 
         auto mapped = staging.get_mapped_range<uint8_t>();
@@ -145,11 +145,11 @@ struct TextureCubeApp : public TestApp
             for (uint y = 0; y < FACE_SIZE; ++y) {
                 uint8_t* row_ptr = face_ptr + y * ROW_BYTES;
                 for (uint x = 0; x < FACE_SIZE; ++x) {
-                    bool    checker = ((x / 8u) + (y / 8u)) % 2u == 0u;
-                    float   scale   = checker ? 1.0f : 0.55f;
-                    uint8_t r       = static_cast<uint8_t>(face_colors[face][0] * scale);
-                    uint8_t g       = static_cast<uint8_t>(face_colors[face][1] * scale);
-                    uint8_t b       = static_cast<uint8_t>(face_colors[face][2] * scale);
+                    bool    checker    = ((x / 8u) + (y / 8u)) % 2u == 0u;
+                    float   scale      = checker ? 1.0f : 0.55f;
+                    uint8_t r          = static_cast<uint8_t>(face_colors[face][0] * scale);
+                    uint8_t g          = static_cast<uint8_t>(face_colors[face][1] * scale);
+                    uint8_t b          = static_cast<uint8_t>(face_colors[face][2] * scale);
                     row_ptr[x * 4 + 0] = r;
                     row_ptr[x * 4 + 1] = g;
                     row_ptr[x * 4 + 2] = b;
@@ -173,11 +173,11 @@ struct TextureCubeApp : public TestApp
             src.bytes_per_row  = ROW_BYTES;
             src.rows_per_image = FACE_SIZE;
 
-            auto dst     = GPUTexelCopyTextureInfo{};
-            dst.texture  = texture;
+            auto dst      = GPUTexelCopyTextureInfo{};
+            dst.texture   = texture;
             dst.mip_level = 0;
-            dst.origin   = {0, 0, face};
-            dst.aspect   = GPUTextureAspect::COLOR;
+            dst.origin    = {0, 0, face};
+            dst.aspect    = GPUTextureAspect::COLOR;
 
             cmd.copy_buffer_to_texture(src, dst, {FACE_SIZE, FACE_SIZE, 1});
         }

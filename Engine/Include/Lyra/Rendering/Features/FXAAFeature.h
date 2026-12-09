@@ -47,7 +47,6 @@ namespace lyra
         ShaderCache*     shader_cache  = nullptr;
         FileLoader*      file_loader   = nullptr;
         GPUTextureFormat cached_format = GPUTextureFormat::RGBA8UNORM;
-        bool             initialized   = false;
     };
 
 } // namespace lyra

@@ -18,6 +18,21 @@
 namespace lyra
 {
     /**
+     * @brief Settings for cascaded and local shadow mapping.
+     */
+    struct ShadowMapSettings
+    {
+        bool  enabled          = true;
+        uint  resolution       = 2048;
+        uint  local_resolution = 1024;
+        uint  cascade_count    = 1;
+        float bias             = 0.005f;
+        float csm_split_lambda = 0.85f;
+        uint  pcf_samples      = 16;
+        float pcf_radius       = 0.002f;
+    };
+
+    /**
      * @brief outputs of the shadow mapping pass (directional cascades, spotlights, and point lights).
      */
     struct ShadowMapData

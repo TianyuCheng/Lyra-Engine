@@ -77,15 +77,15 @@ namespace lyra
         GPUDevice                  device;
         GPUTextureFormat           cached_color_format = GPUTextureFormat::RGBA16FLOAT;
         Optional<GPUTextureFormat> cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
-        ComputePipelineBundle cull_pipeline;
-        RenderPipelineBundle  render_pipeline;
-        RadixSortPass         radix_sort;
-        GPUBuffer             sort_keys;
-        GPUBuffer             sort_values;
-        GPUBuffer             visible_count;
-        GPUBuffer             draw_indirect_args;
-        GPUBuffer             dummy_sh_rest;
-        uint                  splat_capacity = 0;
+        ComputePipelineBundle      cull_pipeline;
+        RenderPipelineBundle       render_pipeline;
+        RadixSortPass              radix_sort;
+        GPUBuffer                  sort_keys;
+        GPUBuffer                  sort_values;
+        GPUBuffer                  visible_count;
+        GPUBuffer                  draw_indirect_args;
+        GPUBuffer                  dummy_sh_rest;
+        uint                       splat_capacity = 0;
     };
 
 } // namespace lyra

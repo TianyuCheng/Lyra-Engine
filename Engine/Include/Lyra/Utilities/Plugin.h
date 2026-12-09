@@ -5,6 +5,7 @@
 
 // system headers
 #include <sstream>
+#include <unordered_map>
 
 // library headers
 #include <Lyra/Utilities/Logger.h>
@@ -103,9 +104,43 @@ namespace lyra
         virtual ~Plugin() { unload(); }
 
         // load plugin and function
+        struct BuiltinEntry
+        {
+            CreateFn  create  = nullptr;
+            PrepareFn prepare = nullptr;
+            CleanupFn cleanup = nullptr;
+        };
+
+        static void register_builtin(StringView plugin_name, CreateFn create_fn, PrepareFn prepare_fn = nullptr, CleanupFn cleanup_fn = nullptr)
+        {
+            if (!plugin_name.empty() && create_fn) {
+                get_builtins()[String(plugin_name)] = BuiltinEntry{create_fn, prepare_fn, cleanup_fn};
+            }
+        }
+
         Result<void> load(StringView name) { return load(String(name).c_str()); }
         Result<void> load(const char* name)
         {
+            if (name) {
+                auto& builtins = get_builtins();
+                auto  it       = builtins.find(String(name));
+                if (it != builtins.end()) {
+                    unload();
+                    this->name    = name;
+                    this->plugin  = nullptr;
+                    this->create  = it->second.create;
+                    this->prepare = it->second.prepare;
+                    this->cleanup = it->second.cleanup;
+
+                    if (prepare) {
+                        prepare();
+                    }
+
+                    api = create();
+                    return {};
+                }
+            }
+
             auto new_plugin = load_dll(name);
             if (!new_plugin) {
                 String err = get_error();
@@ -158,7 +193,7 @@ namespace lyra
             api = {};
         }
 
-        bool is_loaded() const { return plugin != nullptr; }
+        bool is_loaded() const { return create != nullptr; }
 
         explicit operator bool() const { return is_loaded(); }
 
@@ -169,6 +204,12 @@ namespace lyra
         static auto get_error() -> String;
 
     private:
+        static std::unordered_map<String, BuiltinEntry>& get_builtins()
+        {
+            static std::unordered_map<String, BuiltinEntry> builtins;
+            return builtins;
+        }
+
         static auto load_dll(const char* name) -> LYRA_PLUGIN;
         static void unload_dll(LYRA_PLUGIN lib);
         static bool load_api(LYRA_PLUGIN lib, CreateFn& out_create, PrepareFn& out_prepare, CleanupFn& out_cleanup);

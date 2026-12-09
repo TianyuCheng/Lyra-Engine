@@ -49,7 +49,6 @@ namespace lyra
         TAAPass          taa_pass;
         GPUDevice        device;
         Compiler         compiler;
-        bool             initialized = false;
     };
 
 } // namespace lyra

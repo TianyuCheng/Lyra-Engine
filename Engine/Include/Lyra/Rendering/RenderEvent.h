@@ -10,6 +10,7 @@
 namespace lyra
 {
     struct RenderFrameContext;
+    struct ShadowMapPass;
 
     /**
      * @brief FrameGraph hook points invoked by renderers during frame recording.
@@ -42,6 +43,44 @@ namespace lyra
     {
         FrameGraph::TextureHandle color;
         FrameGraph::TextureHandle depth;
+    };
+
+    /**
+     * @brief Shadow map targets published in frame_data for opaque/translucent shading features.
+     */
+    struct ShadowTargets
+    {
+        FrameGraph::TextureHandle shadow_map_array;
+        FrameGraph::TextureHandle spot_shadow_maps;
+        FrameGraph::TextureHandle point_shadow_cubes;
+        Matrix4x4                 light_view_proj = Matrix4x4(1.0f);
+        GPUBufferSlice            spot_shadows_slice{};
+        GPUTextureViewHandle      spot_array_view{};
+        GPUTextureViewHandle      point_cube_view{};
+        const ShadowMapPass*      shadow_pass = nullptr;
+    };
+
+    /**
+     * @brief Clustered light culling buffers published in frame_data for Forward+ and Deferred features.
+     */
+    struct LightCullingTargets
+    {
+        FrameGraph::BufferHandle cluster_grid_buffer;
+        FrameGraph::BufferHandle light_index_list;
+        GPUBufferSlice           lights_slice{};
+        uint                     cluster_grid_x = 0;
+        uint                     cluster_grid_y = 0;
+        uint                     cluster_grid_z = 24;
+        uint                     num_lights     = 0;
+    };
+
+    /**
+     * @brief Tracks whether SceneTargets color/depth still need clearing before OPAQUE.
+     */
+    struct BackgroundState
+    {
+        bool needs_color_clear = true;
+        bool needs_depth_clear = true;
     };
 
 } // namespace lyra

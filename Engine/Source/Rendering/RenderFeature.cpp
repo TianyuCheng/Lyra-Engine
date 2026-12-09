@@ -20,8 +20,8 @@ void RenderFeatureSet::init(GPUDevice in_device, Compiler in_compiler, ShaderCac
     initialized  = true;
 
     for (auto& feature : features) {
-        if (feature) {
-            feature->init(device, compiler, shader_cache, file_loader);
+        if (feature && feature->enabled && !feature->initialized) {
+            feature->initialized = feature->init(device, compiler, shader_cache, file_loader);
         }
     }
 }
@@ -30,7 +30,10 @@ void RenderFeatureSet::shutdown()
 {
     for (auto& feature : features) {
         if (feature) {
-            feature->shutdown();
+            if (feature->initialized) {
+                feature->shutdown();
+                feature->initialized = false;
+            }
         }
     }
     features.clear();
@@ -58,8 +61,8 @@ RenderFeature* RenderFeatureSet::register_feature(Own<RenderFeature> feature)
     }
 
     RenderFeature* ptr = feature.get();
-    if (initialized) {
-        ptr->init(device, compiler, shader_cache, file_loader);
+    if (initialized && ptr->enabled) {
+        ptr->initialized = ptr->init(device, compiler, shader_cache, file_loader);
     }
     ptr->bind(*this);
     features.push_back(std::move(feature));
@@ -86,7 +89,7 @@ const RenderFeature* RenderFeatureSet::find_feature(StringView name) const
     return nullptr;
 }
 
-void RenderFeatureSet::add_hook(RenderEvent event, RenderEventCallback callback, int priority, const bool* enabled)
+void RenderFeatureSet::add_hook(RenderEvent event, RenderEventCallback callback, int priority, const bool* enabled, const bool* initialized_flag)
 {
     const auto idx = static_cast<usize>(event);
     if (idx >= EVENT_COUNT) {
@@ -95,10 +98,11 @@ void RenderFeatureSet::add_hook(RenderEvent event, RenderEventCallback callback,
 
     auto& list = event_hooks[idx];
     list.push_back(RenderEventHook{
-        .callback = std::move(callback),
-        .priority = priority,
-        .order    = next_hook_order++,
-        .enabled  = enabled,
+        .callback    = std::move(callback),
+        .priority    = priority,
+        .order       = next_hook_order++,
+        .enabled     = enabled,
+        .initialized = initialized_flag,
     });
 
     std::stable_sort(list.begin(), list.end(), [](const RenderEventHook& a, const RenderEventHook& b) {
@@ -135,6 +139,9 @@ void RenderFeatureSet::invoke(RenderEvent event, const RenderFrameContext& ctx) 
         if (hook.enabled && !*hook.enabled) {
             continue;
         }
+        if (initialized && hook.initialized && !*hook.initialized) {
+            continue;
+        }
         hook.callback(ctx);
     }
 }
@@ -155,7 +162,12 @@ void RenderFeatureSet::inspect()
                 ui::toggle(label.c_str(), feature->enabled);
             });
             if (feature->enabled) {
-                feature->inspect();
+                if (initialized && !feature->initialized) {
+                    feature->initialized = feature->init(device, compiler, shader_cache, file_loader);
+                }
+                if (feature->initialized) {
+                    feature->inspect();
+                }
             }
         }
     });
@@ -164,12 +176,22 @@ void RenderFeatureSet::inspect()
 void RenderFeatureSet::configure(const TOML& config)
 {
     if (const auto* features_tbl = config["features"].as_table()) {
-        for (auto& feature : features) {
+        for (const auto& [key, val] : *features_tbl) {
+            const auto* ftbl = val.as_table();
+            if (!ftbl) {
+                continue;
+            }
+
+            RenderFeature* feature = find_feature(key.str());
             if (!feature) {
                 continue;
             }
-            if (const auto* ftbl = (*features_tbl)[feature->get_name()].as_table()) {
+
+            if (feature) {
                 feature->configure(*ftbl);
+                if (initialized && feature->enabled && !feature->initialized) {
+                    feature->initialized = feature->init(device, compiler, shader_cache, file_loader);
+                }
             }
         }
     }

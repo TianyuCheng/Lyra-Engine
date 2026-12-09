@@ -8,7 +8,7 @@
 #include <Lyra/Rendering/ShadingBuffers.h>
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Graphics/RHIInits.h>
-#include "../../Modules/Rendering/PathTracer/PathTracerTypes.h"
+#include <Lyra/Rendering/Passes/PathTracerTypes.h>
 
 struct PathTracerReSTIRPTApp : public TestApp
 {
@@ -66,17 +66,17 @@ struct PathTracerReSTIRPTApp : public TestApp
 
     void add_sphere(const Vector3& center, float radius, const Vector3& color, uint material_id, int stacks = 18, int slices = 24)
     {
-        uint base = static_cast<uint>(cornell_vertices.size());
-        constexpr float pi = 3.14159265358979323846f;
+        uint            base = static_cast<uint>(cornell_vertices.size());
+        constexpr float pi   = 3.14159265358979323846f;
 
         for (int i = 0; i <= stacks; ++i) {
             float phi = pi * static_cast<float>(i) / static_cast<float>(stacks);
             float y   = std::cos(phi);
             float r   = std::sin(phi);
             for (int j = 0; j <= slices; ++j) {
-                float theta = 2.0f * pi * static_cast<float>(j) / static_cast<float>(slices);
-                float x     = r * std::cos(theta);
-                float z     = r * std::sin(theta);
+                float   theta = 2.0f * pi * static_cast<float>(j) / static_cast<float>(slices);
+                float   x     = r * std::cos(theta);
+                float   z     = r * std::sin(theta);
                 Vector3 n(x, y, z);
                 Vector3 p = center + n * radius;
                 cornell_vertices.push_back({p, n, color, Vector3(0.0f), material_id});

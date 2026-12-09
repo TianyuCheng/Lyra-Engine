@@ -48,7 +48,6 @@ namespace lyra
         FileLoader*      file_loader         = nullptr;
         GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA16FLOAT;
         GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
-        bool             initialized         = false;
     };
 
 } // namespace lyra

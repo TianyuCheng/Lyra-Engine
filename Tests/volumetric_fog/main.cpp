@@ -52,7 +52,7 @@ struct VolumetricFogApp : public TestApp
             enable_shadows = true
             exposure = 0.85
 
-            [features.VolumetricFog]
+            [features.Fog]
             enabled = true
             global_density = 0.0
             max_fog_distance = 55.0

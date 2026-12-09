@@ -42,7 +42,6 @@ namespace lyra
 
     private:
         DepthOfFieldPass pass;
-        bool             initialized = false;
     };
 
 } // namespace lyra

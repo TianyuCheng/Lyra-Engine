@@ -3,10 +3,10 @@
 #ifndef LYRA_ENGINE_ASSETS_FORMAT_GAUSSIAN_SPLAT_ASSET_H
 #define LYRA_ENGINE_ASSETS_FORMAT_GAUSSIAN_SPLAT_ASSET_H
 
+#include <Lyra/Assets/AMSAPI.h>
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Bounds.h>
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Assets/AMSAPI.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Rendering/GaussianSplat.h>

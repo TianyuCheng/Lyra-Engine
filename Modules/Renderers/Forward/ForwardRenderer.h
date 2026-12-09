@@ -1,0 +1,84 @@
+#pragma once
+
+#ifndef LYRA_MODULES_RENDERING_FORWARD_RENDERER_H
+#define LYRA_MODULES_RENDERING_FORWARD_RENDERER_H
+
+#include "ForwardSettings.h"
+#include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Rendering/Passes/Pass.h>
+#include <Lyra/Rendering/RendererAPI.h>
+#include <Lyra/Rendering/RendererTypes.h>
+#include <Lyra/Rendering/RenderFeature.h>
+#include <Lyra/Rendering/Features/ForwardFeature.h>
+#include <Lyra/Rendering/Passes/MotionVectorPass.h>
+
+using namespace lyra;
+
+/**
+ * @brief Forward and Forward+ scene renderer composing modular engine passes.
+ */
+struct ForwardRenderer
+{
+    ForwardRenderer()  = default;
+    ~ForwardRenderer() = default;
+
+    auto init(
+        GPUDevice        device,
+        Compiler         compiler,
+        GPUTextureFormat color_format = GPUTextureFormat::RGBA8UNORM,
+        GPUTextureFormat depth_format = GPUTextureFormat::DEPTH32FLOAT,
+        ShaderCache*     shader_cache = nullptr,
+        FileLoader*      file_loader  = nullptr) -> bool;
+    auto shutdown() -> void;
+
+    auto render(const RenderFrameContext& ctx) -> FrameGraphHandle<FrameGraphTexture>;
+    auto resize(uint width, uint height) -> void;
+
+    ForwardSettings& get_settings() { return settings; }
+    const ForwardSettings& get_settings() const { return settings; }
+    void set_settings(const ForwardSettings& s) { settings = s; }
+
+    void get_statistics(RendererStats& out) const { out = stats; }
+
+    bool configure(const TOML& config)
+    {
+        settings.from_toml(config);
+        features.configure(config);
+        return true;
+    }
+
+    TOML serialize() const
+    {
+        TOML out = settings.to_toml();
+        features.serialize(out);
+        return out;
+    }
+
+    bool is_initialized() const { return forward_feature.valid(); }
+    GPUTextureFormat get_color_format() const { return cached_color_format; }
+    GPUTextureFormat get_depth_format() const { return cached_depth_format; }
+
+    auto draw_inspector() -> void;
+
+private:
+    GPUDevice        device;
+    Compiler         compiler;
+    ForwardSettings  settings;
+    RendererStats    stats;
+    GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;
+    GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
+
+    // composed engine passes & core feature
+    ForwardFeature              forward_feature;
+    ShadowMapPass               shadow_pass;
+    LightCullingPass            light_culling_pass;
+    SkyPass                     skybox_pass;
+    MotionVectorPass            motion_vector_pass;
+    TAAPass                     taa_pass;
+    TonemappingPass             tonemap_pass;
+    Ref<GeometryBindGroupCache> geometry_bind_group_cache;
+    RenderFeatureSet            features;
+};
+
+#endif // LYRA_MODULES_RENDERING_FORWARD_RENDERER_H

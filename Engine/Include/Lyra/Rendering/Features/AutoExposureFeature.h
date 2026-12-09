@@ -42,7 +42,6 @@ namespace lyra
 
     private:
         AutoExposurePass pass;
-        bool             initialized = false;
     };
 
 } // namespace lyra
