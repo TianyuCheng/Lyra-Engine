@@ -11,6 +11,7 @@
 #include <Lyra/Assets/Format/MaterialAsset.h>
 #include <Lyra/Assets/Format/SkeletonAsset.h>
 #include <Lyra/Assets/Format/AnimationClipAsset.h>
+#include <Lyra/Assets/Format/GaussianSplatAsset.h>
 
 using namespace lyra;
 
@@ -326,6 +327,7 @@ static auto try_resolve_from_convention(
         {ModelAsset::type, {"models", ".model"}},
         {MaterialAsset::type, {"materials", ".material"}},
         {MeshAsset::type, {"meshes", ".mesh"}},
+        {GaussianSplatAsset::type, {"gsplats", ".gsplat"}},
         {SkeletonAsset::type, {"skeletons", ".skel"}},
         {AnimationClipAsset::type, {"animations", ".anim"}},
     };

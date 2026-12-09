@@ -37,16 +37,14 @@ namespace lyra
      */
     constexpr uint get_gaussian_sh_rest_coeff_count(uint sh_degree) noexcept
     {
+        // clang-format off
         switch (sh_degree) {
-            case 1u:
-                return 3u;
-            case 2u:
-                return 8u;
-            case 3u:
-                return 15u;
-            default:
-                return 0u;
+            case 1u: return 3u;
+            case 2u: return 8u;
+            case 3u: return 15u;
+            default: return 0u;
         }
+        // clang-format on
     }
 
     /**

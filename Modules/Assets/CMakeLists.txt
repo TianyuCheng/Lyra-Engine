@@ -1,4 +1,5 @@
 add_subdirectory(Mesh)
+add_subdirectory(GaussianSplat)
 add_subdirectory(Model)
 add_subdirectory(Material)
 add_subdirectory(Preview)
