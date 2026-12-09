@@ -170,6 +170,7 @@ target_sources(lyra-engine PRIVATE
   Rendering/Passes/VolumetricFogPass.cpp
   Rendering/Passes/VoxelGIPass.cpp
   Rendering/Passes/SurfelGIPass.cpp
+  Rendering/Passes/DDGIPass.cpp
   Rendering/Features/AutoExposureFeature.cpp
   Rendering/Features/BloomFeature.cpp
   Rendering/Features/DepthOfFieldFeature.cpp
@@ -181,6 +182,7 @@ target_sources(lyra-engine PRIVATE
   Rendering/Features/VolumetricFogFeature.cpp
   Rendering/Features/VoxelGIFeature.cpp
   Rendering/Features/SurfelGIFeature.cpp
+  Rendering/Features/DDGIFeature.cpp
 
   # windowing
   Windowing/WSIState.cpp
