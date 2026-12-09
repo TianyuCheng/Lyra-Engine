@@ -1,6 +1,3 @@
-#include <cmath>
-#include <algorithm>
-
 #include <Lyra/Assets.hpp>
 #include <Lyra/Graphics.hpp>
 
