@@ -8,6 +8,7 @@ target_sources(lyra-postprocess-features PRIVATE
   DepthOfFieldFeature.cpp
   FXAAFeature.cpp
   TAAFeature.cpp
+  VignetteFeature.cpp
 )
 
 set_target_properties(lyra-postprocess-features PROPERTIES POSITION_INDEPENDENT_CODE ON)

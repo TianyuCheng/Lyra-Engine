@@ -1,8 +1,7 @@
 #include <Lyra/Assets.hpp>
 #include <Lyra/Graphics.hpp>
 
-#include <Lyra/Rendering/Passes/GPUDrivenTypes.h>
-#include <Lyra/Rendering/Passes/GPUDrivenResources.h>
+#include <Lyra/Rendering.hpp>
 
 using namespace lyra;
 

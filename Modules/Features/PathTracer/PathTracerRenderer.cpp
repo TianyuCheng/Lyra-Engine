@@ -3,8 +3,6 @@
 #include <Lyra/Rendering.hpp>
 #include <Lyra/Utilities.hpp>
 
-#include <Lyra/Rendering/Passes/PathTracerTypes.h>
-#include <Lyra/Rendering/Passes/PathTracerRenderer.h>
 
 using namespace lyra;
 

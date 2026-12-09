@@ -3,8 +3,8 @@
 #ifndef LYRA_ENGINE_RENDERING_FEATURES_GPUDRIVEN_FEATURE_H
 #define LYRA_ENGINE_RENDERING_FEATURES_GPUDRIVEN_FEATURE_H
 
-#include <Lyra/Rendering/RenderFeature.h>
 #include <Lyra/Rendering/RendererTypes.h>
+#include <Lyra/Rendering/RenderFeature.h>
 #include <Lyra/Rendering/Passes/GPUDrivenRenderer.h>
 
 namespace lyra

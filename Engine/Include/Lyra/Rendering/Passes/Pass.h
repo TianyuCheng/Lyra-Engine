@@ -11,6 +11,7 @@
 #include <Lyra/Rendering/Passes/ForwardPass.h>
 #include <Lyra/Rendering/Passes/GBufferPass.h>
 #include <Lyra/Rendering/Passes/DepthPrepass.h>
+#include <Lyra/Rendering/Passes/VignettePass.h>
 #include <Lyra/Rendering/Passes/ShadowMapPass.h>
 #include <Lyra/Rendering/Passes/EditorGridPass.h>
 #include <Lyra/Rendering/Passes/HiZPyramidPass.h>

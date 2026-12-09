@@ -1,4 +1,3 @@
-#include <Lyra/Rendering/Passes/PathTracerRenderer.h>
 
 #include <Lyra/Graphics.hpp>
 #include <Lyra/UISystem.hpp>

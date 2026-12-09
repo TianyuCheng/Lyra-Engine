@@ -2,7 +2,6 @@
 #include <Lyra/Graphics.hpp>
 #include <Lyra/Rendering.hpp>
 #include <Lyra/Utilities.hpp>
-#include <Lyra/Rendering/Features/DeferredFeature.h>
 
 #include "DeferredSettings.h"
 

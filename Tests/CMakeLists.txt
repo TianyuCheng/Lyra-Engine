@@ -127,6 +127,7 @@ add_subdirectory(postprocess_bloom)
 add_subdirectory(postprocess_dof)
 add_subdirectory(postprocess_tonemapping)
 add_subdirectory(postprocess_fxaa)
+add_subdirectory(postprocess_vignette)
 
 # 12. Specialized Surface Renderers
 add_subdirectory(ocean)

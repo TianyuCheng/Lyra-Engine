@@ -1,4 +1,4 @@
-#include <Lyra/Rendering/Features/PathTracerFeature.h>
+#include <Lyra/Rendering.hpp>
 
 using namespace lyra;
 

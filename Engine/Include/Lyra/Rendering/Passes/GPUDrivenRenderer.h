@@ -14,9 +14,9 @@
 #include <Lyra/Rendering/Passes/ForwardPass.h>
 #include <Lyra/Rendering/Passes/GPUSortPass.h>
 #include <Lyra/Rendering/Passes/ShadowMapPass.h>
+#include <Lyra/Rendering/Passes/GPUDrivenTypes.h>
 #include <Lyra/Rendering/Passes/HiZPyramidPass.h>
 #include <Lyra/Rendering/GeometryBindGroupCache.h>
-#include <Lyra/Rendering/Passes/GPUDrivenTypes.h>
 #include <Lyra/Rendering/Passes/TonemappingPass.h>
 #include <Lyra/Rendering/Passes/LightCullingPass.h>
 #include <Lyra/Rendering/Passes/GPUDrivenSettings.h>

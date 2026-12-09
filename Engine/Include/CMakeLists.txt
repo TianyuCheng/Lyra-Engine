@@ -95,6 +95,7 @@ target_sources(lyra-headers INTERFACE
     Lyra/Rendering/Passes/DepthOfFieldPass.h
     Lyra/Rendering/Passes/FXAAPass.h
     Lyra/Rendering/Passes/TonemappingPass.h
+    Lyra/Rendering/Passes/VignettePass.h
     Lyra/Rendering/Passes/SkyPass.h
     Lyra/Rendering/Passes/LightCullingPass.h
     Lyra/Rendering/Passes/HiZPyramidPass.h
@@ -124,6 +125,7 @@ target_sources(lyra-headers INTERFACE
     Lyra/Rendering/Features/OceanFeature.h
     Lyra/Rendering/Features/PathTracerFeature.h
     Lyra/Rendering/Features/TAAFeature.h
+    Lyra/Rendering/Features/VignetteFeature.h
     Lyra/Rendering/Features/CloudFeature.h
     Lyra/Rendering/Features/FogFeature.h
     Lyra/Rendering/Features/VoxelGIFeature.h

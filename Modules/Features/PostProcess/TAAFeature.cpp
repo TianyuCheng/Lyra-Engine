@@ -1,7 +1,5 @@
-#include <Lyra/Rendering/RendererAPI.h>
-#include <Lyra/UISystem/Widgets/UIIcons.h>
-#include <Lyra/UISystem/Widgets/UIProperty.h>
-#include <Lyra/Rendering/Features/TAAFeature.h>
+#include <Lyra/UISystem.hpp>
+#include <Lyra/Rendering.hpp>
 
 using namespace lyra;
 

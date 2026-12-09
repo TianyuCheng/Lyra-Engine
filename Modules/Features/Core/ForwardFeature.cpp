@@ -1,5 +1,4 @@
-#include <Lyra/Rendering/RendererAPI.h>
-#include <Lyra/Rendering/Features/ForwardFeature.h>
+#include <Lyra/Rendering.hpp>
 
 using namespace lyra;
 

@@ -1,6 +1,5 @@
 #include <Lyra/Graphics.hpp>
 #include <Lyra/Rendering.hpp>
-#include <Lyra/Rendering/Passes/GPUDrivenRenderer.h>
 
 using namespace lyra;
 

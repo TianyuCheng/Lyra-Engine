@@ -1,4 +1,4 @@
-#include <Lyra/Rendering/Features/GPUDrivenFeature.h>
+#include <Lyra/Rendering.hpp>
 
 using namespace lyra;
 

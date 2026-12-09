@@ -3,8 +3,8 @@
 #ifndef LYRA_ENGINE_RENDERING_FEATURES_PATHTRACER_FEATURE_H
 #define LYRA_ENGINE_RENDERING_FEATURES_PATHTRACER_FEATURE_H
 
-#include <Lyra/Rendering/RenderFeature.h>
 #include <Lyra/Rendering/RendererTypes.h>
+#include <Lyra/Rendering/RenderFeature.h>
 #include <Lyra/Rendering/Passes/PathTracerRenderer.h>
 
 namespace lyra

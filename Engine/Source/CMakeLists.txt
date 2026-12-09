@@ -159,6 +159,7 @@ target_sources(lyra-engine PRIVATE
   Rendering/Passes/MotionVectorPass.cpp
   Rendering/Passes/TAAPass.cpp
   Rendering/Passes/TonemappingPass.cpp
+  Rendering/Passes/VignettePass.cpp
   Rendering/Passes/SkyPass.cpp
   Rendering/Passes/LightCullingPass.cpp
   Rendering/Passes/HiZPyramidPass.cpp

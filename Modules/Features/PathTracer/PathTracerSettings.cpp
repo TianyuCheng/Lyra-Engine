@@ -1,7 +1,5 @@
-#include <sstream>
-
 #include <Lyra/UISystem.hpp>
-#include <Lyra/Rendering/Passes/PathTracerSettings.h>
+#include <Lyra/Rendering.hpp>
 
 using namespace lyra;
 

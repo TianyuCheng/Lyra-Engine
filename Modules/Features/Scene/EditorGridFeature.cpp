@@ -1,6 +1,5 @@
-#include <Lyra/Rendering/RendererAPI.h>
-#include <Lyra/UISystem/Widgets/UIProperty.h>
-#include <Lyra/Rendering/Features/EditorGridFeature.h>
+#include <Lyra/UISystem.hpp>
+#include <Lyra/Rendering.hpp>
 
 using namespace lyra;
 
