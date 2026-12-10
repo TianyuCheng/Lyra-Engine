@@ -22,6 +22,7 @@
 #undef far          // commonly used words
 #undef GENERIC_READ // conflicts with RHI enum
 #undef OPAQUE
+#undef TRANSPARENT
 #undef DEBUG
 #undef CreateWindow // undefine CreateWindow macro
 #else

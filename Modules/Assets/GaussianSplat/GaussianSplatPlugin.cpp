@@ -82,7 +82,7 @@ static void unload_gsplat_asset(void* ptr)
     delete static_cast<GaussianSplatAsset*>(ptr);
 }
 
-static bool save_gsplat_asset(const void* in_asset, CString path)
+static bool save_gsplat_asset(const void* in_asset, OSPath path)
 {
     if (!in_asset || !path) {
         return false;
@@ -95,7 +95,7 @@ static bool save_gsplat_asset(const void* in_asset, CString path)
 
     std::ofstream out(out_path, std::ios::binary | std::ios::trunc);
     if (!out.is_open()) {
-        get_logger()->error("Failed to open output GaussianSplat file: {}", path);
+        get_logger()->error("Failed to open output GaussianSplat file: {}", out_path.string());
         return false;
     }
 

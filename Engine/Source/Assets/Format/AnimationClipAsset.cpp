@@ -165,7 +165,7 @@ static bool anim_save(const void* data, OSPath path)
 
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!out.is_open()) {
-        get_logger()->error("failed to open animation clip file for writing: {}", path);
+        get_logger()->error("failed to open animation clip file for writing: {}", Path(path).string());
         return false;
     }
 

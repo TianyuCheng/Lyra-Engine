@@ -304,7 +304,7 @@ static bool parse_splat_file(const Path& source_path, GaussianSplatAsset& out_as
     return true;
 }
 
-static bool cook_gaussian_splat(CString source_path, CString caches_root, nlohmann::json& metadata, bool is_ply)
+static bool cook_gaussian_splat(OSPath source_path, OSPath caches_root, nlohmann::json& metadata, bool is_ply)
 {
     if (!source_path || !caches_root) {
         return false;

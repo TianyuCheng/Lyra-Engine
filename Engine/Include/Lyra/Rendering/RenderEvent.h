@@ -7,6 +7,10 @@
 #include <Lyra/Utilities/Function.h>
 #include <Lyra/Rendering/FrameGraph.h>
 
+// macro collision with Windows GDI
+#undef OPAQUE
+#undef TRANSPARENT
+
 namespace lyra
 {
     struct RenderFrameContext;

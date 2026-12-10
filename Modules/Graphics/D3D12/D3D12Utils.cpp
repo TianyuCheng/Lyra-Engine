@@ -1,4 +1,3 @@
-#include "d3d12.h"
 #include "D3D12Utils.h"
 #include "dxgiformat.h"
 

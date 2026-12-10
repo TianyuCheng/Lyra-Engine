@@ -1,5 +1,4 @@
 // reference: https://alain.xyz/blog/raw-directx12
-#include "d3d12.h"
 #include "D3D12Utils.h"
 
 uint round_up_to_multiple_of(uint size, uint align)
