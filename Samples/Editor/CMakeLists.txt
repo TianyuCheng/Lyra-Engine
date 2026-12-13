@@ -1,16 +1,13 @@
-lyra_sample(editor)
-find_package(cxxopts REQUIRED)
-target_include_directories(lyra-editor PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-
 cmrc_add_resource_library(
   editor-resources
   NAMESPACE editor
   Icons/file.png
   Icons/folder.png
 )
+set_target_properties(editor-resources PROPERTIES FOLDER "Resources")
 
-target_sources(lyra-editor PRIVATE
-  Main.cpp
+# Core editor library (reusable by lyra-editor and unit tests)
+add_library(lyra-editor-core STATIC
   Renderer.h
   Renderer.cpp
 
@@ -37,7 +34,21 @@ target_sources(lyra-editor PRIVATE
   Panels/SceneView.h
   Panels/SceneView.cpp
 )
+add_library(lyra::editor-core ALIAS lyra-editor-core)
 
-target_link_libraries(lyra-editor PRIVATE editor-resources)
-target_link_libraries(lyra-editor PRIVATE lyra::camera-control)
-set_target_properties(editor-resources PROPERTIES FOLDER "Resources")
+set_target_properties(lyra-editor-core PROPERTIES
+  ARCHIVE_OUTPUT_DIRECTORY ${LIBRARY_BIN_DIRECTORY}/
+  FOLDER "Samples"
+)
+target_include_directories(lyra-editor-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(lyra-editor-core PUBLIC
+  lyra::engine
+  lyra::camera-control
+  editor-resources
+)
+
+# Editor executable
+lyra_sample(editor)
+find_package(cxxopts REQUIRED)
+target_sources(lyra-editor PRIVATE Main.cpp)
+target_link_libraries(lyra-editor PRIVATE lyra::editor-core)

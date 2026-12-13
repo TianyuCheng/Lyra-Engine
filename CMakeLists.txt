@@ -19,8 +19,8 @@ include(CMakeRC)
 add_subdirectory(Tools)
 add_subdirectory(Engine)
 add_subdirectory(Modules)
-add_subdirectory(Tests)
 add_subdirectory(Samples)
+add_subdirectory(Tests)
 
 # install shared library header
 # install(

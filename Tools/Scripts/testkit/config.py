@@ -73,6 +73,7 @@ _ASPECT_PREFIX_RULES = (
     ("voxel_gi", "Global Illumination"),
     ("surfel_gi", "Global Illumination"),
     ("ddgi", "Global Illumination"),
+    ("ssgi", "Global Illumination"),
     ("skinning_", "Geometry & Skinning"),
     ("gpu_sort", "Compute Algorithms"),
     ("ui_", "UI System"),
@@ -133,13 +134,13 @@ def get_test_sort_key(test_name, git_root):
     return (tier_int, order_num, aspect_name, complexity, test_name)
 
 def load_test_config(test_name, git_root):
-    """Load and cache Tests/<test_name>/config.json as a dict (empty dict if missing/invalid)."""
+    """Load and cache Tests/rhi/<test_name>/config.json as a dict (empty dict if missing/invalid)."""
     key = (git_root, test_name)
     with _CONFIG_CACHE_LOCK:
         if key in _CONFIG_CACHE:
             return _CONFIG_CACHE[key]
 
-    cfg_path = os.path.join(git_root, "Tests", test_name, "config.json")
+    cfg_path = os.path.join(git_root, "Tests", "rhi", test_name, "config.json")
     data = {}
     if os.path.exists(cfg_path):
         try:

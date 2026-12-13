@@ -9,12 +9,14 @@
 #include <Lyra/Compiler/ShaderCache.h>
 #include <Lyra/Assets/Format/GaussianSplatAsset.h>
 
+#include "paths.h"
+
 using namespace lyra;
 
 TEST_CASE("rendering::gaussian_splat_shaders_compile" * doctest::description("Compile and reflect GaussianSplatCull.slang and GaussianSplatRender.slang"))
 {
     FileLoader vfs(FSLoader::NATIVE);
-    Path       assets_dir = Path(__FILE__).parent_path().parent_path().parent_path() / "Engine" / "Assets";
+    Path       assets_dir = test::assets_dir();
     REQUIRE(vfs.mount("sys://", assets_dir.c_str(), 0).has_value());
 
     ShaderCache cache(ShaderCacheDescriptor{

@@ -9,6 +9,8 @@
 #include <Lyra/Assets/Format/SkeletonAsset.h>
 #include <Lyra/Assets/Format/AnimationClipAsset.h>
 
+#include "paths.h"
+
 using namespace lyra;
 
 TEST_CASE("rendering::skeleton_and_animation" * doctest::description("Skeleton hierarchy and animation clip evaluation"))
@@ -89,7 +91,7 @@ TEST_CASE("rendering::skeleton_and_animation" * doctest::description("Skeleton h
 TEST_CASE("rendering::skinning_shader_compile" * doctest::description("Compile and reflect SkinningPass.slang"))
 {
     FileLoader vfs(FSLoader::NATIVE);
-    Path       assets_dir = Path(__FILE__).parent_path().parent_path().parent_path() / "Engine" / "Assets";
+    Path       assets_dir = test::assets_dir();
     REQUIRE(vfs.mount("sys://", assets_dir.c_str(), 0).has_value());
 
     ShaderCache cache(ShaderCacheDescriptor{

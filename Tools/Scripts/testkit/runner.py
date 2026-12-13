@@ -84,7 +84,7 @@ def init_results_structure(buckets, git_root):
     results = {}
     for test_name, variants in buckets.items():
         results[test_name] = {
-            "reference": os.path.join(git_root, "Tests", test_name, "reference.png"),
+            "reference": os.path.join(git_root, "Tests", "rhi", test_name, "reference.png"),
             "_metrics": {},
             "_available_backends": [v["components"][1] for v in variants],
         }

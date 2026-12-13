@@ -1166,7 +1166,7 @@ def generate_html_report(args, results, unit_success=True, finished=True, for_we
 
             if key == "reference":
                 if "reference" in buckets and os.path.exists(buckets["reference"]):
-                    ref_uri = f"/Tests/{test_name}/reference.png" if for_web_server else _static_rel_uri(buckets["reference"], args.directory)
+                    ref_uri = f"/Tests/rhi/{test_name}/reference.png" if for_web_server else _static_rel_uri(buckets["reference"], args.directory)
                     html_content.append(f'''
                         <div class="img-wrap">
                             <img src="{html.escape(ref_uri, quote=True)}" class="test-img" onclick="openLightbox(this.src, {_js_attr_arg(f'{test_name} [REFERENCE]')})"/>
