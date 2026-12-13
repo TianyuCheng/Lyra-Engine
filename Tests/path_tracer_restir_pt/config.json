@@ -1,5 +1,7 @@
 {
     "tier": "pathtracer",
     "complexity": 0.95,
-    "category": "Path Tracer"
+    "category": "Path Tracer",
+    "rmse_threshold": 2.0,
+    "mismatch_threshold": 2.5
 }

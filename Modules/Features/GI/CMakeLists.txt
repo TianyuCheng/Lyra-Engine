@@ -4,6 +4,7 @@ lyra_module(gi-features OBJECT)
 
 target_sources(lyra-gi-features PRIVATE
   DDGIFeature.cpp
+  SSGIFeature.cpp
   SurfelGIFeature.cpp
   VoxelGIFeature.cpp
 )

@@ -174,6 +174,7 @@ target_sources(lyra-engine PRIVATE
   Rendering/Passes/VoxelGIPass.cpp
   Rendering/Passes/SurfelGIPass.cpp
   Rendering/Passes/DDGIPass.cpp
+  Rendering/Passes/SSGIPass.cpp
   Rendering/Passes/GaussianSplatPass.cpp
 
   # windowing

@@ -8,6 +8,7 @@
 #include "../../Modules/Renderers/Deferred/DeferredSettings.h"
 #include <Lyra/Rendering/Passes/GPUDrivenSettings.h>
 #include <Lyra/Rendering/Passes/PathTracerSettings.h>
+#include <Lyra/Rendering/Features/SSGIFeature.h>
 
 using namespace lyra;
 
@@ -182,5 +183,40 @@ TEST_SUITE("rendering::renderer_config")
         std::filesystem::remove(tmp_path);
 
         rm.shutdown(context);
+    }
+
+    TEST_CASE("SSGIFeature TOML configuration round-trip")
+    {
+        SSGIFeature feature;
+        CHECK(feature.get_name() == "SSGI");
+        CHECK(feature.enabled == true);
+
+        TOML cfg;
+        cfg.insert_or_assign("enabled", false);
+        cfg.insert_or_assign("radius", 3.25);
+        cfg.insert_or_assign("thickness", 0.5);
+        cfg.insert_or_assign("ao_intensity", 1.4);
+        cfg.insert_or_assign("indirect_intensity", 2.2);
+        cfg.insert_or_assign("temporal_blend", 0.9);
+        cfg.insert_or_assign("num_directions", int64_t{6});
+        cfg.insert_or_assign("num_steps", int64_t{12});
+        cfg.insert_or_assign("debug_mode", int64_t{1});
+
+        CHECK(feature.configure(cfg));
+        CHECK(feature.enabled == false);
+        CHECK(feature.settings.radius == doctest::Approx(3.25f));
+        CHECK(feature.settings.thickness == doctest::Approx(0.5f));
+        CHECK(feature.settings.ao_intensity == doctest::Approx(1.4f));
+        CHECK(feature.settings.indirect_intensity == doctest::Approx(2.2f));
+        CHECK(feature.settings.temporal_blend == doctest::Approx(0.9f));
+        CHECK_EQ(feature.settings.num_directions, 6u);
+        CHECK_EQ(feature.settings.num_steps, 12u);
+        CHECK_EQ(static_cast<uint>(feature.settings.debug_mode), 1u);
+
+        TOML out = feature.serialize();
+        CHECK(out["enabled"].value_or(true) == false);
+        CHECK(out["radius"].value_or(0.0) == doctest::Approx(3.25));
+        CHECK(out["num_directions"].value_or(int64_t{0}) == 6);
+        CHECK(out["num_steps"].value_or(int64_t{0}) == 12);
     }
 }

@@ -107,6 +107,7 @@ target_sources(lyra-headers INTERFACE
     Lyra/Rendering/Passes/VoxelGIPass.h
     Lyra/Rendering/Passes/SurfelGIPass.h
     Lyra/Rendering/Passes/DDGIPass.h
+    Lyra/Rendering/Passes/SSGIPass.h
     Lyra/Rendering/Passes/GPUDrivenTypes.h
     Lyra/Rendering/Passes/GPUDrivenSettings.h
     Lyra/Rendering/Passes/GPUDrivenResources.h
@@ -131,6 +132,7 @@ target_sources(lyra-headers INTERFACE
     Lyra/Rendering/Features/VoxelGIFeature.h
     Lyra/Rendering/Features/SurfelGIFeature.h
     Lyra/Rendering/Features/DDGIFeature.h
+    Lyra/Rendering/Features/SSGIFeature.h
 
     # compiler
     Lyra/Compiler/SLCAPI.h
