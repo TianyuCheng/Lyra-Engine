@@ -7,12 +7,13 @@
 using namespace lyra;
 
 bool ForwardRenderer::init(
-    GPUDevice        in_device,
-    Compiler         in_compiler,
-    GPUTextureFormat in_color_format,
-    GPUTextureFormat in_depth_format,
-    ShaderCache*     shader_cache,
-    FileLoader*      file_loader)
+    GPUDevice             in_device,
+    Compiler              in_compiler,
+    const SystemTextures* system_textures,
+    GPUTextureFormat      in_color_format,
+    GPUTextureFormat      in_depth_format,
+    ShaderCache*          shader_cache,
+    FileLoader*           file_loader)
 {
     if (is_initialized()) {
         if (cached_color_format == in_color_format && cached_depth_format == in_depth_format) {
@@ -21,10 +22,11 @@ bool ForwardRenderer::init(
         shutdown();
     }
 
-    device              = in_device;
-    compiler            = in_compiler;
-    cached_color_format = in_color_format;
-    cached_depth_format = in_depth_format;
+    device                 = in_device;
+    compiler               = in_compiler;
+    cached_system_textures = system_textures;
+    cached_color_format    = in_color_format;
+    cached_depth_format    = in_depth_format;
 
     if (!RHI::api() || !compiler.handle.valid()) {
         return false;
@@ -51,7 +53,9 @@ bool ForwardRenderer::init(
     // 6. initialize motion vectors, TAA, and tonemapping pass (HDR -> display format)
     motion_vector_pass.init(device, compiler, cached_depth_format, shader_cache, file_loader);
     taa_pass.init(device, compiler, shader_cache, file_loader);
-    tonemap_pass.init(device, compiler, cached_color_format);
+    if (system_textures) {
+        tonemap_pass.init(device, compiler, *system_textures, cached_color_format);
+    }
 
     // 7. initialize pluggable feature set
     features.add_feature<FogFeature>()->enabled = false;
@@ -103,7 +107,10 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
         auto dev  = RHI::get_current_device();
         auto comp = compiler.handle.valid() ? compiler : (ctx.services ? *ctx.services->try_get<Compiler*>() : Compiler{});
         if (comp.handle.valid()) {
-            init(dev, comp, ctx.color_format, ctx.depth_format);
+            const SystemTextures* sys_tex = cached_system_textures
+                                                ? cached_system_textures
+                                                : (ctx.services ? ctx.services->try_get<SystemTextures*>() : nullptr);
+            init(dev, comp, sys_tex, ctx.color_format, ctx.depth_format);
         }
     }
 
@@ -296,12 +303,8 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
     // 6. Tonemapping Pass (HDR -> LDR ctx.color_target)
     auto final_color = hdr_resolved;
     if (tonemap_pass.valid()) {
-        FrameGraphHandle<FrameGraphTexture> bloom_h{};
         FrameGraphHandle<FrameGraphTexture> exposure_h{};
         if (exec_ctx.frame_data) {
-            if (auto* bloom = exec_ctx.frame_data->try_get<BloomTarget>()) {
-                bloom_h = bloom->bloom_output;
-            }
             if (auto* exp = exec_ctx.frame_data->try_get<AutoExposureTarget>()) {
                 exposure_h = exp->exposure_data;
             }
@@ -310,7 +313,6 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
             builder,
             hdr_resolved,
             extent,
-            bloom_h,
             exposure_h,
             settings.tonemapping,
             ctx.color_format,

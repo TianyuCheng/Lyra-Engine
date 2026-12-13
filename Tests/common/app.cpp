@@ -135,10 +135,14 @@ TestApp::TestApp(const TestAppDescriptor& app_desc) : desc(app_desc)
 
     // initialize render target
     render_target = RenderTarget::create(get_backbuffer_format(), desc.width, desc.height);
+
+    // initialize system fallback textures
+    system_textures.init(device);
 }
 
 TestApp::~TestApp()
 {
+    system_textures.shutdown();
     if (render_target.texture.valid() || render_target.buffer.valid()) {
         render_target.destroy();
     }

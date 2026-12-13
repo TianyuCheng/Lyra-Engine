@@ -226,7 +226,7 @@ MotionVectorData MotionVectorPass::add_object_motion_pass(
 
                 Array<GPUBindGroupEntry, 1> entries{};
                 entries[0].type    = GPUResourceType::BUFFER;
-                entries[0].binding = 0;
+                entries[0].binding = 3;
                 entries[0].buffer  = obj_slice;
 
                 auto bg_desc    = GPUBindGroupDescriptor{};

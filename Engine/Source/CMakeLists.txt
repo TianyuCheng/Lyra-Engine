@@ -87,6 +87,7 @@ target_sources(lyra-engine PRIVATE
   # utilities
   Utilities/Logger.cpp
   Utilities/Msgbox.cpp
+  Utilities/Plugin.cpp
   Utilities/STBImpl.cpp
   Utilities/AppPaths.cpp
 

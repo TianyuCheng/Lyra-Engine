@@ -43,7 +43,6 @@ static void deserialize_tonemapping_table(TonemappingSettings& s, const TOML& tb
         s.operator_type = static_cast<uint>(std::max<int64_t>(0, *val_i));
     }
 
-    if (auto val = tbl["bloom_intensity"].value<double>()) s.bloom_intensity = static_cast<float>(*val);
     if (auto val = tbl["use_auto_exposure"].value<bool>()) s.use_auto_exposure = *val;
 }
 
@@ -120,7 +119,6 @@ void TonemappingSettings::inspect()
             ui::enumeration("Tonemap Operator", op);
             set_operator(op);
             ui::number("Exposure", exposure, {.speed = 0.05f, .min = 0.01f, .max = 10.0f});
-            ui::number("Bloom Intensity", bloom_intensity, {.speed = 0.05f, .min = 0.0f, .max = 10.0f});
             ui::toggle("Auto Exposure", use_auto_exposure);
         });
     });
@@ -138,7 +136,6 @@ void TonemappingSettings::serialize(TOML& tbl) const
     tbl.insert_or_assign("operator", String(enum_to_string(get_operator())));
     tbl.insert_or_assign("operator_type", static_cast<int64_t>(operator_type));
     tbl.insert_or_assign("exposure", static_cast<double>(exposure));
-    tbl.insert_or_assign("bloom_intensity", static_cast<double>(bloom_intensity));
     tbl.insert_or_assign("use_auto_exposure", use_auto_exposure);
 }
 

@@ -774,7 +774,9 @@ bool GPUDrivenRenderer::init(
     hiz_pass.init(device, compiler);
     skybox_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
     taa_pass.init(device, compiler, shader_cache, file_loader);
-    tonemap_pass.init(device, compiler, cached_color_format);
+    if (descriptor.system_textures) {
+        tonemap_pass.init(device, compiler, *descriptor.system_textures, cached_color_format);
+    }
 
     resources.init(device, settings);
 
@@ -1417,10 +1419,10 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
     auto pass_data = builder.add_pass<VisShadingComputeData>(
         "GPUDriven_VisShading_Compute",
         [vis_buffer, hdr_color, shadow_map](VisShadingComputeData& data, FrameGraphPassBuilder& pass_builder) {
-            data.vis   = pass_builder.read(vis_buffer);
+            data.vis   = pass_builder.sample(vis_buffer);
             data.color = pass_builder.write(hdr_color);
             if (shadow_map.valid()) {
-                data.shadow = pass_builder.read(shadow_map);
+                data.shadow = pass_builder.sample(shadow_map);
             }
         },
         [this, ctx, extent, geometry_buffers, active_shading_models, shading_buckets](
@@ -1450,7 +1452,7 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
             classify_params.max_tiles_per_bucket = max_tiles_per_bucket;
             auto classify_slice                  = fctx->create_uniform(classify_params);
 
-            Array<GPUBindGroupEntry, 4> classify_entries{};
+            Array<GPUBindGroupEntry, 7> classify_entries{};
             classify_entries[0].type    = GPUResourceType::BUFFER;
             classify_entries[0].binding = 0;
             classify_entries[0].buffer  = classify_slice;
@@ -1464,34 +1466,54 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
             classify_entries[2].buffer.buffer = resources.instance_buffer.handle;
 
             classify_entries[3].type          = GPUResourceType::BUFFER;
-            classify_entries[3].binding       = 5;
-            classify_entries[3].buffer.buffer = resources.vis_tile_flags_buffer.handle;
+            classify_entries[3].binding       = 3;
+            classify_entries[3].buffer.buffer = resources.vis_dispatch_args_buffer.handle;
+
+            classify_entries[4].type          = GPUResourceType::BUFFER;
+            classify_entries[4].binding       = 4;
+            classify_entries[4].buffer.buffer = resources.vis_tile_coords_buffer.handle;
+
+            classify_entries[5].type          = GPUResourceType::BUFFER;
+            classify_entries[5].binding       = 5;
+            classify_entries[5].buffer.buffer = resources.vis_tile_flags_buffer.handle;
+
+            classify_entries[6].type          = GPUResourceType::BUFFER;
+            classify_entries[6].binding       = 6;
+            classify_entries[6].buffer.buffer = resources.vis_tile_offsets_buffer.handle;
 
             auto classify_bg_desc    = GPUBindGroupDescriptor{};
             classify_bg_desc.layout  = mat_classify_pipeline.layout.get_bind_group_layout(0);
             classify_bg_desc.entries = classify_entries;
             auto classify_bg         = fctx->allocate(classify_bg_desc);
 
-            Array<GPUBindGroupEntry, 5> compact_entries{};
+            Array<GPUBindGroupEntry, 7> compact_entries{};
             compact_entries[0].type    = GPUResourceType::BUFFER;
             compact_entries[0].binding = 0;
             compact_entries[0].buffer  = classify_slice;
 
-            compact_entries[1].type          = GPUResourceType::BUFFER;
-            compact_entries[1].binding       = 3;
-            compact_entries[1].buffer.buffer = resources.vis_dispatch_args_buffer.handle;
+            compact_entries[1].type    = GPUResourceType::TEXTURE;
+            compact_entries[1].binding = 1;
+            compact_entries[1].texture = vis_tex->view;
 
             compact_entries[2].type          = GPUResourceType::BUFFER;
-            compact_entries[2].binding       = 4;
-            compact_entries[2].buffer.buffer = resources.vis_tile_coords_buffer.handle;
+            compact_entries[2].binding       = 2;
+            compact_entries[2].buffer.buffer = resources.instance_buffer.handle;
 
             compact_entries[3].type          = GPUResourceType::BUFFER;
-            compact_entries[3].binding       = 5;
-            compact_entries[3].buffer.buffer = resources.vis_tile_flags_buffer.handle;
+            compact_entries[3].binding       = 3;
+            compact_entries[3].buffer.buffer = resources.vis_dispatch_args_buffer.handle;
 
             compact_entries[4].type          = GPUResourceType::BUFFER;
-            compact_entries[4].binding       = 6;
-            compact_entries[4].buffer.buffer = resources.vis_tile_offsets_buffer.handle;
+            compact_entries[4].binding       = 4;
+            compact_entries[4].buffer.buffer = resources.vis_tile_coords_buffer.handle;
+
+            compact_entries[5].type          = GPUResourceType::BUFFER;
+            compact_entries[5].binding       = 5;
+            compact_entries[5].buffer.buffer = resources.vis_tile_flags_buffer.handle;
+
+            compact_entries[6].type          = GPUResourceType::BUFFER;
+            compact_entries[6].binding       = 6;
+            compact_entries[6].buffer.buffer = resources.vis_tile_offsets_buffer.handle;
 
             auto compact_bg_desc    = GPUBindGroupDescriptor{};
             compact_bg_desc.layout  = mat_compact_pipeline.layout.get_bind_group_layout(0);
@@ -1978,7 +2000,7 @@ void GPUDrivenRenderer::add_hiz_history_copy_pass(
     builder.add_pass<HiZCopyData>(
         "GPUDriven_CopyHiZHistory",
         [hiz_texture](HiZCopyData& data, FrameGraphPassBuilder& pass_builder) {
-            data.hiz_src = pass_builder.read(hiz_texture);
+            data.hiz_src = pass_builder.read(hiz_texture, FrameGraphReadOp::SAMPLE);
             pass_builder.preserve();
         },
         [this, depth_extent](const HiZCopyData& data, FrameGraphResources& fg_resources, FrameGraphContext* fctx) {
@@ -2002,9 +2024,21 @@ void GPUDrivenRenderer::add_hiz_history_copy_pass(
 
             auto cmd = fctx->cmdlist;
             cmd.resource_barrier(state_transition(
+                src_tex->texture,
+                shader_resource_texture_state(GPUBarrierSync::COMPUTE),
+                copy_src_texture_state(),
+                0,
+                1,
+                0,
+                mips));
+            cmd.resource_barrier(state_transition(
                 resources.hiz_history_texture.handle,
                 undefined_texture_state(),
-                copy_dst_texture_state()));
+                copy_dst_texture_state(),
+                0,
+                1,
+                0,
+                mips));
 
             for (uint mip = 0; mip < mips; ++mip) {
                 uint mip_w = std::max(1u, width >> mip);
@@ -2024,9 +2058,21 @@ void GPUDrivenRenderer::add_hiz_history_copy_pass(
             }
 
             cmd.resource_barrier(state_transition(
+                src_tex->texture,
+                copy_src_texture_state(),
+                shader_resource_texture_state(GPUBarrierSync::COMPUTE),
+                0,
+                1,
+                0,
+                mips));
+            cmd.resource_barrier(state_transition(
                 resources.hiz_history_texture.handle,
                 copy_dst_texture_state(),
-                shader_resource_texture_state(GPUBarrierSync::COMPUTE)));
+                shader_resource_texture_state(GPUBarrierSync::COMPUTE),
+                0,
+                1,
+                0,
+                mips));
         });
 }
 
@@ -2386,12 +2432,8 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
     // 8. Tonemapping Pass (HDR -> display format)
     auto final_color = hdr_color;
     if (tonemap_pass.valid()) {
-        FrameGraphHandle<FrameGraphTexture> bloom_h{};
         FrameGraphHandle<FrameGraphTexture> exposure_h{};
         if (exec_ctx.frame_data) {
-            if (auto* bloom = exec_ctx.frame_data->try_get<BloomTarget>()) {
-                bloom_h = bloom->bloom_output;
-            }
             if (auto* exp = exec_ctx.frame_data->try_get<AutoExposureTarget>()) {
                 exposure_h = exp->exposure_data;
             }
@@ -2400,7 +2442,6 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
             builder,
             hdr_color,
             extent,
-            bloom_h,
             exposure_h,
             settings.tonemapping,
             ctx.color_format,

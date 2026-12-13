@@ -31,11 +31,15 @@ D3D12Buffer::D3D12Buffer(const GPUBufferDescriptor& desc, D3D12_RESOURCE_FLAGS a
     resource_desc.Alignment        = 0;
     resource_desc.Flags            = infer_buffer_flags(desc.usage) | additional_flags;
 
+    D3D12_RESOURCE_STATES initial_state = (additional_flags & D3D12_RESOURCE_FLAG_RAYTRACING_ACCELERATION_STRUCTURE)
+                                              ? D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE
+                                              : D3D12_RESOURCE_STATE_COMMON;
+
     auto rhi = get_rhi();
     ThrowIfFailed(rhi->allocator->CreateResource(
         &allocation_desc,
         &resource_desc,
-        D3D12_RESOURCE_STATE_COMMON,
+        initial_state,
         NULL,
         &allocation,
         IID_PPV_ARGS(&buffer)));

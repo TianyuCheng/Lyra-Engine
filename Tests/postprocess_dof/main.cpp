@@ -127,7 +127,7 @@ struct PostprocessDoFApp : public TestApp
 
         // 2. Initialize DOF and tonemapping passes
         REQUIRE(dof_pass.init(device, *compiler));
-        REQUIRE(tonemap_pass.init(device, *compiler, get_backbuffer_format()));
+        REQUIRE(tonemap_pass.init(device, *compiler, system_textures, get_backbuffer_format()));
     }
 
     ~PostprocessDoFApp()
@@ -253,7 +253,6 @@ struct PostprocessDoFApp : public TestApp
         TonemappingSettings tonemap_settings{
             .exposure          = 1.0f,
             .operator_type     = 0, // ACES
-            .bloom_intensity   = 0.0f,
             .use_auto_exposure = false,
         };
 
@@ -261,7 +260,6 @@ struct PostprocessDoFApp : public TestApp
             builder,
             dof_data.dof_output,
             extent,
-            {},
             {},
             tonemap_settings,
             get_backbuffer_format(),

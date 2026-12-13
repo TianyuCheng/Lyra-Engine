@@ -15,14 +15,6 @@
 namespace lyra
 {
     /**
-     * @brief Bloom output texture published in frame_data for tonemapping.
-     */
-    struct BloomTarget
-    {
-        FrameGraph::TextureHandle bloom_output;
-    };
-
-    /**
      * @brief settings for the dual-filtering threshold bloom pass.
      */
     struct BloomSettings

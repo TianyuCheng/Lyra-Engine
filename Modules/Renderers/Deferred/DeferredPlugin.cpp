@@ -63,7 +63,9 @@ struct DeferredRendererInstance
         skybox_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
         motion_vector_pass.init(device, compiler, cached_depth_format, descriptor.shader_cache, descriptor.file_loader);
         taa_pass.init(device, compiler, descriptor.shader_cache, descriptor.file_loader);
-        tonemap_pass.init(device, compiler, cached_color_format);
+        if (descriptor.system_textures) {
+            tonemap_pass.init(device, compiler, *descriptor.system_textures, cached_color_format);
+        }
         light_culling_pass.init(device, compiler);
 
         features.init(device, compiler, descriptor.shader_cache, descriptor.file_loader);
@@ -315,12 +317,8 @@ static FrameGraph::TextureHandle render(
 
     auto final_color = hdr_color;
     if (renderer->tonemap_pass.valid()) {
-        FrameGraphHandle<FrameGraphTexture> bloom_h{};
         FrameGraphHandle<FrameGraphTexture> exposure_h{};
         if (exec_ctx.frame_data) {
-            if (auto* bloom = exec_ctx.frame_data->try_get<BloomTarget>()) {
-                bloom_h = bloom->bloom_output;
-            }
             if (auto* exp = exec_ctx.frame_data->try_get<AutoExposureTarget>()) {
                 exposure_h = exp->exposure_data;
             }
@@ -329,7 +327,6 @@ static FrameGraph::TextureHandle render(
             ctx.builder,
             hdr_color,
             extent,
-            bloom_h,
             exposure_h,
             renderer->settings.tonemapping,
             ctx.color_format,

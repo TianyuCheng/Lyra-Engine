@@ -1077,22 +1077,23 @@ inline void ThrowIfFailed(HRESULT hr, const std::source_location loc = std::sour
         auto err = get_hresult_message(hr);
         get_logger()->error("D3D12 error at {}:{}: {}\n", loc.file_name(), loc.line(), err.c_str());
 
-        if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
-            auto rhi = get_rhi();
-            if (rhi && rhi->device) {
+        auto rhi = get_rhi();
+        if (rhi && rhi->device) {
+            if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
                 HRESULT reason = rhi->device->GetDeviceRemovedReason();
                 get_logger()->error("[D3D12] Device Removed Reason: 0x{:08X} ({})", (uint)reason, get_hresult_message(reason));
-                ComPtr<ID3D12InfoQueue> info_queue;
-                if (SUCCEEDED(rhi->device->QueryInterface(IID_PPV_ARGS(&info_queue)))) {
-                    UINT64 num_msgs = info_queue->GetNumStoredMessages();
-                    for (UINT64 i = 0; i < num_msgs; ++i) {
-                        SIZE_T msg_len = 0;
-                        info_queue->GetMessage(i, nullptr, &msg_len);
-                        Vector<uint8_t> bytes(msg_len);
-                        D3D12_MESSAGE*  msg = reinterpret_cast<D3D12_MESSAGE*>(bytes.data());
-                        if (SUCCEEDED(info_queue->GetMessage(i, msg, &msg_len))) {
-                            get_logger()->error("[D3D12 InfoQueue] {}", msg->pDescription);
-                        }
+            }
+            ComPtr<ID3D12InfoQueue> info_queue;
+            if (SUCCEEDED(rhi->device->QueryInterface(IID_PPV_ARGS(&info_queue)))) {
+                UINT64 num_msgs = info_queue->GetNumStoredMessages();
+                UINT64 start    = num_msgs > 20 ? num_msgs - 20 : 0;
+                for (UINT64 i = start; i < num_msgs; ++i) {
+                    SIZE_T msg_len = 0;
+                    info_queue->GetMessage(i, nullptr, &msg_len);
+                    Vector<uint8_t> bytes(msg_len);
+                    D3D12_MESSAGE*  msg = reinterpret_cast<D3D12_MESSAGE*>(bytes.data());
+                    if (SUCCEEDED(info_queue->GetMessage(i, msg, &msg_len))) {
+                        get_logger()->error("[D3D12 InfoQueue] {}", msg->pDescription);
                     }
                 }
             }

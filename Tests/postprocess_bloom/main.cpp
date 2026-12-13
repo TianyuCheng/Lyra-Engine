@@ -118,7 +118,7 @@ struct PostprocessBloomApp : public TestApp
 
         // 2. initialize passes
         REQUIRE(bloom_pass.init(device, *compiler));
-        REQUIRE(tonemap_pass.init(device, *compiler, get_backbuffer_format()));
+        REQUIRE(tonemap_pass.init(device, *compiler, system_textures, get_backbuffer_format()));
     }
 
     ~PostprocessBloomApp()
@@ -205,7 +205,7 @@ struct PostprocessBloomApp : public TestApp
         };
         auto bloom_data = bloom_pass.add(builder, scene_data.hdr_color, extent, bloom_settings);
 
-        // 3. Tonemapping pass (ACES tonemapping + bloom compositing into backbuffer)
+        // 3. Tonemapping pass (ACES tonemapping into backbuffer)
         FrameGraphTexture backbuffer_tex{};
         backbuffer_tex.texture = backbuffer.texture;
         backbuffer_tex.view    = backbuffer.view;
@@ -216,15 +216,13 @@ struct PostprocessBloomApp : public TestApp
         TonemappingSettings tonemap_settings{
             .exposure          = 1.0f,
             .operator_type     = 0, // ACES
-            .bloom_intensity   = 1.0f,
             .use_auto_exposure = false,
         };
 
         auto tonemap_data = tonemap_pass.add(
             builder,
-            scene_data.hdr_color,
-            extent,
             bloom_data.bloom_output,
+            extent,
             {},
             tonemap_settings,
             get_backbuffer_format(),

@@ -176,11 +176,22 @@ void D3D12TextureView::init_rtv(const D3D12Texture& texture, const GPUTextureVie
             view_desc.Texture1D.MipSlice = desc.base_mip_level;
             break;
         case GPUTextureViewDimension::x2D:
+            if (texture.samples == 1 && texture.texture->GetDesc().DepthOrArraySize > 1) {
+                // a single-slice view of an array texture must select its slice explicitly
+                view_desc.ViewDimension                  = D3D12_RTV_DIMENSION_TEXTURE2DARRAY;
+                view_desc.Texture2DArray.MipSlice        = desc.base_mip_level;
+                view_desc.Texture2DArray.PlaneSlice      = 0;
+                view_desc.Texture2DArray.FirstArraySlice = desc.base_array_layer;
+                view_desc.Texture2DArray.ArraySize       = 1;
+                break;
+            }
             view_desc.ViewDimension        = texture.samples == 1 ? D3D12_RTV_DIMENSION_TEXTURE2D : D3D12_RTV_DIMENSION_TEXTURE2DMS;
             view_desc.Texture2D.MipSlice   = desc.base_mip_level;
             view_desc.Texture2D.PlaneSlice = 0; // No support for multi-plane texture (yet)
             break;
         case GPUTextureViewDimension::x2D_ARRAY:
+        case GPUTextureViewDimension::CUBE:
+        case GPUTextureViewDimension::CUBE_ARRAY:
             if (texture.samples <= 1) {
                 view_desc.ViewDimension                  = D3D12_RTV_DIMENSION_TEXTURE2DARRAY;
                 view_desc.Texture2DArray.MipSlice        = desc.base_mip_level;
@@ -198,10 +209,6 @@ void D3D12TextureView::init_rtv(const D3D12Texture& texture, const GPUTextureVie
             view_desc.Texture3D.MipSlice    = desc.base_mip_level;
             view_desc.Texture3D.FirstWSlice = desc.base_array_layer;
             view_desc.Texture3D.WSize       = desc.array_layer_count;
-            break;
-        case GPUTextureViewDimension::CUBE:
-        case GPUTextureViewDimension::CUBE_ARRAY:
-            assert(!!!"infer_rtv_dimension receives unsupported cube texture view!");
             break;
         default:
             assert(!!!"infer_rtv_dimension receives unknown view dimension!");
@@ -224,10 +231,19 @@ void D3D12TextureView::init_dsv(const D3D12Texture& texture, const GPUTextureVie
             view_desc.Texture1D.MipSlice = desc.base_mip_level;
             break;
         case GPUTextureViewDimension::x2D:
+            if (texture.samples == 1 && texture.texture->GetDesc().DepthOrArraySize > 1) {
+                view_desc.ViewDimension                  = D3D12_DSV_DIMENSION_TEXTURE2DARRAY;
+                view_desc.Texture2DArray.MipSlice        = desc.base_mip_level;
+                view_desc.Texture2DArray.FirstArraySlice = desc.base_array_layer;
+                view_desc.Texture2DArray.ArraySize       = 1;
+                break;
+            }
             view_desc.ViewDimension      = texture.samples == 1 ? D3D12_DSV_DIMENSION_TEXTURE2D : D3D12_DSV_DIMENSION_TEXTURE2DMS;
             view_desc.Texture2D.MipSlice = desc.base_mip_level;
             break;
         case GPUTextureViewDimension::x2D_ARRAY:
+        case GPUTextureViewDimension::CUBE:
+        case GPUTextureViewDimension::CUBE_ARRAY:
             if (texture.samples <= 1) {
                 view_desc.ViewDimension                  = D3D12_DSV_DIMENSION_TEXTURE2DARRAY;
                 view_desc.Texture2DArray.MipSlice        = desc.base_mip_level;
@@ -241,10 +257,6 @@ void D3D12TextureView::init_dsv(const D3D12Texture& texture, const GPUTextureVie
             break;
         case GPUTextureViewDimension::x3D:
             assert(!!!"init_dsv() receives unsupported 3d texture view!");
-            break;
-        case GPUTextureViewDimension::CUBE:
-        case GPUTextureViewDimension::CUBE_ARRAY:
-            assert(!!!"init_dsv() receives unsupported cube texture view!");
             break;
         default:
             assert(!!!"init_dsv() receives unknown view dimension!");
@@ -301,6 +313,16 @@ void D3D12TextureView::init_srv(const D3D12Texture& texture, const GPUTextureVie
             view_desc.Texture1D.ResourceMinLODClamp = 0;
             break;
         case GPUTextureViewDimension::x2D:
+            if (texture.samples <= 1 && desc.base_array_layer > 0) {
+                view_desc.ViewDimension                      = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+                view_desc.Texture2DArray.MipLevels           = desc.mip_level_count;
+                view_desc.Texture2DArray.MostDetailedMip     = desc.base_mip_level;
+                view_desc.Texture2DArray.ResourceMinLODClamp = 0;
+                view_desc.Texture2DArray.PlaneSlice          = 0;
+                view_desc.Texture2DArray.FirstArraySlice     = desc.base_array_layer;
+                view_desc.Texture2DArray.ArraySize           = 1;
+                break;
+            }
             if (texture.samples <= 1) {
                 view_desc.ViewDimension                 = D3D12_SRV_DIMENSION_TEXTURE2D;
                 view_desc.Texture2D.MipLevels           = desc.mip_level_count;
@@ -339,10 +361,13 @@ void D3D12TextureView::init_srv(const D3D12Texture& texture, const GPUTextureVie
             view_desc.TextureCubeArray.MostDetailedMip     = desc.base_mip_level;
             view_desc.TextureCubeArray.ResourceMinLODClamp = 0;
             view_desc.TextureCubeArray.First2DArrayFace    = desc.base_array_layer;
-            view_desc.TextureCubeArray.NumCubes            = desc.array_layer_count;
+            view_desc.TextureCubeArray.NumCubes            = std::max(1u, desc.array_layer_count / 6u);
             break;
         case GPUTextureViewDimension::x3D:
-            view_desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
+            view_desc.ViewDimension                 = D3D12_SRV_DIMENSION_TEXTURE3D;
+            view_desc.Texture3D.MipLevels           = desc.mip_level_count;
+            view_desc.Texture3D.MostDetailedMip     = desc.base_mip_level;
+            view_desc.Texture3D.ResourceMinLODClamp = 0;
             break;
         default:
             assert(!!!"init_srv() receives unknown view dimension!");
@@ -365,6 +390,14 @@ void D3D12TextureView::init_uav(const D3D12Texture& texture, const GPUTextureVie
             view_desc.Texture1D.MipSlice = desc.base_mip_level;
             break;
         case GPUTextureViewDimension::x2D:
+            if (desc.base_array_layer > 0) {
+                view_desc.ViewDimension                  = D3D12_UAV_DIMENSION_TEXTURE2DARRAY;
+                view_desc.Texture2DArray.MipSlice        = desc.base_mip_level;
+                view_desc.Texture2DArray.PlaneSlice      = 0;
+                view_desc.Texture2DArray.FirstArraySlice = desc.base_array_layer;
+                view_desc.Texture2DArray.ArraySize       = 1;
+                break;
+            }
             view_desc.ViewDimension        = D3D12_UAV_DIMENSION_TEXTURE2D;
             view_desc.Texture2D.MipSlice   = desc.base_mip_level;
             view_desc.Texture2D.PlaneSlice = 0; // No support for multi-plane texture (yet)
@@ -380,7 +413,7 @@ void D3D12TextureView::init_uav(const D3D12Texture& texture, const GPUTextureVie
             view_desc.ViewDimension         = D3D12_UAV_DIMENSION_TEXTURE3D;
             view_desc.Texture3D.MipSlice    = desc.base_mip_level;
             view_desc.Texture3D.FirstWSlice = desc.base_array_layer;
-            view_desc.Texture3D.WSize       = desc.array_layer_count;
+            view_desc.Texture3D.WSize       = std::max(1u, static_cast<uint>(texture.texture->GetDesc().DepthOrArraySize) >> desc.base_mip_level);
             break;
         case GPUTextureViewDimension::CUBE:
         case GPUTextureViewDimension::CUBE_ARRAY:

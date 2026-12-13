@@ -226,7 +226,9 @@ bool PathTracerRenderer::init(GPUDevice dev, Compiler comp)
     init_restir_pt_pipelines();
     init_radiance_cache_pipeline();
     skybox_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT);
-    tonemap_pass.init(device, compiler, cached_color_format);
+    if (descriptor.system_textures) {
+        tonemap_pass.init(device, compiler, *descriptor.system_textures, cached_color_format);
+    }
 
     if (!fallback_env_tex.valid()) {
         auto desc            = GPUTextureDescriptor{};
@@ -259,7 +261,7 @@ bool PathTracerRenderer::init(GPUDevice dev, Compiler comp)
         auto cmd_desc  = GPUCommandBufferDescriptor{};
         cmd_desc.queue = GPUQueueType::DEFAULT;
         auto cmd       = device.create_command_buffer(cmd_desc);
-        cmd.resource_barrier(state_transition(fallback_env_tex, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::COMPUTE)));
+        cmd.resource_barrier(state_transition(fallback_env_tex, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::COMPUTE), 0, 6));
         cmd.submit();
         device.wait();
     }

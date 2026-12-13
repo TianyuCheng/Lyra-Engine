@@ -25,7 +25,12 @@ TEST_CASE("rendering::gaussian_splat_shaders_compile" * doctest::description("Co
 
     SUBCASE("GaussianSplatCull")
     {
-        for (CompileTarget target : {CompileTarget::SPIRV, CompileTarget::MSL}) {
+        for (CompileTarget target : {
+                 CompileTarget::SPIRV,
+#ifdef __APPLE__
+                 CompileTarget::MSL,
+#endif
+             }) {
             auto comp = Compiler::init(CompilerDescriptor{
                 .flags     = CompileFlag::REFLECT,
                 .target    = target,
@@ -43,7 +48,12 @@ TEST_CASE("rendering::gaussian_splat_shaders_compile" * doctest::description("Co
 
     SUBCASE("GaussianSplatRender")
     {
-        for (CompileTarget target : {CompileTarget::SPIRV, CompileTarget::MSL}) {
+        for (CompileTarget target : {
+                 CompileTarget::SPIRV,
+#ifdef __APPLE__
+                 CompileTarget::MSL,
+#endif
+             }) {
             auto comp = Compiler::init(CompilerDescriptor{
                 .flags     = CompileFlag::REFLECT,
                 .target    = target,

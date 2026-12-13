@@ -49,6 +49,7 @@ struct TestApp
     GPUBindGroupHeap        bheap;
     FileLoader*             loader = nullptr;
     Own<FileLoader>         owned_loader;
+    SystemTextures          system_textures;
     bool                    skipped     = false;
     String                  skip_reason = "";
 };

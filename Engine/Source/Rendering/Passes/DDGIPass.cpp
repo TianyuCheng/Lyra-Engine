@@ -253,20 +253,36 @@ void DDGIPass::ensure_storage(Vector3i probe_counts, uint rays_per_probe)
         distance_view         = distance_atlas.create_view();
     }
     {
+        const GPUSize64 state_bytes = static_cast<GPUSize64>(probe_count) * sizeof(GPUProbeState);
+
         GPUBufferDescriptor bdesc{};
-        bdesc.label              = "ddgi_probe_states";
-        bdesc.size               = static_cast<GPUSize64>(probe_count) * sizeof(GPUProbeState);
-        bdesc.usage              = GPUBufferUsage::MAP_WRITE | GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST;
-        bdesc.mapped_at_creation = true;
-        probe_state_buffer       = device.create_buffer(bdesc);
-        auto mapped              = probe_state_buffer.get_mapped_range();
+        bdesc.label        = "ddgi_probe_states";
+        bdesc.size         = state_bytes;
+        bdesc.usage        = GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST;
+        probe_state_buffer = device.create_buffer(bdesc);
+
+        GPUBufferDescriptor sdesc{};
+        sdesc.label              = "ddgi_probe_states_staging";
+        sdesc.size               = state_bytes;
+        sdesc.usage              = GPUBufferUsage::COPY_SRC | GPUBufferUsage::MAP_WRITE;
+        sdesc.mapped_at_creation = true;
+        auto staging             = device.create_buffer(sdesc);
+        auto mapped              = staging.get_mapped_range();
         if (mapped.data) {
             auto* states = reinterpret_cast<GPUProbeState*>(mapped.data);
             for (uint i = 0; i < probe_count; ++i) {
                 states[i].offset_state = Vector4(0.0f, 0.0f, 0.0f, 2.0f); // NEWLY_ALLOCATED
             }
-            probe_state_buffer.unmap();
+            staging.unmap();
         }
+
+        GPUCommandBufferDescriptor cmd_desc{};
+        cmd_desc.label = "ddgi_probe_states_init";
+        auto cmd       = device.create_command_buffer(cmd_desc);
+        cmd.copy_buffer_to_buffer(staging, 0, probe_state_buffer, 0, state_bytes);
+        cmd.submit();
+        device.wait();
+        staging.destroy();
     }
     {
         GPUBufferDescriptor bdesc{};

@@ -42,7 +42,7 @@ struct ShadingModelsApp : public TestApp
         REQUIRE(shadow_pass.init(device, *compiler, GPUTextureFormat::DEPTH32FLOAT, "sys://Shaders", geometry_bind_group_cache));
         REQUIRE(light_culling_pass.init(device, *compiler));
         REQUIRE(skybox_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT));
-        REQUIRE(tonemap_pass.init(device, *compiler, get_backbuffer_format()));
+        REQUIRE(tonemap_pass.init(device, *compiler, system_textures, get_backbuffer_format()));
 
         geo_cache = make_own<GeometryCache>(retire);
         init_procedural_meshes(*geo_cache);
@@ -300,7 +300,7 @@ struct ShadingModelsApp : public TestApp
         auto                fp_data = forward_pass.add(builder, params);
         TonemappingSettings tm_settings{};
         tm_settings.exposure = 0.45f;
-        auto tm_data         = tonemap_pass.add(builder, fp_data.color_target, {desc.width, desc.height}, {}, {}, tm_settings, get_backbuffer_format(), color_target);
+        auto tm_data         = tonemap_pass.add(builder, fp_data.color_target, {desc.width, desc.height}, {}, tm_settings, get_backbuffer_format(), color_target);
         auto final_color     = tm_data.ldr_output;
 
         // 5. Final present / postprocessing pass

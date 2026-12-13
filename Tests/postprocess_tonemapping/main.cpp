@@ -128,7 +128,7 @@ struct PostprocessTonemapApp : public TestApp
         REQUIRE(scene_pipeline.pipeline.valid());
 
         // 2. Initialize Tonemapping pass
-        REQUIRE(tonemap_pass.init(device, *compiler, get_backbuffer_format()));
+        REQUIRE(tonemap_pass.init(device, *compiler, system_textures, get_backbuffer_format()));
     }
 
     ~PostprocessTonemapApp() override
@@ -217,7 +217,6 @@ struct PostprocessTonemapApp : public TestApp
         TonemappingSettings tonemap_settings{
             .exposure          = 1.0f,
             .operator_type     = 2, // AgX
-            .bloom_intensity   = 0.0f,
             .use_auto_exposure = false,
         };
 
@@ -225,7 +224,6 @@ struct PostprocessTonemapApp : public TestApp
             builder,
             scene_data.hdr_color,
             extent,
-            {},
             {},
             tonemap_settings,
             get_backbuffer_format(),

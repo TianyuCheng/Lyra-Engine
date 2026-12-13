@@ -75,7 +75,6 @@ namespace lyra
     {
         float exposure          = 1.0f;
         uint  operator_type     = 0;     ///< 0 = ACES, 1 = Reinhard, 2 = AgX, 3 = Uncharted2, 4 = None
-        float bloom_intensity   = 1.0f;  ///< bloom multiplier
         bool  use_auto_exposure = false; ///< whether to sample exposure from exposure_texture
 
         TonemapOperator get_operator() const

@@ -24,12 +24,13 @@ struct ForwardRenderer
     ~ForwardRenderer() = default;
 
     auto init(
-        GPUDevice        device,
-        Compiler         compiler,
-        GPUTextureFormat color_format = GPUTextureFormat::RGBA8UNORM,
-        GPUTextureFormat depth_format = GPUTextureFormat::DEPTH32FLOAT,
-        ShaderCache*     shader_cache = nullptr,
-        FileLoader*      file_loader  = nullptr) -> bool;
+        GPUDevice             device,
+        Compiler              compiler,
+        const SystemTextures* system_textures,
+        GPUTextureFormat      color_format = GPUTextureFormat::RGBA8UNORM,
+        GPUTextureFormat      depth_format = GPUTextureFormat::DEPTH32FLOAT,
+        ShaderCache*          shader_cache = nullptr,
+        FileLoader*           file_loader  = nullptr) -> bool;
     auto shutdown() -> void;
 
     auto render(const RenderFrameContext& ctx) -> FrameGraphHandle<FrameGraphTexture>;
@@ -66,8 +67,9 @@ private:
     Compiler         compiler;
     ForwardSettings  settings;
     RendererStats    stats;
-    GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;
-    GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
+    GPUTextureFormat      cached_color_format    = GPUTextureFormat::RGBA8UNORM;
+    GPUTextureFormat      cached_depth_format    = GPUTextureFormat::DEPTH32FLOAT;
+    const SystemTextures* cached_system_textures = nullptr;
 
     // composed engine passes & core feature
     ForwardFeature              forward_feature;

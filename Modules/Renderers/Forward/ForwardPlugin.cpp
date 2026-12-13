@@ -27,6 +27,7 @@ static bool create_renderer(RendererHandle& out_handle, const RendererDescriptor
         if (!renderer->init(
                 descriptor.device,
                 descriptor.compiler,
+                descriptor.system_textures,
                 descriptor.color_format,
                 descriptor.depth_format,
                 descriptor.shader_cache,

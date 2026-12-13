@@ -52,7 +52,7 @@ struct VoxelGIApp : public TestApp
         REQUIRE(gbuffer_pass.init(device, *compiler, GPUTextureFormat::DEPTH32FLOAT));
         REQUIRE(forward_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT, "sys://Shaders", geometry_bind_group_cache));
         REQUIRE(voxel_gi_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT));
-        REQUIRE(tonemap_pass.init(device, *compiler, get_backbuffer_format()));
+        REQUIRE(tonemap_pass.init(device, *compiler, system_textures, get_backbuffer_format()));
 
         geo_cache = make_own<GeometryCache>(retire);
         init_procedural_meshes(*geo_cache);
@@ -296,7 +296,7 @@ struct VoxelGIApp : public TestApp
         auto gi_data                 = voxel_gi_pass.add(builder, gi_params);
 
         // 5. Tonemap HDR -> LDR
-        auto tm_data     = tonemap_pass.add(builder, gi_data.color_output, extent, {}, {}, TonemappingSettings{}, GPUTextureFormat::RGBA8UNORM, color_target);
+        auto tm_data     = tonemap_pass.add(builder, gi_data.color_output, extent, {}, TonemappingSettings{}, GPUTextureFormat::RGBA8UNORM, color_target);
         auto final_color = tm_data.ldr_output;
 
         builder.add_pass(

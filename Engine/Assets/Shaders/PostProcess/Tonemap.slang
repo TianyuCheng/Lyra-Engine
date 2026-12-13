@@ -10,9 +10,9 @@ struct VertexOutput
 struct TonemapParams
 {
     float exposure;
-    float bloom_intensity;   // bloom multiplier
     uint  use_auto_exposure; // 0 = manual, 1 = read from exposure_texture
-    uint  _pad;
+    uint  _pad0;
+    uint  _pad1;
 };
 
 [[lyra::immediates]]
@@ -25,9 +25,6 @@ Texture2D<float4> hdr_texture;
 SamplerState linear_sampler;
 
 [[lyra::binding(2, 0)]]
-Texture2D<float4> bloom_texture;
-
-[[lyra::binding(3, 0)]]
 Texture2D<float4> exposure_texture;
 
 // -----------------------------------------------------------------------------
@@ -66,11 +63,8 @@ public struct NoneTonemap : ITonemapOperator
 
 float4 evaluate_tonemap<TOp : ITonemapOperator>(VertexOutput input)
 {
-    float4 hdr_sample   = hdr_texture.Sample(linear_sampler, input.uv);
-    float3 bloom_sample = bloom_texture.Sample(linear_sampler, input.uv).rgb;
-
-    // Composite bloom in linear HDR space before tonemapping
-    float3 hdr_color = hdr_sample.rgb + bloom_sample * params.bloom_intensity;
+    float4 hdr_sample = hdr_texture.Sample(linear_sampler, input.uv);
+    float3 hdr_color  = hdr_sample.rgb;
 
     // Determine exposure scale
     float exposure = max(params.exposure, 0.001);

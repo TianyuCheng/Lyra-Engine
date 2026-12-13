@@ -27,7 +27,7 @@ struct OceanApp : public TestApp
 
         REQUIRE(skybox_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT));
         REQUIRE(ocean_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT, 128, 128, 60.0f, 60.0f));
-        REQUIRE(tonemap_pass.init(device, *compiler, get_backbuffer_format()));
+        REQUIRE(tonemap_pass.init(device, *compiler, system_textures, get_backbuffer_format()));
     }
 
     ~OceanApp() override
@@ -154,7 +154,7 @@ struct OceanApp : public TestApp
         auto                ocean_data = ocean_pass.add(builder, ocean_params);
         TonemappingSettings tm_settings{};
         tm_settings.exposure = 0.45f;
-        auto tm_data         = tonemap_pass.add(builder, ocean_data.color_output, {desc.width, desc.height}, {}, {}, tm_settings, get_backbuffer_format(), color_target);
+        auto tm_data         = tonemap_pass.add(builder, ocean_data.color_output, {desc.width, desc.height}, {}, tm_settings, get_backbuffer_format(), color_target);
 
         // 6. Presentation pass
         builder.add_pass(

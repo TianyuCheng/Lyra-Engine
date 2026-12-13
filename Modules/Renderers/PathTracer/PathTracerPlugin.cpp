@@ -142,7 +142,9 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
             if (!renderer->path_trace_pipeline.valid() && !renderer->rt_pipeline.valid()) {
                 renderer->init(renderer->device, comp);
             } else {
-                renderer->tonemap_pass.init(renderer->device, comp, renderer->cached_color_format);
+                if (renderer->descriptor.system_textures) {
+                    renderer->tonemap_pass.init(renderer->device, comp, *renderer->descriptor.system_textures, renderer->cached_color_format);
+                }
             }
         }
     }
@@ -279,12 +281,8 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
     }
 
     if (renderer->tonemap_pass.valid()) {
-        FrameGraphHandle<FrameGraphTexture> bloom_h{};
         FrameGraphHandle<FrameGraphTexture> exposure_h{};
         if (exec_ctx.frame_data) {
-            if (auto* bloom = exec_ctx.frame_data->try_get<BloomTarget>()) {
-                bloom_h = bloom->bloom_output;
-            }
             if (auto* exp = exec_ctx.frame_data->try_get<AutoExposureTarget>()) {
                 exposure_h = exp->exposure_data;
             }
@@ -293,7 +291,6 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
             ctx.builder,
             final_output,
             extent,
-            bloom_h,
             exposure_h,
             renderer->settings.tonemapping,
             ctx.color_format,

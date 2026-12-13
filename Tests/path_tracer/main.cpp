@@ -257,6 +257,7 @@ struct PathTracerApp : public TestApp
         rdesc.device         = current_device;
         rdesc.compiler       = *compiler;
         rdesc.initial_extent = {desc.width, desc.height};
+        rdesc.system_textures = &system_textures;
         rdesc.color_format   = get_backbuffer_format();
         rdesc.depth_format   = GPUTextureFormat::DEPTH32FLOAT;
         REQUIRE(api->create_renderer(renderer_handle, rdesc));
@@ -354,7 +355,7 @@ struct PathTracerApp : public TestApp
                     },
                     [this, final_color](FrameGraph::Resources& res, FrameGraphContext* fg_ctx) {
                         auto tex = res.get<FrameGraph::Texture>(final_color);
-                        postprocessing_compute(fg_ctx->cmdlist, tex->texture);
+                        postprocessing(fg_ctx->cmdlist, tex->texture);
                     });
             }
 

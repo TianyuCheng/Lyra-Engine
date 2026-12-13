@@ -11,7 +11,7 @@ namespace lyra
     /**
      * @brief Pluggable dual-filtering threshold bloom feature.
      *
-     * Hooks RenderEvent::POST_PROCESS and publishes BloomTarget into frame_data.
+     * Hooks RenderEvent::POST_PROCESS and composites bloom into SceneTargets::color.
      */
     struct BloomFeature : public RenderFeature
     {

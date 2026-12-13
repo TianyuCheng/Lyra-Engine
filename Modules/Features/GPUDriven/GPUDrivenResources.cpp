@@ -23,7 +23,7 @@ GPUBuffer GPUDrivenResources::make_storage_buffer(GPUDevice device, usize size, 
     auto bdesc  = GPUBufferDescriptor{};
     bdesc.label = label;
     bdesc.size  = size;
-    bdesc.usage = GPUBufferUsage::STORAGE | GPUBufferUsage::INDIRECT | GPUBufferUsage::COPY_DST | GPUBufferUsage::MAP_WRITE;
+    bdesc.usage = GPUBufferUsage::STORAGE | GPUBufferUsage::INDIRECT | GPUBufferUsage::COPY_DST;
     return device.create_buffer(bdesc);
 }
 

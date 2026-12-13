@@ -409,6 +409,7 @@ VoxelGIPassData VoxelGIPass::add(FrameGraphBuilder& builder, const VoxelGIPassPa
             imported_aniso.texture = aniso_textures[c][d];
             imported_aniso.view    = aniso_full_views[c][d];
             imported_aniso.format  = GPUTextureFormat::RGBA16FLOAT;
+            imported_aniso.levels  = cached_aniso_mips;
             imported_aniso.state   = init_tex_state;
             aniso_handles[c][d]    = builder.import(imported_aniso);
         }

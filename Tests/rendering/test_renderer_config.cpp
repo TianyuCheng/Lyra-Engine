@@ -144,7 +144,6 @@ TEST_SUITE("rendering::renderer_config")
         TonemappingSettings tm{};
         tm.set_operator(TonemapOperator::AGX);
         tm.exposure          = 1.75f;
-        tm.bloom_intensity   = 0.5f;
         tm.use_auto_exposure = true;
 
         auto tm_tbl      = tm.serialize();
@@ -152,7 +151,6 @@ TEST_SUITE("rendering::renderer_config")
         tm_restored.deserialize(tm_tbl);
         CHECK_EQ(tm_restored.get_operator(), TonemapOperator::AGX);
         CHECK_EQ(tm_restored.exposure, doctest::Approx(1.75f));
-        CHECK_EQ(tm_restored.bloom_intensity, doctest::Approx(0.5f));
         CHECK(tm_restored.use_auto_exposure);
     }
 

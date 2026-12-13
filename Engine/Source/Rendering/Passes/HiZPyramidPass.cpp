@@ -165,5 +165,16 @@ HiZPyramidData HiZPyramidPass::add(
                 src_w = cur_dst_w;
                 src_h = cur_dst_h;
             }
+
+            if (mips > 1) {
+                command.resource_barrier(state_transition(
+                    hiz_tex->texture,
+                    shader_resource_texture_state(GPUBarrierSync::COMPUTE),
+                    unordered_access_texture_state(GPUBarrierSync::COMPUTE),
+                    0,
+                    1,
+                    0,
+                    mips - 1));
+            }
         });
 }

@@ -185,38 +185,33 @@ BloomData BloomPass::add(
         data.down_mips[i] = pass_data.dst;
     }
 
-    // =========================================================================
-    // Stage 2: Upsample Pyramid (4 Passes: 4->3, 3->2, 2->1, 1->0)
-    // =========================================================================
-    for (int i = 3; i >= 0; --i) {
-        usize       step        = static_cast<usize>(i);
-        GPUExtent2D src_ext     = mips[step + 1];
-        GPUExtent2D dst_ext     = mips[step];
-        auto        src_handle  = (step == 3) ? data.down_mips[4] : data.up_mips[step + 1];
-        auto        curr_handle = data.down_mips[step];
-
-        String pass_name = "BloomUpsample_" + std::to_string(step);
-
+    auto add_upsample_pass = [&](const String&                       pass_name,
+                                 const char*                         dst_label,
+                                 FrameGraphHandle<FrameGraphTexture> src_handle,
+                                 FrameGraphHandle<FrameGraphTexture> curr_handle,
+                                 GPUExtent2D                         src_ext,
+                                 GPUExtent2D                         dst_ext,
+                                 GPUTextureUsage                     extra_usage = {}) {
         auto pass_data = builder.add_pass<BloomUpsamplePassData>(
             pass_name,
-            [&, src_handle, curr_handle, dst_ext](BloomUpsamplePassData& pass_data, FrameGraphPassBuilder& pass_builder) {
+            [&, dst_label, src_handle, curr_handle, dst_ext, extra_usage](BloomUpsamplePassData& pass_data, FrameGraphPassBuilder& pass_builder) {
                 pass_data.src  = pass_builder.sample(src_handle);
                 pass_data.curr = pass_builder.sample(curr_handle);
 
                 auto desc            = GPUTextureDescriptor{};
-                desc.label           = "bloom_up_mip";
+                desc.label           = dst_label;
                 desc.size.width      = dst_ext.width;
                 desc.size.height     = dst_ext.height;
                 desc.size.depth      = 1;
                 desc.dimension       = GPUTextureDimension::x2D;
                 desc.format          = GPUTextureFormat::RGBA16FLOAT;
-                desc.usage           = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
+                desc.usage           = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING | extra_usage;
                 desc.mip_level_count = 1;
 
                 pass_data.dst = pass_builder.create<FrameGraphTexture>(desc);
                 pass_data.dst = pass_builder.write(pass_data.dst);
             },
-            [this, step, src_ext, dst_ext, settings](const BloomUpsamplePassData& pass_data, FrameGraphResources& resources, FrameGraphContext* ctx) {
+            [this, src_ext, dst_ext, settings](const BloomUpsamplePassData& pass_data, FrameGraphResources& resources, FrameGraphContext* ctx) {
                 if (!ctx || !ctx->cmdlist.handle.valid() || !valid()) {
                     return;
                 }
@@ -265,11 +260,33 @@ BloomData BloomPass::add(
                 command.set_immediates(0, push);
                 command.dispatch_workgroups((dst_ext.width + 7) / 8, (dst_ext.height + 7) / 8, 1);
             });
+        return pass_data.dst;
+    };
 
-        data.up_mips[step] = pass_data.dst;
+    // =========================================================================
+    // Stage 2: Upsample Pyramid (4 Passes: 4->3, 3->2, 2->1, 1->0)
+    // =========================================================================
+    for (int i = 3; i >= 0; --i) {
+        usize       step        = static_cast<usize>(i);
+        GPUExtent2D src_ext     = mips[step + 1];
+        GPUExtent2D dst_ext     = mips[step];
+        auto        src_handle  = (step == 3) ? data.down_mips[4] : data.up_mips[step + 1];
+        auto        curr_handle = data.down_mips[step];
+
+        String pass_name   = "BloomUpsample_" + std::to_string(step);
+        data.up_mips[step] = add_upsample_pass(pass_name, "bloom_up_mip", src_handle, curr_handle, src_ext, dst_ext);
     }
 
-    // final bloom output is upsample level 0 (half resolution)
-    data.bloom_output = data.up_mips[0];
+    // =========================================================================
+    // Stage 3: Final Composite onto full-resolution HDR input (0 -> full res)
+    // =========================================================================
+    data.bloom_output = add_upsample_pass(
+        "BloomComposite",
+        "bloom_composite",
+        data.up_mips[0],
+        input_color,
+        mips[0],
+        extent,
+        GPUTextureUsage::RENDER_ATTACHMENT);
     return data;
 }

@@ -13,6 +13,7 @@
 
 namespace lyra
 {
+    struct SystemTextures;
     using lyra::TonemappingSettings;
 
     /**
@@ -21,7 +22,6 @@ namespace lyra
     struct TonemappingData
     {
         FrameGraphHandle<FrameGraphTexture> hdr_input;
-        FrameGraphHandle<FrameGraphTexture> bloom_input;
         FrameGraphHandle<FrameGraphTexture> exposure_input;
         FrameGraphHandle<FrameGraphTexture> ldr_output;
     };
@@ -47,10 +47,11 @@ namespace lyra
          * @brief initializes tonemapping pipeline and sampler.
          */
         bool init(
-            GPUDevice        device,
-            Compiler         compiler,
-            GPUTextureFormat output_format = GPUTextureFormat::RGBA8UNORM,
-            TonemapOperator  op            = TonemapOperator::ACES);
+            GPUDevice             device,
+            Compiler              compiler,
+            const SystemTextures& system_textures,
+            GPUTextureFormat      output_format = GPUTextureFormat::RGBA8UNORM,
+            TonemapOperator       op            = TonemapOperator::ACES);
 
         /**
          * @brief safely destroys GPU pipeline and sampler states.
@@ -64,7 +65,6 @@ namespace lyra
             FrameGraphBuilder&                  builder,
             FrameGraphHandle<FrameGraphTexture> hdr_input,
             GPUExtent2D                         extent,
-            FrameGraphHandle<FrameGraphTexture> bloom_input    = {},
             FrameGraphHandle<FrameGraphTexture> exposure_input = {},
             const TonemappingSettings&          settings       = {},
             GPUTextureFormat                    output_format  = GPUTextureFormat::RGBA8UNORM,
@@ -78,11 +78,9 @@ namespace lyra
         RenderPipelineBundle pipeline;
         GPUSampler           sampler;
 
-        // fallback 1x1 textures when bloom or auto-exposure are not supplied
-        GPUTexture     default_bloom_tex;
-        GPUTextureView default_bloom_view;
-        GPUTexture     default_exposure_tex;
-        GPUTextureView default_exposure_view;
+        // non-owning fallback 1x1 views from SystemTextures
+        const SystemTextures* cached_system_textures = nullptr;
+        GPUTextureViewHandle  default_exposure_view{};
 
         GPUTextureFormat cached_output_format = GPUTextureFormat::RGBA8UNORM;
         TonemapOperator  cached_operator      = TonemapOperator::ACES;

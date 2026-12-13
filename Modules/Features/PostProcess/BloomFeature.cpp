@@ -43,8 +43,8 @@ void BloomFeature::execute(const RenderFrameContext& ctx)
         return;
     }
 
-    auto data = pass.add(ctx.builder, targets->color, extent, settings);
-    ctx.publish<BloomTarget>(data.bloom_output);
+    auto data      = pass.add(ctx.builder, targets->color, extent, settings);
+    targets->color = data.bloom_output;
 }
 
 void BloomFeature::inspect()

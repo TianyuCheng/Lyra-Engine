@@ -97,7 +97,12 @@ TEST_CASE("rendering::skinning_shader_compile" * doctest::description("Compile a
     });
 
     CString inc_arr[] = {"sys://Shaders"};
-    for (CompileTarget target : {CompileTarget::SPIRV, CompileTarget::MSL}) {
+    for (CompileTarget target : {
+             CompileTarget::SPIRV,
+#ifdef __APPLE__
+             CompileTarget::MSL,
+#endif
+         }) {
         auto comp = Compiler::init(CompilerDescriptor{
             .flags     = CompileFlag::REFLECT,
             .target    = target,

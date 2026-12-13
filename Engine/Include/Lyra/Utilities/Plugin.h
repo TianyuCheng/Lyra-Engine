@@ -51,6 +51,16 @@
 // declaration within namespace
 namespace lyra
 {
+    struct RawBuiltinPluginEntry
+    {
+        void* create      = nullptr;
+        void (*prepare)() = nullptr;
+        void (*cleanup)() = nullptr;
+    };
+
+    LYRA_API void register_raw_builtin_plugin(CString name, RawBuiltinPluginEntry entry);
+    LYRA_API bool find_raw_builtin_plugin(CString name, RawBuiltinPluginEntry& out_entry);
+
     template <typename APIType>
     struct Plugin
     {
@@ -114,7 +124,13 @@ namespace lyra
         static void register_builtin(StringView plugin_name, CreateFn create_fn, PrepareFn prepare_fn = nullptr, CleanupFn cleanup_fn = nullptr)
         {
             if (!plugin_name.empty() && create_fn) {
-                get_builtins()[String(plugin_name)] = BuiltinEntry{create_fn, prepare_fn, cleanup_fn};
+                register_raw_builtin_plugin(
+                    String(plugin_name).c_str(),
+                    RawBuiltinPluginEntry{
+                        reinterpret_cast<void*>(create_fn),
+                        prepare_fn,
+                        cleanup_fn,
+                    });
             }
         }
 
@@ -122,15 +138,14 @@ namespace lyra
         Result<void> load(const char* name)
         {
             if (name) {
-                auto& builtins = get_builtins();
-                auto  it       = builtins.find(String(name));
-                if (it != builtins.end()) {
+                RawBuiltinPluginEntry entry{};
+                if (find_raw_builtin_plugin(name, entry) && entry.create) {
                     unload();
                     this->name    = name;
                     this->plugin  = nullptr;
-                    this->create  = it->second.create;
-                    this->prepare = it->second.prepare;
-                    this->cleanup = it->second.cleanup;
+                    this->create  = reinterpret_cast<CreateFn>(entry.create);
+                    this->prepare = entry.prepare;
+                    this->cleanup = entry.cleanup;
 
                     if (prepare) {
                         prepare();

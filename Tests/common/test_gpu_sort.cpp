@@ -23,7 +23,12 @@ TEST_CASE("rendering::gpu_sort_shaders_compile" * doctest::description("Compile 
 
     SUBCASE("PrefixSum")
     {
-        for (CompileTarget target : {CompileTarget::SPIRV, CompileTarget::MSL}) {
+        for (CompileTarget target : {
+                 CompileTarget::SPIRV,
+#ifdef __APPLE__
+                 CompileTarget::MSL,
+#endif
+             }) {
             auto comp = Compiler::init(CompilerDescriptor{
                 .flags     = CompileFlag::REFLECT,
                 .target    = target,
@@ -48,7 +53,12 @@ TEST_CASE("rendering::gpu_sort_shaders_compile" * doctest::description("Compile 
 
     SUBCASE("BitonicSort")
     {
-        for (CompileTarget target : {CompileTarget::SPIRV, CompileTarget::MSL}) {
+        for (CompileTarget target : {
+                 CompileTarget::SPIRV,
+#ifdef __APPLE__
+                 CompileTarget::MSL,
+#endif
+             }) {
             auto comp = Compiler::init(CompilerDescriptor{
                 .flags     = CompileFlag::REFLECT,
                 .target    = target,
@@ -73,7 +83,12 @@ TEST_CASE("rendering::gpu_sort_shaders_compile" * doctest::description("Compile 
 
     SUBCASE("RadixSort")
     {
-        for (CompileTarget target : {CompileTarget::SPIRV, CompileTarget::MSL}) {
+        for (CompileTarget target : {
+                 CompileTarget::SPIRV,
+#ifdef __APPLE__
+                 CompileTarget::MSL,
+#endif
+             }) {
             auto comp = Compiler::init(CompilerDescriptor{
                 .flags     = CompileFlag::REFLECT,
                 .target    = target,
@@ -122,7 +137,12 @@ void csmain(uint3 dt_id : SV_DispatchThreadID)
             out << src;
         }
 
-        for (CompileTarget target : {CompileTarget::SPIRV, CompileTarget::MSL}) {
+        for (CompileTarget target : {
+                 CompileTarget::SPIRV,
+#ifdef __APPLE__
+                 CompileTarget::MSL,
+#endif
+             }) {
             auto comp = Compiler::init(CompilerDescriptor{
                 .flags     = CompileFlag::REFLECT,
                 .target    = target,
@@ -141,7 +161,12 @@ void csmain(uint3 dt_id : SV_DispatchThreadID)
 
     SUBCASE("RadixSortIndirect")
     {
-        for (CompileTarget target : {CompileTarget::SPIRV, CompileTarget::MSL}) {
+        for (CompileTarget target : {
+                 CompileTarget::SPIRV,
+#ifdef __APPLE__
+                 CompileTarget::MSL,
+#endif
+             }) {
             auto comp = Compiler::init(CompilerDescriptor{
                 .flags     = CompileFlag::REFLECT,
                 .target    = target,
@@ -197,7 +222,12 @@ void csmain(uint3 dt_id : SV_DispatchThreadID)
             out << src;
         }
 
-        for (CompileTarget target : {CompileTarget::SPIRV, CompileTarget::MSL}) {
+        for (CompileTarget target : {
+                 CompileTarget::SPIRV,
+#ifdef __APPLE__
+                 CompileTarget::MSL,
+#endif
+             }) {
             auto comp = Compiler::init(CompilerDescriptor{
                 .flags     = CompileFlag::REFLECT,
                 .target    = target,

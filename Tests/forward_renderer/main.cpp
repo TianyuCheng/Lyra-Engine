@@ -34,6 +34,7 @@ struct RendererForwardApp : public TestApp
         rdesc.device         = device;
         rdesc.compiler       = *compiler;
         rdesc.initial_extent = {desc.width, desc.height};
+        rdesc.system_textures = &system_textures;
         rdesc.color_format   = get_backbuffer_format();
         rdesc.depth_format   = GPUTextureFormat::DEPTH32FLOAT;
         REQUIRE(api->create_renderer(renderer_handle, rdesc));

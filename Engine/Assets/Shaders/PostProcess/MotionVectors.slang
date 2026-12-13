@@ -52,7 +52,7 @@ struct ObjectMotionParams
     float4x4 prev_view_proj;
 };
 
-[[lyra::binding(0, 0)]]
+[[lyra::binding(3, 0)]]
 ConstantBuffer<ObjectMotionParams> obj_params;
 
 struct VSInput
