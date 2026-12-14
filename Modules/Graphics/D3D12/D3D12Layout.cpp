@@ -298,12 +298,16 @@ D3D12BindGroupLayout::D3D12BindGroupLayout(const GPUBindGroupLayoutDescriptor& d
     for (const auto& entry : desc.entries) {
         D3D12_DESCRIPTOR_RANGE1 range{};
 
+        const uint effective_count = (entry.count == static_cast<GPUIndex32>(~0u)) ? 4096u : entry.count;
+
         // range info
         range.BaseShaderRegister                = entry.binding.index;
-        range.NumDescriptors                    = entry.count;
+        range.NumDescriptors                    = effective_count;
         range.RegisterSpace                     = 0; // NOTE: need to be changed later in the pipeline layout
         range.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
-        range.Flags                             = D3D12_DESCRIPTOR_RANGE_FLAG_NONE;
+        range.Flags                             = (entry.count == static_cast<GPUIndex32>(~0u))
+                                                      ? D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE
+                                                      : D3D12_DESCRIPTOR_RANGE_FLAG_NONE;
         range.RangeType                         = infer_descriptor_type(entry);
 
         // additional flag for read-only buffer resources

@@ -261,6 +261,7 @@ struct VulkanBindGroupLayout
     bool                  bindless = false;
 
     HashMap<uint, VkDescriptorType> binding_types = {};
+    Vector<GPUBindGroupLayoutEntry> entries       = {};
 
     // implementation in VkLayout.cpp
     explicit VulkanBindGroupLayout();
@@ -273,32 +274,34 @@ struct VulkanBindGroupLayout
 
 struct VulkanResourceTable
 {
+    struct BoundSet
+    {
+        VkDescriptorPool pool              = VK_NULL_HANDLE;
+        VkDescriptorSet  set               = VK_NULL_HANDLE;
+        uint64_t         synced_generation = 0;
+    };
+
     GPUResourceTableDescriptor                 desc;
     HashMap<GPUIndex32, GPUResourceTableEntry> entries;
-    CString                                    label = "";
+    HashMap<uintptr_t, BoundSet>               cached_sets;
+    uint64_t                                   generation = 1;
+    CString                                    label      = "";
 
     explicit VulkanResourceTable() = default;
     explicit VulkanResourceTable(const GPUResourceTableDescriptor& descriptor)
         : desc(descriptor), label(descriptor.label) {}
 
-    void update(uint count, const GPUResourceTableEntry* in_entries)
-    {
-        if (!in_entries) return;
-        for (uint i = 0; i < count; ++i) {
-            const auto& entry = in_entries[i];
-            if (entry.index < desc.size) {
-                entries[entry.index] = entry;
-            }
-        }
-    }
-
-    void destroy() { entries.clear(); }
-    bool valid() const { return true; }
+    // implementation in VkLayout.cpp
+    void            update(uint count, const GPUResourceTableEntry* in_entries);
+    VkDescriptorSet get_or_sync_descriptor_set(const VulkanBindGroupLayout& bgl);
+    void            destroy();
+    bool            valid() const { return true; }
 };
 
 struct VulkanPipelineLayout
 {
-    VkPipelineLayout layout = VK_NULL_HANDLE;
+    VkPipelineLayout               layout                    = VK_NULL_HANDLE;
+    Vector<GPUBindGroupLayoutHandle> bind_group_layout_handles = {};
 
     // implementation in VkLayout.cpp
     explicit VulkanPipelineLayout();
@@ -311,9 +314,10 @@ struct VulkanPipelineLayout
 
 struct VulkanPipeline
 {
-    VkPipeline       pipeline = VK_NULL_HANDLE;
-    VkPipelineCache  cache    = VK_NULL_HANDLE;
-    VkPipelineLayout layout   = VK_NULL_HANDLE; // VulkanPipeline does NOT own this.
+    VkPipeline              pipeline               = VK_NULL_HANDLE;
+    VkPipelineCache         cache                  = VK_NULL_HANDLE;
+    VkPipelineLayout        layout                 = VK_NULL_HANDLE; // VulkanPipeline does NOT own this.
+    GPUPipelineLayoutHandle pipeline_layout_handle = {};
 
     // implementation in VkPipeline.cpp
     explicit VulkanPipeline();
@@ -445,9 +449,10 @@ struct VulkanCommandBuffer
     VkCommandBuffer command_buffer = VK_NULL_HANDLE;
 
     // cache for pipeline
-    VkPipeline          last_bound_pipeline = VK_NULL_HANDLE;
-    VkPipelineLayout    last_bound_layout   = VK_NULL_HANDLE;
-    VkPipelineBindPoint last_bound_point    = VK_PIPELINE_BIND_POINT_COMPUTE;
+    VkPipeline              last_bound_pipeline        = VK_NULL_HANDLE;
+    VkPipelineLayout        last_bound_layout          = VK_NULL_HANDLE;
+    GPUPipelineLayoutHandle last_bound_pipeline_layout = {};
+    VkPipelineBindPoint     last_bound_point           = VK_PIPELINE_BIND_POINT_COMPUTE;
 
     // gpu/gpu synchronization
     Vector<VkSemaphoreSubmitInfo> wait_semaphores   = {};

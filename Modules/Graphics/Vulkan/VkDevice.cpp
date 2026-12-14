@@ -69,6 +69,9 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
 
     // check availability of extensions
     auto supported_extensions = get_supported_device_extensions(rhi->adapter);
+    if (!rhi->features.bindless && supported_extensions.contains(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME)) {
+        rhi->features.bindless = true;
+    }
 
     // add portability (if present)
     if (has_portability_subset(rhi->adapter)) {
@@ -170,6 +173,10 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
         descriptor_indexing.runtimeDescriptorArray                    = VK_TRUE;
         descriptor_indexing.descriptorBindingVariableDescriptorCount  = VK_TRUE;
         descriptor_indexing.descriptorBindingPartiallyBound           = VK_TRUE;
+        descriptor_indexing.descriptorBindingSampledImageUpdateAfterBind  = VK_TRUE;
+        descriptor_indexing.descriptorBindingStorageBufferUpdateAfterBind = VK_TRUE;
+        descriptor_indexing.descriptorBindingStorageImageUpdateAfterBind  = VK_TRUE;
+        descriptor_indexing.descriptorBindingUniformBufferUpdateAfterBind = VK_TRUE;
         append_feature((VulkanBase*)&descriptor_indexing);
     }
 

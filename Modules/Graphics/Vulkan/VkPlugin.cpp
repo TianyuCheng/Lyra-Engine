@@ -322,7 +322,10 @@ bool api::create_resource_table(GPUResourceTableHandle& table, const GPUResource
 
 void api::delete_resource_table(GPUResourceTableHandle table)
 {
-    get_rhi()->resource_tables.remove(table.to_slotmap_handle<VulkanResourceTable>());
+    auto  rhi = get_rhi();
+    auto& tbl = fetch_resource(rhi->resource_tables, table);
+    tbl.destroy();
+    rhi->resource_tables.remove(table.to_slotmap_handle<VulkanResourceTable>());
 }
 
 void api::update_resource_table(GPUResourceTableHandle table, uint count, const GPUResourceTableEntry* entries)

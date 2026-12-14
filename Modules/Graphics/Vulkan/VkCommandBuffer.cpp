@@ -269,9 +269,10 @@ void cmd::set_render_pipeline(GPUCommandEncoderHandle cmdbuffer, GPURenderPipeli
     auto& pip = fetch_resource(rhi->pipelines, pipeline);
 
     if (pip.pipeline != cmd.last_bound_pipeline) {
-        cmd.last_bound_point    = VK_PIPELINE_BIND_POINT_GRAPHICS;
-        cmd.last_bound_layout   = pip.layout;
-        cmd.last_bound_pipeline = pip.pipeline;
+        cmd.last_bound_point           = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        cmd.last_bound_layout          = pip.layout;
+        cmd.last_bound_pipeline_layout = pip.pipeline_layout_handle;
+        cmd.last_bound_pipeline        = pip.pipeline;
         rhi->vtable.vkCmdBindPipeline(cmd.command_buffer, cmd.last_bound_point, cmd.last_bound_pipeline);
     }
 }
@@ -283,9 +284,10 @@ void cmd::set_compute_pipeline(GPUCommandEncoderHandle cmdbuffer, GPUComputePipe
     auto& pip = fetch_resource(rhi->pipelines, pipeline);
 
     if (pip.pipeline != cmd.last_bound_pipeline) {
-        cmd.last_bound_point    = VK_PIPELINE_BIND_POINT_COMPUTE;
-        cmd.last_bound_layout   = pip.layout;
-        cmd.last_bound_pipeline = pip.pipeline;
+        cmd.last_bound_point           = VK_PIPELINE_BIND_POINT_COMPUTE;
+        cmd.last_bound_layout          = pip.layout;
+        cmd.last_bound_pipeline_layout = pip.pipeline_layout_handle;
+        cmd.last_bound_pipeline        = pip.pipeline;
         rhi->vtable.vkCmdBindPipeline(cmd.command_buffer, cmd.last_bound_point, cmd.last_bound_pipeline);
     }
 }
@@ -297,9 +299,10 @@ void cmd::set_raytracing_pipeline(GPUCommandEncoderHandle cmdbuffer, GPURayTraci
     auto& pip = fetch_resource(rhi->pipelines, pipeline);
 
     if (pip.pipeline != cmd.last_bound_pipeline) {
-        cmd.last_bound_point    = VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR;
-        cmd.last_bound_layout   = pip.layout;
-        cmd.last_bound_pipeline = pip.pipeline;
+        cmd.last_bound_point           = VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR;
+        cmd.last_bound_layout          = pip.layout;
+        cmd.last_bound_pipeline_layout = pip.pipeline_layout_handle;
+        cmd.last_bound_pipeline        = pip.pipeline;
         if (cmd.last_bound_pipeline != VK_NULL_HANDLE) {
             rhi->vtable.vkCmdBindPipeline(cmd.command_buffer, cmd.last_bound_point, cmd.last_bound_pipeline);
         }
@@ -321,6 +324,25 @@ void cmd::set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index
     auto  rhi                        = get_rhi();
     auto& cmd                        = rhi->command(cmdbuffer);
     cmd.bound_resource_tables[index] = table;
+
+    if (!table.valid() || !cmd.last_bound_pipeline_layout.valid()) {
+        return;
+    }
+
+    auto& pip_layout = fetch_resource(rhi->pipeline_layouts, cmd.last_bound_pipeline_layout);
+    if (index >= pip_layout.bind_group_layout_handles.size()) {
+        return;
+    }
+
+    auto  bgl_handle = pip_layout.bind_group_layout_handles[index];
+    auto& bgl        = fetch_resource(rhi->bind_group_layouts, bgl_handle);
+    auto& tbl        = fetch_resource(rhi->resource_tables, table);
+
+    VkDescriptorSet set = tbl.get_or_sync_descriptor_set(bgl);
+    if (set != VK_NULL_HANDLE) {
+        rhi->vtable.vkCmdBindDescriptorSets(cmd.command_buffer, cmd.last_bound_point, cmd.last_bound_layout,
+            index, 1, &set, 0, nullptr);
+    }
 }
 
 void cmd::set_immediates(GPUCommandEncoderHandle cmdbuffer, uint offset, uint size, const void* data)

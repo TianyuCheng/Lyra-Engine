@@ -24,8 +24,9 @@ struct SoftDrawParams
     const SoftTexture*    bound_tex  = nullptr;
     alignas(16) Array<ubyte, 512> uniform_bytes{};
     alignas(16) Array<ubyte, 512> pb_bytes[8]{};
-    Array<SoftHostTextureWrapper, 16> host_textures{};
-    uint                              host_tex_count = 0;
+    Array<Vector<ubyte>, 8>       pb_overflow_bytes{};
+    Vector<SoftHostTextureWrapper> host_textures{};
+    uint                           host_tex_count = 0;
     Vector<SoftVertexAttribute>       vb_attrs;
 };
 
@@ -112,6 +113,22 @@ static void setup_draw_params(SoftDevice& device, const ExecutionContext& ctx, S
         p.has_vp    = true;
     }
 
+    // Pre-size host_textures so pointers into it remain stable during populate_params
+    {
+        usize max_tex = 16;
+        for (const auto& [_, bg_entry] : ctx.bind_groups) {
+            if (auto bg = device.bind_groups.find(bg_entry.handle.to_slotmap_handle<SoftBindGroup>())) {
+                max_tex += bg->entries.size();
+            }
+        }
+        for (const auto& [_, rt_handle] : ctx.resource_tables) {
+            if (auto rt = device.resource_tables.find(rt_handle.to_slotmap_handle<SoftResourceTable>())) {
+                max_tex += rt->entries.size();
+            }
+        }
+        p.host_textures.resize(max_tex);
+    }
+
     auto populate_params = [&](GPUShaderModuleHandle sm_handle) {
         if (!sm_handle.valid()) return;
         auto* sm = device.shader_modules.find(sm_handle.to_slotmap_handle<SoftShaderModule>());
@@ -125,8 +142,24 @@ static void setup_draw_params(SoftDevice& device, const ExecutionContext& ctx, S
 
             if (param.block_offset != 0xFFFF) {
                 if (param.set >= 8) continue;
-                target_buf      = p.pb_bytes[param.set].data();
-                target_buf_size = p.pb_bytes[param.set].size();
+                auto it_bg_check = ctx.bind_groups.find(param.set);
+                if (it_bg_check == ctx.bind_groups.end() || !it_bg_check->second.handle.valid()) {
+                    auto it_rt = ctx.resource_tables.find(param.set);
+                    if (it_rt != ctx.resource_tables.end() && it_rt->second.valid()) {
+                        if (auto rt = device.resource_tables.find(it_rt->second.to_slotmap_handle<SoftResourceTable>())) {
+                            usize needed = std::max<usize>(512, static_cast<usize>(rt->desc.size) * 16);
+                            if (p.pb_overflow_bytes[param.set].size() < needed) {
+                                p.pb_overflow_bytes[param.set].resize(needed, 0);
+                            }
+                            target_buf      = p.pb_overflow_bytes[param.set].data();
+                            target_buf_size = p.pb_overflow_bytes[param.set].size();
+                        }
+                    }
+                }
+                if (!target_buf) {
+                    target_buf      = p.pb_bytes[param.set].data();
+                    target_buf_size = p.pb_bytes[param.set].size();
+                }
 
                 if (param.block_offset + sizeof(void*) <= p.uniform_bytes.size()) {
                     const void* pb_ptr = target_buf;
@@ -146,7 +179,49 @@ static void setup_draw_params(SoftDevice& device, const ExecutionContext& ctx, S
                 }
             } else {
                 auto it_bg = ctx.bind_groups.find(param.set);
-                if (it_bg == ctx.bind_groups.end() || !it_bg->second.handle.valid()) continue;
+                if (it_bg != ctx.bind_groups.end() && it_bg->second.handle.valid()) {
+                    auto bg = device.bind_groups.find(it_bg->second.handle.to_slotmap_handle<SoftBindGroup>());
+                    if (!bg) continue;
+                    // handled below
+                } else {
+                    auto it_rt = ctx.resource_tables.find(param.set);
+                    if (it_rt != ctx.resource_tables.end() && it_rt->second.valid()) {
+                        auto rt = device.resource_tables.find(it_rt->second.to_slotmap_handle<SoftResourceTable>());
+                        if (rt) {
+                            for (const auto& [idx, entry] : rt->entries) {
+                                if (idx < param.binding) continue;
+                                usize elem_stride  = (entry.type == GPUResourceType::BUFFER && param.size >= 16) ? 16 : sizeof(void*);
+                                usize entry_offset = param.offset + (idx - param.binding) * elem_stride;
+                                if (entry_offset + sizeof(void*) > target_buf_size) continue;
+
+                                if (entry.type == GPUResourceType::BUFFER && entry.buffer.buffer.valid()) {
+                                    if (auto ubuf = device.buffers.find(entry.buffer.buffer.to_slotmap_handle<SoftBuffer>())) {
+                                        const void* ptr = ubuf->data.data() + entry.buffer.offset;
+                                        std::memcpy(target_buf + entry_offset, &ptr, sizeof(void*));
+                                    }
+                                } else if (entry.type == GPUResourceType::TEXTURE && entry.texture.valid()) {
+                                    if (auto v = device.texture_views.find(entry.texture.to_slotmap_handle<SoftTextureView>())) {
+                                        if (auto t = device.textures.find(v->texture.to_slotmap_handle<SoftTexture>())) {
+                                            if (p.host_tex_count < p.host_textures.size()) {
+                                                uint tex_idx             = p.host_tex_count++;
+                                                p.host_textures[tex_idx] = SoftHostTextureWrapper(t, v);
+                                                const void* ptr          = &p.host_textures[tex_idx];
+                                                std::memcpy(target_buf + entry_offset, &ptr, sizeof(void*));
+                                            }
+                                        }
+                                    }
+                                } else if (entry.type == GPUResourceType::SAMPLER && entry.sampler.valid()) {
+                                    if (auto s = device.samplers.find(entry.sampler.to_slotmap_handle<SoftSampler>())) {
+                                        const void* ptr = s;
+                                        std::memcpy(target_buf + entry_offset, &ptr, sizeof(void*));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    continue;
+                }
+
                 auto bg = device.bind_groups.find(it_bg->second.handle.to_slotmap_handle<SoftBindGroup>());
                 if (!bg) continue;
 
@@ -1176,10 +1251,26 @@ static void execute_dispatch_workgroups(SoftDevice& device, ExecutionContext& ct
         if (sm) {
             Array<ubyte, 4096>                  uniform_bytes{};
             Array<Array<ubyte, 2048>, 8>        pb_bytes{};
-            Array<SoftHostTextureWrapper, 16>   host_textures{};
+            Array<Vector<ubyte>, 8>             pb_overflow_bytes{};
+            Vector<SoftHostTextureWrapper>      host_textures{};
             Array<SoftHostRWTextureWrapper, 16> host_rw_textures{};
             uint                                host_tex_count    = 0;
             uint                                host_rw_tex_count = 0;
+
+            {
+                usize max_tex = 16;
+                for (const auto& [_, bg_entry] : ctx.bind_groups) {
+                    if (auto bg = device.bind_groups.find(bg_entry.handle.to_slotmap_handle<SoftBindGroup>())) {
+                        max_tex += bg->entries.size();
+                    }
+                }
+                for (const auto& [_, rt_handle] : ctx.resource_tables) {
+                    if (auto rt = device.resource_tables.find(rt_handle.to_slotmap_handle<SoftResourceTable>())) {
+                        max_tex += rt->entries.size();
+                    }
+                }
+                host_textures.resize(max_tex);
+            }
 
             for (uint i = 0; i < sm->param_count; ++i) {
                 const auto& param = sm->params[i];
@@ -1189,8 +1280,24 @@ static void execute_dispatch_workgroups(SoftDevice& device, ExecutionContext& ct
 
                 if (param.block_offset != 0xFFFF) {
                     if (param.set >= pb_bytes.size()) continue;
-                    target_buf      = pb_bytes[param.set].data();
-                    target_buf_size = pb_bytes[param.set].size();
+                    auto it_bg_check = ctx.bind_groups.find(param.set);
+                    if (it_bg_check == ctx.bind_groups.end() || !it_bg_check->second.handle.valid()) {
+                        auto it_rt = ctx.resource_tables.find(param.set);
+                        if (it_rt != ctx.resource_tables.end() && it_rt->second.valid()) {
+                            if (auto rt = device.resource_tables.find(it_rt->second.to_slotmap_handle<SoftResourceTable>())) {
+                                usize needed = std::max<usize>(2048, static_cast<usize>(rt->desc.size) * 16);
+                                if (pb_overflow_bytes[param.set].size() < needed) {
+                                    pb_overflow_bytes[param.set].resize(needed, 0);
+                                }
+                                target_buf      = pb_overflow_bytes[param.set].data();
+                                target_buf_size = pb_overflow_bytes[param.set].size();
+                            }
+                        }
+                    }
+                    if (!target_buf) {
+                        target_buf      = pb_bytes[param.set].data();
+                        target_buf_size = pb_bytes[param.set].size();
+                    }
 
                     if (param.block_offset + sizeof(void*) <= uniform_bytes.size()) {
                         const void* pb_ptr = target_buf;
@@ -1210,7 +1317,47 @@ static void execute_dispatch_workgroups(SoftDevice& device, ExecutionContext& ct
                     }
                 } else {
                     auto it_bg = ctx.bind_groups.find(param.set);
-                    if (it_bg == ctx.bind_groups.end() || !it_bg->second.handle.valid()) continue;
+                    if (it_bg != ctx.bind_groups.end() && it_bg->second.handle.valid()) {
+                        // handled below
+                    } else {
+                        auto it_rt = ctx.resource_tables.find(param.set);
+                        if (it_rt != ctx.resource_tables.end() && it_rt->second.valid()) {
+                            auto rt = device.resource_tables.find(it_rt->second.to_slotmap_handle<SoftResourceTable>());
+                            if (rt) {
+                                for (const auto& [idx, entry] : rt->entries) {
+                                    if (idx < param.binding) continue;
+                                    usize elem_stride  = (entry.type == GPUResourceType::BUFFER && param.size >= 16) ? 16 : sizeof(void*);
+                                    usize entry_offset = param.offset + (idx - param.binding) * elem_stride;
+                                    if (entry_offset + sizeof(void*) > target_buf_size) continue;
+
+                                    if (entry.type == GPUResourceType::BUFFER && entry.buffer.buffer.valid()) {
+                                        if (auto ubuf = device.buffers.find(entry.buffer.buffer.to_slotmap_handle<SoftBuffer>())) {
+                                            const void* ptr = ubuf->data.data() + entry.buffer.offset;
+                                            std::memcpy(target_buf + entry_offset, &ptr, sizeof(void*));
+                                        }
+                                    } else if (entry.type == GPUResourceType::TEXTURE && entry.texture.valid()) {
+                                        if (auto v = device.texture_views.find(entry.texture.to_slotmap_handle<SoftTextureView>())) {
+                                            if (auto t = device.textures.find(v->texture.to_slotmap_handle<SoftTexture>())) {
+                                                if (host_tex_count < host_textures.size()) {
+                                                    uint tex_idx           = host_tex_count++;
+                                                    host_textures[tex_idx] = SoftHostTextureWrapper(t, v);
+                                                    const void* ptr        = &host_textures[tex_idx];
+                                                    std::memcpy(target_buf + entry_offset, &ptr, sizeof(void*));
+                                                }
+                                            }
+                                        }
+                                    } else if (entry.type == GPUResourceType::SAMPLER && entry.sampler.valid()) {
+                                        if (auto s = device.samplers.find(entry.sampler.to_slotmap_handle<SoftSampler>())) {
+                                            const void* ptr = s;
+                                            std::memcpy(target_buf + entry_offset, &ptr, sizeof(void*));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        continue;
+                    }
+
                     auto bg = device.bind_groups.find(it_bg->second.handle.to_slotmap_handle<SoftBindGroup>());
                     if (!bg) continue;
 

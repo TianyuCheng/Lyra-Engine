@@ -24,13 +24,13 @@ namespace lyra
     /**
      * @brief Engine-wide bindless material texture table (Set 2 across all renderers).
      *
-     * Maps texture AssetIDs to stable slot indices inside a sized binding array
-     * (`lyra_material_textures[64]` + `lyra_material_samplers[4]`), with built-in
+     * Maps texture AssetIDs to stable slot indices inside a GPUResourceTable-backed
+     * unbounded binding array (`textures[]` + 4 static samplers), with built-in
      * fallback textures (white, flat normal, black) resident at slots 0..2.
      */
     struct MaterialTextureTable
     {
-        static constexpr uint MAX_TEXTURES          = 64u;
+        static constexpr uint DEFAULT_MAX_TEXTURES  = 4096u;
         static constexpr uint MAX_SAMPLERS          = 4u;
         static constexpr uint INVALID_TEXTURE_INDEX = 0xFFFFFFFFu;
 
@@ -55,9 +55,9 @@ namespace lyra
 
         /**
          * @brief Initialize fallback textures (reusing SystemTextures when provided), samplers,
-         *        bind group layout, and heap.
+         *        bind group layout, and GPUResourceTable.
          */
-        bool init(GPUDevice dev, const SystemTextures* system_textures = nullptr);
+        bool init(GPUDevice dev, const SystemTextures* system_textures = nullptr, uint max_texture_capacity = DEFAULT_MAX_TEXTURES);
 
         /**
          * @brief Release all GPU resources owned by this table.
@@ -83,9 +83,9 @@ namespace lyra
         auto lookup(AssetID texture_guid) const -> uint;
 
         /**
-         * @brief Return the Set 2 GPUBindGroup, rebuilding it lazily if dirty.
+         * @brief Return the Set 2 GPUResourceTable handle.
          */
-        auto get_bind_group() -> GPUBindGroup;
+        auto get_resource_table() const -> GPUResourceTable { return resource_table; }
 
         /**
          * @brief Return the canonical Set 2 GPUBindGroupLayoutHandle.
@@ -93,23 +93,32 @@ namespace lyra
         GPUBindGroupLayoutHandle get_layout() const { return bind_group_layout.handle; }
 
         /**
+         * @brief Return the configured texture slot capacity.
+         */
+        uint capacity() const { return max_textures; }
+
+        /**
+         * @brief Grow the backing GPUResourceTable capacity while preserving existing slots.
+         */
+        bool reserve(uint new_capacity);
+
+        /**
          * @brief Check whether the table has been initialized.
          */
-        bool valid() const { return device.valid() && bind_group_layout.valid(); }
+        bool valid() const { return device.valid() && bind_group_layout.valid() && resource_table.valid(); }
 
     private:
-        GPUDevice                                 device;
-        GPUBindGroupLayout                        bind_group_layout;
-        GPUBindGroupHeap                          bind_group_heap;
-        GPUBindGroup                              cached_bind_group;
-        Array<GPUTexture, 3>                      owned_fallback_textures;
-        Array<GPUTextureView, 3>                  owned_fallback_views;
-        Array<GPUTextureViewHandle, 3>            fallback_view_handles{};
-        Array<GPUSampler, MAX_SAMPLERS>           samplers;
-        Array<GPUTextureViewHandle, MAX_TEXTURES> slots{};
-        HashMap<AssetID, uint>                    guid_to_slot;
-        Vector<uint>                              free_slots;
-        bool                                      dirty = true;
+        GPUDevice                        device;
+        GPUBindGroupLayout               bind_group_layout;
+        GPUResourceTable                 resource_table;
+        Array<GPUTexture, 3>             owned_fallback_textures;
+        Array<GPUTextureView, 3>         owned_fallback_views;
+        Array<GPUTextureViewHandle, 3>   fallback_view_handles{};
+        Array<GPUSampler, MAX_SAMPLERS>  samplers;
+        Vector<GPUTextureViewHandle>     slots;
+        HashMap<AssetID, uint>           guid_to_slot;
+        Vector<uint>                     free_slots;
+        uint                             max_textures = 0u;
     };
 
 } // namespace lyra

@@ -6,7 +6,9 @@ import Common.Lighting;
 import Common.Sampling;
 import Common.SphericalHarmonics;
 
-public static const uint MAX_MATERIAL_TEXTURES = 64u;
+// Virtual upper bound for Metal Argument Buffer struct sizing; actual table capacity is controlled
+// at runtime via MaterialTextureTable::init(..., capacity) and MaterialTextureTable::reserve(capacity).
+public static const uint MAX_MATERIAL_TEXTURES = 65536u;
 public static const uint MAX_MATERIAL_SAMPLERS = 4u;
 public static const uint INVALID_TEXTURE_INDEX = 0xFFFFFFFFu;
 
@@ -26,7 +28,11 @@ public struct MaterialTextureBlock
     public SamplerState      linear_clamp;
     public SamplerState      nearest_repeat;
     public SamplerState      nearest_clamp;
-    public Texture2D<float4> textures[64];
+#if defined(__TARGET_SPIRV__) || defined(__TARGET_DXIL__)
+    public Texture2D<float4> textures[];
+#else
+    public Texture2D<float4> textures[MAX_MATERIAL_TEXTURES];
+#endif
 };
 
 [[lyra::binding(0, 2)]]

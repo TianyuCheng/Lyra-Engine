@@ -35,7 +35,7 @@ namespace lyra
         BufferSlice  scene_materials{};
         BufferSlice  emissive_triangles{};
         uint         emissive_triangle_count = 0;
-        GPUBindGroup material_textures_bg{};
+        GPUResourceTable material_textures_table{};
 
         // lighting and environment
         Vector<RenderLight>  directional_lights;
@@ -65,7 +65,7 @@ namespace lyra
             scene_materials         = {};
             emissive_triangles      = {};
             emissive_triangle_count = 0;
-            material_textures_bg    = {};
+            material_textures_table = {};
             environment_map         = {};
             env_sh.fill(Vector4(0.0f));
             clear_color = Vector4(0.18f, 0.18f, 0.20f, 1.0f);

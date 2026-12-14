@@ -731,7 +731,11 @@ void ReflectResultInternal::fill_binding_count(GPUBindGroupLayoutEntry& entry, s
     }
 
     usize count = type->getTotalArrayElementCount();
-    entry.count = static_cast<uint>(count);
+    if (count == 0 || count == ~usize(0)) {
+        entry.count = static_cast<uint>(~0u);
+    } else {
+        entry.count = static_cast<uint>(count);
+    }
 }
 
 void ReflectResultInternal::fill_binding_stages(GPUBindGroupLayoutEntry& entry, const AccessPath& path) const

@@ -229,7 +229,8 @@ VulkanPipeline::VulkanPipeline(const GPURenderPipelineDescriptor& desc)
                                                       //
     // TODO: support specialization constants
 
-    this->layout = layout.layout; // record the pipeline layout
+    this->layout                 = layout.layout; // record the pipeline layout
+    this->pipeline_layout_handle = desc.layout;
     vk_check(rhi->vtable.vkCreateGraphicsPipelines(rhi->device, cache, 1, &create_info, nullptr, &pipeline));
 
     if (desc.label)
@@ -251,7 +252,8 @@ VulkanPipeline::VulkanPipeline(const GPUComputePipelineDescriptor& desc)
 
     // TODO: support specialization constants
 
-    this->layout = layout.layout; // record the pipeline layout
+    this->layout                 = layout.layout; // record the pipeline layout
+    this->pipeline_layout_handle = desc.layout;
     vk_check(rhi->vtable.vkCreateComputePipelines(rhi->device, cache, 1, &create_info, nullptr, &pipeline));
 
     if (desc.label)
@@ -262,7 +264,8 @@ VulkanPipeline::VulkanPipeline(const GPURayTracingPipelineDescriptor& desc) : pi
 {
     auto  rhi        = get_rhi();
     auto& pip_layout = fetch_resource(rhi->pipeline_layouts, desc.layout);
-    this->layout     = pip_layout.layout;
+    this->layout                 = pip_layout.layout;
+    this->pipeline_layout_handle = desc.layout;
 
     // allow placeholder creation when no raygen shader is provided (e.g. inline RayQuery compute pipelines)
     if (!desc.raygen.module.valid()) {
@@ -339,7 +342,8 @@ VulkanPipeline::VulkanPipeline(const GPURayTracingPipelineDescriptor& desc) : pi
 
 VulkanPipeline::VulkanPipeline(const GPUMeshPipelineDescriptor& desc) : pipeline(VK_NULL_HANDLE), cache(VK_NULL_HANDLE)
 {
-    layout = desc.layout.valid() ? get_rhi()->pipeline_layouts[desc.layout.to_slotmap_handle<VulkanPipelineLayout>()].layout : VK_NULL_HANDLE;
+    layout                 = desc.layout.valid() ? get_rhi()->pipeline_layouts[desc.layout.to_slotmap_handle<VulkanPipelineLayout>()].layout : VK_NULL_HANDLE;
+    pipeline_layout_handle = desc.layout;
     get_logger()->trace("Vulkan mesh shader pipeline created (label={})", desc.label ? desc.label : "none");
 }
 

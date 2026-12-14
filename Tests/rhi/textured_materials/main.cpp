@@ -364,7 +364,7 @@ struct TexturedMaterialsApp : public TestApp
         RenderScene scene = render_world->get_scene();
 
         // Bind global bindless material texture table and attach pre-packed per-material Params
-        scene.material_textures_bg = tex_table.get_bind_group();
+        scene.material_textures_table = tex_table.get_resource_table();
         for (auto& mesh : scene.meshes) {
             if (auto it = packed_material_bytes.find(mesh.material.guid); it != packed_material_bytes.end()) {
                 mesh.packed_params = it->second;

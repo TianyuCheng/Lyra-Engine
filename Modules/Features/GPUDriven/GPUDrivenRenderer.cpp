@@ -1655,15 +1655,15 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
                 pbg_desc.entries = params_entries;
                 auto params_bg   = fctx->allocate(pbg_desc);
 
-                GPUBindGroup mat_tex_bg = ctx.scene.material_textures_bg.valid()
-                                              ? ctx.scene.material_textures_bg
-                                              : default_material_textures.get_bind_group();
+                GPUResourceTable mat_tex_table = ctx.scene.material_textures_table.valid()
+                                                     ? ctx.scene.material_textures_table
+                                                     : default_material_textures.get_resource_table();
 
                 cmd.set_pipeline(pipe);
                 cmd.set_bind_group(0, bg);
                 cmd.set_bind_group(1, params_bg);
-                if (mat_tex_bg.valid()) {
-                    cmd.set_bind_group(2, mat_tex_bg);
+                if (mat_tex_table.valid()) {
+                    cmd.set_resource_table(2, mat_tex_table);
                 }
                 cmd.dispatch_workgroups_indirect(
                     resources.vis_dispatch_args_buffer,
@@ -1825,12 +1825,12 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_translucent_forward_p
                 bg_desc.entries = entries;
                 auto bg         = fctx->allocate(bg_desc);
 
-                GPUBindGroup mat_tex_bg = ctx.scene.material_textures_bg.valid()
-                                              ? ctx.scene.material_textures_bg
-                                              : default_material_textures.get_bind_group();
+                GPUResourceTable mat_tex_table = ctx.scene.material_textures_table.valid()
+                                                     ? ctx.scene.material_textures_table
+                                                     : default_material_textures.get_resource_table();
                 cmd.set_bind_group(0, bg);
-                if (mat_tex_bg.valid()) {
-                    cmd.set_bind_group(2, mat_tex_bg);
+                if (mat_tex_table.valid()) {
+                    cmd.set_resource_table(2, mat_tex_table);
                 }
                 cmd.draw(mesh.index_count, 1, 0, 0);
             }

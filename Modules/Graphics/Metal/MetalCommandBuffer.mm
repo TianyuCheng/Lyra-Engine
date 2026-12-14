@@ -408,10 +408,19 @@ void cmd::set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index
     auto& cmd   = rhi->current_frame().command(cmdbuffer);
     auto& table = fetch_resource(rhi->resource_tables, table_handle);
 
+    uint buffer_index = index;
+    if (cmd.bound_layout.valid()) {
+        auto& pipeline_layout = fetch_resource(rhi->pipeline_layouts, cmd.bound_layout);
+        uint  key             = (index << 16) | 0;
+        if (auto it = pipeline_layout.buffer_indices.find(key); it != pipeline_layout.buffer_indices.end()) {
+            buffer_index = it->second;
+        }
+    }
+
     if (cmd.render_encoder) {
         if (table.argument_buffer) {
-            [cmd.render_encoder setVertexBuffer:table.argument_buffer offset:0 atIndex:index];
-            [cmd.render_encoder setFragmentBuffer:table.argument_buffer offset:0 atIndex:index];
+            [cmd.render_encoder setVertexBuffer:table.argument_buffer offset:0 atIndex:buffer_index];
+            [cmd.render_encoder setFragmentBuffer:table.argument_buffer offset:0 atIndex:buffer_index];
         }
         for (const auto& [_, entry] : table.entries) {
             switch (entry.type) {
@@ -434,7 +443,7 @@ void cmd::set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index
         }
     } else if (cmd.compute_encoder) {
         if (table.argument_buffer) {
-            [cmd.compute_encoder setBuffer:table.argument_buffer offset:0 atIndex:index];
+            [cmd.compute_encoder setBuffer:table.argument_buffer offset:0 atIndex:buffer_index];
         }
         for (const auto& [_, entry] : table.entries) {
             switch (entry.type) {

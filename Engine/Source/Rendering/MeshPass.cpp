@@ -188,7 +188,7 @@ void MeshPass::draw(
     GPUCommandEncoder& command,
     GPUBindGroup       pass_bind_group,
     const GPUBuffer&   indirect_buffer,
-    GPUBindGroup       material_textures_bind_group) const
+    GPUResourceTable   material_textures_table) const
 {
     GPURenderPipeline last_pipe{};
     GPUBufferHandle   last_vbuf{};
@@ -201,8 +201,8 @@ void MeshPass::draw(
             if (pass_bind_group.valid()) {
                 command.set_bind_group(0, pass_bind_group);
             }
-            if (material_textures_bind_group.valid()) {
-                command.set_bind_group(2, material_textures_bind_group);
+            if (material_textures_table.valid()) {
+                command.set_resource_table(2, material_textures_table);
             }
         }
 

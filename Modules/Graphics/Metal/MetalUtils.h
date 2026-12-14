@@ -230,7 +230,8 @@ struct MetalBindGroup
 struct MetalBindGroupLayout
 {
     Vector<GPUBindGroupLayoutEntry> entries;
-    id<MTLArgumentEncoder>          encoder = nil;
+    id<MTLArgumentEncoder>          encoder      = nil;
+    bool                            is_unbounded = false;
 
     // implementation in MetalLayout.mm
     explicit MetalBindGroupLayout();

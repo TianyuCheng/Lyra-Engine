@@ -705,10 +705,10 @@ ForwardPassData ForwardPass::add(
 
             // delegate all mesh draws and state transitions to MeshPass with pass camera bind group (Set 0)
             // and engine-wide bindless material texture table (Set 2)
-            GPUBindGroup mat_tex_bg = params.scene.material_textures_bg.valid()
-                                          ? params.scene.material_textures_bg
-                                          : default_material_textures.get_bind_group();
-            pass_meshes->draw(command, pass_bg, params.indirect_buffer, mat_tex_bg);
+            GPUResourceTable mat_tex_table = params.scene.material_textures_table.valid()
+                                                 ? params.scene.material_textures_table
+                                                 : default_material_textures.get_resource_table();
+            pass_meshes->draw(command, pass_bg, params.indirect_buffer, mat_tex_table);
 
             command.end_render_pass();
         });

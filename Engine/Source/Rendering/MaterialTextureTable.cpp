@@ -83,17 +83,18 @@ MaterialTextureTable::~MaterialTextureTable()
     destroy();
 }
 
-bool MaterialTextureTable::init(GPUDevice dev, const SystemTextures* system_textures)
+bool MaterialTextureTable::init(GPUDevice dev, const SystemTextures* system_textures, uint max_texture_capacity)
 {
     if (valid()) {
         destroy();
     }
 
-    if (!dev.valid()) {
+    if (!dev.valid() || max_texture_capacity <= FIRST_USER_SLOT) {
         return false;
     }
 
-    device = dev;
+    device       = dev;
+    max_textures = max_texture_capacity;
 
     if (system_textures &&
         system_textures->get_white_view().valid() &&
@@ -142,7 +143,7 @@ bool MaterialTextureTable::init(GPUDevice dev, const SystemTextures* system_text
 
     entries[MAX_SAMPLERS].binding                = GPUBindingIndex{static_cast<ushort>(MAX_SAMPLERS)};
     entries[MAX_SAMPLERS].type                   = GPUResourceType::TEXTURE;
-    entries[MAX_SAMPLERS].count                  = MAX_TEXTURES;
+    entries[MAX_SAMPLERS].count                  = static_cast<GPUIndex32>(~0u);
     entries[MAX_SAMPLERS].visibility             = GPUShaderStage::VERTEX | GPUShaderStage::FRAGMENT | GPUShaderStage::COMPUTE;
     entries[MAX_SAMPLERS].texture.sample_type    = GPUTextureSampleType::FLOAT;
     entries[MAX_SAMPLERS].texture.view_dimension = GPUTextureViewDimension::x2D;
@@ -152,26 +153,40 @@ bool MaterialTextureTable::init(GPUDevice dev, const SystemTextures* system_text
     bgl_desc.entries  = entries;
     bind_group_layout = device.create_bind_group_layout(bgl_desc);
 
-    auto heap_desc     = GPUBindGroupHeapDescriptor{};
-    heap_desc.label    = "material_texture_table_heap";
-    heap_desc.page_size = 64;
-    bind_group_heap    = device.create_bind_group_heap(heap_desc);
+    auto rt_desc   = GPUResourceTableDescriptor{};
+    rt_desc.label  = "material_texture_resource_table";
+    rt_desc.size   = MAX_SAMPLERS + max_textures;
+    resource_table = device.create_resource_table(rt_desc);
 
+    slots.assign(max_textures, fallback_view_handles[SLOT_WHITE]);
     slots[SLOT_WHITE]       = fallback_view_handles[SLOT_WHITE];
     slots[SLOT_FLAT_NORMAL] = fallback_view_handles[SLOT_FLAT_NORMAL];
     slots[SLOT_BLACK]       = fallback_view_handles[SLOT_BLACK];
-    for (uint i = FIRST_USER_SLOT; i < MAX_TEXTURES; ++i) {
-        slots[i] = fallback_view_handles[SLOT_WHITE];
-    }
 
     free_slots.clear();
-    free_slots.reserve(MAX_TEXTURES - FIRST_USER_SLOT);
-    for (uint i = MAX_TEXTURES; i > FIRST_USER_SLOT; --i) {
+    free_slots.reserve(max_textures - FIRST_USER_SLOT);
+    for (uint i = max_textures; i > FIRST_USER_SLOT; --i) {
         free_slots.push_back(i - 1u);
     }
 
+    if (resource_table.valid()) {
+        Array<GPUResourceTableEntry, MAX_SAMPLERS + FIRST_USER_SLOT> init_entries{};
+        for (uint i = 0; i < MAX_SAMPLERS; ++i) {
+            auto& e   = init_entries[i];
+            e.index   = i;
+            e.type    = GPUResourceType::SAMPLER;
+            e.sampler = samplers[i].handle;
+        }
+        for (uint i = 0; i < FIRST_USER_SLOT; ++i) {
+            auto& e   = init_entries[MAX_SAMPLERS + i];
+            e.index   = MAX_SAMPLERS + i;
+            e.type    = GPUResourceType::TEXTURE;
+            e.texture = slots[i];
+        }
+        resource_table.update(init_entries);
+    }
+
     guid_to_slot.clear();
-    dirty = true;
     return valid();
 }
 
@@ -181,10 +196,9 @@ void MaterialTextureTable::destroy()
         return;
     }
 
-    cached_bind_group = {};
-    if (bind_group_heap.valid()) {
-        bind_group_heap.destroy();
-        bind_group_heap = {};
+    if (resource_table.valid()) {
+        resource_table.destroy();
+        resource_table = {};
     }
     if (bind_group_layout.valid()) {
         bind_group_layout.destroy();
@@ -211,9 +225,9 @@ void MaterialTextureTable::destroy()
     fallback_view_handles.fill({});
     guid_to_slot.clear();
     free_slots.clear();
-    slots.fill({});
-    dirty  = true;
-    device = {};
+    slots.clear();
+    max_textures = 0u;
+    device       = {};
 }
 
 auto MaterialTextureTable::register_texture(AssetID texture_guid, GPUTextureViewHandle view) -> uint
@@ -223,9 +237,15 @@ auto MaterialTextureTable::register_texture(AssetID texture_guid, GPUTextureView
     }
 
     if (auto it = guid_to_slot.find(texture_guid); it != guid_to_slot.end()) {
-        slots[it->second] = view;
-        dirty             = true;
-        return it->second;
+        const uint slot = it->second;
+        slots[slot]     = view;
+
+        GPUResourceTableEntry entry{};
+        entry.index   = MAX_SAMPLERS + slot;
+        entry.type    = GPUResourceType::TEXTURE;
+        entry.texture = view;
+        resource_table.update(entry);
+        return slot;
     }
 
     if (free_slots.empty()) {
@@ -236,7 +256,12 @@ auto MaterialTextureTable::register_texture(AssetID texture_guid, GPUTextureView
     free_slots.pop_back();
     slots[slot]                = view;
     guid_to_slot[texture_guid] = slot;
-    dirty                      = true;
+
+    GPUResourceTableEntry entry{};
+    entry.index   = MAX_SAMPLERS + slot;
+    entry.type    = GPUResourceType::TEXTURE;
+    entry.texture = view;
+    resource_table.update(entry);
     return slot;
 }
 
@@ -249,10 +274,15 @@ void MaterialTextureTable::unregister_texture(AssetID texture_guid)
 
     const uint slot = it->second;
     guid_to_slot.erase(it);
-    if (slot >= FIRST_USER_SLOT && slot < MAX_TEXTURES) {
+    if (slot >= FIRST_USER_SLOT && slot < max_textures) {
         slots[slot] = fallback_view_handles[SLOT_WHITE];
         free_slots.push_back(slot);
-        dirty = true;
+
+        GPUResourceTableEntry entry{};
+        entry.index   = MAX_SAMPLERS + slot;
+        entry.type    = GPUResourceType::TEXTURE;
+        entry.texture = slots[slot];
+        resource_table.update(entry);
     }
 }
 
@@ -262,39 +292,52 @@ auto MaterialTextureTable::lookup(AssetID texture_guid) const -> uint
     return it != guid_to_slot.end() ? it->second : INVALID_TEXTURE_INDEX;
 }
 
-auto MaterialTextureTable::get_bind_group() -> GPUBindGroup
+bool MaterialTextureTable::reserve(uint new_capacity)
 {
     if (!valid()) {
-        return {};
+        return false;
+    }
+    if (new_capacity <= max_textures) {
+        return true;
     }
 
-    if (!dirty && cached_bind_group.valid()) {
-        return cached_bind_group;
+    auto rt_desc   = GPUResourceTableDescriptor{};
+    rt_desc.label  = "material_texture_resource_table";
+    rt_desc.size   = MAX_SAMPLERS + new_capacity;
+    auto new_table = device.create_resource_table(rt_desc);
+    if (!new_table.valid()) {
+        return false;
     }
 
-    bind_group_heap.reset();
-
-    Array<GPUBindGroupEntry, MAX_SAMPLERS + MAX_TEXTURES> entries{};
+    Vector<GPUResourceTableEntry> init_entries;
+    init_entries.reserve(MAX_SAMPLERS + max_textures);
     for (uint i = 0; i < MAX_SAMPLERS; ++i) {
-        auto& e   = entries[i];
-        e.type    = GPUResourceType::SAMPLER;
-        e.binding = i;
-        e.index   = 0;
-        e.sampler = samplers[i].handle;
-    }
-    for (uint i = 0; i < MAX_TEXTURES; ++i) {
-        auto& e   = entries[MAX_SAMPLERS + i];
-        e.type    = GPUResourceType::TEXTURE;
-        e.binding = MAX_SAMPLERS;
+        GPUResourceTableEntry e{};
         e.index   = i;
-        e.texture = slots[i].valid() ? slots[i] : fallback_view_handles[SLOT_WHITE];
+        e.type    = GPUResourceType::SAMPLER;
+        e.sampler = samplers[i].handle;
+        init_entries.push_back(e);
     }
+    for (uint i = 0; i < max_textures; ++i) {
+        if (slots[i].valid()) {
+            GPUResourceTableEntry e{};
+            e.index   = MAX_SAMPLERS + i;
+            e.type    = GPUResourceType::TEXTURE;
+            e.texture = slots[i];
+            init_entries.push_back(e);
+        }
+    }
+    new_table.update(init_entries);
 
-    auto desc         = GPUBindGroupDescriptor{};
-    desc.heap         = bind_group_heap;
-    desc.layout       = bind_group_layout;
-    desc.entries      = entries;
-    cached_bind_group = device.create_bind_group(desc);
-    dirty             = false;
-    return cached_bind_group;
+    const uint old_capacity = max_textures;
+    slots.resize(new_capacity, fallback_view_handles[SLOT_WHITE]);
+    free_slots.reserve(free_slots.size() + (new_capacity - old_capacity));
+    for (uint i = new_capacity; i > old_capacity; --i) {
+        free_slots.push_back(i - 1u);
+    }
+    max_textures = new_capacity;
+
+    resource_table.destroy();
+    resource_table = new_table;
+    return true;
 }

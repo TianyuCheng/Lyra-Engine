@@ -379,6 +379,16 @@ void MetalResourceTable::update(uint count, const GPUResourceTableEntry* in_entr
                         }
                         break;
                     }
+                    case GPUResourceType::SAMPLER:
+                    {
+                        if (entry.sampler.valid()) {
+                            auto& smp = fetch_resource(rhi->samplers, entry.sampler);
+                            if (smp.sampler) {
+                                ptr[entry.index] = [smp.sampler gpuResourceID]._impl;
+                            }
+                        }
+                        break;
+                    }
                     default:
                         ptr[entry.index] = entry.index;
                         break;
