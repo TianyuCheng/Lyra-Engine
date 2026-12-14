@@ -7,11 +7,11 @@
 #include <Lyra/Assets/AMSUtils.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Collections.h>
-#include <Lyra/Graphics/RHIEnums.h>
 #include <Lyra/Compiler/SLCEnums.h>
-#include <Lyra/Compiler/SLCUtils.h>
 #include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Compiler/SLCUtils.h>
+#include <Lyra/Graphics/RHIEnums.h>
+#include <Lyra/Utilities/Collections.h>
 
 // macro collision with Windows GDI
 #undef OPAQUE

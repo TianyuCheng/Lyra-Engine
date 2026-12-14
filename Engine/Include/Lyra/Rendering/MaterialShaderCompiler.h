@@ -6,12 +6,13 @@
 #include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/Result.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Compiler/SLCTypes.h>
-#include <Lyra/Assets/Format/MaterialAsset.h>
-#include <Lyra/Assets/Format/MaterialShaderAsset.h>
+#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Rendering/MaterialParams.h>
+#include <Lyra/Assets/Format/MaterialAsset.h>
+#include <Lyra/Rendering/MaterialTextureTable.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
+#include <Lyra/Assets/Format/MaterialShaderAsset.h>
 
 namespace lyra
 {
@@ -42,21 +43,48 @@ namespace lyra
             const ShadingModelInfo& info) -> Result<Own<ShaderModule>>;
 
         /**
-         * @brief Pack a MaterialAsset's generic parameter overrides into a 16-byte aligned GPU byte buffer
-         *        using the reflected field offsets from its MaterialShaderAsset.
+         * @brief Reflect the Params struct layout for a ShadingModelInfo using Slang reflection.
          */
-        static auto pack_params(
-            const MaterialAsset&       material,
-            const MaterialShaderAsset& shader) -> Vector<uint8_t>;
+        static auto reflect_params_layout(
+            Compiler                compiler,
+            const ShadingModelInfo& info) -> Result<ShaderStructLayout>;
 
         /**
-         * @brief Append packed GPU Params bytes for a ShadingModelID + MaterialParams into a
-         *        16-byte aligned ByteAddressBuffer backing vector, returning the byte offset.
+         * @brief Pack a MaterialAsset's generic parameter and texture overrides into a 16-byte aligned
+         *        GPU byte buffer purely from reflected ShaderParamField offsets.
+         */
+        static auto pack_params(
+            const MaterialAsset&        material,
+            View<ShaderParamField>      fields,
+            uint                        params_size,
+            const MaterialTextureTable* textures = nullptr) -> Vector<uint8_t>;
+
+        static auto pack_params(
+            const MaterialAsset&        material,
+            const MaterialShaderAsset&  shader,
+            const MaterialTextureTable* textures = nullptr) -> Vector<uint8_t>;
+
+        static auto pack_params(
+            const MaterialAsset&        material,
+            const ShadingModelInfo&     info,
+            const MaterialTextureTable* textures = nullptr) -> Vector<uint8_t>;
+
+        /**
+         * @brief Pack a transitional MaterialParams struct using the ShadingModelRegistry's
+         *        reflected Params layout and append it (16-byte aligned) to out_buffer.
          */
         static auto pack_material_params(
             ShadingModelID        model_id,
             const MaterialParams& mp,
             Vector<uint8_t>&      out_buffer) -> uint;
+
+        /**
+         * @brief Append pre-packed GPU Params bytes into a 16-byte aligned ByteAddressBuffer
+         *        backing vector, returning the byte offset.
+         */
+        static auto append_packed_params(
+            View<uint8_t>    bytes,
+            Vector<uint8_t>& out_buffer) -> uint;
     };
 
 } // namespace lyra

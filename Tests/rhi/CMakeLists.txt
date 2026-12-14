@@ -51,6 +51,7 @@ add_subdirectory(ui_node_editor)
 
 # 9. Materials & Environment
 add_subdirectory(shading_models)
+add_subdirectory(textured_materials)
 add_subdirectory(atmosphere)
 add_subdirectory(atmosphere_ibl)
 

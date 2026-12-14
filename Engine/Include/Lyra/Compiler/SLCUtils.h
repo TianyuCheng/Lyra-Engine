@@ -68,6 +68,8 @@ namespace lyra
         UINT4,
         MAT3,
         MAT4,
+        TEXTURE_2D,
+        TEXTURE_CUBE,
     };
 
     extern "C" struct ShaderParamFieldDesc

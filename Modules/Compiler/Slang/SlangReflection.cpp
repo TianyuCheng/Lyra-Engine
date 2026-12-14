@@ -47,6 +47,11 @@ static ShaderParamType map_slang_param_type(slang::TypeReflection* type)
                 if (type->getRowCount() == 4 && type->getColumnCount() == 4) return ShaderParamType::MAT4;
             }
             return ShaderParamType::UNKNOWN;
+        case slang::TypeReflection::Kind::Struct:
+            if (const char* struct_name = type->getName(); struct_name && std::strcmp(struct_name, "TextureHandle") == 0) {
+                return ShaderParamType::TEXTURE_2D;
+            }
+            return ShaderParamType::UNKNOWN;
         default:
             return ShaderParamType::UNKNOWN;
     }

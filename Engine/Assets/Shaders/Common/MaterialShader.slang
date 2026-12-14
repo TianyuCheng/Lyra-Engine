@@ -1,9 +1,36 @@
 module MaterialShader;
 
+import lyra;
 import Common.BSDF;
 import Common.Lighting;
 import Common.Sampling;
 import Common.SphericalHarmonics;
+
+public static const uint MAX_MATERIAL_TEXTURES = 64u;
+public static const uint MAX_MATERIAL_SAMPLERS = 4u;
+public static const uint INVALID_TEXTURE_INDEX = 0xFFFFFFFFu;
+
+// Bindless texture reference stored inside any IMaterialShader::Params struct.
+// Automatically reflected as ShaderParamType::TEXTURE_2D (8 bytes).
+public struct TextureHandle
+{
+    public uint index;
+    public uint sampler;
+};
+
+// Engine-wide bindless material texture table (Set 2 across all renderers).
+// Uses ParameterBlock so Metal encodes it as an Argument Buffer and Vulkan/SoftGPU bind it as Set 2.
+public struct MaterialTextureBlock
+{
+    public SamplerState      linear_repeat;
+    public SamplerState      linear_clamp;
+    public SamplerState      nearest_repeat;
+    public SamplerState      nearest_clamp;
+    public Texture2D<float4> textures[64];
+};
+
+[[lyra::binding(0, 2)]]
+public ParameterBlock<MaterialTextureBlock> material_textures;
 
 public struct VertexAttributes
 {
@@ -27,10 +54,47 @@ public struct SurfaceInput
     public float3 normal;
     public float4 tangent;
     public float2 uv;
+    public float2 duv_dx;
+    public float2 duv_dy;
+    public float  mip_lod;
+    public uint   use_explicit_lod;
     public float3 view_dir;
     public uint   material_id;
     public float  time;
 };
+
+float4 sample_material_tex_impl(uint tex_idx, SamplerState smp, float2 uv, SurfaceInput si)
+{
+    if (si.use_explicit_lod != 0u) {
+        return material_textures.textures[tex_idx].SampleLevel(smp, uv, si.mip_lod);
+    }
+    return material_textures.textures[tex_idx].SampleGrad(smp, uv, si.duv_dx, si.duv_dy);
+}
+
+// Universal texture sampling helper for all IMaterialShader implementations.
+// Uses SampleGrad (Forward/Visibility/Deferred) or SampleLevel (PathTracer/SoftGPU).
+public float4 sample_material_tex2d(TextureHandle h, float2 uv, SurfaceInput si, float4 fallback = float4(1.0))
+{
+    if (h.index == INVALID_TEXTURE_INDEX || h.index >= MAX_MATERIAL_TEXTURES) {
+        return fallback;
+    }
+
+    if (h.sampler == 1u) {
+        return sample_material_tex_impl(h.index, material_textures.linear_clamp, uv, si);
+    }
+    if (h.sampler == 2u) {
+        return sample_material_tex_impl(h.index, material_textures.nearest_repeat, uv, si);
+    }
+    if (h.sampler == 3u) {
+        return sample_material_tex_impl(h.index, material_textures.nearest_clamp, uv, si);
+    }
+    return sample_material_tex_impl(h.index, material_textures.linear_repeat, uv, si);
+}
+
+public float4 sample_material_tex2d(TextureHandle h, SurfaceInput si, float4 fallback = float4(1.0))
+{
+    return sample_material_tex2d(h, si.uv, si, fallback);
+}
 
 // Minimal engine-wide contract for any surface payload (PBR, NPR, Hair, Water, Unlit, etc.)
 public interface IMaterialSurface

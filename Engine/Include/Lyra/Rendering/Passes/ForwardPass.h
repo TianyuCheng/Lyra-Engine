@@ -12,6 +12,7 @@
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/RenderScene.h>
+#include <Lyra/Rendering/MaterialTextureTable.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
 
 namespace lyra
@@ -175,6 +176,7 @@ namespace lyra
         GPUTextureView                                default_env_view;
         GPUTexture                                    default_brdf_lut;
         GPUTextureView                                default_brdf_lut_view;
+        MaterialTextureTable                          default_material_textures;
 
         GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;
         GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;

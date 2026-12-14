@@ -85,6 +85,8 @@ target_sources(lyra-headers INTERFACE
     Lyra/Rendering/ProceduralMesh.h
     Lyra/Rendering/RenderWorld.h
     Lyra/Rendering/ShadingBuffers.h
+    Lyra/Rendering/MaterialShaderCompiler.h
+    Lyra/Rendering/MaterialTextureTable.h
     Lyra/Rendering/Passes/Pass.h
     Lyra/Rendering/Passes/ClearPass.h
     Lyra/Rendering/Passes/DepthPrepass.h

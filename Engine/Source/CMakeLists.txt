@@ -150,6 +150,7 @@ target_sources(lyra-engine PRIVATE
   Rendering/RenderWorld.cpp
   Rendering/ShadingModelRegistry.cpp
   Rendering/MaterialShaderCompiler.cpp
+  Rendering/MaterialTextureTable.cpp
   Rendering/MeshPass.cpp
   Rendering/Passes/ClearPass.cpp
   Rendering/Passes/DepthPrepass.cpp

@@ -159,13 +159,17 @@ public VertexOutput forward_vsmain_material<TMat : IMaterialShader>(uint vertex_
 public float4 evaluate_forward_material<TMat : IMaterialShader>(VertexOutput input)
 {
     SurfaceInput si;
-    si.world_pos   = input.world_pos;
-    si.normal      = normalize(input.normal);
-    si.tangent     = float4(1.0, 0.0, 0.0, 1.0);
-    si.uv          = input.uv;
-    si.view_dir    = normalize(camera.pos - input.world_pos);
-    si.material_id = instance_data.material_id;
-    si.time        = 0.0;
+    si.world_pos        = input.world_pos;
+    si.normal           = normalize(input.normal);
+    si.tangent          = float4(1.0, 0.0, 0.0, 1.0);
+    si.uv               = input.uv;
+    si.duv_dx           = ddx(input.uv);
+    si.duv_dy           = ddy(input.uv);
+    si.mip_lod          = 0.0;
+    si.use_explicit_lod = 0u;
+    si.view_dir         = normalize(camera.pos - input.world_pos);
+    si.material_id      = instance_data.material_id;
+    si.time             = 0.0;
 
     TMat.Params params = material_params.Load<TMat.Params>(instance_data.params_offset);
     var         surf   = TMat.evaluate_surface(si, params);

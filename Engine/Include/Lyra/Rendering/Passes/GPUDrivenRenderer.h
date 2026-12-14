@@ -13,6 +13,7 @@
 #include <Lyra/Rendering/Passes/SkyPass.h>
 #include <Lyra/Rendering/Passes/ForwardPass.h>
 #include <Lyra/Rendering/Passes/GPUSortPass.h>
+#include <Lyra/Rendering/MaterialTextureTable.h>
 #include <Lyra/Rendering/Passes/ShadowMapPass.h>
 #include <Lyra/Rendering/Passes/GPUDrivenTypes.h>
 #include <Lyra/Rendering/Passes/HiZPyramidPass.h>
@@ -223,7 +224,9 @@ private:
     ComputePipelineBundle                          mat_compact_pipeline;
     PrefixSumPass                                  prefix_sum_pass;
     GPUBindGroupLayout                             vis_shading_cs_bgl;
+    GPUBindGroupLayout                             vis_shading_params_bgl;
     GPUPipelineLayout                              vis_shading_cs_pl;
+    MaterialTextureTable                           default_material_textures;
     HashMap<ShadingModelID, ComputePipelineBundle> vis_shading_cs_pipelines;
     RenderPipelineBundle                           vis_translucent_pipeline;
     GPUBindGroupLayout                             vis_translucent_bgl;

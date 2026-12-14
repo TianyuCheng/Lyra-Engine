@@ -1,15 +1,10 @@
-#include <atomic>
-#include <cctype>
 #include <fstream>
-#include <sstream>
 
 // library headers
 #include <Lyra/Assets.hpp>
 #include <Lyra/Compiler.hpp>
 #include <Lyra/Utilities.hpp>
 #include <Lyra/FileSystem.hpp>
-#include <Lyra/Assets/Format/ShaderAsset.h>
-#include <Lyra/Assets/Format/MaterialShaderAsset.h>
 
 // third-party
 // tinyusdz — only in .cpp, never in public headers
@@ -84,6 +79,10 @@ static String param_type_to_string(ShaderParamType t)
             return "mat3";
         case ShaderParamType::MAT4:
             return "mat4";
+        case ShaderParamType::TEXTURE_2D:
+            return "texture2d";
+        case ShaderParamType::TEXTURE_CUBE:
+            return "textureCube";
         default:
             return "unknown";
     }
@@ -299,7 +298,7 @@ MaterialValidationResult MaterialShaderAsset::validate_source(
         if (!mod_res) {
             add_diag(MaterialValidationSeverity::ERROR, "MSH101", "Failed to compile Slang module '" + parsed.shader_module + "': " + mod_res.error());
         } else {
-            static std::atomic<uint64_t> s_probe_counter{0};
+            static std::atomic<ulong> s_probe_counter{0};
             const String                 probe_mod_name = "_lyra_mat_probe_" + std::to_string(++s_probe_counter);
             const String                 probe_mod_path = probe_mod_name + ".slang";
             const String                 import_name    = vfs_path_to_slang_module_name(parsed.shader_module);
@@ -322,7 +321,7 @@ MaterialValidationResult MaterialShaderAsset::validate_source(
             probe_src += "    ctx.model = float4x4(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1); ctx.time = 0.0; ctx.instance_id = 0u; ctx.vertex_id = 0u;\n";
             probe_src += "    TMat.deform_vertex(v, ctx, p);\n";
             probe_src += "    SurfaceInput si;\n";
-            probe_src += "    si.world_pos = v.position; si.normal = v.normal; si.tangent = v.tangent; si.uv = v.uv; si.view_dir = float3(0.0, 0.0, 1.0); si.material_id = 0u; si.time = 0.0;\n";
+            probe_src += "    si.world_pos = v.position; si.normal = v.normal; si.tangent = v.tangent; si.uv = v.uv; si.duv_dx = float2(0.0); si.duv_dy = float2(0.0); si.mip_lod = 0.0; si.use_explicit_lod = 1u; si.view_dir = float3(0.0, 0.0, 1.0); si.material_id = 0u; si.time = 0.0;\n";
             probe_src += "    var surf = TMat.evaluate_surface(si, p);\n";
             probe_src += "    LightSample ls;\n";
             probe_src += "    ls.direction = float3(0.0, 1.0, 0.0); ls.radiance = float3(1.0); ls.shadow = 1.0;\n";

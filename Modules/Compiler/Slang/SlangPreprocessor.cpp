@@ -266,7 +266,7 @@ String SlangPreprocessor::process_attributes(const String& input, CompileTarget 
         } else if (target == CompileTarget::MSL) {
             if (decl.find("register") == String::npos) {
                 if (is_param_block) {
-                    return attr + " " + decl + " : register(b" + num + ", space" + num + ");";
+                    return attr + " " + decl + " : register(space" + num + ");";
                 }
                 return attr + " " + decl + ";";
             }
@@ -303,6 +303,51 @@ String SlangPreprocessor::process_attributes(const String& input, CompileTarget 
     return result;
 }
 
+static String lower_host_sample_grad(const String& src)
+{
+    static constexpr StringView needle = ".SampleGrad(";
+    String                      out;
+    out.reserve(src.size());
+
+    usize pos = 0;
+    while (pos < src.size()) {
+        usize hit = src.find(needle, pos);
+        if (hit == String::npos) {
+            out.append(src, pos, String::npos);
+            break;
+        }
+
+        out.append(src, pos, hit - pos);
+        usize arg_start = hit + needle.size();
+        int   depth     = 1;
+        usize i         = arg_start;
+        Vector<usize> commas;
+        while (i < src.size() && depth > 0) {
+            char c = src[i];
+            if (c == '(') {
+                ++depth;
+            } else if (c == ')') {
+                --depth;
+                if (depth == 0) break;
+            } else if (c == ',' && depth == 1) {
+                commas.push_back(i);
+            }
+            ++i;
+        }
+
+        if (depth == 0 && commas.size() >= 3) {
+            out += ".SampleLevel(";
+            out.append(src, arg_start, commas[1] - arg_start);
+            out += ", 0.0)";
+            pos = i + 1;
+        } else {
+            out.append(src, hit, needle.size());
+            pos = arg_start;
+        }
+    }
+    return out;
+}
+
 String SlangPreprocessor::process(const String& input, CompileTarget target)
 {
     String result = input;
@@ -311,6 +356,9 @@ String SlangPreprocessor::process(const String& input, CompileTarget target)
         String wrappers;
         result = process_host_target(result, wrappers);
         result += wrappers;
+        result = lower_host_sample_grad(result);
+        // Slang's upstream C++ target prelude omits ddx/ddy in compute-wrapped fragment shaders
+        result = "#define ddx(x) ((x) - (x))\n#define ddy(x) ((x) - (x))\n" + result;
     }
 
     // workaround for Slang upstream bug #12165:

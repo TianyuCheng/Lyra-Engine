@@ -1,0 +1,7 @@
+{
+    "tier": "effects",
+    "complexity": 0.65,
+    "category": "Shading & Atmosphere",
+    "rmse_threshold": 4.0,
+    "mismatch_threshold": 1.0
+}

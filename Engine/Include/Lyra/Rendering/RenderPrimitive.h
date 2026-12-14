@@ -85,6 +85,7 @@ namespace lyra
         ShadingModelID      shading_model_id   = BuiltinShadingModels::STANDARD;
         CustomPipelineID    custom_pipeline_id = {};
         MaterialParams      material_params    = {};
+        Vector<uint8_t>     packed_params      = {};
     };
 
     /**
@@ -104,6 +105,7 @@ namespace lyra
         ShadingModelID      shading_model_id   = BuiltinShadingModels::STANDARD;
         CustomPipelineID    custom_pipeline_id = {};
         MaterialParams      material_params    = {};
+        Vector<uint8_t>     packed_params      = {};
     };
 
     /**
@@ -123,6 +125,7 @@ namespace lyra
         ShadingModelID      shading_model_id   = BuiltinShadingModels::STANDARD;
         CustomPipelineID    custom_pipeline_id = {};
         MaterialParams      material_params    = {};
+        Vector<uint8_t>     packed_params      = {};
     };
 
     /**

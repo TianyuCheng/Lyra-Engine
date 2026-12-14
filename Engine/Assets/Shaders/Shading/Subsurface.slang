@@ -5,12 +5,11 @@ import Common.MaterialShader;
 public struct SubsurfaceParams
 {
     public float4 base_color;
-    public float3 subsurface_color;
+    public float4 subsurface_color;
     public float  roughness;
     public float  subsurface_radius;
     public float  occlusion;
     public float  alpha_cutoff;
-    public float  pad0;
 };
 
 public struct SubsurfaceMaterial : IMaterialShader

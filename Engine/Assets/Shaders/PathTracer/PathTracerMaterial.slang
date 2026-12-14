@@ -36,9 +36,10 @@ public struct PathShadeUniforms
 
 [[lyra::binding(0, 0)]] public ConstantBuffer<PathShadeUniforms>  shade_uniforms;
 [[lyra::binding(1, 0)]] public StructuredBuffer<PathHitRecord>    hit_queue;
-[[lyra::binding(2, 0)]] public ByteAddressBuffer                  material_params_buf;
-[[lyra::binding(3, 0)]] public StructuredBuffer<uint>             material_param_offsets;
-[[lyra::binding(4, 0)]] public RWStructuredBuffer<PathBounceOutput> bounce_out;
+[[lyra::binding(2, 0)]] public RWStructuredBuffer<PathBounceOutput> bounce_out;
+
+[[lyra::binding(0, 1)]] public ByteAddressBuffer                  material_params_buf;
+[[lyra::binding(1, 1)]] public StructuredBuffer<uint>             material_param_offsets;
 
 public void evaluate_pathtracer_material<TMat : IMaterialShader>(uint3 tid)
 {
@@ -52,13 +53,17 @@ public void evaluate_pathtracer_material<TMat : IMaterialShader>(uint3 tid)
     TMat.Params   params       = material_params_buf.Load<TMat.Params>(param_offset);
 
     SurfaceInput si;
-    si.world_pos   = hit.world_pos;
-    si.normal      = normalize(hit.normal);
-    si.tangent     = float4(1.0, 0.0, 0.0, 1.0);
-    si.uv          = hit.uv;
-    si.view_dir    = normalize(hit.view_dir);
-    si.material_id = hit.material_id;
-    si.time        = 0.0;
+    si.world_pos        = hit.world_pos;
+    si.normal           = normalize(hit.normal);
+    si.tangent          = float4(1.0, 0.0, 0.0, 1.0);
+    si.uv               = hit.uv;
+    si.duv_dx           = float2(0.0);
+    si.duv_dy           = float2(0.0);
+    si.mip_lod          = 0.0;
+    si.use_explicit_lod = 1u;
+    si.view_dir         = normalize(hit.view_dir);
+    si.material_id      = hit.material_id;
+    si.time             = 0.0;
 
     var surf = TMat.evaluate_surface(si, params);
 

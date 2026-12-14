@@ -128,8 +128,9 @@ namespace lyra
 
         void draw(
             GPUCommandEncoder& command,
-            GPUBindGroup       pass_bind_group = {},
-            const GPUBuffer&   indirect_buffer = {}) const;
+            GPUBindGroup       pass_bind_group              = {},
+            const GPUBuffer&   indirect_buffer              = {},
+            GPUBindGroup       material_textures_bind_group = {}) const;
 
         void clear();
 

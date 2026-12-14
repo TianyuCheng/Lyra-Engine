@@ -932,3 +932,174 @@ def Material "Legacy"
 
     fs::remove_all(temp_dir);
 }
+
+TEST_CASE("mat::bindless_texture_handle_reflection_and_packing")
+{
+    auto temp_dir = fs::temp_directory_path() / "lyra_mat_bindless_tex_test";
+    fs::create_directories(temp_dir / "Shaders");
+
+    // Custom NPR shader declaring multiple extra TextureHandle fields in Params
+    {
+        std::ofstream f(temp_dir / "Shaders" / "TexturedToon.slang");
+        f << R"(module TexturedToon;
+
+import Common.MaterialShader;
+
+public struct TexturedToonParams
+{
+    public float4        base_color;
+    public TextureHandle ramp_lut_tex;
+    public TextureHandle detail_mask_tex;
+};
+
+public struct TexturedToonSurface : IMaterialSurface
+{
+    public float4 color;
+    public float3 normal;
+    public float3 get_world_normal() { return normal; }
+    public float  get_opacity()      { return color.a; }
+    public float  get_alpha_cutoff() { return 0.0; }
+    public float3 get_emissive()     { return float3(0.0); }
+    public float3 get_albedo_hint()  { return color.rgb; }
+};
+
+public struct TexturedToonMaterial : IMaterialShader
+{
+    public typedef TexturedToonParams  Params;
+    public typedef TexturedToonSurface Surface;
+
+    public static void deform_vertex(inout VertexAttributes v, GeometryContext ctx, TexturedToonParams params) {}
+
+    public static TexturedToonSurface evaluate_surface(SurfaceInput input, TexturedToonParams params)
+    {
+        float4 ramp   = sample_material_tex2d(params.ramp_lut_tex, input, float4(1.0));
+        float4 detail = sample_material_tex2d(params.detail_mask_tex, input.uv * 4.0, input, float4(1.0));
+        TexturedToonSurface s;
+        s.color  = params.base_color * ramp * detail;
+        s.normal = normalize(input.normal);
+        return s;
+    }
+
+    public static float3 evaluate_direct(TexturedToonSurface surf, TexturedToonParams params, float3 V, LightSample light)
+    {
+        float ndl = saturate(dot(surf.normal, light.direction));
+        return surf.color.rgb * step(0.5, ndl) * light.radiance * light.shadow;
+    }
+
+    public static float3 evaluate_indirect(TexturedToonSurface surf, TexturedToonParams params, float3 V, IBLContext ibl)
+    {
+        return surf.color.rgb * 0.1;
+    }
+
+    public static BSDFSample sample_bsdf(TexturedToonSurface surf, TexturedToonParams params, float3 V, inout uint rng_state)
+    {
+        BSDFSample b;
+        b.direction = surf.normal;
+        b.weight    = surf.color.rgb;
+        b.pdf       = 1.0;
+        b.is_delta  = false;
+        return b;
+    }
+};
+)";
+    }
+
+    FileLoader loader(FSLoader::NATIVE);
+    Path       engine_assets = Path(LYRA_SOURCE_DIR) / "Engine" / "Assets";
+    (void)loader.mount("sys://", engine_assets.c_str(), 0);
+    (void)loader.mount("app://", temp_dir.c_str(), 0);
+
+    String  sys_shaders = (engine_assets / "Shaders").generic_string();
+    String  app_shaders = (temp_dir / "Shaders").generic_string();
+    CString includes[]  = {sys_shaders.c_str(), app_shaders.c_str()};
+
+    CompilerDescriptor cdesc{};
+    cdesc.target    = CompileTarget::SPIRV;
+    cdesc.includes  = includes;
+    cdesc.fs_loader = &loader;
+    auto compiler   = Compiler::init(cdesc);
+    REQUIRE(compiler->handle.valid());
+
+    MaterialValidationOptions opts{};
+    opts.fs_loader = &loader;
+    opts.compiler  = compiler.get();
+
+    // 1. Validate & reflect built-in Standard.matshader texture slots
+    {
+        MaterialShaderAsset parsed{};
+        auto                res = MaterialShaderAsset::validate_file(engine_assets / "Shading" / "Standard.matshader", opts, &parsed);
+        REQUIRE(res.ok());
+
+        bool found_base_tex = false;
+        bool found_mr_tex   = false;
+        for (const auto& p : parsed.params) {
+            if (p.name == "base_color_tex") {
+                found_base_tex = true;
+                CHECK_EQ(p.type, ShaderParamType::TEXTURE_2D);
+                CHECK_EQ(p.size, sizeof(MaterialTextureHandle));
+            } else if (p.name == "metallic_roughness_tex") {
+                found_mr_tex = true;
+                CHECK_EQ(p.type, ShaderParamType::TEXTURE_2D);
+                CHECK_EQ(p.size, sizeof(MaterialTextureHandle));
+            }
+        }
+        CHECK(found_base_tex);
+        CHECK(found_mr_tex);
+    }
+
+    // 2. Validate, reflect, pack, and specialize custom multi-texture shader across all 4 passes
+    {
+        const String matshader_src = R"(#usda 1.0
+def MaterialShader "TexturedToon"
+{
+    uniform token info:id = "game:TexturedToon"
+    uniform string lyra:shaderModule = "app://Shaders/TexturedToon.slang"
+    uniform string lyra:shaderType = "TexturedToonMaterial"
+}
+)";
+
+        MaterialShaderAsset shader_asset{};
+        auto                res = MaterialShaderAsset::validate_source(matshader_src, "TexturedToon.matshader", opts, &shader_asset);
+        REQUIRE(res.ok());
+
+        bool found_ramp   = false;
+        bool found_detail = false;
+        for (const auto& p : shader_asset.params) {
+            if (p.name == "ramp_lut_tex") {
+                found_ramp = true;
+                CHECK_EQ(p.type, ShaderParamType::TEXTURE_2D);
+                CHECK_EQ(p.size, sizeof(MaterialTextureHandle));
+            } else if (p.name == "detail_mask_tex") {
+                found_detail = true;
+                CHECK_EQ(p.type, ShaderParamType::TEXTURE_2D);
+                CHECK_EQ(p.size, sizeof(MaterialTextureHandle));
+            }
+        }
+        CHECK(found_ramp);
+        CHECK(found_detail);
+
+        MaterialAsset mat{};
+        mat.shader_id = "game:TexturedToon";
+        mat.set("base_color", Vector4(0.8f, 0.4f, 0.2f, 1.0f));
+        auto packed = MaterialShaderCompiler::pack_params(mat, shader_asset);
+        REQUIRE_GE(packed.size(), shader_asset.params_size);
+
+        for (const auto& p : shader_asset.params) {
+            if (p.name == "ramp_lut_tex" || p.name == "detail_mask_tex") {
+                MaterialTextureHandle h{};
+                std::memcpy(&h, packed.data() + p.offset, sizeof(MaterialTextureHandle));
+                CHECK_EQ(h.index, MaterialTextureTable::INVALID_TEXTURE_INDEX);
+                CHECK_EQ(h.sampler, 0u);
+            }
+        }
+
+        // Specialize across all 4 renderer passes
+        auto info = ShadingModelRegistry::register_matshader(AssetID{0x9002ull}, shader_asset);
+        CHECK(MaterialShaderCompiler::specialize_pass(*compiler, MaterialPassKind::FORWARD, info).has_value());
+        CHECK(MaterialShaderCompiler::specialize_pass(*compiler, MaterialPassKind::VIS_TILE, info).has_value());
+        CHECK(MaterialShaderCompiler::specialize_pass(*compiler, MaterialPassKind::DEFERRED_TILE, info).has_value());
+        CHECK(MaterialShaderCompiler::specialize_pass(*compiler, MaterialPassKind::PATHTRACER, info).has_value());
+    }
+
+    fs::remove_all(temp_dir);
+}

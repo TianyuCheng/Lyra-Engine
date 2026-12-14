@@ -152,22 +152,32 @@ public float4 evaluate_vis_surface_material<TMat : IMaterialShader>(
         world_normal = normalize(cross(wp1.xyz - wp0.xyz, wp2.xyz - wp0.xyz));
     }
 
-    float2 uv = float2(0.0, 0.0);
+    float2 uv     = float2(0.0, 0.0);
+    float2 duv_dx = float2(0.0, 0.0);
+    float2 duv_dy = float2(0.0, 0.0);
     if (inst.uv_byte_offset != 0xFFFFFFFFu) {
-        float2 uv0 = vertex_buffer.Load<float2>(inst.vertex_byte_offset + inst.uv_byte_offset + i0 * 8u);
-        float2 uv1 = vertex_buffer.Load<float2>(inst.vertex_byte_offset + inst.uv_byte_offset + i1 * 8u);
-        float2 uv2 = vertex_buffer.Load<float2>(inst.vertex_byte_offset + inst.uv_byte_offset + i2 * 8u);
-        uv         = uv0 * bary.x + uv1 * bary.y + uv2 * bary.z;
+        float2 uv0    = vertex_buffer.Load<float2>(inst.vertex_byte_offset + inst.uv_byte_offset + i0 * 8u);
+        float2 uv1    = vertex_buffer.Load<float2>(inst.vertex_byte_offset + inst.uv_byte_offset + i1 * 8u);
+        float2 uv2    = vertex_buffer.Load<float2>(inst.vertex_byte_offset + inst.uv_byte_offset + i2 * 8u);
+        uv            = uv0 * bary.x + uv1 * bary.y + uv2 * bary.z;
+        float3 bary_x = compute_vis_barycentrics(cp0, cp1, cp2, pixel_pos + float2(1.0, 0.0), camera.screen_size_params.xy);
+        float3 bary_y = compute_vis_barycentrics(cp0, cp1, cp2, pixel_pos + float2(0.0, 1.0), camera.screen_size_params.xy);
+        duv_dx        = (uv0 * bary_x.x + uv1 * bary_x.y + uv2 * bary_x.z) - uv;
+        duv_dy        = (uv0 * bary_y.x + uv1 * bary_y.y + uv2 * bary_y.z) - uv;
     }
 
     SurfaceInput si;
-    si.world_pos   = world_pos;
-    si.normal      = world_normal;
-    si.tangent     = float4(1.0, 0.0, 0.0, 1.0);
-    si.uv          = uv;
-    si.view_dir    = normalize(camera.camera_pos_fov.xyz - world_pos);
-    si.material_id = inst.material_id;
-    si.time        = 0.0;
+    si.world_pos        = world_pos;
+    si.normal           = world_normal;
+    si.tangent          = float4(1.0, 0.0, 0.0, 1.0);
+    si.uv               = uv;
+    si.duv_dx           = duv_dx;
+    si.duv_dy           = duv_dy;
+    si.mip_lod          = 0.0;
+    si.use_explicit_lod = 0u;
+    si.view_dir         = normalize(camera.camera_pos_fov.xyz - world_pos);
+    si.material_id      = inst.material_id;
+    si.time             = 0.0;
 
     TMat.Params params = material_params.Load<TMat.Params>(mat.custom_params_offset);
     var         surf   = TMat.evaluate_surface(si, params);

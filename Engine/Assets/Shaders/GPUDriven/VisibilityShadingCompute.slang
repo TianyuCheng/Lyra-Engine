@@ -47,7 +47,7 @@ StructuredBuffer<uint> tile_coords;
 [[lyra::binding(10, 0)]]
 ConstantBuffer<TileShadeParams> tile_params;
 
-[[lyra::binding(11, 0)]]
+[[lyra::binding(0, 1)]]
 ByteAddressBuffer material_params;
 
 public void evaluate_visibility_tile_material<TMat : IMaterialShader>(uint3 gid, uint3 gtid)

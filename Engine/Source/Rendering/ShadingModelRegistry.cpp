@@ -105,6 +105,8 @@ ShadingModelInfo ShadingModelRegistry::register_matshader(ShadingModelID id, con
     info.name               = asset.shader_name;
     info.shader_module_path = asset.shader_module;
     info.struct_name        = asset.shader_type;
+    info.params_size        = asset.params_size;
+    info.params             = asset.params;
     register_model_unlocked(info);
     return g_models[id];
 }
@@ -122,6 +124,21 @@ Optional<ShadingModelInfo> ShadingModelRegistry::get_model(ShadingModelID id)
         return it->second;
     }
     return std::nullopt;
+}
+
+void ShadingModelRegistry::set_params_layout(ShadingModelID id, const ShaderStructLayout& layout)
+{
+    LockGuard<Mutex> lock(g_registry_mutex);
+    if (!g_initialized) {
+        register_builtin_models_unlocked();
+        g_initialized = true;
+    }
+
+    auto it = g_models.find(id);
+    if (it != g_models.end()) {
+        it->second.params_size = layout.size;
+        it->second.params      = layout.fields;
+    }
 }
 
 Optional<ShadingModelID> ShadingModelRegistry::resolve_id(StringView shader_id)

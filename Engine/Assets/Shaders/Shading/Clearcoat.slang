@@ -5,7 +5,7 @@ import Common.MaterialShader;
 public struct ClearcoatParams
 {
     public float4 base_color;
-    public float3 emissive;
+    public float4 emissive;
     public float  metallic;
     public float  roughness;
     public float  clear_coat;
@@ -13,6 +13,7 @@ public struct ClearcoatParams
     public float  occlusion;
     public float  alpha_cutoff;
     public float  normal_scale;
+    public float  pad0;
 };
 
 public struct ClearcoatMaterial : IMaterialShader
@@ -27,7 +28,7 @@ public struct ClearcoatMaterial : IMaterialShader
         PBRSurface surf;
         surf.base_color           = params.base_color;
         surf.normal               = normalize(input.normal);
-        surf.emissive             = params.emissive;
+        surf.emissive             = params.emissive.rgb;
         surf.metallic             = params.metallic;
         surf.roughness            = max(params.roughness, 0.04);
         surf.occlusion            = params.occlusion;

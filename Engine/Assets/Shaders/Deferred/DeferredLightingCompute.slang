@@ -36,13 +36,14 @@ public struct DeferredCameraData
 [[lyra::binding(3, 0)]] public ConstantBuffer<DeferredCameraData> camera;
 [[lyra::binding(4, 0)]] public Texture2D<float>                 shadow_map;
 [[lyra::binding(5, 0)]] public SamplerState                     shadow_sampler;
-[[lyra::binding(6, 0)]] public ByteAddressBuffer                material_params_buf;
-[[lyra::binding(7, 0)]] public StructuredBuffer<uint>           material_param_offsets;
-[[lyra::binding(8, 0)]] public TextureCube<float4>              environment_map;
-[[lyra::binding(9, 0)]] public Texture2D<float4>                brdf_lut;
-[[lyra::binding(10, 0)]] public SamplerState                    environment_sampler;
-[[lyra::binding(11, 0)]] public RWTexture2D<float4>             hdr_output;
-[[lyra::binding(12, 0)]] public ConstantBuffer<DeferredTileParams> tile_params;
+[[lyra::binding(6, 0)]] public TextureCube<float4>               environment_map;
+[[lyra::binding(7, 0)]] public Texture2D<float4>                 brdf_lut;
+[[lyra::binding(8, 0)]] public SamplerState                      environment_sampler;
+[[lyra::binding(9, 0)]] public RWTexture2D<float4>               hdr_output;
+[[lyra::binding(10, 0)]] public ConstantBuffer<DeferredTileParams> tile_params;
+
+[[lyra::binding(0, 1)]] public ByteAddressBuffer                 material_params_buf;
+[[lyra::binding(1, 1)]] public StructuredBuffer<uint>            material_param_offsets;
 
 public void evaluate_deferred_tile_material<TMat : IMaterialShader>(uint3 gid, uint3 gtid)
 {
@@ -78,13 +79,17 @@ public void evaluate_deferred_tile_material<TMat : IMaterialShader>(uint3 gid, u
     TMat.Params params       = material_params_buf.Load<TMat.Params>(param_offset);
 
     SurfaceInput si;
-    si.world_pos   = world_pos;
-    si.normal      = normal;
-    si.tangent     = float4(1.0, 0.0, 0.0, 1.0);
-    si.uv          = uv;
-    si.view_dir    = normalize(camera.pos_and_intensity.xyz - world_pos);
-    si.material_id = mat_id;
-    si.time        = 0.0;
+    si.world_pos        = world_pos;
+    si.normal           = normal;
+    si.tangent          = float4(1.0, 0.0, 0.0, 1.0);
+    si.uv               = uv;
+    si.duv_dx           = float2(1.0 / float(tile_params.width), 0.0);
+    si.duv_dy           = float2(0.0, 1.0 / float(tile_params.height));
+    si.mip_lod          = 0.0;
+    si.use_explicit_lod = 0u;
+    si.view_dir         = normalize(camera.pos_and_intensity.xyz - world_pos);
+    si.material_id      = mat_id;
+    si.time             = 0.0;
 
     var surf = TMat.evaluate_surface(si, params);
 

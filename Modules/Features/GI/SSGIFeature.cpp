@@ -1,4 +1,3 @@
-#include <algorithm>
 #include <Lyra/UISystem.hpp>
 #include <Lyra/Rendering.hpp>
 

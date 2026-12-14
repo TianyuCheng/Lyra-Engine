@@ -32,9 +32,10 @@ namespace lyra
         // consolidated geometry views for ray tracing / path tracing
         BufferSlice scene_vbuffer{};
         BufferSlice scene_ibuffer{};
-        BufferSlice scene_materials{};
-        BufferSlice emissive_triangles{};
-        uint        emissive_triangle_count = 0;
+        BufferSlice  scene_materials{};
+        BufferSlice  emissive_triangles{};
+        uint         emissive_triangle_count = 0;
+        GPUBindGroup material_textures_bg{};
 
         // lighting and environment
         Vector<RenderLight>  directional_lights;
@@ -64,6 +65,7 @@ namespace lyra
             scene_materials         = {};
             emissive_triangles      = {};
             emissive_triangle_count = 0;
+            material_textures_bg    = {};
             environment_map         = {};
             env_sh.fill(Vector4(0.0f));
             clear_color = Vector4(0.18f, 0.18f, 0.20f, 1.0f);

@@ -74,22 +74,30 @@ public float4 fsmain(VisTranslucentOutput input) : SV_Target0
     MaterialParams mat  = materials[inst.material_id];
 
     SurfaceInput si;
-    si.world_pos   = input.world_pos;
-    si.normal      = normalize(input.world_normal);
-    si.tangent     = float4(1.0, 0.0, 0.0, 1.0);
-    si.uv          = input.uv;
-    si.view_dir    = normalize(camera.camera_pos_fov.xyz - input.world_pos);
-    si.material_id = inst.material_id;
-    si.time        = 0.0;
+    si.world_pos        = input.world_pos;
+    si.normal           = normalize(input.world_normal);
+    si.tangent          = float4(1.0, 0.0, 0.0, 1.0);
+    si.uv               = input.uv;
+    si.duv_dx           = float2(0.0);
+    si.duv_dy           = float2(0.0);
+    si.mip_lod          = 0.0;
+    si.use_explicit_lod = 1u;
+    si.view_dir         = normalize(camera.camera_pos_fov.xyz - input.world_pos);
+    si.material_id      = inst.material_id;
+    si.time             = 0.0;
 
     StandardParams params;
-    params.base_color   = mat.base_color;
-    params.emissive     = mat.emissive.rgb;
-    params.metallic     = mat.metallic;
-    params.roughness    = mat.roughness;
-    params.occlusion    = 1.0;
-    params.alpha_cutoff = mat.alpha_cutoff;
-    params.normal_scale = 1.0;
+    params.base_color                    = mat.base_color;
+    params.emissive                      = mat.emissive.rgb;
+    params.metallic                      = mat.metallic;
+    params.roughness                     = mat.roughness;
+    params.occlusion                     = 1.0;
+    params.alpha_cutoff                  = mat.alpha_cutoff;
+    params.normal_scale                  = 1.0;
+    params.base_color_tex.index          = INVALID_TEXTURE_INDEX;
+    params.base_color_tex.sampler        = 0u;
+    params.metallic_roughness_tex.index   = INVALID_TEXTURE_INDEX;
+    params.metallic_roughness_tex.sampler = 0u;
 
     PBRSurface surf = StandardMaterial.evaluate_surface(si, params);
 

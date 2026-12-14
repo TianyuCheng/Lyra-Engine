@@ -6,7 +6,6 @@
 #include <Lyra/Rendering/MaterialShaderCompiler.h>
 
 using namespace lyra;
-using namespace lyra;
 
 bool ForwardPass::init(
     GPUDevice                   dev,
@@ -45,19 +44,27 @@ bool ForwardPass::init(
         return false;
     }
 
+    if (!default_material_textures.init(device)) {
+        return false;
+    }
+
     ReflectedPipelineLayout layout{};
     if (auto bg_layouts = (*refl)->get_bind_group_layouts()) {
-        for (const auto& bdesc : *bg_layouts) {
-            layout.bind_group_layouts.push_back(device.create_bind_group_layout(bdesc));
+        for (usize i = 0; i < bg_layouts->size(); ++i) {
+            if (i == 2) {
+                continue;
+            }
+            layout.bind_group_layouts.push_back(device.create_bind_group_layout((*bg_layouts)[i]));
         }
     }
     layout.immediate_size = (*refl)->get_immediate_size().value_or(0);
     {
         Vector<GPUBindGroupLayoutHandle> bgl_handles;
-        bgl_handles.reserve(layout.bind_group_layouts.size());
+        bgl_handles.reserve(layout.bind_group_layouts.size() + 1);
         for (const auto& bgl : layout.bind_group_layouts) {
             bgl_handles.push_back(bgl.handle);
         }
+        bgl_handles.push_back(default_material_textures.get_layout());
         auto pdesc               = GPUPipelineLayoutDescriptor{};
         pdesc.bind_group_layouts = bgl_handles;
         pdesc.immediate_size     = layout.immediate_size;
@@ -293,6 +300,7 @@ void ForwardPass::destroy()
     if (default_material_params_buffer.valid()) {
         default_material_params_buffer.destroy();
     }
+    default_material_textures.destroy();
 
     pipeline_layout.destroy();
     device = {};
@@ -483,11 +491,16 @@ ForwardPassData ForwardPass::add(
     Vector<uint>    params_offsets;
     params_offsets.reserve(params.scene.meshes.size());
     for (const auto& mesh : params.scene.meshes) {
-        ShadingModelID model_id = mesh.shading_model_id != 0
-                                      ? mesh.shading_model_id
-                                      : BuiltinShadingModels::STANDARD;
-        params_offsets.push_back(
-            MaterialShaderCompiler::pack_material_params(model_id, mesh.material_params, material_params_bytes));
+        if (!mesh.packed_params.empty()) {
+            params_offsets.push_back(
+                MaterialShaderCompiler::append_packed_params(mesh.packed_params, material_params_bytes));
+        } else {
+            ShadingModelID model_id = mesh.shading_model_id != 0
+                                          ? mesh.shading_model_id
+                                          : BuiltinShadingModels::STANDARD;
+            params_offsets.push_back(
+                MaterialShaderCompiler::pack_material_params(model_id, mesh.material_params, material_params_bytes));
+        }
     }
     pass_meshes->set_params_offsets(params_offsets);
 
@@ -691,7 +704,11 @@ ForwardPassData ForwardPass::add(
             command.set_scissor_rect(0, 0, params.extent.width, params.extent.height);
 
             // delegate all mesh draws and state transitions to MeshPass with pass camera bind group (Set 0)
-            pass_meshes->draw(command, pass_bg, params.indirect_buffer);
+            // and engine-wide bindless material texture table (Set 2)
+            GPUBindGroup mat_tex_bg = params.scene.material_textures_bg.valid()
+                                          ? params.scene.material_textures_bg
+                                          : default_material_textures.get_bind_group();
+            pass_meshes->draw(command, pass_bg, params.indirect_buffer, mat_tex_bg);
 
             command.end_render_pass();
         });
