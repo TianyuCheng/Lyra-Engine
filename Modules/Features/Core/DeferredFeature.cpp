@@ -606,11 +606,15 @@ void DeferredFeature::execute(const RenderFrameContext& ctx)
     targets->color = lighting_data.lit_output;
     targets->depth = gbuffer.depth_stencil;
 
-    uint triangles = 0;
-    for (const auto& mesh : ctx.scene.meshes) {
-        triangles += mesh.index_count / 3;
+    uint        triangles  = 0;
+    const usize draw_count = vis ? vis->mesh_indices.size() : ctx.scene.meshes.size();
+    for (usize i = 0; i < draw_count; ++i) {
+        const uint mesh_idx = vis ? vis->mesh_indices[i] : static_cast<uint>(i);
+        if (mesh_idx < static_cast<uint>(ctx.scene.meshes.size())) {
+            triangles += ctx.scene.meshes[mesh_idx].index_count / 3;
+        }
     }
 
-    draw_calls       = static_cast<uint>(ctx.scene.meshes.size());
+    draw_calls       = static_cast<uint>(draw_count);
     primitives_count = triangles;
 }

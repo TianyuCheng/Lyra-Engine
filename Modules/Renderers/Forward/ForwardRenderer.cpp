@@ -159,7 +159,18 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
         }
     }
     if (settings.shadow.enabled && (!ctx.scene.directional_lights.empty() || has_local_shadows) && shadow_pass.valid()) {
-        auto s_data    = shadow_pass.add(builder, view, ctx.scene);
+        CullResult shadow_vis{};
+        const bool has_shadow_vis = (ctx.render_world && ctx.frame_arena);
+        if (has_shadow_vis) {
+            const float shadow_radius = view.far_plane > 0.0f ? view.far_plane : 100.0f;
+            shadow_vis                = ctx.cull()
+                             .sphere(view.camera_position, shadow_radius)
+                             .primitives(CullPrimitiveType::MESH)
+                             .shadows_only()
+                             .execute(ctx.frame_arena);
+        }
+        auto s_data    = shadow_pass.add(
+            builder, view, ctx.scene, 1, 2048, 1024, shadow_vis.mesh_indices, has_shadow_vis);
         shadow_map_h   = s_data.shadow_map_array;
         spot_shadow_h  = s_data.spot_shadow_maps;
         point_shadow_h = s_data.point_shadow_cubes;

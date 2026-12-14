@@ -76,6 +76,8 @@ static void render_shadow_pass_for_view(
     const Ref<GeometryBindGroupCache>& geometry_cache,
     const CascadeDataT&                cascade_data,
     const RenderScene&                 scene,
+    View<uint>                         shadow_mesh_indices,
+    bool                               has_visibility,
     FrameGraphContext*                 ctx)
 {
     Array<GPURenderPassColorAttachment, 1> color_attachments{};
@@ -123,8 +125,14 @@ static void render_shadow_pass_for_view(
 
     ulong last_bound_vbuf = ~0ull;
 
-    for (const auto& mesh : scene.meshes) {
-        if (!mesh.geometry.valid() || mesh.index_count == 0) {
+    const usize draw_count = has_visibility ? shadow_mesh_indices.size() : scene.meshes.size();
+    for (usize i = 0; i < draw_count; ++i) {
+        const uint mesh_idx = has_visibility ? shadow_mesh_indices[i] : static_cast<uint>(i);
+        if (mesh_idx >= static_cast<uint>(scene.meshes.size())) {
+            continue;
+        }
+        const auto& mesh = scene.meshes[mesh_idx];
+        if (!mesh.cast_shadows || !mesh.geometry.valid() || mesh.index_count == 0) {
             continue;
         }
 
@@ -271,8 +279,14 @@ ShadowMapData ShadowMapPass::add(
     const RenderScene& scene,
     uint               cascade_count,
     uint               resolution,
-    uint               local_resolution)
+    uint               local_resolution,
+    View<uint>         shadow_mesh_indices,
+    bool               has_visibility)
 {
+    Vector<uint> shadow_indices;
+    if (has_visibility) {
+        shadow_indices.assign(shadow_mesh_indices.begin(), shadow_mesh_indices.end());
+    }
     // calculate directional light view-proj
     Vector3 light_dir = scene.directional_lights.empty()
                             ? glm::normalize(Vector3(0.6f, -1.0f, -0.5f))
@@ -367,7 +381,7 @@ ShadowMapData ShadowMapPass::add(
                 data.point_shadow_depth  = pass_builder.render(data.point_shadow_depth);
             }
         },
-        [this, cascade_data, resolution, local_resolution, spot_shadows, point_jobs, &scene](
+        [this, cascade_data, resolution, local_resolution, spot_shadows, point_jobs, &scene, has_visibility, shadow_indices = std::move(shadow_indices)](
             const ShadowMapData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
             if (!ctx || !ctx->cmdlist.handle.valid() || !pipeline.valid()) {
                 return;
@@ -378,7 +392,7 @@ ShadowMapData ShadowMapPass::add(
             // 1. directional shadow map pass
             if (auto shadow_tex = resources.get<FrameGraphTexture>(data.shadow_map_array)) {
                 render_shadow_pass_for_view<ShadowCascadeData, InstanceData>(
-                    command, {}, shadow_tex->view, resolution, pipeline, geometry_cache, cascade_data, scene, ctx);
+                    command, {}, shadow_tex->view, resolution, pipeline, geometry_cache, cascade_data, scene, shadow_indices, has_visibility, ctx);
             }
 
             // 2. spotlight shadow maps (2D array)
@@ -433,6 +447,8 @@ ShadowMapData ShadowMapPass::add(
                             geometry_cache,
                             spot_cd,
                             scene,
+                            shadow_indices,
+                            has_visibility,
                             ctx);
                     }
                 }
@@ -489,6 +505,8 @@ ShadowMapData ShadowMapPass::add(
                                 geometry_cache,
                                 point_cd,
                                 scene,
+                                shadow_indices,
+                                has_visibility,
                                 ctx);
                         }
                     }

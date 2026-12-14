@@ -416,7 +416,12 @@ VoxelGIPassData VoxelGIPass::add(FrameGraphBuilder& builder, const VoxelGIPassPa
     }
 
     const uint current_frame = frame_index++;
-    const uint proxy_count   = static_cast<uint>(std::min<usize>(params.scene.meshes.size(), 512));
+    const usize avail_meshes = params.has_visibility ? params.visible_mesh_indices.size() : params.scene.meshes.size();
+    const uint  proxy_count  = static_cast<uint>(std::min<usize>(avail_meshes, 512));
+    Vector<uint> proxy_indices;
+    if (params.has_visibility) {
+        proxy_indices.assign(params.visible_mesh_indices.begin(), params.visible_mesh_indices.begin() + proxy_count);
+    }
     const auto uniform_data  = build_uniform(params, res, cascades, proxy_count, current_frame);
 
     // Stage 1: Clear atomic voxel accumulation buffer
@@ -522,7 +527,7 @@ VoxelGIPassData VoxelGIPass::add(FrameGraphBuilder& builder, const VoxelGIPassPa
                 data.radiance_cascades[c] = pb.write(radiance_handles[c]);
             }
         },
-        [this, params, uniform_data, res, cascades, proxy_count](const VoxelGIPassData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
+        [this, params, uniform_data, res, cascades, proxy_count, proxy_indices = std::move(proxy_indices)](const VoxelGIPassData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
             if (!ctx || !ctx->cmdlist.handle.valid() || !ctx->arena) {
                 return;
             }
@@ -530,7 +535,11 @@ VoxelGIPassData VoxelGIPass::add(FrameGraphBuilder& builder, const VoxelGIPassPa
             Vector<GPUVoxelProxy> proxies;
             proxies.reserve(std::max<uint>(1u, proxy_count));
             for (uint i = 0u; i < proxy_count; ++i) {
-                const auto&   mesh = params.scene.meshes[i];
+                const uint mesh_idx = params.has_visibility ? proxy_indices[i] : i;
+                if (mesh_idx >= static_cast<uint>(params.scene.meshes.size())) {
+                    continue;
+                }
+                const auto&   mesh = params.scene.meshes[mesh_idx];
                 GPUVoxelProxy p{};
                 p.aabb_min_pad = Vector4(mesh.world_bounds.min, 0.0f);
                 p.aabb_max_pad = Vector4(mesh.world_bounds.max, 0.0f);

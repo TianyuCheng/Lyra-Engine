@@ -26,8 +26,10 @@ namespace lyra
         RenderScene                         scene;
         float                               opacity_scale = 1.0f;
         uint                                max_sh_degree = GAUSSIAN_SPLAT_MAX_SH_DEGREE;
-        GPULoadOp                           color_load_op = GPULoadOp::LOAD;
-        GPULoadOp                           depth_load_op = GPULoadOp::LOAD;
+        GPULoadOp                           color_load_op         = GPULoadOp::LOAD;
+        GPULoadOp                           depth_load_op         = GPULoadOp::LOAD;
+        View<uint>                          visible_splat_indices = {};
+        bool                                has_visibility        = false;
     };
 
     /**

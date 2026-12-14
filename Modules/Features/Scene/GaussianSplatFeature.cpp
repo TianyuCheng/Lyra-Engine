@@ -62,6 +62,14 @@ void GaussianSplatFeature::execute(const RenderFrameContext& ctx)
     p.scene                   = ctx.scene;
     p.color_load_op           = GPULoadOp::LOAD;
     p.depth_load_op           = GPULoadOp::LOAD;
+    if (ctx.render_world && ctx.frame_arena) {
+        auto vis = ctx.cull()
+                       .frustum(ctx.view)
+                       .primitives(CullPrimitiveType::GAUSSIAN_SPLAT)
+                       .execute(ctx.frame_arena);
+        p.visible_splat_indices = vis.gaussian_splat_indices;
+        p.has_visibility        = true;
+    }
 
     const auto out = pass.add(ctx.builder, p);
     targets->color = out.color_output;

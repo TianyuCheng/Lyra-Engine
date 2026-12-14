@@ -66,7 +66,9 @@ namespace lyra
             const RenderView&                   view,
             const RenderScene&                  scene,
             FrameGraphHandle<FrameGraphTexture> depth_buffer,
-            GPUExtent2D                         extent) -> MotionVectorData;
+            GPUExtent2D                         extent,
+            View<uint>                          visible_mesh_indices = {},
+            bool                                has_visibility       = false) -> MotionVectorData;
 
     private:
         auto add_camera_motion_pass(
@@ -81,7 +83,9 @@ namespace lyra
             const RenderScene&                  scene,
             FrameGraphHandle<FrameGraphTexture> depth_buffer,
             FrameGraphHandle<FrameGraphTexture> motion_vectors,
-            GPUExtent2D                         extent) -> MotionVectorData;
+            GPUExtent2D                         extent,
+            View<uint>                          visible_mesh_indices = {},
+            bool                                has_visibility       = false) -> MotionVectorData;
 
         struct alignas(16) CameraMotionUniforms
         {

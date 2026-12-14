@@ -38,8 +38,10 @@ namespace lyra
         float max_trace_distance  = 64.0f;
         float normal_offset       = 1.5f;
         uint  diffuse_cones       = 6;
-        bool  enable_specular     = true;
-        bool  enable_multi_bounce = false;
+        bool  enable_specular      = true;
+        bool  enable_multi_bounce  = false;
+        View<uint> visible_mesh_indices = {};
+        bool  has_visibility       = false;
     };
 
     /**

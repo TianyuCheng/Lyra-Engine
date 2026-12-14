@@ -70,7 +70,18 @@ void TAAFeature::execute(const RenderFrameContext& ctx)
     } else if (motion_vector_pass.valid()) {
         RenderView view    = ctx.view;
         view.render_extent = extent;
-        auto mv_data       = motion_vector_pass.add(ctx.builder, view, ctx.scene, targets->depth, extent);
+        const CullResult* vis = ctx.frame_data ? ctx.frame_data->try_get<CullResult>() : nullptr;
+        if (!vis && ctx.render_world && ctx.frame_arena) {
+            vis = ctx.publish<CullResult>(ctx.cull().frustum(ctx.view).execute(ctx.frame_arena));
+        }
+        auto mv_data = motion_vector_pass.add(
+            ctx.builder,
+            view,
+            ctx.scene,
+            targets->depth,
+            extent,
+            vis ? vis->mesh_indices : View<uint>{},
+            vis != nullptr);
         motion_vectors     = mv_data.motion_vectors;
         ctx.publish<MotionVectorTarget>(motion_vectors);
     }

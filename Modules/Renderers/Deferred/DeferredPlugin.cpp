@@ -233,7 +233,18 @@ static FrameGraph::TextureHandle render(
         }
     }
     if (renderer->settings.shadow.enabled && (!ctx.scene.directional_lights.empty() || has_local_shadows) && renderer->shadow_pass.valid()) {
-        auto s_data    = renderer->shadow_pass.add(ctx.builder, view, ctx.scene);
+        CullResult shadow_vis{};
+        const bool has_shadow_vis = (ctx.render_world && ctx.frame_arena);
+        if (has_shadow_vis) {
+            const float shadow_radius = view.far_plane > 0.0f ? view.far_plane : 100.0f;
+            shadow_vis                = ctx.cull()
+                             .sphere(view.camera_position, shadow_radius)
+                             .primitives(CullPrimitiveType::MESH)
+                             .shadows_only()
+                             .execute(ctx.frame_arena);
+        }
+        auto s_data    = renderer->shadow_pass.add(
+            ctx.builder, view, ctx.scene, 1, 2048, 1024, shadow_vis.mesh_indices, has_shadow_vis);
         shadow_map_h   = s_data.shadow_map_array;
         spot_shadow_h  = s_data.spot_shadow_maps;
         point_shadow_h = s_data.point_shadow_cubes;
@@ -310,7 +321,18 @@ static FrameGraph::TextureHandle render(
     }
 
     if (renderer->settings.taa.enabled && renderer->motion_vector_pass.valid() && renderer->taa_pass.valid() && depth_tex.valid()) {
-        auto mv_data  = renderer->motion_vector_pass.add(ctx.builder, view, ctx.scene, depth_tex, extent);
+        const CullResult* vis = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<CullResult>() : nullptr;
+        if (!vis && exec_ctx.render_world && exec_ctx.frame_arena) {
+            vis = exec_ctx.publish<CullResult>(exec_ctx.cull().frustum(view).execute(exec_ctx.frame_arena));
+        }
+        auto mv_data = renderer->motion_vector_pass.add(
+            ctx.builder,
+            view,
+            ctx.scene,
+            depth_tex,
+            extent,
+            vis ? vis->mesh_indices : View<uint>{},
+            vis != nullptr);
         auto taa_data = renderer->taa_pass.add(ctx.builder, hdr_color, depth_tex, mv_data.motion_vectors, extent, renderer->settings.taa);
         hdr_color     = taa_data.color_output;
     }

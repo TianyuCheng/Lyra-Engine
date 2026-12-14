@@ -85,9 +85,11 @@ namespace lyra
             FrameGraphBuilder& builder,
             const RenderView&  view,
             const RenderScene& scene,
-            uint               cascade_count    = 1,
-            uint               resolution       = 2048,
-            uint               local_resolution = 1024) -> ShadowMapData;
+            uint               cascade_count       = 1,
+            uint               resolution          = 2048,
+            uint               local_resolution    = 1024,
+            View<uint>         shadow_mesh_indices = {},
+            bool               has_visibility      = false) -> ShadowMapData;
 
     private:
         struct ShadowCascadeData

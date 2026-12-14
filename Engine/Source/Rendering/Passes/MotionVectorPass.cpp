@@ -15,9 +15,15 @@ static bool matrices_differ(const Matrix4x4& a, const Matrix4x4& b)
     return false;
 }
 
-static bool has_dynamic_meshes(const RenderScene& scene)
+static bool has_dynamic_meshes(const RenderScene& scene, View<uint> visible_mesh_indices, bool has_visibility)
 {
-    for (const auto& mesh : scene.meshes) {
+    const usize count = has_visibility ? visible_mesh_indices.size() : scene.meshes.size();
+    for (usize i = 0; i < count; ++i) {
+        const uint mesh_idx = has_visibility ? visible_mesh_indices[i] : static_cast<uint>(i);
+        if (mesh_idx >= static_cast<uint>(scene.meshes.size())) {
+            continue;
+        }
+        const auto& mesh = scene.meshes[mesh_idx];
         if (matrices_differ(mesh.transform, mesh.prev_transform)) {
             return true;
         }
@@ -169,15 +175,22 @@ MotionVectorData MotionVectorPass::add_object_motion_pass(
     const RenderScene&                  scene,
     FrameGraphHandle<FrameGraphTexture> depth_buffer,
     FrameGraphHandle<FrameGraphTexture> motion_vectors,
-    GPUExtent2D                         extent)
+    GPUExtent2D                         extent,
+    View<uint>                          visible_mesh_indices,
+    bool                                has_visibility)
 {
+    Vector<uint> visible_indices;
+    if (has_visibility) {
+        visible_indices.assign(visible_mesh_indices.begin(), visible_mesh_indices.end());
+    }
+
     return builder.add_pass<MotionVectorData>(
         "ObjectMotionVectors",
         [depth_buffer, motion_vectors](MotionVectorData& data, FrameGraphPassBuilder& pass_builder) {
             data.depth_input    = pass_builder.render(depth_buffer);
             data.motion_vectors = pass_builder.render(motion_vectors);
         },
-        [this, view, &scene, extent](const MotionVectorData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
+        [this, view, &scene, extent, has_visibility, visible_indices = std::move(visible_indices)](const MotionVectorData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
             if (!ctx || !ctx->cmdlist.handle.valid()) {
                 return;
             }
@@ -208,7 +221,13 @@ MotionVectorData MotionVectorPass::add_object_motion_pass(
             cmd.set_scissor_rect(0, 0, extent.width, extent.height);
             cmd.set_pipeline(object_pipeline);
 
-            for (const auto& mesh : scene.meshes) {
+            const usize draw_count = has_visibility ? visible_indices.size() : scene.meshes.size();
+            for (usize i = 0; i < draw_count; ++i) {
+                const uint mesh_idx = has_visibility ? visible_indices[i] : static_cast<uint>(i);
+                if (mesh_idx >= static_cast<uint>(scene.meshes.size())) {
+                    continue;
+                }
+                const auto& mesh = scene.meshes[mesh_idx];
                 if (!matrices_differ(mesh.transform, mesh.prev_transform)) {
                     continue;
                 }
@@ -254,7 +273,9 @@ MotionVectorData MotionVectorPass::add(
     const RenderView&                   view,
     const RenderScene&                  scene,
     FrameGraphHandle<FrameGraphTexture> depth_buffer,
-    GPUExtent2D                         extent)
+    GPUExtent2D                         extent,
+    View<uint>                          visible_mesh_indices,
+    bool                                has_visibility)
 {
     MotionVectorData result{};
     if (!valid() || !depth_buffer.valid() ||
@@ -266,8 +287,9 @@ MotionVectorData MotionVectorPass::add(
     result = add_camera_motion_pass(builder, view, depth_buffer, extent);
 
     // 2. overwrite dynamic object pixels (prev_transform != transform)
-    if (object_pipeline.valid() && has_dynamic_meshes(scene)) {
-        result = add_object_motion_pass(builder, view, scene, depth_buffer, result.motion_vectors, extent);
+    if (object_pipeline.valid() && has_dynamic_meshes(scene, visible_mesh_indices, has_visibility)) {
+        result = add_object_motion_pass(
+            builder, view, scene, depth_buffer, result.motion_vectors, extent, visible_mesh_indices, has_visibility);
     }
 
     return result;

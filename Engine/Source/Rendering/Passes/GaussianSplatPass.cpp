@@ -162,14 +162,25 @@ void GaussianSplatPass::ensure_capacity(uint max_splats)
 GaussianSplatPassData GaussianSplatPass::add(FrameGraphBuilder& builder, const GaussianSplatPassParams& params)
 {
     GaussianSplatPassData result{};
-    if (!valid() || !params.color_target.valid() || params.scene.gaussian_splats.empty()) {
+    const usize splat_item_count = params.has_visibility ? params.visible_splat_indices.size() : params.scene.gaussian_splats.size();
+    if (!valid() || !params.color_target.valid() || params.scene.gaussian_splats.empty() || splat_item_count == 0) {
         result.color_output = params.color_target;
         result.depth_output = params.depth_target;
         return result;
     }
 
+    Vector<uint> visible_indices;
+    if (params.has_visibility) {
+        visible_indices.assign(params.visible_splat_indices.begin(), params.visible_splat_indices.end());
+    }
+
     uint max_splats = 0;
-    for (const auto& prim : params.scene.gaussian_splats) {
+    for (usize i = 0; i < splat_item_count; ++i) {
+        const uint idx = params.has_visibility ? visible_indices[i] : static_cast<uint>(i);
+        if (idx >= static_cast<uint>(params.scene.gaussian_splats.size())) {
+            continue;
+        }
+        const auto& prim = params.scene.gaussian_splats[idx];
         if (prim.geometry.valid()) {
             max_splats = std::max(max_splats, prim.geometry.splat_count);
         }
@@ -201,7 +212,7 @@ GaussianSplatPassData GaussianSplatPass::add(FrameGraphBuilder& builder, const G
                 data.depth_output = pass_builder.render(params.depth_target);
             }
         },
-        [this, params, width, height, focal_x, focal_y, tan_fov_x, tan_fov_y](
+        [this, params, width, height, focal_x, focal_y, tan_fov_x, tan_fov_y, visible_indices = std::move(visible_indices)](
             const GaussianSplatPassData& data, FrameGraphResources& res, FrameGraphContext* ctx) {
             if (!ctx || !ctx->cmdlist.handle.valid() || !ctx->arena) {
                 return;
@@ -219,7 +230,13 @@ GaussianSplatPassData GaussianSplatPass::add(FrameGraphBuilder& builder, const G
 
             bool first_clear = (params.color_load_op == GPULoadOp::CLEAR);
 
-            for (const auto& prim : params.scene.gaussian_splats) {
+            const usize draw_count = params.has_visibility ? visible_indices.size() : params.scene.gaussian_splats.size();
+            for (usize i = 0; i < draw_count; ++i) {
+                const uint idx = params.has_visibility ? visible_indices[i] : static_cast<uint>(i);
+                if (idx >= static_cast<uint>(params.scene.gaussian_splats.size())) {
+                    continue;
+                }
+                const auto& prim = params.scene.gaussian_splats[idx];
                 if (!prim.geometry.valid()) {
                     continue;
                 }
