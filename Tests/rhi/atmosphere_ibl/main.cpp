@@ -365,7 +365,7 @@ struct AtmosphereIBLApp : public TestApp
                 AssetID       mat_guid = 0x1B10000000000000ULL + (row * 4 + col);
                 MaterialAsset mat{};
 
-                mat.shading_model    = ShadingModel::STANDARD;
+                mat.shader_id        = "lyra:Standard";
                 mat.shading_model_id = BuiltinShadingModels::STANDARD;
                 mat.roughness_factor = ROUGHNESS_COLS[col];
                 mat.metallic_factor  = METALLIC_ROWS[row];

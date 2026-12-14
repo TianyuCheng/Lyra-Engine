@@ -1,6 +1,10 @@
 #include "helper.h"
 #include <fstream>
 #include <Lyra/Assets/Format/MaterialAsset.h>
+#include <Lyra/Assets/Format/MaterialShaderAsset.h>
+#include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Rendering/ShadingModelRegistry.h>
+#include <Lyra/Rendering/MaterialShaderCompiler.h>
 #include <Lyra/Assets/Format/ModelAsset.h>
 #include <Lyra/Assets/Format/SceneAsset.h>
 #include <Lyra/Assets/AMSServer.h>
@@ -474,4 +478,457 @@ TEST_CASE("mat::material_params_layout")
     CHECK(mat.flags.contains(MaterialFlag::ALPHA_TEST));
     CHECK_FALSE(mat.flags.contains(MaterialFlag::UNLIT));
     CHECK_EQ(mat.custom_params_offset, 128);
+}
+
+TEST_CASE("mat::matshader_usda_roundtrip")
+{
+    auto temp_dir = fs::temp_directory_path() / "lyra_matshader_roundtrip_test";
+    fs::create_directories(temp_dir);
+
+    auto matshader_path = temp_dir / "Toon.matshader";
+
+    MaterialShaderAsset original;
+    original.shader_id     = "game:Toon";
+    original.shader_name   = "Toon";
+    original.shader_module = "app://Shaders/Toon.slang";
+    original.shader_type   = "ToonMaterial";
+    original.domain        = MaterialDomain::SURFACE;
+    original.blend_mode    = MaterialBlendMode::MASK;
+    original.cull_mode     = GPUCullMode::NONE;
+    original.depth_write   = true;
+    original.depth_test    = true;
+
+    REQUIRE(MaterialShaderAsset::saver().save(&original, matshader_path.c_str()));
+    REQUIRE(fs::exists(matshader_path));
+
+    // Create dummy slang file so VFS resolution succeeds
+    fs::create_directories(temp_dir / "Shaders");
+    {
+        std::ofstream f(temp_dir / "Shaders" / "Toon.slang");
+        f << "module Toon;\n";
+    }
+
+    FileLoader loader(FSLoader::NATIVE);
+    (void)loader.mount("app://", temp_dir.c_str(), 0);
+
+    auto loader_api = MaterialShaderAsset::loader();
+    auto loaded     = static_cast<MaterialShaderAsset*>(loader_api.load(&loader, "app://Toon.matshader"));
+    REQUIRE_NE(loaded, nullptr);
+
+    CHECK_EQ(loaded->shader_id, "game:Toon");
+    CHECK_EQ(loaded->shader_name, "Toon");
+    CHECK_EQ(loaded->shader_module, "app://Shaders/Toon.slang");
+    CHECK_EQ(loaded->shader_type, "ToonMaterial");
+    CHECK_EQ(loaded->domain, MaterialDomain::SURFACE);
+    CHECK_EQ(loaded->blend_mode, MaterialBlendMode::MASK);
+    CHECK_EQ(loaded->cull_mode, GPUCullMode::NONE);
+    CHECK_EQ(loaded->depth_write, true);
+    CHECK_EQ(loaded->depth_test, true);
+
+    loader_api.unload(loaded);
+    fs::remove_all(temp_dir);
+}
+
+TEST_CASE("mat::matshader_validation_schema_and_errors")
+{
+    auto has_code = [](const MaterialValidationResult& res, CString code) {
+        for (const auto& d : res.diagnostics) {
+            if (d.code == code) return true;
+        }
+        return false;
+    };
+
+    // 1. Missing MaterialShader prim
+    {
+        auto res = MaterialShaderAsset::validate_source("#usda 1.0\ndef Xform \"Wrong\" {}\n", "wrong.matshader");
+        CHECK_FALSE(res.ok());
+        CHECK(has_code(res, "MSH003"));
+    }
+
+    // 2. Missing required fields + bad info:id + non-VFS module + bad enum + unknown attr + blend/depthWrite warning
+    {
+        CString bad_src = R"(#usda 1.0
+def MaterialShader "Broken"
+{
+    uniform token  info:id           = "not_namespaced"
+    uniform string lyra:shaderModule = "relative/path.slang"
+    uniform string lyra:shaderType   = "123Invalid"
+    uniform string lyra:domain       = "bogus_domain"
+    uniform string lyra:blendMode    = "blend"
+    uniform bool   lyra:depthWrite   = true
+    uniform string lyra:typoAttr     = "oops"
+}
+)";
+        auto res = MaterialShaderAsset::validate_source(bad_src, "broken.matshader");
+        CHECK_FALSE(res.ok());
+        CHECK(has_code(res, "MSH016"));
+        CHECK(has_code(res, "MSH019"));
+        CHECK(has_code(res, "MSH022"));
+        CHECK(has_code(res, "MSH008"));
+        CHECK(has_code(res, "MSH090"));
+        CHECK(has_code(res, "MSH091"));
+    }
+
+    // 3. Duplicate info:id check
+    {
+        CString valid_src = R"(#usda 1.0
+def MaterialShader "Dup"
+{
+    uniform token  info:id           = "lyra:Standard"
+    uniform string lyra:shaderModule = "sys://Shaders/Shading/Standard.slang"
+    uniform string lyra:shaderType   = "StandardMaterial"
+}
+)";
+        HashSet<String>           existing = {"lyra:Standard"};
+        MaterialValidationOptions opts{};
+        opts.existing_ids = &existing;
+
+        auto res = MaterialShaderAsset::validate_source(valid_src, "dup.matshader", opts);
+        CHECK_FALSE(res.ok());
+        CHECK(has_code(res, "MSH017"));
+    }
+}
+
+TEST_CASE("mat::matshader_slang_contract_pbr_npr_and_cooker")
+{
+    // Locate Engine/Assets directory relative to repo root
+    Path engine_assets;
+    for (const auto& candidate : {Path("Engine/Assets"), Path("../Engine/Assets"), Path("../../Engine/Assets"), Path("../../../Engine/Assets")}) {
+        if (fs::exists(candidate / "Shading" / "Standard.matshader")) {
+            engine_assets = fs::canonical(candidate);
+            break;
+        }
+    }
+    REQUIRE_FALSE(engine_assets.empty());
+
+    auto temp_dir   = fs::temp_directory_path() / "lyra_matshader_slang_test";
+    auto app_dir    = temp_dir / "App";
+    auto caches_dir = temp_dir / "Caches";
+    fs::create_directories(app_dir / "Shaders");
+    fs::create_directories(caches_dir);
+
+    // Author a custom NPR Toon + Displacement shader (proving zero PBR lock-in)
+    {
+        std::ofstream f(app_dir / "Shaders" / "ToonTest.slang");
+        f << R"(module ToonTest;
+import lyra;
+import Common.MaterialShader;
+
+public struct ToonParams
+{
+    public float4 lit_color;
+    public float4 shadow_color;
+    [[lyra::range(0.0, 1.0)]] public float ramp_threshold;
+    [[lyra::range(0.0, 1.0)]] public float ramp_smooth;
+    public float wobble_amp;
+    public float pad0;
+};
+
+public struct ToonSurface : IMaterialSurface
+{
+    public float3 lit_color;
+    public float3 shadow_color;
+    public float3 normal;
+    public float  opacity;
+
+    public float3 get_world_normal() { return normal; }
+    public float  get_opacity()      { return opacity; }
+    public float  get_alpha_cutoff() { return 0.5; }
+    public float3 get_emissive()     { return float3(0.0); }
+    public float3 get_albedo_hint()  { return lit_color; }
+};
+
+public struct ToonMaterial : IMaterialShader
+{
+    public typedef ToonParams  Params;
+    public typedef ToonSurface Surface;
+
+    public static void deform_vertex(inout VertexAttributes v, GeometryContext ctx, ToonParams params)
+    {
+        v.position += v.normal * (sin(ctx.time + v.position.y) * params.wobble_amp);
+    }
+
+    public static ToonSurface evaluate_surface(SurfaceInput input, ToonParams params)
+    {
+        ToonSurface s;
+        s.lit_color    = params.lit_color.rgb;
+        s.shadow_color = params.shadow_color.rgb;
+        s.normal       = normalize(input.normal);
+        s.opacity      = params.lit_color.a;
+        return s;
+    }
+
+    public static float3 evaluate_direct(ToonSurface surf, ToonParams params, float3 V, LightSample light)
+    {
+        float ndotl = dot(surf.normal, light.direction) * light.shadow;
+        float band  = smoothstep(params.ramp_threshold - params.ramp_smooth,
+                                 params.ramp_threshold + params.ramp_smooth, ndotl);
+        return lerp(surf.shadow_color, surf.lit_color, band) * light.radiance;
+    }
+
+    public static float3 evaluate_indirect(ToonSurface surf, ToonParams params, float3 V, IBLContext ibl)
+    {
+        return surf.shadow_color * 0.25;
+    }
+
+    public static BSDFSample sample_bsdf(ToonSurface surf, ToonParams params, float3 V, inout uint rng_state)
+    {
+        BSDFSample s;
+        s.direction = surf.normal;
+        s.weight    = surf.lit_color;
+        s.pdf       = 1.0;
+        s.is_delta  = false;
+        return s;
+    }
+};
+
+public struct NotAMaterial
+{
+    public float x;
+};
+)";
+    }
+
+    auto toon_matshader_path = app_dir / "ToonTest.matshader";
+    {
+        std::ofstream f(toon_matshader_path);
+        f << R"(#usda 1.0
+(
+    defaultPrim = "ToonTest"
+)
+def MaterialShader "ToonTest"
+{
+    uniform token  info:id           = "game:ToonTest"
+    uniform string lyra:shaderModule = "app://Shaders/ToonTest.slang"
+    uniform string lyra:shaderType   = "ToonMaterial"
+    uniform string lyra:domain       = "surface"
+    uniform string lyra:blendMode    = "opaque"
+    uniform string lyra:cullMode     = "back"
+}
+)";
+    }
+
+    FileLoader loader(FSLoader::NATIVE);
+    (void)loader.mount("sys://", engine_assets.c_str(), 0);
+    (void)loader.mount("app://", app_dir.c_str(), 0);
+
+    String sys_shaders = (engine_assets / "Shaders").generic_string();
+    String app_shaders = (app_dir / "Shaders").generic_string();
+    CString includes[] = {sys_shaders.c_str(), app_shaders.c_str()};
+
+    CompilerDescriptor cdesc{};
+    cdesc.target    = CompileTarget::SPIRV;
+    cdesc.includes  = includes;
+    cdesc.fs_loader = &loader;
+    auto compiler   = Compiler::init(cdesc);
+    REQUIRE(compiler->handle.valid());
+
+    MaterialValidationOptions opts{};
+    opts.fs_loader = &loader;
+    opts.compiler  = compiler.get();
+
+    // 1. Validate all 4 built-in .matshader assets against Slang IMaterialShader
+    for (CString builtin_name : {"Standard.matshader", "Clearcoat.matshader", "Subsurface.matshader", "Unlit.matshader"}) {
+        MaterialShaderAsset parsed{};
+        auto                res = MaterialShaderAsset::validate_file(engine_assets / "Shading" / builtin_name, opts, &parsed);
+        CHECK(res.ok());
+        CHECK_GT(parsed.params_size, 0u);
+        CHECK_FALSE(parsed.params.empty());
+    }
+
+    // 2. Validate custom NPR Toon + Displacement shader & check reflected Params + [[lyra::range]]
+    {
+        MaterialShaderAsset parsed{};
+        auto                res = MaterialShaderAsset::validate_file(toon_matshader_path, opts, &parsed);
+        REQUIRE(res.ok());
+        CHECK_EQ(parsed.shader_id, "game:ToonTest");
+        CHECK_EQ(parsed.params_size, 48u);
+        CHECK_EQ(parsed.params.size(), 6u);
+
+        bool found_threshold = false;
+        for (const auto& f : parsed.params) {
+            if (f.name == "ramp_threshold") {
+                found_threshold = true;
+                CHECK_EQ(f.type, ShaderParamType::FLOAT);
+                CHECK(f.has_range);
+                CHECK_EQ(f.range_min, doctest::Approx(0.0f));
+                CHECK_EQ(f.range_max, doctest::Approx(1.0f));
+            }
+        }
+        CHECK(found_threshold);
+
+        // Register in ShadingModelRegistry and verify info:id -> ID -> slot lookup
+        auto info = ShadingModelRegistry::register_matshader(AssetID{0x9001ull}, parsed);
+        CHECK_EQ(info.shader_id, "game:ToonTest");
+        auto resolved = ShadingModelRegistry::resolve_id("game:ToonTest");
+        REQUIRE(resolved.has_value());
+        CHECK_EQ(*resolved, AssetID{0x9001ull});
+        CHECK_EQ(ShadingModelRegistry::get_slot(*resolved), info.slot);
+    }
+
+    // 3. Reject struct that does NOT conform to IMaterialShader
+    {
+        CString bad_contract = R"(#usda 1.0
+def MaterialShader "Bad"
+{
+    uniform token  info:id           = "game:Bad"
+    uniform string lyra:shaderModule = "app://Shaders/ToonTest.slang"
+    uniform string lyra:shaderType   = "NotAMaterial"
+}
+)";
+        auto res = MaterialShaderAsset::validate_source(bad_contract, "bad.matshader", opts);
+        CHECK_FALSE(res.ok());
+        bool found_msh102 = false;
+        for (const auto& d : res.diagnostics) {
+            if (d.code == "MSH102") found_msh102 = true;
+        }
+        CHECK(found_msh102);
+    }
+
+    // 4. Cook ToonTest.matshader via AssetCookerAPI into caches_root/shading/<guid>.matshader
+    {
+        MaterialShaderCookerDescriptor cooker_desc{};
+        cooker_desc.compiler  = *compiler;
+        cooker_desc.fs_loader = &loader;
+
+        AssetConfigContext ctx{};
+        ctx.desc_data = &cooker_desc;
+        ctx.desc_size = sizeof(cooker_desc);
+        ctx.desc_type = MaterialShaderCookerDescriptor::type;
+
+        auto cooker = MaterialShaderAsset::cooker();
+        cooker.configure(ctx);
+
+        JSON meta    = JSON::object();
+        meta["guid"] = static_cast<AssetID>(0x9001ull);
+
+        REQUIRE(cooker.process(meta, toon_matshader_path.c_str(), caches_dir.c_str()));
+        CHECK_EQ(meta["path"].get<String>(), "shading/36865.matshader");
+        CHECK_EQ(meta["shader_id"].get<String>(), "game:ToonTest");
+        CHECK_EQ(meta["params_size"].get<uint>(), 48u);
+        CHECK(meta["params"].is_array());
+        CHECK_EQ(meta["params"].size(), 6u);
+        CHECK(fs::exists(caches_dir / "shading" / "36865.matshader"));
+
+        // 5. Specialize all 5 render passes for both built-in Clearcoat and custom NPR ToonMaterial
+        auto clearcoat_info = ShadingModelRegistry::get_model(BuiltinShadingModels::CLEARCOAT);
+        REQUIRE(clearcoat_info.has_value());
+        auto toon_info = ShadingModelRegistry::get_model(AssetID{0x9001ull});
+        REQUIRE(toon_info.has_value());
+
+        for (const auto& model_info : {*clearcoat_info, *toon_info}) {
+            for (MaterialPassKind pass : {
+                     MaterialPassKind::FORWARD,
+                     MaterialPassKind::VIS_TILE,
+                     MaterialPassKind::DEFERRED_TILE,
+                     MaterialPassKind::PATHTRACER,
+                     MaterialPassKind::SHADOW}) {
+                auto mod_res = MaterialShaderCompiler::specialize_pass(*compiler, pass, model_info);
+                REQUIRE(mod_res.has_value());
+                if (pass == MaterialPassKind::FORWARD) {
+                    auto vs = (*mod_res)->get_shader_blob("vsmain");
+                    auto fs = (*mod_res)->get_shader_blob("fsmain");
+                    CHECK(vs.has_value());
+                    CHECK(fs.has_value());
+                } else if (pass == MaterialPassKind::SHADOW) {
+                    auto vs = (*mod_res)->get_shader_blob("vsmain");
+                    CHECK(vs.has_value());
+                } else {
+                    auto cs = (*mod_res)->get_shader_blob("csmain");
+                    CHECK(cs.has_value());
+                }
+            }
+        }
+
+        // 6. Verify reflected GPU parameter packing for custom NPR ToonMaterial
+        MaterialShaderAsset toon_shader{};
+        REQUIRE(MaterialShaderAsset::validate_file(toon_matshader_path, opts, &toon_shader).ok());
+
+        MaterialAsset toon_inst{};
+        toon_inst.shader_id = "game:ToonTest";
+        toon_inst.set("lit_color", Vector4(1.0f, 0.9f, 0.8f, 1.0f));
+        toon_inst.set("shadow_color", Vector4(0.2f, 0.1f, 0.3f, 1.0f));
+        toon_inst.set("ramp_threshold", 0.42f);
+        toon_inst.set("wobble_amp", 0.15f);
+
+        auto packed = MaterialShaderCompiler::pack_params(toon_inst, toon_shader);
+        CHECK_EQ(packed.size(), 48u);
+        for (const auto& f : toon_shader.params) {
+            if (f.name == "ramp_threshold") {
+                float v = 0.0f;
+                std::memcpy(&v, packed.data() + f.offset, sizeof(float));
+                CHECK_EQ(v, doctest::Approx(0.42f));
+            } else if (f.name == "wobble_amp") {
+                float v = 0.0f;
+                std::memcpy(&v, packed.data() + f.offset, sizeof(float));
+                CHECK_EQ(v, doctest::Approx(0.15f));
+            }
+        }
+    }
+
+    fs::remove_all(temp_dir);
+}
+
+TEST_CASE("mat::material_custom_shader_and_legacy_usd_preview_compat")
+{
+    auto temp_dir = fs::temp_directory_path() / "lyra_mat_custom_compat_test";
+    fs::create_directories(temp_dir);
+
+    FileLoader loader(FSLoader::NATIVE);
+    (void)loader.mount("app://", temp_dir.c_str(), 0);
+    auto loader_api = MaterialAsset::loader();
+
+    // 1. Custom shader_id + generic params round-trip
+    {
+        auto mat_path = temp_dir / "toon.material";
+
+        MaterialAsset orig;
+        orig.shader_id = "game:ToonTest";
+        orig.set("ramp_threshold", 0.35f);
+        orig.set("wobble_amp", 0.08f);
+        orig.set("rim_color", Vector3(1.0f, 0.8f, 0.2f));
+        orig.set_texture("ramp_tex", TextureAssetHandle(55555ull));
+
+        REQUIRE(MaterialAsset::saver().save(&orig, mat_path.c_str()));
+
+        auto loaded = static_cast<MaterialAsset*>(loader_api.load(&loader, "app://toon.material"));
+        REQUIRE_NE(loaded, nullptr);
+        CHECK_EQ(loaded->shader_id, "game:ToonTest");
+        CHECK_EQ(loaded->get<float>("ramp_threshold"), doctest::Approx(0.35f));
+        CHECK_EQ(loaded->get<float>("wobble_amp"), doctest::Approx(0.08f));
+        CHECK_EQ(loaded->get<Vector3>("rim_color").x, doctest::Approx(1.0f));
+        CHECK_EQ(loaded->get<Vector3>("rim_color").y, doctest::Approx(0.8f));
+        CHECK_EQ(loaded->get<Vector3>("rim_color").z, doctest::Approx(0.2f));
+        CHECK_EQ(loaded->get_texture("ramp_tex").guid, 55555ull);
+        loader_api.unload(loaded);
+    }
+
+    // 2. Legacy UsdPreviewSurface aliases to "lyra:Standard"
+    {
+        auto legacy_path = temp_dir / "legacy.material";
+        {
+            std::ofstream f(legacy_path);
+            f << R"(#usda 1.0
+def Material "Legacy"
+{
+    def Shader "Preview"
+    {
+        uniform token info:id = "UsdPreviewSurface"
+        color3f inputs:diffuseColor = (0.5, 0.6, 0.7)
+        float inputs:roughness = 0.25
+    }
+}
+)";
+        }
+
+        auto loaded = static_cast<MaterialAsset*>(loader_api.load(&loader, "app://legacy.material"));
+        REQUIRE_NE(loaded, nullptr);
+        CHECK_EQ(loaded->shader_id, "lyra:Standard");
+        CHECK_EQ(loaded->base_color_factor.x, doctest::Approx(0.5f));
+        CHECK_EQ(loaded->roughness_factor, doctest::Approx(0.25f));
+        CHECK_EQ(loaded->get<float>("roughness"), doctest::Approx(0.25f));
+        loader_api.unload(loaded);
+    }
+
+    fs::remove_all(temp_dir);
 }

@@ -50,6 +50,54 @@ namespace lyra
         String value;
     };
 
+    enum struct ShaderParamType : uint
+    {
+        UNKNOWN = 0,
+        BOOL,
+        INT,
+        UINT,
+        FLOAT,
+        FLOAT2,
+        FLOAT3,
+        FLOAT4,
+        INT2,
+        INT3,
+        INT4,
+        UINT2,
+        UINT3,
+        UINT4,
+        MAT3,
+        MAT4,
+    };
+
+    extern "C" struct ShaderParamFieldDesc
+    {
+        CString         name      = nullptr;
+        ShaderParamType type      = ShaderParamType::UNKNOWN;
+        uint            offset    = 0;
+        uint            size      = 0;
+        uint            has_range = 0;
+        float           range_min = 0.0f;
+        float           range_max = 1.0f;
+    };
+
+    struct ShaderParamField
+    {
+        String          name      = {};
+        ShaderParamType type      = ShaderParamType::UNKNOWN;
+        uint            offset    = 0;
+        uint            size      = 0;
+        bool            has_range = false;
+        float           range_min = 0.0f;
+        float           range_max = 1.0f;
+    };
+
+    struct ShaderStructLayout
+    {
+        uint                     size   = 0;
+        Vector<ShaderParamField> fields = {};
+    };
+
     extern "C" struct ShaderBlob
     {
         uint8_t* data;

@@ -8,8 +8,10 @@
 #include <Lyra/Assets/AMSUtils.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Graphics/RHIEnums.h>
+#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Assets/Format/TextureAsset.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
+#include <Lyra/Assets/Format/MaterialShaderAsset.h>
 
 // macro collision with Windows GDI
 #undef OPAQUE
@@ -18,32 +20,15 @@ namespace lyra
 {
 
     /**
-     * @brief Blending modes for materials.
+     * @brief Dynamic typed parameter value stored on a MaterialAsset instance.
      */
-    enum struct MaterialBlendMode : uint
-    {
-        OPAQUE,
-        MASK,
-        BLEND,
-    };
-
-    /**
-     * @brief Shading models supported by the material system.
-     * Supports both physical-based rendering and user-defined custom material shading.
-     */
-    enum struct ShadingModel : uint
-    {
-        STANDARD   = 0,
-        CLEARCOAT  = 1,
-        SUBSURFACE = 2,
-        UNLIT      = 3,
-        CUSTOM     = 4,
-    };
+    using MaterialParamValue = Variant<bool, int, uint, float, Vector2, Vector3, Vector4, Matrix4x4>;
 
     /**
      * @brief A material asset defining the visual appearance of a mesh surface.
      *
-     * Serialized as a USDA file (.material) using the UsdPreviewSurface shading model.
+     * Serialized as a USDA file (.material) referencing a MaterialShaderAsset via `info:id`
+     * (with seamless backward compatibility for legacy UsdPreviewSurface files).
      * All USD I/O is confined to the implementation (.cpp) files.
      */
     struct MaterialAsset
@@ -55,12 +40,19 @@ namespace lyra
         static auto saver() -> AssetSaverAPI;
         static auto loader() -> AssetLoaderAPI;
 
-        // shading model and custom shader override
-        ShadingModel   shading_model      = ShadingModel::STANDARD;
+        // Material shader reference (human-readable info:id + resolved AMS handle)
+        String                    shader_id = "lyra:Standard";
+        MaterialShaderAssetHandle matshader = {};
+
+        // Generic shader-agnostic parameter & texture overrides (PBR, NPR, Displacement, etc.)
+        HashMap<String, MaterialParamValue> params   = {};
+        HashMap<String, TextureAssetHandle> textures = {};
+
+        // Resolved shading model ID (mirrors matshader.guid / ShadingModelRegistry::resolve_id(shader_id))
         ShadingModelID shading_model_id   = BuiltinShadingModels::STANDARD;
         String         custom_shader_path = ""; // optional VFS path (e.g. sys:// or app://) for custom shaders
 
-        // pbr parameters
+        // Transitional PBR parameters (mirrored to/from params during renderer migration)
         Vector4 base_color_factor    = Vector4(1.0f);
         Vector3 emissive_factor      = Vector3(0.0f);
         float   metallic_factor      = 0.0f;
@@ -84,6 +76,34 @@ namespace lyra
         GPUCullMode       cull_mode   = GPUCullMode::BACK;
         bool              depth_write = true;
         bool              depth_test  = true;
+
+        void set(StringView key, const MaterialParamValue& value)
+        {
+            params[String(key)] = value;
+        }
+
+        void set_texture(StringView key, TextureAssetHandle handle)
+        {
+            textures[String(key)] = handle;
+        }
+
+        template <typename T>
+        T get(StringView key, const T& fallback = {}) const
+        {
+            auto it = params.find(String(key));
+            if (it != params.end()) {
+                if (const auto* val = std::get_if<T>(&it->second)) {
+                    return *val;
+                }
+            }
+            return fallback;
+        }
+
+        TextureAssetHandle get_texture(StringView key) const
+        {
+            auto it = textures.find(String(key));
+            return it != textures.end() ? it->second : TextureAssetHandle{};
+        }
     };
 
     using MaterialAssetHandle = AssetHandle<MaterialAsset>;

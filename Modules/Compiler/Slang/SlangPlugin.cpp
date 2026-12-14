@@ -97,6 +97,12 @@ bool get_bind_group_location(ShaderReflectionHandle handle, CString name, uint& 
     return res->get_bind_group_location(name, group);
 }
 
+bool get_struct_layout(ShaderReflectionHandle handle, CString name, uint& struct_size, uint& field_count, ShaderParamFieldDesc* fields)
+{
+    auto res = reinterpret_cast<ReflectResultInternal*>(handle.pointer);
+    return res->get_struct_layout(name, struct_size, field_count, fields);
+}
+
 LYRA_EXPORT auto prepare() -> void
 {
     get_logger()->set_level(parse_log_level_from_env("LYRA_SLANG_VERBOSITY"));
@@ -124,5 +130,6 @@ LYRA_EXPORT auto create() -> ShaderAPI
     api.get_bind_group_layouts  = get_bind_group_layouts;
     api.get_bind_group_location = get_bind_group_location;
     api.get_immediate_size      = get_immediate_size;
+    api.get_struct_layout       = get_struct_layout;
     return api;
 }

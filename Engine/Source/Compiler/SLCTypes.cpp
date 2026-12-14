@@ -159,4 +159,37 @@ Result<GPUVertexAttributes> ShaderReflection::get_vertex_attributes(InitList<Sha
     Vector<ShaderAttribute> copied = attrs;
     return get_vertex_attributes(copied);
 }
+
+Result<ShaderStructLayout> ShaderReflection::get_struct_layout(CString name) const
+{
+    if (!Compiler::api()->get_struct_layout) {
+        return make_unexpected("ShaderAPI::get_struct_layout is not supported by this compiler backend.");
+    }
+    uint struct_size = 0;
+    uint field_count = 0;
+    if (!Compiler::api()->get_struct_layout(handle, name, struct_size, field_count, nullptr)) {
+        return make_unexpected("Failed to reflect struct layout for '" + String(name ? name : "null") + "'.");
+    }
+
+    Vector<ShaderParamFieldDesc> raw_fields(field_count);
+    if (field_count > 0 && !Compiler::api()->get_struct_layout(handle, name, struct_size, field_count, raw_fields.data())) {
+        return make_unexpected("Failed to populate struct layout fields for '" + String(name ? name : "null") + "'.");
+    }
+
+    ShaderStructLayout layout{};
+    layout.size = struct_size;
+    layout.fields.reserve(field_count);
+    for (const auto& rf : raw_fields) {
+        ShaderParamField f{};
+        f.name      = rf.name ? rf.name : "";
+        f.type      = rf.type;
+        f.offset    = rf.offset;
+        f.size      = rf.size;
+        f.has_range = rf.has_range != 0;
+        f.range_min = rf.range_min;
+        f.range_max = rf.range_max;
+        layout.fields.push_back(std::move(f));
+    }
+    return layout;
+}
 #pragma endregion ShaderReflection

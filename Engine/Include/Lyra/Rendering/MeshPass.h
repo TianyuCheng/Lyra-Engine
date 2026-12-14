@@ -60,7 +60,7 @@ namespace lyra
         uint      position_offset = 0;
         uint      normal_offset   = 0;
         uint      uv_offset       = 0;
-        uint      padding1        = 0;
+        uint      params_offset   = 0;
     };
 
     /**
@@ -123,6 +123,8 @@ namespace lyra
             const RenderScene& scene,
             const RenderView&  view,
             PipelineResolver   resolve_pipeline);
+
+        void set_params_offsets(View<uint> offsets);
 
         void draw(
             GPUCommandEncoder& command,

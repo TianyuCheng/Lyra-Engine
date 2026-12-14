@@ -105,6 +105,7 @@ private:
         const RenderScene&                     scene,
         Vector<GPUDrivenInstanceData>&         out_instances,
         Vector<MaterialParams>&                out_materials,
+        Vector<uint8_t>&                       out_material_params_bytes,
         Vector<GPUBufferHandle>&               out_geometry_buffers,
         Vector<ShadingModelID>&                out_shading_models,
         HashMap<ShadingModelID, uint>&         out_shading_buckets,
@@ -154,7 +155,8 @@ private:
         FrameGraphHandle<FrameGraphTexture>  shadow_map,
         const Vector<GPUBufferHandle>&       geometry_buffers,
         const Vector<ShadingModelID>&        active_shading_models,
-        const HashMap<ShadingModelID, uint>& shading_buckets);
+        const HashMap<ShadingModelID, uint>& shading_buckets,
+        const Vector<uint8_t>&               material_params_bytes);
 
     FrameGraphHandle<FrameGraphTexture> add_translucent_forward_pass(
         FrameGraphBuilder&                  builder,

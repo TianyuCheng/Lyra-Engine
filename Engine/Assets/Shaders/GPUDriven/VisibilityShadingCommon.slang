@@ -2,7 +2,7 @@ module VisibilityShadingCommon;
 
 import lyra;
 import Common.Material;
-import Common.ShadingModel;
+import Common.MaterialShader;
 import GPUDriven.GPUDrivenCommon;
 
 public uint load_vis_index(ByteAddressBuffer index_buffer, uint byte_offset, uint index_stride, uint idx_pos)
@@ -84,17 +84,18 @@ public float evaluate_vis_shadow_map(
     return shadow / 9.0;
 }
 
-public float4 evaluate_vis_surface<TModel : IShadingModel>(
-    VisCameraData                  camera,
-    Texture2D<uint2>               vis_buffer,
-    StructuredBuffer<InstanceData> instances,
+public float4 evaluate_vis_surface_material<TMat : IMaterialShader>(
+    VisCameraData                    camera,
+    Texture2D<uint2>                 vis_buffer,
+    StructuredBuffer<InstanceData>   instances,
     StructuredBuffer<MaterialParams> materials,
-    ByteAddressBuffer              vertex_buffer,
-    ByteAddressBuffer              index_buffer,
-    Texture2D<float>               shadow_map,
-    SamplerState                   shadow_sampler,
-    float2                         pixel_pos,
-    out bool                       out_discard)
+    ByteAddressBuffer                material_params,
+    ByteAddressBuffer                vertex_buffer,
+    ByteAddressBuffer                index_buffer,
+    Texture2D<float>                 shadow_map,
+    SamplerState                     shadow_sampler,
+    float2                           pixel_pos,
+    out bool                         out_discard)
 {
     out_discard = false;
 
@@ -142,10 +143,10 @@ public float4 evaluate_vis_surface<TModel : IShadingModel>(
 
     float3 world_normal;
     if (inst.normal_byte_offset != 0xFFFFFFFFu) {
-        float3 n0 = vertex_buffer.Load<float3>(inst.vertex_byte_offset + inst.normal_byte_offset + i0 * 12u);
-        float3 n1 = vertex_buffer.Load<float3>(inst.vertex_byte_offset + inst.normal_byte_offset + i1 * 12u);
-        float3 n2 = vertex_buffer.Load<float3>(inst.vertex_byte_offset + inst.normal_byte_offset + i2 * 12u);
-        float3 ln = n0 * bary.x + n1 * bary.y + n2 * bary.z;
+        float3 n0    = vertex_buffer.Load<float3>(inst.vertex_byte_offset + inst.normal_byte_offset + i0 * 12u);
+        float3 n1    = vertex_buffer.Load<float3>(inst.vertex_byte_offset + inst.normal_byte_offset + i1 * 12u);
+        float3 n2    = vertex_buffer.Load<float3>(inst.vertex_byte_offset + inst.normal_byte_offset + i2 * 12u);
+        float3 ln    = n0 * bary.x + n1 * bary.y + n2 * bary.z;
         world_normal = normalize(mul(ln, (float3x3)inst.model));
     } else {
         world_normal = normalize(cross(wp1.xyz - wp0.xyz, wp2.xyz - wp0.xyz));
@@ -156,33 +157,34 @@ public float4 evaluate_vis_surface<TModel : IShadingModel>(
         float2 uv0 = vertex_buffer.Load<float2>(inst.vertex_byte_offset + inst.uv_byte_offset + i0 * 8u);
         float2 uv1 = vertex_buffer.Load<float2>(inst.vertex_byte_offset + inst.uv_byte_offset + i1 * 8u);
         float2 uv2 = vertex_buffer.Load<float2>(inst.vertex_byte_offset + inst.uv_byte_offset + i2 * 8u);
-        uv = uv0 * bary.x + uv1 * bary.y + uv2 * bary.z;
+        uv         = uv0 * bary.x + uv1 * bary.y + uv2 * bary.z;
     }
 
-    SurfaceData surface;
-    surface.world_pos   = world_pos;
-    surface.normal      = world_normal;
-    surface.uv          = uv;
-    surface.view_dir    = normalize(camera.camera_pos_fov.xyz - world_pos);
-    surface.base_color  = mat.base_color;
-    surface.roughness   = mat.roughness;
-    surface.metallic    = mat.metallic;
-    surface.clear_coat  = mat.clear_coat;
-    surface.custom_data = mat.custom_data;
+    SurfaceInput si;
+    si.world_pos   = world_pos;
+    si.normal      = world_normal;
+    si.tangent     = float4(1.0, 0.0, 0.0, 1.0);
+    si.uv          = uv;
+    si.view_dir    = normalize(camera.camera_pos_fov.xyz - world_pos);
+    si.material_id = inst.material_id;
+    si.time        = 0.0;
 
-    LightingContext lighting;
-    lighting.sun_dir       = normalize(camera.light_dir_intensity.xyz);
-    lighting.sun_color     = camera.light_color_ambient.rgb;
-    lighting.sun_intensity = camera.light_dir_intensity.w;
+    TMat.Params params = material_params.Load<TMat.Params>(mat.custom_params_offset);
+    var         surf   = TMat.evaluate_surface(si, params);
 
-    TModel model;
-    float4 result = model.evaluate(surface, lighting);
-    if ((mat.flags & 4u) == 0u) {
-        float  shadow       = evaluate_vis_shadow_map(camera, shadow_map, shadow_sampler, world_pos);
-        float3 ambient_fill = surface.base_color.rgb * max(lighting.sun_intensity * 0.12, 0.02);
-        result.rgb          = result.rgb * shadow + ambient_fill;
-        result.rgb += surface.base_color.rgb * camera.ambient_color_pad.rgb * camera.light_color_ambient.w;
+    if ((mat.flags & 4u) != 0u) {
+        return float4(surf.get_emissive(), surf.get_opacity());
     }
-    result.rgb += mat.emissive.rgb;
-    return result;
+
+    LightSample light;
+    light.direction = normalize(camera.light_dir_intensity.xyz);
+    light.radiance  = camera.light_color_ambient.rgb * camera.light_dir_intensity.w;
+    light.shadow    = evaluate_vis_shadow_map(camera, shadow_map, shadow_sampler, world_pos);
+
+    float3 direct  = TMat.evaluate_direct(surf, params, si.view_dir, light);
+    float3 ambient = surf.get_albedo_hint() * (
+        max(camera.light_dir_intensity.w * 0.03, 0.04) * light.shadow +
+        max(camera.light_dir_intensity.w * 0.12, 0.02) +
+        camera.ambient_color_pad.rgb * camera.light_color_ambient.w);
+    return float4(direct + ambient + surf.get_emissive(), surf.get_opacity());
 }

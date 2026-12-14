@@ -169,6 +169,7 @@ namespace lyra
         GPUTexture                                    default_point_shadow_map;
         GPUTextureView                                default_point_shadow_view;
         GPUBuffer                                     default_spot_shadows_buffer;
+        GPUBuffer                                     default_material_params_buffer;
         GPUSampler                                    environment_sampler;
         GPUTexture                                    default_env_map;
         GPUTextureView                                default_env_view;

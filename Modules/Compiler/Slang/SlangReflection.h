@@ -106,9 +106,10 @@ struct ReflectResultInternal
 
     CompileTarget              target;
     Vector<EntryMetadata>      metadata;
-    HashMap<String, uint>      name2attributes;
-    HashMap<String, uint>      name2bindgroups;
-    HashMap<uint, String>      bind_group_names;
+    HashMap<String, uint>               name2attributes;
+    HashMap<String, uint>               name2bindgroups;
+    HashMap<uint, String>               bind_group_names;
+    HashMap<String, ShaderStructLayout> struct_layouts;
     List<String>               semantic_names; // container to make sure const char* is not lost
     Bindings                   bind_groups;
     Vector<GPUVertexAttribute> vertex_attributes;
@@ -121,6 +122,7 @@ struct ReflectResultInternal
     bool get_bind_group_layouts(uint& count, GPUBindGroupLayoutDescriptor* layouts) const;
     bool get_bind_group_location(CString name, uint& group) const;
     bool get_immediate_size(uint& size) const;
+    bool get_struct_layout(CString name, uint& struct_size, uint& field_count, ShaderParamFieldDesc* fields) const;
 
     void init(slang::ProgramLayout* program_layout);
     void walk(slang::EntryPointReflection* entry_point, const AccessPath& path, const Callback& callback);
@@ -128,6 +130,7 @@ struct ReflectResultInternal
 
     void init_bindings(slang::ProgramLayout* program_layout);
     void init_vertices(slang::ProgramLayout* program_layout);
+    void init_structs(slang::ProgramLayout* program_layout);
 
     void record_parameter_block_space(const AccessPath& path);
     void create_binding(const AccessPath& path);

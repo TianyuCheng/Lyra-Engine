@@ -2,8 +2,8 @@ module VisibilityTranslucent;
 
 import lyra;
 import Common.Material;
-import Common.ShadingModel;
-import Shading.BuiltinShading;
+import Common.MaterialShader;
+import Shading.Standard;
 import GPUDriven.GPUDrivenCommon;
 import GPUDriven.VisibilityShadingCommon;
 
@@ -73,31 +73,32 @@ public float4 fsmain(VisTranslucentOutput input) : SV_Target0
     InstanceData   inst = instances[input.instance_id];
     MaterialParams mat  = materials[inst.material_id];
 
-    SurfaceData surface;
-    surface.world_pos   = input.world_pos;
-    surface.normal      = normalize(input.world_normal);
-    surface.uv          = input.uv;
-    surface.view_dir    = normalize(camera.camera_pos_fov.xyz - input.world_pos);
-    surface.base_color  = mat.base_color;
-    surface.roughness   = mat.roughness;
-    surface.metallic    = mat.metallic;
-    surface.clear_coat  = mat.clear_coat;
-    surface.custom_data = mat.custom_data;
+    SurfaceInput si;
+    si.world_pos   = input.world_pos;
+    si.normal      = normalize(input.world_normal);
+    si.tangent     = float4(1.0, 0.0, 0.0, 1.0);
+    si.uv          = input.uv;
+    si.view_dir    = normalize(camera.camera_pos_fov.xyz - input.world_pos);
+    si.material_id = inst.material_id;
+    si.time        = 0.0;
 
-    LightingContext lighting;
-    lighting.sun_dir       = normalize(camera.light_dir_intensity.xyz);
-    lighting.sun_color     = camera.light_color_ambient.rgb;
-    lighting.sun_intensity = camera.light_dir_intensity.w;
+    StandardParams params;
+    params.base_color   = mat.base_color;
+    params.emissive     = mat.emissive.rgb;
+    params.metallic     = mat.metallic;
+    params.roughness    = mat.roughness;
+    params.occlusion    = 1.0;
+    params.alpha_cutoff = mat.alpha_cutoff;
+    params.normal_scale = 1.0;
 
-    StandardShadingModel model;
-    float4 result = model.evaluate(surface, lighting);
-    if ((mat.flags & 4u) == 0u) {
-        float  shadow       = evaluate_vis_shadow_map(camera, shadow_map, shadow_sampler, input.world_pos);
-        float3 ambient_fill = surface.base_color.rgb * max(lighting.sun_intensity * 0.12, 0.02);
-        result.rgb          = result.rgb * shadow + ambient_fill;
-        result.rgb += surface.base_color.rgb * camera.ambient_color_pad.rgb * camera.light_color_ambient.w;
-    }
-    result.rgb += mat.emissive.rgb;
-    result.a    = mat.base_color.a;
-    return result;
+    PBRSurface surf = StandardMaterial.evaluate_surface(si, params);
+
+    LightSample light;
+    light.direction = normalize(camera.light_dir_intensity.xyz);
+    light.radiance  = camera.light_color_ambient.rgb * camera.light_dir_intensity.w;
+    light.shadow    = evaluate_vis_shadow_map(camera, shadow_map, shadow_sampler, input.world_pos);
+
+    float3 direct  = StandardMaterial.evaluate_direct(surf, params, si.view_dir, light);
+    float3 ambient = surf.base_color.rgb * (max(camera.light_dir_intensity.w * 0.12, 0.02) + camera.ambient_color_pad.rgb * camera.light_color_ambient.w);
+    return float4(direct + ambient + surf.emissive, mat.base_color.a);
 }

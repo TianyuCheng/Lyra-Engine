@@ -12,7 +12,7 @@
 namespace lyra
 {
 
-    enum struct ShadingModel : uint;
+    struct MaterialShaderAsset;
 
     using ShadingModelID = GUID;
 
@@ -22,8 +22,6 @@ namespace lyra
         inline constexpr ShadingModelID CLEARCOAT  = 0x1002ull;
         inline constexpr ShadingModelID SUBSURFACE = 0x1003ull;
         inline constexpr ShadingModelID UNLIT      = 0x1004ull;
-
-        auto from_enum(ShadingModel model) -> ShadingModelID;
     } // namespace BuiltinShadingModels
 
     /**
@@ -32,9 +30,10 @@ namespace lyra
     struct ShadingModelInfo
     {
         ShadingModelID id;
+        ushort         slot      = 0;
+        String         shader_id = ""; ///< Namespaced info:id (e.g. "lyra:Standard", "game:Toon")
         String         name;
         Path           shader_module_path;
-        String         entry_point_name = "fsmain";
         String         struct_name;
     };
 
@@ -45,7 +44,10 @@ namespace lyra
     {
     public:
         static void register_model(const ShadingModelInfo& info);
+        static auto register_matshader(ShadingModelID id, const MaterialShaderAsset& asset) -> ShadingModelInfo;
         static auto get_model(ShadingModelID id) -> Optional<ShadingModelInfo>;
+        static auto resolve_id(StringView shader_id) -> Optional<ShadingModelID>;
+        static auto get_slot(ShadingModelID id) -> ushort;
         static auto all_models() -> Vector<ShadingModelInfo>;
 
         static void init();

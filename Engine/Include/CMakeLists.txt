@@ -160,6 +160,7 @@ target_sources(lyra-headers INTERFACE
     # formats
     Lyra/Assets/Format/JsonAsset.h
     Lyra/Assets/Format/MaterialAsset.h
+    Lyra/Assets/Format/MaterialShaderAsset.h
     Lyra/Assets/Format/MeshAsset.h
     Lyra/Assets/Format/ModelAsset.h
     Lyra/Assets/Format/SceneAsset.h

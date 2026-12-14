@@ -35,6 +35,7 @@ namespace lyra
         bool (*get_bind_group_layouts)(ShaderReflectionHandle reflection, uint& count, GPUBindGroupLayoutDescriptor* layouts);
         bool (*get_bind_group_location)(ShaderReflectionHandle reflection, CString name, uint& location);
         bool (*get_immediate_size)(ShaderReflectionHandle reflection, uint& size);
+        bool (*get_struct_layout)(ShaderReflectionHandle reflection, CString name, uint& struct_size, uint& field_count, ShaderParamFieldDesc* fields);
     };
 
 } // namespace lyra

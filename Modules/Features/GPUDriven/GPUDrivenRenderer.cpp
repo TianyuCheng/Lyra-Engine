@@ -10,7 +10,7 @@ static String slang_module_from_shader_path(const Path& shader_path)
 {
     String path_str = shader_path.string();
     if (path_str == "sys://Shaders/Forward/Forward.slang") {
-        return "Shading.BuiltinShading";
+        return "Shading.Standard";
     }
 
     auto marker = path_str.find("Shaders/");
@@ -234,19 +234,15 @@ GPURenderPipeline GPUDrivenRenderer::get_or_create_meshlet_pipeline(ShadingModel
     String          frag_entry = "fsmain";
     bool            owns_frag  = false;
 
-    if (auto builtin_it = meshlet_builtin_frags.find(model_info->entry_point_name);
-        builtin_it != meshlet_builtin_frags.end() && builtin_it->second.valid()) {
-        frag       = builtin_it->second;
-        frag_entry = model_info->entry_point_name;
-    } else {
-        const String module_name = slang_module_from_shader_path(model_info->shader_module_path);
+    {
+        const String module_name = MaterialShaderCompiler::slang_module_name(model_info->shader_module_path);
         const String source      = fmt::format(
             "import GPUDriven.Meshlet;\n"
             "import {};\n"
             "[shader(\"fragment\")]\n"
             "float4 fsmain(MeshVertexOutput input) : SV_Target0\n"
             "{{\n"
-            "    return evaluate_meshlet_shading<{}>(input);\n"
+            "    return evaluate_meshlet_material<{}>(input);\n"
             "}}\n",
             module_name,
             model_info->struct_name);
@@ -456,7 +452,7 @@ void GPUDrivenRenderer::init_visibility_pipelines()
                 return device.create_shader_module(sdesc);
             };
 
-            Array<GPUBindGroupLayoutEntry, 11> bgl_entries{};
+            Array<GPUBindGroupLayoutEntry, 12> bgl_entries{};
             bgl_entries[0].binding     = GPUBindingIndex{0};
             bgl_entries[0].visibility  = GPUShaderStage::COMPUTE;
             bgl_entries[0].buffer.type = GPUBufferBindingType::UNIFORM;
@@ -506,6 +502,10 @@ void GPUDrivenRenderer::init_visibility_pipelines()
             bgl_entries[10].visibility  = GPUShaderStage::COMPUTE;
             bgl_entries[10].buffer.type = GPUBufferBindingType::UNIFORM;
 
+            bgl_entries[11].binding     = GPUBindingIndex{11};
+            bgl_entries[11].visibility  = GPUShaderStage::COMPUTE;
+            bgl_entries[11].buffer.type = GPUBufferBindingType::READ_ONLY_STORAGE;
+
             auto bgl_desc      = GPUBindGroupLayoutDescriptor{};
             bgl_desc.label     = "gpudriven_vis_shading_cs_bgl";
             bgl_desc.entries   = bgl_entries;
@@ -517,35 +517,9 @@ void GPUDrivenRenderer::init_visibility_pipelines()
             pl_desc.bind_group_layouts                 = bgls;
             vis_shading_cs_pl                          = device.create_pipeline_layout(pl_desc);
 
-            const struct
-            {
-                ShadingModelID id;
-                CString        entry;
-                CString        label;
-            } builtin_cs[] = {
-                {BuiltinShadingModels::STANDARD, "cs_standard", "gpudriven_vis_cs_standard"},
-                {BuiltinShadingModels::CLEARCOAT, "cs_clearcoat", "gpudriven_vis_cs_clearcoat"},
-                {BuiltinShadingModels::SUBSURFACE, "cs_subsurface", "gpudriven_vis_cs_subsurface"},
-                {BuiltinShadingModels::UNLIT, "cs_unlit", "gpudriven_vis_cs_unlit"},
-            };
-
-            for (const auto& info : builtin_cs) {
-                auto cs = load_cs(info.entry, info.label);
-                if (!cs.valid()) continue;
-                auto cpdesc                = GPUComputePipelineDescriptor{};
-                cpdesc.label               = info.label;
-                cpdesc.layout              = vis_shading_cs_pl;
-                cpdesc.compute.module      = cs;
-                cpdesc.compute.entry_point = info.entry;
-
-                ComputePipelineBundle bundle;
-                bundle.shaders.push_back(cs);
-                bundle.pipeline = device.create_compute_pipeline(cpdesc);
-                if (bundle.pipeline.valid()) {
-                    vis_shading_cs_pipelines[info.id] = std::move(bundle);
-                } else {
-                    bundle.destroy();
-                }
+            // Prewarm specialized visibility compute pipelines for all registered shading models
+            for (const auto& model : ShadingModelRegistry::all_models()) {
+                (void)get_or_create_vis_shading_compute_pipeline(model.id);
             }
         }
     }
@@ -687,23 +661,7 @@ GPUComputePipeline GPUDrivenRenderer::get_or_create_vis_shading_compute_pipeline
         return fallback_pipeline();
     }
 
-    const String module_name = slang_module_from_shader_path(model_info->shader_module_path);
-    const String source      = fmt::format(
-        "import GPUDriven.VisibilityShadingCompute;\n"
-        "import {};\n"
-        "[shader(\"compute\")]\n"
-        "[numthreads(8, 8, 1)]\n"
-        "void csmain(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID)\n"
-        "{{\n"
-        "    evaluate_visibility_tile<{}>(gid, gtid);\n"
-        "}}\n",
-        module_name,
-        model_info->struct_name);
-
-    auto desc   = CompileDescriptor{};
-    desc.source = source.c_str();
-
-    auto compiled_module = compiler.compile(desc);
+    auto compiled_module = MaterialShaderCompiler::specialize_pass(compiler, MaterialPassKind::VIS_TILE, *model_info);
     if (!compiled_module) {
         return fallback_pipeline();
     }
@@ -943,6 +901,7 @@ void GPUDrivenRenderer::collect_scene_data(
     const RenderScene&                     scene,
     Vector<GPUDrivenInstanceData>&         out_instances,
     Vector<MaterialParams>&                out_materials,
+    Vector<uint8_t>&                       out_material_params_bytes,
     Vector<GPUBufferHandle>&               out_geometry_buffers,
     Vector<ShadingModelID>&                out_shading_models,
     HashMap<ShadingModelID, uint>&         out_shading_buckets,
@@ -985,18 +944,20 @@ void GPUDrivenRenderer::collect_scene_data(
 
         ShadingModelID model_id = mesh.shading_model_id;
         if (model_id == 0) {
-            model_id = BuiltinShadingModels::from_enum(mesh.shading_model);
+            model_id = BuiltinShadingModels::STANDARD;
         }
         if (mesh.material_params.flags.contains(MaterialFlag::UNLIT)) {
             model_id = BuiltinShadingModels::UNLIT;
         }
 
         const uint material_id = scene.scene_materials.valid() ? mesh.material_id : i;
+        const uint params_off  = MaterialShaderCompiler::pack_material_params(model_id, mesh.material_params, out_material_params_bytes);
         if (!scene.scene_materials.valid()) {
             MaterialParams mat = mesh.material_params;
             if (mat.shading_model_id == 0) {
                 mat.shading_model_id = static_cast<uint>(model_id);
             }
+            mat.custom_params_offset = params_off;
             out_materials.push_back(mat);
         }
 
@@ -1403,7 +1364,8 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
     FrameGraphHandle<FrameGraphTexture>  shadow_map,
     const Vector<GPUBufferHandle>&       geometry_buffers,
     const Vector<ShadingModelID>&        active_shading_models,
-    const HashMap<ShadingModelID, uint>& shading_buckets)
+    const HashMap<ShadingModelID, uint>& shading_buckets,
+    const Vector<uint8_t>&               material_params_bytes)
 {
     if (!prefix_sum_pass.valid() || !mat_classify_pipeline.valid() || !mat_compact_pipeline.valid() || !vis_shading_cs_bgl.valid() || active_shading_models.empty()) {
         return hdr_color;
@@ -1425,7 +1387,7 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
                 data.shadow = pass_builder.sample(shadow_map);
             }
         },
-        [this, ctx, extent, geometry_buffers, active_shading_models, shading_buckets](
+        [this, ctx, extent, geometry_buffers, active_shading_models, shading_buckets, material_params_bytes](
             const VisShadingComputeData& data, FrameGraphResources& fg_resources, FrameGraphContext* fctx) {
             if (!fctx || !fctx->cmdlist.handle.valid()) {
                 return;
@@ -1605,7 +1567,7 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
                 tile_params.height        = extent.height;
                 auto tile_slice           = fctx->create_uniform(tile_params);
 
-                Array<GPUBindGroupEntry, 11> entries{};
+                Array<GPUBindGroupEntry, 12> entries{};
                 entries[0].type    = GPUResourceType::BUFFER;
                 entries[0].binding = 0;
                 entries[0].buffer  = cam_slice;
@@ -1651,6 +1613,14 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
                 entries[10].type    = GPUResourceType::BUFFER;
                 entries[10].binding = 10;
                 entries[10].buffer  = tile_slice;
+
+                entries[11].type    = GPUResourceType::BUFFER;
+                entries[11].binding = 11;
+                if (!material_params_bytes.empty()) {
+                    entries[11].buffer = fctx->create_uniform(material_params_bytes.data(), material_params_bytes.size(), 16);
+                } else {
+                    entries[11].buffer.buffer = resources.dummy_storage_buffer.handle;
+                }
 
                 auto bg_desc    = GPUBindGroupDescriptor{};
                 bg_desc.layout  = vis_shading_cs_bgl;
@@ -1910,7 +1880,7 @@ void GPUDrivenRenderer::add_meshlet_draw_pass(
 
                 ShadingModelID model_id = prim.shading_model_id;
                 if (model_id == 0) {
-                    model_id = BuiltinShadingModels::from_enum(prim.shading_model);
+                    model_id = BuiltinShadingModels::STANDARD;
                 }
                 if (prim.material_params.flags.contains(MaterialFlag::UNLIT)) {
                     model_id = BuiltinShadingModels::UNLIT;
@@ -2240,6 +2210,7 @@ void GPUDrivenRenderer::execute_opaque(const RenderFrameContext& ctx)
 
     Vector<GPUDrivenInstanceData>         instances;
     Vector<MaterialParams>                materials;
+    Vector<uint8_t>                       material_params_bytes;
     Vector<GPUBufferHandle>               geometry_buffers;
     Vector<ShadingModelID>                active_shading_models;
     HashMap<ShadingModelID, uint>         shading_buckets;
@@ -2249,6 +2220,7 @@ void GPUDrivenRenderer::execute_opaque(const RenderFrameContext& ctx)
         ctx.scene,
         instances,
         materials,
+        material_params_bytes,
         geometry_buffers,
         active_shading_models,
         shading_buckets,
@@ -2280,7 +2252,7 @@ void GPUDrivenRenderer::execute_opaque(const RenderFrameContext& ctx)
         const uint tiles_y     = std::max(1u, (extent.height + 7u) / 8u);
         const uint num_buckets = std::min(32u, std::max(1u, static_cast<uint>(active_shading_models.size())));
         resources.ensure_tile_capacity(device, tiles_x * tiles_y * num_buckets);
-        hdr_color = add_vis_shading_compute_pass(builder, ctx, extent, vis_buffer, hdr_color, shadow_map_h, geometry_buffers, active_shading_models, shading_buckets);
+        hdr_color = add_vis_shading_compute_pass(builder, ctx, extent, vis_buffer, hdr_color, shadow_map_h, geometry_buffers, active_shading_models, shading_buckets, material_params_bytes);
         hdr_color = add_translucent_forward_pass(builder, ctx, extent, hdr_color, depth_target, shadow_map_h);
     }
 
@@ -2340,6 +2312,7 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
     // 2. Prepare scene instance, unified material table, and random-access geometry buffer table
     Vector<GPUDrivenInstanceData>         instances;
     Vector<MaterialParams>                materials;
+    Vector<uint8_t>                       material_params_bytes;
     Vector<GPUBufferHandle>               geometry_buffers;
     Vector<ShadingModelID>                active_shading_models;
     HashMap<ShadingModelID, uint>         shading_buckets;
@@ -2349,6 +2322,7 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
         ctx.scene,
         instances,
         materials,
+        material_params_bytes,
         geometry_buffers,
         active_shading_models,
         shading_buckets,
@@ -2391,7 +2365,7 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
         const uint tiles_y     = std::max(1u, (extent.height + 7u) / 8u);
         const uint num_buckets = std::min(32u, std::max(1u, static_cast<uint>(active_shading_models.size())));
         resources.ensure_tile_capacity(device, tiles_x * tiles_y * num_buckets);
-        hdr_color = add_vis_shading_compute_pass(builder, ctx, extent, vis_buffer, hdr_color, shadow_map_h, geometry_buffers, active_shading_models, shading_buckets);
+        hdr_color = add_vis_shading_compute_pass(builder, ctx, extent, vis_buffer, hdr_color, shadow_map_h, geometry_buffers, active_shading_models, shading_buckets, material_params_bytes);
         hdr_color = add_translucent_forward_pass(builder, ctx, extent, hdr_color, depth_target, shadow_map_h);
     }
 

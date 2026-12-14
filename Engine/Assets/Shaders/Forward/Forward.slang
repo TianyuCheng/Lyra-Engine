@@ -4,9 +4,8 @@ import lyra;
 import Common.BSDF;
 import Common.Lighting;
 import Common.Shadows;
-import Common.ShadingModel;
+import Common.MaterialShader;
 import Common.SphericalHarmonics;
-import Shading.BuiltinShading;
 
 public struct Camera
 {
@@ -69,6 +68,9 @@ public TextureCubeArray<float> point_shadow_cubes;
 [[lyra::binding(11, 0)]]
 public StructuredBuffer<SpotShadowData> spot_shadows;
 
+[[lyra::binding(12, 0)]]
+public ByteAddressBuffer material_params;
+
 [[lyra::binding(0, 1)]]
 public ByteAddressBuffer vertex_buffer;
 
@@ -83,7 +85,7 @@ public struct InstanceData
     public uint     position_offset;
     public uint     normal_offset;
     public uint     uv_offset;
-    public uint     padding1;
+    public uint     params_offset;
 };
 
 [[lyra::immediates]]
@@ -96,46 +98,6 @@ public struct VertexOutput
     public float2 uv        : TEXCOORD0;
     public float3 world_pos : TEXCOORD1;
 };
-
-public VertexOutput forward_vsmain(uint vertex_id : SV_VertexID)
-{
-    VertexOutput output;
-
-    // pull vertex attributes directly from byte-address storage buffer
-    float3 position = vertex_buffer.Load<float3>(instance_data.position_offset + vertex_id * 12);
-    float3 normal   = vertex_buffer.Load<float3>(instance_data.normal_offset + vertex_id * 12);
-    float2 uv       = vertex_buffer.Load<float2>(instance_data.uv_offset + vertex_id * 8);
-
-    float4 world_pos = mul(float4(position, 1.0), instance_data.model);
-    output.world_pos = world_pos.xyz;
-    output.position  = mul(mul(world_pos, camera.view), camera.proj);
-    output.normal    = mul(normal, (float3x3)instance_data.model);
-    output.uv        = uv;
-    return output;
-}
-
-public SurfaceData extract_surface_data(VertexOutput input)
-{
-    SurfaceData surf;
-    surf.world_pos  = input.world_pos;
-    surf.normal     = normalize(input.normal);
-    surf.uv         = input.uv;
-    surf.base_color = instance_data.base_color;
-    surf.roughness  = instance_data.roughness;
-    surf.metallic   = instance_data.metallic;
-    surf.clear_coat = instance_data.clear_coat;
-    surf.view_dir   = normalize(camera.pos - input.world_pos);
-    return surf;
-}
-
-public LightingContext extract_lighting_context()
-{
-    LightingContext light;
-    light.sun_dir       = normalize(camera.sun_dir);
-    light.sun_color     = camera.sun_color;
-    light.sun_intensity = camera.sun_intensity;
-    return light;
-}
 
 public float evaluate_shadow(float3 world_pos)
 {
@@ -164,28 +126,62 @@ public float evaluate_shadow(float3 world_pos)
     return shadow / 9.0;
 }
 
-public float4 evaluate_forward_shading<TModel : IShadingModel>(VertexOutput input)
+// ---------------------------------------------------------------------------
+// Generic IMaterialShader Forward+ pass template (specialized per .matshader)
+// ---------------------------------------------------------------------------
+
+public VertexOutput forward_vsmain_material<TMat : IMaterialShader>(uint vertex_id : SV_VertexID)
 {
-    SurfaceData     surf  = extract_surface_data(input);
-    LightingContext light = extract_lighting_context();
-    float shadow = evaluate_shadow(surf.world_pos);
+    VertexAttributes v;
+    v.position = vertex_buffer.Load<float3>(instance_data.position_offset + vertex_id * 12);
+    v.normal   = vertex_buffer.Load<float3>(instance_data.normal_offset + vertex_id * 12);
+    v.tangent  = float4(1.0, 0.0, 0.0, 1.0);
+    v.uv       = vertex_buffer.Load<float2>(instance_data.uv_offset + vertex_id * 8);
 
-    PBRMaterial mat;
-    mat.base_color           = surf.base_color.rgb;
-    mat.metallic             = surf.metallic;
-    mat.roughness            = max(surf.roughness, 0.04);
-    mat.reflectance          = 0.5;
-    mat.clear_coat.factor    = 0.0;
-    mat.clear_coat.roughness = 0.04;
-    mat.clear_coat.tint      = float3(0.0);
-    mat.clear_coat.thickness = 0.0;
+    GeometryContext ctx;
+    ctx.model       = instance_data.model;
+    ctx.time        = 0.0;
+    ctx.instance_id = instance_data.material_id;
+    ctx.vertex_id   = vertex_id;
 
-    float3 light_radiance = light.sun_color * light.sun_intensity;
-    float3 direct = mat.evaluate(surf.view_dir, light.sun_dir, surf.normal) * light_radiance * shadow;
+    TMat.Params params = material_params.Load<TMat.Params>(instance_data.params_offset);
+    TMat.deform_vertex(v, ctx, params);
 
-    // Evaluate clustered point and spot lights (Forward+)
+    VertexOutput output;
+    float4 world_pos = mul(float4(v.position, 1.0), instance_data.model);
+    output.world_pos = world_pos.xyz;
+    output.position  = mul(mul(world_pos, camera.view), camera.proj);
+    output.normal    = mul(v.normal, (float3x3)instance_data.model);
+    output.uv        = v.uv;
+    return output;
+}
+
+public float4 evaluate_forward_material<TMat : IMaterialShader>(VertexOutput input)
+{
+    SurfaceInput si;
+    si.world_pos   = input.world_pos;
+    si.normal      = normalize(input.normal);
+    si.tangent     = float4(1.0, 0.0, 0.0, 1.0);
+    si.uv          = input.uv;
+    si.view_dir    = normalize(camera.pos - input.world_pos);
+    si.material_id = instance_data.material_id;
+    si.time        = 0.0;
+
+    TMat.Params params = material_params.Load<TMat.Params>(instance_data.params_offset);
+    var         surf   = TMat.evaluate_surface(si, params);
+
+    float3 V = si.view_dir;
+
+    // Directional sun light
+    LightSample sun_light;
+    sun_light.direction = normalize(camera.sun_dir);
+    sun_light.radiance  = camera.sun_color * camera.sun_intensity;
+    sun_light.shadow    = evaluate_shadow(si.world_pos);
+    float3 direct       = TMat.evaluate_direct(surf, params, V, sun_light);
+
+    // Clustered point and spot lights (Forward+)
     if (camera.grid_dim.x > 0 && camera.grid_dim.y > 0 && camera.grid_dim.z > 0) {
-        float4 view_pos = mul(float4(surf.world_pos, 1.0), camera.view);
+        float4 view_pos = mul(float4(si.world_pos, 1.0), camera.view);
         uint   cluster_index = compute_cluster_index(
             input.position.xy,
             view_pos.z,
@@ -196,109 +192,52 @@ public float4 evaluate_forward_shading<TModel : IShadingModel>(VertexOutput inpu
 
         ClusterRecord record = cluster_grid[cluster_index];
         for (uint li = 0; li < record.count; ++li) {
-            uint light_idx = light_index_list[record.offset + li];
+            uint           light_idx = light_index_list[record.offset + li];
             EvaluatedLight eval_light;
-            if (evaluate_analytical_light(lights[light_idx], surf.world_pos, eval_light)) {
+            if (evaluate_analytical_light(lights[light_idx], si.world_pos, eval_light)) {
                 float local_shadow = 1.0;
                 if (lights[light_idx].cast_shadows != 0 && lights[light_idx].shadow_index >= 0) {
                     if (lights[light_idx].type == 2) {
                         SpotShadowData ssd = spot_shadows[lights[light_idx].shadow_index];
-                        local_shadow = sample_spot_shadow(
+                        local_shadow       = sample_spot_shadow(
                             spot_shadow_maps,
                             shadow_sampler,
                             ssd,
                             lights[light_idx].shadow_index,
-                            surf.world_pos,
-                            surf.normal,
+                            si.world_pos,
+                            surf.get_world_normal(),
                             eval_light.direction);
                     } else if (lights[light_idx].type == 1) {
                         local_shadow = sample_point_shadow(
                             point_shadow_cubes,
                             shadow_sampler,
-                            surf.world_pos,
-                            surf.normal,
+                            si.world_pos,
+                            surf.get_world_normal(),
                             lights[light_idx].position,
                             lights[light_idx].range,
                             lights[light_idx].shadow_index);
                     }
                 }
-                direct += mat.evaluate(surf.view_dir, eval_light.direction, surf.normal) * eval_light.radiance * local_shadow;
+                LightSample local_sample;
+                local_sample.direction = eval_light.direction;
+                local_sample.radiance  = eval_light.radiance;
+                local_sample.shadow    = local_shadow;
+                direct += TMat.evaluate_direct(surf, params, V, local_sample);
             }
         }
     }
 
-    // -------------------------------------------------------------------------
-    // Image-Based Lighting (IBL): Split-Sum Specular + SH9 Diffuse Irradiance
-    // -------------------------------------------------------------------------
-    float3 V = surf.view_dir;
-    float3 N = surf.normal;
-    float3 R = reflect(-V, N);
-    float NoV = clamp(dot(N, V), 1e-4, 1.0);
-
-    float lod = surf.roughness * 5.0;
-    float3 prefiltered_color = environment_map.SampleLevel(environment_sampler, R, lod).rgb;
-    float2 env_brdf = brdf_lut.SampleLevel(environment_sampler, float2(NoV, surf.roughness), 0.0).rg;
-
-    float3 F0 = lerp(float3(0.04), surf.base_color.rgb, surf.metallic);
-    float3 F_env = F0 + (max(float3(1.0 - surf.roughness), F0) - F0) * pow(1.0 - NoV, 5.0);
-    float3 specular_ibl = prefiltered_color * (F_env * env_brdf.x + env_brdf.y);
-
-    SH9Color sh;
+    // Indirect / IBL lighting
+    IBLContext ibl;
+    ibl.environment_map = environment_map;
+    ibl.brdf_lut        = brdf_lut;
+    ibl.sampler         = environment_sampler;
+    ibl.sun_intensity   = camera.sun_intensity;
     [unroll]
     for (int i = 0; i < 9; ++i) {
-        sh.c[i] = camera.env_sh[i].rgb;
+        ibl.env_sh.c[i] = camera.env_sh[i].rgb;
     }
-    float3 diffuse_irradiance = evaluate_sh_irradiance(sh, N);
 
-    float3 ambient;
-    if (dot(diffuse_irradiance, diffuse_irradiance) < 1e-6) {
-        ambient = surf.base_color.rgb * max(light.sun_intensity * 0.15, 0.04);
-    } else {
-        float3 kD = (1.0 - F_env) * (1.0 - surf.metallic);
-        ambient = kD * surf.base_color.rgb * diffuse_irradiance + specular_ibl;
-    }
-    float3 final_color = direct + ambient;
-
-    return float4(final_color, surf.base_color.a);
-}
-
-// ---------------------------------------------------------------------------
-// Specialized entry points
-// ---------------------------------------------------------------------------
-
-[shader("vertex")]
-public VertexOutput vsmain(uint vertex_id : SV_VertexID)
-{
-    return forward_vsmain(vertex_id);
-}
-
-[shader("fragment")]
-public float4 fs_standard(VertexOutput input) : SV_Target
-{
-    return evaluate_forward_shading<StandardShadingModel>(input);
-}
-
-[shader("fragment")]
-public float4 fs_clearcoat(VertexOutput input) : SV_Target
-{
-    return evaluate_forward_shading<ClearcoatShadingModel>(input);
-}
-
-[shader("fragment")]
-public float4 fs_subsurface(VertexOutput input) : SV_Target
-{
-    return evaluate_forward_shading<SubsurfaceShadingModel>(input);
-}
-
-[shader("fragment")]
-public float4 fs_unlit(VertexOutput input) : SV_Target
-{
-    return evaluate_forward_shading<UnlitShadingModel>(input);
-}
-
-// Default forward fragment entry point (evaluates Standard)
-[shader("fragment")]
-public float4 fsmain(VertexOutput input) : SV_Target
-{
-    return evaluate_forward_shading<StandardShadingModel>(input);
+    float3 indirect = TMat.evaluate_indirect(surf, params, V, ibl);
+    return float4(direct + indirect, surf.get_opacity());
 }

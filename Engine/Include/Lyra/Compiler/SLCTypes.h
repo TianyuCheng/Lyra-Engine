@@ -54,6 +54,7 @@ namespace lyra
         auto get_bind_group_layouts() -> Result<GPUBindGroupLayoutDescriptors>;
         auto get_vertex_attributes(ShaderAttributes attrs) -> Result<GPUVertexAttributes>;
         auto get_vertex_attributes(InitList<ShaderAttribute> attrs) -> Result<GPUVertexAttributes>;
+        auto get_struct_layout(CString name) const -> Result<ShaderStructLayout>;
 
     private:
         List<Vector<GPUVertexAttribute>>     vertex_attributes;

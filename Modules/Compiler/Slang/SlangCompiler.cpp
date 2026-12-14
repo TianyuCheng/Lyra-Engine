@@ -43,6 +43,13 @@ public struct setAttribute { public int index; };
 public struct lyra_bindingAttribute { public int index; };
 [__AttributeUsage(_AttributeTargets.Var)]
 public struct bindingAttribute { public int index; };
+
+// material parameter UI range hint
+// example usage: [[lyra::range(0.0, 1.0)]]
+[__AttributeUsage(_AttributeTargets.Var)]
+public struct lyra_rangeAttribute { public float min_val; public float max_val; };
+[__AttributeUsage(_AttributeTargets.Var)]
+public struct rangeAttribute { public float min_val; public float max_val; };
 )""";
 
 static uint get_shader_entry_point_index(slang::ProgramLayout* layout, slang::EntryPointReflection* refl)

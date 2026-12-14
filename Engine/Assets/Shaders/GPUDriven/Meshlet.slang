@@ -3,8 +3,8 @@ module Meshlet;
 import lyra;
 import Common.Culling;
 import Common.Material;
-import Common.ShadingModel;
-import Shading.BuiltinShading;
+import Common.MaterialShader;
+import Shading.Standard;
 
 struct MeshletCamera
 {
@@ -182,72 +182,38 @@ void msmain(
 }
 
 /**
- * @brief Generic material-aware fragment evaluation treating all IShadingModel implementations equally.
+ * @brief Generic IMaterialShader meshlet fragment evaluation.
  */
-public float4 evaluate_meshlet_shading<TModel : IShadingModel>(MeshVertexOutput input)
+public float4 evaluate_meshlet_material<TMat : IMaterialShader>(MeshVertexOutput input)
 {
-    // Alpha test (MaterialFlag::ALPHA_TEST = 1u << 1)
     if ((camera.material.flags & 2u) != 0u && camera.material.base_color.a < camera.material.alpha_cutoff) {
         discard;
     }
 
-    SurfaceData surface;
-    surface.world_pos   = input.world_pos;
-    surface.normal      = normalize(input.normal);
-    surface.uv          = input.uv;
-    surface.view_dir    = normalize(camera.camera_pos_fov.xyz - input.world_pos);
-    surface.base_color  = camera.material.base_color;
-    surface.roughness   = camera.material.roughness;
-    surface.metallic    = camera.material.metallic;
-    surface.clear_coat  = camera.material.clear_coat;
-    surface.custom_data = camera.material.custom_data;
+    SurfaceInput si;
+    si.world_pos   = input.world_pos;
+    si.normal      = normalize(input.normal);
+    si.tangent     = float4(1.0, 0.0, 0.0, 1.0);
+    si.uv          = input.uv;
+    si.view_dir    = normalize(camera.camera_pos_fov.xyz - input.world_pos);
+    si.material_id = 0u;
+    si.time        = 0.0;
 
-    LightingContext lighting;
-    lighting.sun_dir       = normalize(camera.light_dir_intensity.xyz);
-    lighting.sun_color     = camera.light_color_ambient.rgb;
-    lighting.sun_intensity = camera.light_dir_intensity.w;
+    TMat.Params params = {};
+    var         surf   = TMat.evaluate_surface(si, params);
 
-    TModel model;
-    float4 result = model.evaluate(surface, lighting);
-    if ((camera.material.flags & 4u) == 0u) {
-        result.rgb += surface.base_color.rgb * camera.ambient_color_pad.rgb * camera.light_color_ambient.w;
-    }
-    result.rgb += camera.material.emissive.rgb;
-    return result;
+    LightSample light;
+    light.direction = normalize(camera.light_dir_intensity.xyz);
+    light.radiance  = camera.light_color_ambient.rgb * camera.light_dir_intensity.w;
+    light.shadow    = 1.0;
+
+    float3 direct  = TMat.evaluate_direct(surf, params, si.view_dir, light);
+    float3 ambient = surf.get_albedo_hint() * camera.ambient_color_pad.rgb * camera.light_color_ambient.w;
+    return float4(direct + ambient + surf.get_emissive(), surf.get_opacity());
 }
 
-/**
- * @brief Pre-built meshlet fragment entry points matching Forward.slang.
- */
-[shader("fragment")]
-float4 fs_standard(MeshVertexOutput input) : SV_Target0
-{
-    return evaluate_meshlet_shading<StandardShadingModel>(input);
-}
-
-[shader("fragment")]
-float4 fs_clearcoat(MeshVertexOutput input) : SV_Target0
-{
-    return evaluate_meshlet_shading<ClearcoatShadingModel>(input);
-}
-
-[shader("fragment")]
-float4 fs_subsurface(MeshVertexOutput input) : SV_Target0
-{
-    return evaluate_meshlet_shading<SubsurfaceShadingModel>(input);
-}
-
-[shader("fragment")]
-float4 fs_unlit(MeshVertexOutput input) : SV_Target0
-{
-    return evaluate_meshlet_shading<UnlitShadingModel>(input);
-}
-
-/**
- * @brief Default meshlet fragment entry point (StandardShadingModel).
- */
 [shader("fragment")]
 float4 fsmain(MeshVertexOutput input) : SV_Target0
 {
-    return evaluate_meshlet_shading<StandardShadingModel>(input);
+    return evaluate_meshlet_material<StandardMaterial>(input);
 }

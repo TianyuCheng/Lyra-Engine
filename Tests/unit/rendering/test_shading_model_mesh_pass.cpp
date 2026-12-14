@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
+#include <Lyra/Rendering/MaterialShaderCompiler.h>
 #include <Lyra/Rendering/MeshPass.h>
 #include <Lyra/Lyra.hpp>
 
@@ -16,30 +17,30 @@ TEST_CASE("rendering::shading_model_registry" * doctest::description("Verify equ
         auto standard_opt = ShadingModelRegistry::get_model(BuiltinShadingModels::STANDARD);
         REQUIRE(standard_opt.has_value());
         CHECK_EQ(standard_opt->name, "Standard");
-        CHECK_EQ(standard_opt->shader_module_path, "sys://Shaders/Forward/Forward.slang");
-        CHECK_EQ(standard_opt->entry_point_name, "fs_standard");
-        CHECK_EQ(standard_opt->struct_name, "StandardShadingModel");
+        CHECK_EQ(standard_opt->shader_id, "lyra:Standard");
+        CHECK_EQ(standard_opt->shader_module_path, "sys://Shaders/Shading/Standard.slang");
+        CHECK_EQ(standard_opt->struct_name, "StandardMaterial");
 
         auto clearcoat_opt = ShadingModelRegistry::get_model(BuiltinShadingModels::CLEARCOAT);
         REQUIRE(clearcoat_opt.has_value());
         CHECK_EQ(clearcoat_opt->name, "Clearcoat");
-        CHECK_EQ(clearcoat_opt->shader_module_path, "sys://Shaders/Forward/Forward.slang");
-        CHECK_EQ(clearcoat_opt->entry_point_name, "fs_clearcoat");
-        CHECK_EQ(clearcoat_opt->struct_name, "ClearcoatShadingModel");
+        CHECK_EQ(clearcoat_opt->shader_id, "lyra:Clearcoat");
+        CHECK_EQ(clearcoat_opt->shader_module_path, "sys://Shaders/Shading/Clearcoat.slang");
+        CHECK_EQ(clearcoat_opt->struct_name, "ClearcoatMaterial");
 
         auto subsurface_opt = ShadingModelRegistry::get_model(BuiltinShadingModels::SUBSURFACE);
         REQUIRE(subsurface_opt.has_value());
         CHECK_EQ(subsurface_opt->name, "Subsurface");
-        CHECK_EQ(subsurface_opt->shader_module_path, "sys://Shaders/Forward/Forward.slang");
-        CHECK_EQ(subsurface_opt->entry_point_name, "fs_subsurface");
-        CHECK_EQ(subsurface_opt->struct_name, "SubsurfaceShadingModel");
+        CHECK_EQ(subsurface_opt->shader_id, "lyra:Subsurface");
+        CHECK_EQ(subsurface_opt->shader_module_path, "sys://Shaders/Shading/Subsurface.slang");
+        CHECK_EQ(subsurface_opt->struct_name, "SubsurfaceMaterial");
 
         auto unlit_opt = ShadingModelRegistry::get_model(BuiltinShadingModels::UNLIT);
         REQUIRE(unlit_opt.has_value());
         CHECK_EQ(unlit_opt->name, "Unlit");
-        CHECK_EQ(unlit_opt->shader_module_path, "sys://Shaders/Forward/Forward.slang");
-        CHECK_EQ(unlit_opt->entry_point_name, "fs_unlit");
-        CHECK_EQ(unlit_opt->struct_name, "UnlitShadingModel");
+        CHECK_EQ(unlit_opt->shader_id, "lyra:Unlit");
+        CHECK_EQ(unlit_opt->shader_module_path, "sys://Shaders/Shading/Unlit.slang");
+        CHECK_EQ(unlit_opt->struct_name, "UnlitMaterial");
     }
 
     SUBCASE("Custom user shading models register identically without distinction")
@@ -47,9 +48,10 @@ TEST_CASE("rendering::shading_model_registry" * doctest::description("Verify equ
         constexpr ShadingModelID CUSTOM_GUID = 0x9876543210ULL;
         ShadingModelInfo         custom_info{
             .id                 = CUSTOM_GUID,
+            .shader_id          = "app:Hologram",
             .name               = "Hologram",
             .shader_module_path = "app://Shaders/Hologram.slang",
-            .struct_name        = "HologramShadingModel",
+            .struct_name        = "HologramMaterial",
         };
 
         ShadingModelRegistry::register_model(custom_info);
@@ -58,18 +60,18 @@ TEST_CASE("rendering::shading_model_registry" * doctest::description("Verify equ
         REQUIRE(retrieved.has_value());
         CHECK_EQ(retrieved->name, "Hologram");
         CHECK_EQ(retrieved->shader_module_path, "app://Shaders/Hologram.slang");
-        CHECK_EQ(retrieved->struct_name, "HologramShadingModel");
+        CHECK_EQ(retrieved->struct_name, "HologramMaterial");
 
         auto all = ShadingModelRegistry::all_models();
         CHECK(all.size() >= 4);
     }
 
-    SUBCASE("from_enum maps legacy enum to unified ShadingModelID")
+    SUBCASE("resolve_id maps namespaced info:id to unified ShadingModelID")
     {
-        CHECK_EQ(BuiltinShadingModels::from_enum(ShadingModel::STANDARD), BuiltinShadingModels::STANDARD);
-        CHECK_EQ(BuiltinShadingModels::from_enum(ShadingModel::CLEARCOAT), BuiltinShadingModels::CLEARCOAT);
-        CHECK_EQ(BuiltinShadingModels::from_enum(ShadingModel::SUBSURFACE), BuiltinShadingModels::SUBSURFACE);
-        CHECK_EQ(BuiltinShadingModels::from_enum(ShadingModel::UNLIT), BuiltinShadingModels::UNLIT);
+        CHECK_EQ(ShadingModelRegistry::resolve_id("lyra:Standard"), BuiltinShadingModels::STANDARD);
+        CHECK_EQ(ShadingModelRegistry::resolve_id("lyra:Clearcoat"), BuiltinShadingModels::CLEARCOAT);
+        CHECK_EQ(ShadingModelRegistry::resolve_id("lyra:Subsurface"), BuiltinShadingModels::SUBSURFACE);
+        CHECK_EQ(ShadingModelRegistry::resolve_id("lyra:Unlit"), BuiltinShadingModels::UNLIT);
     }
 }
 
@@ -146,47 +148,31 @@ TEST_CASE("rendering::shading_model_variant_compilation" * doctest::description(
     auto compiler   = Compiler::init(cdesc);
     REQUIRE(compiler != nullptr);
 
-    // 1. Compile consolidated Forward.slang module
-    CompileDescriptor desc{};
-    desc.module = "Forward";
-    desc.path   = "sys://Shaders/Forward/Forward.slang";
-    auto mod    = compiler->compile(desc);
-    REQUIRE(mod.has_value());
-
-    // 2. Reflect specialized Standard variant
-    auto refl_standard = compiler->reflect({
-        {*mod, "vsmain"},
-        {*mod, "fs_standard"},
-    });
-    REQUIRE(refl_standard.has_value());
-    CHECK_EQ(*(*refl_standard)->get_immediate_size(), sizeof(MeshDrawInstance));
-    CHECK_EQ(sizeof(MeshDrawInstance), 112);
-    auto layouts = (*refl_standard)->get_bind_group_layouts();
-    REQUIRE(layouts.has_value());
-    REQUIRE_EQ(layouts->size(), 2);
-    CHECK_EQ((*layouts)[0].entries.size(), 12); // Camera, shadow map, shadow sampler, cluster grid, light index, lights, env_map, brdf_lut, env_sampler, spot_shadow_maps, point_shadow_cubes, spot_shadows in set 0
-    CHECK_EQ((*layouts)[1].entries.size(), 1);  // Vertex buffer in set 1
-
-    // 3. Reflect specialized Clearcoat variant
-    auto refl_clearcoat = compiler->reflect({
-        {*mod, "vsmain"},
-        {*mod, "fs_clearcoat"},
-    });
-    REQUIRE(refl_clearcoat.has_value());
-
-    // 4. Reflect specialized Subsurface variant
-    auto refl_subsurface = compiler->reflect({
-        {*mod, "vsmain"},
-        {*mod, "fs_subsurface"},
-    });
-    REQUIRE(refl_subsurface.has_value());
-
-    // 5. Reflect specialized Unlit variant
-    auto refl_unlit = compiler->reflect({
-        {*mod, "vsmain"},
-        {*mod, "fs_unlit"},
-    });
-    REQUIRE(refl_unlit.has_value());
+    // 1. Specialize & reflect Forward+ pass for all built-in shading models via MaterialShaderCompiler
+    for (ShadingModelID model_id : {
+             BuiltinShadingModels::STANDARD,
+             BuiltinShadingModels::CLEARCOAT,
+             BuiltinShadingModels::SUBSURFACE,
+             BuiltinShadingModels::UNLIT}) {
+        auto info = ShadingModelRegistry::get_model(model_id);
+        REQUIRE(info.has_value());
+        auto spec_mod = MaterialShaderCompiler::specialize_pass(*compiler, MaterialPassKind::FORWARD, *info);
+        REQUIRE(spec_mod.has_value());
+        auto spec_refl = compiler->reflect({
+            {*spec_mod, "vsmain"},
+            {*spec_mod, "fsmain"},
+        });
+        REQUIRE(spec_refl.has_value());
+        if (model_id == BuiltinShadingModels::STANDARD) {
+            CHECK_EQ(*(*spec_refl)->get_immediate_size(), sizeof(MeshDrawInstance));
+            CHECK_EQ(sizeof(MeshDrawInstance), 112);
+            auto layouts = (*spec_refl)->get_bind_group_layouts();
+            REQUIRE(layouts.has_value());
+            REQUIRE_EQ(layouts->size(), 2);
+            CHECK_EQ((*layouts)[0].entries.size(), 13);
+            CHECK_EQ((*layouts)[1].entries.size(), 1);
+        }
+    }
 
     // 5. Compile and reflect Skybox shader
     CompileDescriptor sky_desc{};

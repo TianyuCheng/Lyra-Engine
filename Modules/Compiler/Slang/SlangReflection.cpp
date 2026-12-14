@@ -4,6 +4,54 @@
 
 using namespace lyra;
 
+static ShaderParamType map_slang_param_type(slang::TypeReflection* type)
+{
+    if (!type) return ShaderParamType::UNKNOWN;
+
+    switch (type->getKind()) {
+        case slang::TypeReflection::Kind::Scalar:
+            switch (type->getScalarType()) {
+                case slang::TypeReflection::ScalarType::Bool:
+                    return ShaderParamType::BOOL;
+                case slang::TypeReflection::ScalarType::Int32:
+                    return ShaderParamType::INT;
+                case slang::TypeReflection::ScalarType::UInt32:
+                    return ShaderParamType::UINT;
+                case slang::TypeReflection::ScalarType::Float32:
+                    return ShaderParamType::FLOAT;
+                default:
+                    return ShaderParamType::UNKNOWN;
+            }
+        case slang::TypeReflection::Kind::Vector:
+        {
+            const auto count  = type->getElementCount();
+            const auto scalar = type->getScalarType();
+            if (scalar == slang::TypeReflection::ScalarType::Float32) {
+                if (count == 2) return ShaderParamType::FLOAT2;
+                if (count == 3) return ShaderParamType::FLOAT3;
+                if (count == 4) return ShaderParamType::FLOAT4;
+            } else if (scalar == slang::TypeReflection::ScalarType::Int32) {
+                if (count == 2) return ShaderParamType::INT2;
+                if (count == 3) return ShaderParamType::INT3;
+                if (count == 4) return ShaderParamType::INT4;
+            } else if (scalar == slang::TypeReflection::ScalarType::UInt32) {
+                if (count == 2) return ShaderParamType::UINT2;
+                if (count == 3) return ShaderParamType::UINT3;
+                if (count == 4) return ShaderParamType::UINT4;
+            }
+            return ShaderParamType::UNKNOWN;
+        }
+        case slang::TypeReflection::Kind::Matrix:
+            if (type->getScalarType() == slang::TypeReflection::ScalarType::Float32) {
+                if (type->getRowCount() == 3 && type->getColumnCount() == 3) return ShaderParamType::MAT3;
+                if (type->getRowCount() == 4 && type->getColumnCount() == 4) return ShaderParamType::MAT4;
+            }
+            return ShaderParamType::UNKNOWN;
+        default:
+            return ShaderParamType::UNKNOWN;
+    }
+}
+
 static CumulativeOffset calculate_cumulative_offset(slang::ParameterCategory layout_unit, AccessPath access_path)
 {
     CumulativeOffset result;
@@ -256,6 +304,98 @@ void ReflectResultInternal::init(slang::ProgramLayout* program_layout)
 {
     init_bindings(program_layout);
     init_vertices(program_layout);
+    init_structs(program_layout);
+}
+
+void ReflectResultInternal::init_structs(slang::ProgramLayout* program_layout)
+{
+    if (!program_layout) return;
+
+    for (uint i = 0; i < program_layout->getParameterCount(); ++i) {
+        auto* param = program_layout->getParameterByIndex(i);
+        if (!param || !param->getVariable()) continue;
+
+        const char* pname = param->getVariable()->getName();
+        if (!pname || pname[0] == '\0') continue;
+
+        auto* tl = param->getTypeLayout();
+        if (!tl) continue;
+
+        slang::TypeLayoutReflection* struct_layout = nullptr;
+        if (tl->getKind() == slang::TypeReflection::Kind::ConstantBuffer ||
+            tl->getKind() == slang::TypeReflection::Kind::ParameterBlock) {
+            struct_layout = tl->getElementTypeLayout();
+        } else if (tl->getKind() == slang::TypeReflection::Kind::Struct) {
+            struct_layout = tl;
+        }
+
+        if (!struct_layout || struct_layout->getKind() != slang::TypeReflection::Kind::Struct) {
+            continue;
+        }
+
+        ShaderStructLayout reflected{};
+        const usize        raw_size = struct_layout->getSize(SLANG_PARAMETER_CATEGORY_UNIFORM);
+        reflected.size              = static_cast<uint>((raw_size + 15u) & ~15u);
+
+        const uint field_count = struct_layout->getFieldCount();
+        reflected.fields.reserve(field_count);
+        for (uint f = 0; f < field_count; ++f) {
+            auto* field_layout = struct_layout->getFieldByIndex(f);
+            if (!field_layout || !field_layout->getVariable()) continue;
+
+            auto* var       = field_layout->getVariable();
+            auto* ftype_lay = field_layout->getTypeLayout();
+            if (!ftype_lay) continue;
+
+            ShaderParamField field{};
+            field.name   = var->getName() ? var->getName() : "";
+            field.type   = map_slang_param_type(ftype_lay->getType());
+            field.offset = static_cast<uint>(field_layout->getOffset(SLANG_PARAMETER_CATEGORY_UNIFORM));
+            field.size   = static_cast<uint>(ftype_lay->getSize(SLANG_PARAMETER_CATEGORY_UNIFORM));
+
+            auto* range_attr = var->findUserAttributeByName(get_global_session(), "lyra_range");
+            if (!range_attr) range_attr = var->findUserAttributeByName(get_global_session(), "range");
+            if (range_attr && range_attr->getArgumentCount() >= 2) {
+                float mn = 0.0f;
+                float mx = 1.0f;
+                if (range_attr->getArgumentValueFloat(0, &mn) == SLANG_OK &&
+                    range_attr->getArgumentValueFloat(1, &mx) == SLANG_OK) {
+                    field.has_range = true;
+                    field.range_min = mn;
+                    field.range_max = mx;
+                }
+            }
+
+            reflected.fields.push_back(std::move(field));
+        }
+
+        struct_layouts[pname] = std::move(reflected);
+    }
+}
+
+bool ReflectResultInternal::get_struct_layout(CString name, uint& struct_size, uint& field_count, ShaderParamFieldDesc* fields) const
+{
+    if (!name) return false;
+    auto it = struct_layouts.find(name);
+    if (it == struct_layouts.end()) return false;
+
+    const auto& src = it->second;
+    struct_size     = src.size;
+    field_count     = static_cast<uint>(src.fields.size());
+
+    if (fields) {
+        for (usize i = 0; i < src.fields.size(); ++i) {
+            const auto& f       = src.fields[i];
+            fields[i].name      = f.name.c_str();
+            fields[i].type      = f.type;
+            fields[i].offset    = f.offset;
+            fields[i].size      = f.size;
+            fields[i].has_range = f.has_range ? 1u : 0u;
+            fields[i].range_min = f.range_min;
+            fields[i].range_max = f.range_max;
+        }
+    }
+    return true;
 }
 
 void ReflectResultInternal::walk(slang::EntryPointReflection* entry_point, const AccessPath& path, const Callback& callback)

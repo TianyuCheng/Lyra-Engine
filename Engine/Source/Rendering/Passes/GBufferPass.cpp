@@ -34,22 +34,13 @@ static_assert(offsetof(InstanceData, occlusion) == 108);
 static_assert(offsetof(InstanceData, shading_model) == 112);
 static_assert(offsetof(InstanceData, material_id) == 116);
 
-static uint to_g_buffer_shading_model(ShadingModel model)
+static uint to_g_buffer_shading_model(ShadingModelID model_id)
 {
-    switch (model) {
-        case ShadingModel::UNLIT:
-            return 0;
-        case ShadingModel::STANDARD:
-            return 1;
-        case ShadingModel::CLEARCOAT:
-            return 2;
-        case ShadingModel::SUBSURFACE:
-            return 3;
-        case ShadingModel::CUSTOM:
-            return 4;
-        default:
-            return 1;
-    }
+    if (model_id == BuiltinShadingModels::UNLIT) return 0;
+    if (model_id == BuiltinShadingModels::STANDARD || model_id == 0) return 1;
+    if (model_id == BuiltinShadingModels::CLEARCOAT) return 2;
+    if (model_id == BuiltinShadingModels::SUBSURFACE) return 3;
+    return 4u + static_cast<uint>(ShadingModelRegistry::get_slot(model_id));
 }
 
 bool GBufferPass::init(
@@ -300,7 +291,7 @@ GBufferData GBufferPass::add(
                 inst.roughness     = mesh.material_params.roughness;
                 inst.clear_coat    = mesh.material_params.clear_coat;
                 inst.occlusion     = 1.0f;
-                inst.shading_model = to_g_buffer_shading_model(mesh.shading_model);
+                inst.shading_model = to_g_buffer_shading_model(mesh.shading_model_id);
                 inst.material_id   = mesh.material_id;
 
                 command.set_immediates(0, inst);

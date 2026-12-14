@@ -57,6 +57,17 @@ void MeshPass::clear()
     triangles_rendered = 0;
 }
 
+void MeshPass::set_params_offsets(View<uint> offsets)
+{
+    for (auto& batch : batches) {
+        for (auto& cmd : batch.commands) {
+            if (cmd.instance_index < offsets.size()) {
+                cmd.instance.params_offset = offsets[cmd.instance_index];
+            }
+        }
+    }
+}
+
 void MeshPass::prepare(
     GPUDevice          dev,
     const RenderScene& scene,
@@ -115,6 +126,7 @@ void MeshPass::prepare(
         inst.position_offset = static_cast<uint>(base_offset + (offsets.has_position() ? offsets.position : 0));
         inst.normal_offset   = static_cast<uint>(base_offset + (offsets.has_normal() ? offsets.normal : inst.position_offset));
         inst.uv_offset       = static_cast<uint>(base_offset + (offsets.has_texcoord0() ? offsets.texcoord0 : inst.position_offset));
+        inst.params_offset   = mesh.material_params.custom_params_offset;
 
         MeshDrawCommand cmd{};
         cmd.instance       = inst;

@@ -1,0 +1,64 @@
+#pragma once
+
+#ifndef LYRA_ENGINE_RENDERING_MATERIAL_SHADER_COMPILER_H
+#define LYRA_ENGINE_RENDERING_MATERIAL_SHADER_COMPILER_H
+
+#include <Lyra/Utilities/Path.h>
+#include <Lyra/Utilities/Result.h>
+#include <Lyra/Utilities/String.h>
+#include <Lyra/Utilities/Collections.h>
+#include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Assets/Format/MaterialAsset.h>
+#include <Lyra/Assets/Format/MaterialShaderAsset.h>
+#include <Lyra/Rendering/MaterialParams.h>
+#include <Lyra/Rendering/ShadingModelRegistry.h>
+
+namespace lyra
+{
+
+    /**
+     * @brief Specializes render pass templates against any registered IMaterialShader
+     *        (built-in or custom) and packs reflected MaterialAsset parameters for GPU upload.
+     */
+    struct MaterialShaderCompiler
+    {
+        /**
+         * @brief Convert a VFS shader path (e.g. "sys://Shaders/Shading/Clearcoat.slang")
+         *        to a Slang import module name ("Shading.Clearcoat").
+         */
+        static auto slang_module_name(const Path& shader_path) -> String;
+
+        /**
+         * @brief Generate the Slang specialization shim binding a pass template to an IMaterialShader type.
+         */
+        static auto generate_pass_shim(MaterialPassKind pass, const ShadingModelInfo& info) -> String;
+
+        /**
+         * @brief Compile a specialized shader module for a given render pass and ShadingModelInfo.
+         */
+        static auto specialize_pass(
+            Compiler                compiler,
+            MaterialPassKind        pass,
+            const ShadingModelInfo& info) -> Result<Own<ShaderModule>>;
+
+        /**
+         * @brief Pack a MaterialAsset's generic parameter overrides into a 16-byte aligned GPU byte buffer
+         *        using the reflected field offsets from its MaterialShaderAsset.
+         */
+        static auto pack_params(
+            const MaterialAsset&       material,
+            const MaterialShaderAsset& shader) -> Vector<uint8_t>;
+
+        /**
+         * @brief Append packed GPU Params bytes for a ShadingModelID + MaterialParams into a
+         *        16-byte aligned ByteAddressBuffer backing vector, returning the byte offset.
+         */
+        static auto pack_material_params(
+            ShadingModelID        model_id,
+            const MaterialParams& mp,
+            Vector<uint8_t>&      out_buffer) -> uint;
+    };
+
+} // namespace lyra
+
+#endif // LYRA_ENGINE_RENDERING_MATERIAL_SHADER_COMPILER_H

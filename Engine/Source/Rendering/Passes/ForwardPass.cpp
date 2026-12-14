@@ -3,6 +3,7 @@
 #include <Lyra/Rendering/Passes/ForwardPass.h>
 #include <Lyra/Rendering/Passes/ShadowMapPass.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
+#include <Lyra/Rendering/MaterialShaderCompiler.h>
 
 using namespace lyra;
 using namespace lyra;
@@ -27,17 +28,45 @@ bool ForwardPass::init(
     cached_color_format = color_format;
     cached_depth_format = depth_format;
 
-    // reflect pass shell to get canonical bind group layouts and immediate size
-    PipelineShaderDescriptor shader_desc{};
-    shader_desc.module         = "sys://Shaders/Forward/Forward.slang";
-    shader_desc.vertex_entry   = "vsmain";
-    shader_desc.fragment_entry = "fsmain";
-
-    auto layout = PipelineReflection::reflect_render_layout(device, compiler, nullptr, shader_desc);
-    if (!layout) {
+    // reflect canonical pass layout from a specialized MaterialShader pass
+    auto standard_info = ShadingModelRegistry::get_model(BuiltinShadingModels::STANDARD);
+    if (!standard_info) {
         return false;
     }
-    pipeline_layout = std::move(*layout);
+    auto canonical_mod = MaterialShaderCompiler::specialize_pass(compiler, MaterialPassKind::FORWARD, *standard_info);
+    if (!canonical_mod) {
+        return false;
+    }
+    auto refl = compiler.reflect({
+        {*canonical_mod, "vsmain"},
+        {*canonical_mod, "fsmain"},
+    });
+    if (!refl) {
+        return false;
+    }
+
+    ReflectedPipelineLayout layout{};
+    if (auto bg_layouts = (*refl)->get_bind_group_layouts()) {
+        for (const auto& bdesc : *bg_layouts) {
+            layout.bind_group_layouts.push_back(device.create_bind_group_layout(bdesc));
+        }
+    }
+    layout.immediate_size = (*refl)->get_immediate_size().value_or(0);
+    {
+        Vector<GPUBindGroupLayoutHandle> bgl_handles;
+        bgl_handles.reserve(layout.bind_group_layouts.size());
+        for (const auto& bgl : layout.bind_group_layouts) {
+            bgl_handles.push_back(bgl.handle);
+        }
+        auto pdesc               = GPUPipelineLayoutDescriptor{};
+        pdesc.bind_group_layouts = bgl_handles;
+        pdesc.immediate_size     = layout.immediate_size;
+        layout.layout            = device.create_pipeline_layout(pdesc);
+    }
+    if (!layout.layout.valid()) {
+        return false;
+    }
+    pipeline_layout = std::move(layout);
 
     // initialize MeshPass with vertex bind group layout (Bind Group 1)
     if (pipeline_layout.bind_group_layouts.size() > 1) {
@@ -112,6 +141,14 @@ bool ForwardPass::init(
         auto desc  = GPUBufferDescriptor{};
         desc.label = "forward_default_spot_shadows_buffer";
         desc.size  = sizeof(GPUSpotShadowData);
+        desc.usage = GPUBufferUsage::STORAGE;
+        return device.create_buffer(desc);
+    });
+
+    default_material_params_buffer = execute([&]() {
+        auto desc  = GPUBufferDescriptor{};
+        desc.label = "forward_default_material_params_buffer";
+        desc.size  = 64;
         desc.usage = GPUBufferUsage::STORAGE;
         return device.create_buffer(desc);
     });
@@ -253,6 +290,9 @@ void ForwardPass::destroy()
     if (default_spot_shadows_buffer.valid()) {
         default_spot_shadows_buffer.destroy();
     }
+    if (default_material_params_buffer.valid()) {
+        default_material_params_buffer.destroy();
+    }
 
     pipeline_layout.destroy();
     device = {};
@@ -324,18 +364,16 @@ GPURenderPipeline ForwardPass::get_or_create_pipeline(ShadingModelID shading_mod
     if (!model_info) {
         model_info = ShadingModelRegistry::get_model(BuiltinShadingModels::STANDARD);
     }
+    if (!model_info) {
+        return {};
+    }
 
-    Path   shader_path = model_info ? model_info->shader_module_path : Path("sys://Shaders/Forward/Forward.slang");
-    String entry_point = model_info ? model_info->entry_point_name : String("fs_standard");
-
-    auto shader_path_str = shader_path.string();
-    auto desc            = CompileDescriptor{};
-    desc.path            = shader_path_str.c_str();
-
-    auto compiled_module = compiler.compile(desc);
+    auto compiled_module = MaterialShaderCompiler::specialize_pass(compiler, MaterialPassKind::FORWARD, *model_info);
     if (!compiled_module) {
         return {};
     }
+
+    String entry_point = "fsmain";
 
     auto vshader = execute([&]() -> GPUShaderModule {
         auto code = (*compiled_module)->get_shader_blob("vsmain");
@@ -437,9 +475,21 @@ ForwardPassData ForwardPass::add(
         [this](const MeshPrimitive& mesh) -> GPURenderPipeline {
             ShadingModelID model_id = mesh.shading_model_id != 0
                                           ? mesh.shading_model_id
-                                          : BuiltinShadingModels::from_enum(mesh.shading_model);
+                                          : BuiltinShadingModels::STANDARD;
             return get_or_create_pipeline(model_id);
         });
+
+    Vector<uint8_t> material_params_bytes;
+    Vector<uint>    params_offsets;
+    params_offsets.reserve(params.scene.meshes.size());
+    for (const auto& mesh : params.scene.meshes) {
+        ShadingModelID model_id = mesh.shading_model_id != 0
+                                      ? mesh.shading_model_id
+                                      : BuiltinShadingModels::STANDARD;
+        params_offsets.push_back(
+            MaterialShaderCompiler::pack_material_params(model_id, mesh.material_params, material_params_bytes));
+    }
+    pass_meshes->set_params_offsets(params_offsets);
 
     return builder.add_pass<ForwardPassData>(
         "ForwardPass",
@@ -474,7 +524,7 @@ ForwardPassData ForwardPass::add(
             data.draw_calls         = pass_meshes->get_draw_call_count();
             data.triangles_rendered = pass_meshes->get_triangle_count();
         },
-        [this, forward_uniforms, params, pass_meshes](const ForwardPassData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
+        [this, forward_uniforms, params, pass_meshes, material_params_bytes = std::move(material_params_bytes)](const ForwardPassData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
             if (!ctx || !ctx->cmdlist.handle.valid()) {
                 return;
             }
@@ -543,7 +593,7 @@ ForwardPassData ForwardPass::add(
                 spot_slice = params.shadow_pass->get_spot_shadows_slice();
             }
 
-            Array<GPUBindGroupEntry, 12> entries{};
+            Array<GPUBindGroupEntry, 13> entries{};
             entries[0].type    = GPUResourceType::BUFFER;
             entries[0].binding = 0;
             entries[0].buffer  = u_slice;
@@ -600,6 +650,16 @@ ForwardPassData ForwardPass::add(
                 entries[11].buffer.buffer = default_spot_shadows_buffer.handle;
                 entries[11].buffer.offset = 0;
                 entries[11].buffer.size   = sizeof(GPUSpotShadowData);
+            }
+
+            entries[12].type    = GPUResourceType::BUFFER;
+            entries[12].binding = 12;
+            if (!material_params_bytes.empty()) {
+                entries[12].buffer = ctx->create_uniform(material_params_bytes.data(), material_params_bytes.size(), 16);
+            } else {
+                entries[12].buffer.buffer = default_material_params_buffer.handle;
+                entries[12].buffer.offset = 0;
+                entries[12].buffer.size   = 64;
             }
 
             auto bg_desc = GPUBindGroupDescriptor{};

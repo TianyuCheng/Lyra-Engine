@@ -90,7 +90,8 @@ struct SSGIApp : public TestApp
             m.base_color_factor = Vector4(albedo, 1.0f);
             m.roughness_factor  = 0.92f;
             m.metallic_factor   = 0.0f;
-            m.shading_model     = ShadingModel::STANDARD;
+            m.shader_id         = "lyra:Standard";
+            m.shading_model_id  = BuiltinShadingModels::STANDARD;
             return m;
         };
         render_world->register_material(CORNELL_WHITE_MAT, make_matte(Vector3(0.73f, 0.73f, 0.73f)));

@@ -106,6 +106,7 @@ target_sources(lyra-engine PRIVATE
   Assets/Format/TomlAsset.cpp
   Assets/Format/TextAsset.cpp
   Assets/Format/MaterialAsset.cpp
+  Assets/Format/MaterialShaderAsset.cpp
   Assets/Format/ModelAsset.cpp
   Assets/Format/SkeletonAsset.cpp
   Assets/Format/AnimationClipAsset.cpp
@@ -148,6 +149,7 @@ target_sources(lyra-engine PRIVATE
   Rendering/ProceduralMesh.cpp
   Rendering/RenderWorld.cpp
   Rendering/ShadingModelRegistry.cpp
+  Rendering/MaterialShaderCompiler.cpp
   Rendering/MeshPass.cpp
   Rendering/Passes/ClearPass.cpp
   Rendering/Passes/DepthPrepass.cpp

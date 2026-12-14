@@ -1,0 +1,16 @@
+#usda 1.0
+(
+    defaultPrim = "Unlit"
+)
+
+def MaterialShader "Unlit"
+{
+    uniform token  info:id           = "lyra:Unlit"
+    uniform string lyra:shaderModule = "sys://Shaders/Shading/Unlit.slang"
+    uniform string lyra:shaderType   = "UnlitMaterial"
+    uniform string lyra:domain       = "surface"
+    uniform string lyra:blendMode    = "opaque"
+    uniform string lyra:cullMode     = "back"
+    uniform bool   lyra:depthWrite   = true
+    uniform bool   lyra:depthTest    = true
+}
