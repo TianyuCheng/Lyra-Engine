@@ -6,9 +6,6 @@ import Common.Lighting;
 import Common.Sampling;
 import Common.SphericalHarmonics;
 
-// Virtual upper bound for Metal Argument Buffer struct sizing; actual table capacity is controlled
-// at runtime via MaterialTextureTable::init(..., capacity) and MaterialTextureTable::reserve(capacity).
-public static const uint MAX_MATERIAL_TEXTURES = 65536u;
 public static const uint MAX_MATERIAL_SAMPLERS = 4u;
 public static const uint INVALID_TEXTURE_INDEX = 0xFFFFFFFFu;
 
@@ -20,19 +17,20 @@ public struct TextureHandle
     public uint sampler;
 };
 
+public struct MaterialTextureEntry
+{
+    public DescriptorHandle<Texture2D<float4>> tex;
+};
+
 // Engine-wide bindless material texture table (Set 2 across all renderers).
-// Uses ParameterBlock so Metal encodes it as an Argument Buffer and Vulkan/SoftGPU bind it as Set 2.
+// Uses ParameterBlock + DescriptorHandle so all backends share a single unbounded representation.
 public struct MaterialTextureBlock
 {
-    public SamplerState      linear_repeat;
-    public SamplerState      linear_clamp;
-    public SamplerState      nearest_repeat;
-    public SamplerState      nearest_clamp;
-#if defined(__TARGET_SPIRV__) || defined(__TARGET_DXIL__)
-    public Texture2D<float4> textures[];
-#else
-    public Texture2D<float4> textures[MAX_MATERIAL_TEXTURES];
-#endif
+    public SamplerState                           linear_repeat;
+    public SamplerState                           linear_clamp;
+    public SamplerState                           nearest_repeat;
+    public SamplerState                           nearest_clamp;
+    public StructuredBuffer<MaterialTextureEntry> textures;
 };
 
 [[lyra::binding(0, 2)]]
@@ -72,16 +70,16 @@ public struct SurfaceInput
 float4 sample_material_tex_impl(uint tex_idx, SamplerState smp, float2 uv, SurfaceInput si)
 {
     if (si.use_explicit_lod != 0u) {
-        return material_textures.textures[tex_idx].SampleLevel(smp, uv, si.mip_lod);
+        return material_textures.textures[tex_idx].tex.SampleLevel(smp, uv, si.mip_lod);
     }
-    return material_textures.textures[tex_idx].SampleGrad(smp, uv, si.duv_dx, si.duv_dy);
+    return material_textures.textures[tex_idx].tex.SampleGrad(smp, uv, si.duv_dx, si.duv_dy);
 }
 
 // Universal texture sampling helper for all IMaterialShader implementations.
 // Uses SampleGrad (Forward/Visibility/Deferred) or SampleLevel (PathTracer/SoftGPU).
 public float4 sample_material_tex2d(TextureHandle h, float2 uv, SurfaceInput si, float4 fallback = float4(1.0))
 {
-    if (h.index == INVALID_TEXTURE_INDEX || h.index >= MAX_MATERIAL_TEXTURES) {
+    if (h.index == INVALID_TEXTURE_INDEX) {
         return fallback;
     }
 

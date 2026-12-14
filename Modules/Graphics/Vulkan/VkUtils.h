@@ -284,8 +284,14 @@ struct VulkanResourceTable
     GPUResourceTableDescriptor                 desc;
     HashMap<GPUIndex32, GPUResourceTableEntry> entries;
     HashMap<uintptr_t, BoundSet>               cached_sets;
-    uint64_t                                   generation = 1;
-    CString                                    label      = "";
+    VkBuffer                                   handle_buffer          = VK_NULL_HANDLE;
+    VmaAllocation                              handle_allocation      = VK_NULL_HANDLE;
+    void*                                      handle_mapped          = nullptr;
+    VkDescriptorPool                           heap_pool              = VK_NULL_HANDLE;
+    VkDescriptorSet                            heap_set               = VK_NULL_HANDLE;
+    uint64_t                                   heap_synced_generation = 0;
+    uint64_t                                   generation             = 1;
+    CString                                    label                  = "";
 
     explicit VulkanResourceTable() = default;
     explicit VulkanResourceTable(const GPUResourceTableDescriptor& descriptor)
@@ -294,14 +300,16 @@ struct VulkanResourceTable
     // implementation in VkLayout.cpp
     void            update(uint count, const GPUResourceTableEntry* in_entries);
     VkDescriptorSet get_or_sync_descriptor_set(const VulkanBindGroupLayout& bgl);
+    VkDescriptorSet get_or_sync_heap_set();
     void            destroy();
     bool            valid() const { return true; }
 };
 
 struct VulkanPipelineLayout
 {
-    VkPipelineLayout               layout                    = VK_NULL_HANDLE;
+    VkPipelineLayout                 layout                    = VK_NULL_HANDLE;
     Vector<GPUBindGroupLayoutHandle> bind_group_layout_handles = {};
+    bool                             has_bindless_heap         = false;
 
     // implementation in VkLayout.cpp
     explicit VulkanPipelineLayout();
@@ -638,6 +646,9 @@ struct VulkanRHI
     VulkanDescriptorPoolManager  descriptor_pools;
     VulkanBindGroupLayoutManager bind_group_layouts;
     VulkanResourceTableManager   resource_tables;
+    VkDescriptorSetLayout        bindless_heap_set_layout = VK_NULL_HANDLE;
+
+    VkDescriptorSetLayout get_or_create_bindless_heap_set_layout();
 
     VulkanCommandPoolManager& get_pool_mgr(GPUQueueType type)
     {

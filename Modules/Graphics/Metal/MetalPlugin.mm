@@ -342,8 +342,16 @@ MetalResourceTable::MetalResourceTable(const GPUResourceTableDescriptor& descrip
     auto       rhi         = get_rhi();
     NSUInteger buffer_size = std::max<NSUInteger>(descriptor.size * sizeof(uint64_t), 256);
     argument_buffer        = [rhi->device newBufferWithLength:buffer_size options:MTLResourceStorageModeShared];
+    textures_buffer        = [rhi->device newBufferWithLength:buffer_size options:MTLResourceStorageModeShared];
     if (label && argument_buffer) {
         rhi->set_debug_label(argument_buffer, label);
+    }
+    if (label && textures_buffer) {
+        rhi->set_debug_label(textures_buffer, label);
+    }
+    if (argument_buffer && textures_buffer && descriptor.size > 4) {
+        uint64_t* ptr = static_cast<uint64_t*>([argument_buffer contents]);
+        ptr[4]        = [textures_buffer gpuAddress];
     }
 }
 
@@ -374,7 +382,14 @@ void MetalResourceTable::update(uint count, const GPUResourceTableEntry* in_entr
                         if (entry.texture.valid()) {
                             auto& view = fetch_resource(rhi->views, entry.texture);
                             if (view.texture) {
-                                ptr[entry.index] = [view.texture gpuResourceID]._impl;
+                                uint64_t res_id = [view.texture gpuResourceID]._impl;
+                                if (entry.index >= 4 && textures_buffer) {
+                                    uint64_t* tex_ptr          = static_cast<uint64_t*>([textures_buffer contents]);
+                                    tex_ptr[entry.index - 4]   = res_id;
+                                    ptr[4]                     = [textures_buffer gpuAddress];
+                                } else {
+                                    ptr[entry.index] = res_id;
+                                }
                             }
                         }
                         break;
@@ -402,6 +417,7 @@ void MetalResourceTable::destroy()
 {
     @autoreleasepool {
         argument_buffer = nil;
+        textures_buffer = nil;
     }
     entries.clear();
 }

@@ -439,24 +439,17 @@ struct D3D12ResourceTable
 {
     GPUResourceTableDescriptor                 desc;
     HashMap<GPUIndex32, GPUResourceTableEntry> entries;
-    CString                                    label = "";
+    AllocationHandle                           default_alloc = {};
+    AllocationHandle                           sampler_alloc = {};
+    ID3D12Resource*                            handle_buffer = nullptr;
+    uint32_t*                                  handle_mapped = nullptr;
+    CString                                    label         = "";
 
     explicit D3D12ResourceTable() = default;
-    explicit D3D12ResourceTable(const GPUResourceTableDescriptor& descriptor)
-        : desc(descriptor), label(descriptor.label) {}
+    explicit D3D12ResourceTable(const GPUResourceTableDescriptor& descriptor);
 
-    void update(uint count, const GPUResourceTableEntry* in_entries)
-    {
-        if (!in_entries) return;
-        for (uint i = 0; i < count; ++i) {
-            const auto& entry = in_entries[i];
-            if (entry.index < desc.size) {
-                entries[entry.index] = entry;
-            }
-        }
-    }
-
-    void destroy() { entries.clear(); }
+    void update(uint count, const GPUResourceTableEntry* in_entries);
+    void destroy();
     bool valid() const { return true; }
 };
 

@@ -325,6 +325,12 @@ CompilerWrapper::CompilerWrapper(const CompilerDescriptor& descriptor)
         scalar.value.kind      = slang::CompilerOptionValueKind::Int;
         scalar.value.intValue0 = 1;
         options.push_back(scalar);
+
+        auto bindless_space            = slang::CompilerOptionEntry{};
+        bindless_space.name            = slang::CompilerOptionName::BindlessSpaceIndex;
+        bindless_space.value.kind      = slang::CompilerOptionValueKind::Int;
+        bindless_space.value.intValue0 = 3;
+        options.push_back(bindless_space);
     }
 
     auto target_desc                        = slang::TargetDesc{};

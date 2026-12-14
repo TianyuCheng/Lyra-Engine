@@ -264,6 +264,7 @@ struct MetalResourceTable
     GPUResourceTableDescriptor                 desc;
     HashMap<GPUIndex32, GPUResourceTableEntry> entries;
     id<MTLBuffer>                              argument_buffer = nil;
+    id<MTLBuffer>                              textures_buffer = nil;
     CString                                    label           = "";
 
     explicit MetalResourceTable() = default;

@@ -134,19 +134,22 @@ bool MaterialTextureTable::init(GPUDevice dev, const SystemTextures* system_text
 
     Array<GPUBindGroupLayoutEntry, MAX_SAMPLERS + 1> entries{};
     for (uint i = 0; i < MAX_SAMPLERS; ++i) {
-        entries[i].binding      = GPUBindingIndex{static_cast<ushort>(i)};
-        entries[i].type         = GPUResourceType::SAMPLER;
-        entries[i].count        = 1u;
-        entries[i].visibility   = GPUShaderStage::VERTEX | GPUShaderStage::FRAGMENT | GPUShaderStage::COMPUTE;
-        entries[i].sampler.type = GPUSamplerBindingType::FILTERING;
+        entries[i].binding                      = GPUBindingIndex{static_cast<ushort>(i)};
+        entries[i].binding.from_argument_buffer = true;
+        entries[i].type                         = GPUResourceType::SAMPLER;
+        entries[i].count                        = 1u;
+        entries[i].visibility                   = GPUShaderStage::VERTEX | GPUShaderStage::FRAGMENT | GPUShaderStage::COMPUTE;
+        entries[i].sampler.type                 = GPUSamplerBindingType::FILTERING;
     }
 
-    entries[MAX_SAMPLERS].binding                = GPUBindingIndex{static_cast<ushort>(MAX_SAMPLERS)};
-    entries[MAX_SAMPLERS].type                   = GPUResourceType::TEXTURE;
-    entries[MAX_SAMPLERS].count                  = static_cast<GPUIndex32>(~0u);
-    entries[MAX_SAMPLERS].visibility             = GPUShaderStage::VERTEX | GPUShaderStage::FRAGMENT | GPUShaderStage::COMPUTE;
-    entries[MAX_SAMPLERS].texture.sample_type    = GPUTextureSampleType::FLOAT;
-    entries[MAX_SAMPLERS].texture.view_dimension = GPUTextureViewDimension::x2D;
+    entries[MAX_SAMPLERS].binding                      = GPUBindingIndex{static_cast<ushort>(MAX_SAMPLERS)};
+    entries[MAX_SAMPLERS].binding.from_argument_buffer = true;
+    entries[MAX_SAMPLERS].type                         = GPUResourceType::BUFFER;
+    entries[MAX_SAMPLERS].count                        = 1u;
+    entries[MAX_SAMPLERS].visibility                   = GPUShaderStage::VERTEX | GPUShaderStage::FRAGMENT | GPUShaderStage::COMPUTE;
+    entries[MAX_SAMPLERS].buffer.type                  = GPUBufferBindingType::READ_ONLY_STORAGE;
+    entries[MAX_SAMPLERS].buffer.has_dynamic_offset    = false;
+    entries[MAX_SAMPLERS].buffer.min_binding_size      = 0;
 
     auto bgl_desc     = GPUBindGroupLayoutDescriptor{};
     bgl_desc.label    = "material_texture_table_bgl";
@@ -249,7 +252,9 @@ auto MaterialTextureTable::register_texture(AssetID texture_guid, GPUTextureView
     }
 
     if (free_slots.empty()) {
-        return INVALID_TEXTURE_INDEX;
+        if (!reserve(max_textures * 2u)) {
+            return INVALID_TEXTURE_INDEX;
+        }
     }
 
     const uint slot = free_slots.back();

@@ -145,6 +145,40 @@ VulkanPipelineLayout::VulkanPipelineLayout() : layout(VK_NULL_HANDLE)
     // do nothing
 }
 
+VkDescriptorSetLayout VulkanRHI::get_or_create_bindless_heap_set_layout()
+{
+    if (bindless_heap_set_layout != VK_NULL_HANDLE) {
+        return bindless_heap_set_layout;
+    }
+
+    VkDescriptorSetLayoutBinding binding{};
+    binding.binding            = 2; // Slang __slang_resource_heap sampled images binding
+    binding.descriptorType     = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    binding.descriptorCount    = 65536u;
+    binding.stageFlags         = VK_SHADER_STAGE_ALL;
+    binding.pImmutableSamplers = nullptr;
+
+    VkDescriptorBindingFlags binding_flags =
+        VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT |
+        VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
+        VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT;
+
+    VkDescriptorSetLayoutBindingFlagsCreateInfo flags_info{};
+    flags_info.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
+    flags_info.bindingCount  = 1;
+    flags_info.pBindingFlags = &binding_flags;
+
+    VkDescriptorSetLayoutCreateInfo info{};
+    info.sType        = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    info.pNext        = &flags_info;
+    info.flags        = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
+    info.bindingCount = 1;
+    info.pBindings    = &binding;
+
+    vk_check(vtable.vkCreateDescriptorSetLayout(device, &info, nullptr, &bindless_heap_set_layout));
+    return bindless_heap_set_layout;
+}
+
 VulkanPipelineLayout::VulkanPipelineLayout(const GPUPipelineLayoutDescriptor& desc)
 {
     auto rhi = get_rhi();
@@ -157,6 +191,14 @@ VulkanPipelineLayout::VulkanPipelineLayout(const GPUPipelineLayoutDescriptor& de
         auto& bind_group_layout = rhi->bind_group_layouts.at(bind_gorup_handle);
         assert(bind_group_layout.layout != VK_NULL_HANDLE);
         bind_group_layouts.push_back(bind_group_layout.layout);
+    }
+
+    if (bind_group_layouts.size() == 3) {
+        auto heap_layout = rhi->get_or_create_bindless_heap_set_layout();
+        if (heap_layout != VK_NULL_HANDLE) {
+            bind_group_layouts.push_back(heap_layout);
+            has_bindless_heap = true;
+        }
     }
 
     VkPushConstantRange immediate_range{};
@@ -214,9 +256,105 @@ void VulkanResourceTable::destroy()
                 rhi->vtable.vkDestroyDescriptorPool(rhi->device, bs.pool, nullptr);
             }
         }
+        if (heap_pool != VK_NULL_HANDLE) {
+            rhi->vtable.vkDestroyDescriptorPool(rhi->device, heap_pool, nullptr);
+            heap_pool = VK_NULL_HANDLE;
+            heap_set  = VK_NULL_HANDLE;
+        }
+        if (handle_buffer != VK_NULL_HANDLE && rhi->alloc) {
+            vmaDestroyBuffer(rhi->alloc, handle_buffer, handle_allocation);
+            handle_buffer     = VK_NULL_HANDLE;
+            handle_allocation = VK_NULL_HANDLE;
+            handle_mapped     = nullptr;
+        }
     }
     cached_sets.clear();
     entries.clear();
+}
+
+VkDescriptorSet VulkanResourceTable::get_or_sync_heap_set()
+{
+    auto rhi = get_rhi();
+    if (!rhi || !rhi->device) {
+        return VK_NULL_HANDLE;
+    }
+
+    uint tex_capacity = std::max(desc.size, 1u);
+    if (heap_set == VK_NULL_HANDLE) {
+        auto heap_layout = rhi->get_or_create_bindless_heap_set_layout();
+
+        VkDescriptorPoolSize ps{};
+        ps.type            = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        ps.descriptorCount = tex_capacity;
+
+        VkDescriptorPoolCreateInfo pool_info{};
+        pool_info.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+        pool_info.flags         = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
+        pool_info.maxSets       = 1;
+        pool_info.poolSizeCount = 1;
+        pool_info.pPoolSizes    = &ps;
+        vk_check(rhi->vtable.vkCreateDescriptorPool(rhi->device, &pool_info, nullptr, &heap_pool));
+
+        VkDescriptorSetVariableDescriptorCountAllocateInfo var_info{};
+        var_info.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_VARIABLE_DESCRIPTOR_COUNT_ALLOCATE_INFO;
+        var_info.descriptorSetCount = 1;
+        var_info.pDescriptorCounts  = &tex_capacity;
+
+        VkDescriptorSetAllocateInfo alloc_info{};
+        alloc_info.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        alloc_info.pNext              = &var_info;
+        alloc_info.descriptorPool     = heap_pool;
+        alloc_info.descriptorSetCount = 1;
+        alloc_info.pSetLayouts        = &heap_layout;
+        vk_check(rhi->vtable.vkAllocateDescriptorSets(rhi->device, &alloc_info, &heap_set));
+    }
+
+    if (heap_synced_generation == generation) {
+        return heap_set;
+    }
+
+    Vector<VkWriteDescriptorSet>  writes;
+    Vector<VkDescriptorImageInfo> image_infos;
+    writes.reserve(entries.size());
+    image_infos.reserve(entries.size());
+
+    for (const auto& [idx, entry] : entries) {
+        if (idx < 4 || (entry.type != GPUResourceType::TEXTURE && entry.type != GPUResourceType::STORAGE_TEXTURE)) {
+            continue;
+        }
+        if (!entry.texture.valid()) continue;
+        auto& view = fetch_resource(rhi->views, entry.texture);
+        if (view.view == VK_NULL_HANDLE) continue;
+
+        uint slot = idx - 4;
+        if (slot >= tex_capacity) continue;
+
+        auto& img_info       = image_infos.emplace_back();
+        img_info.imageView   = view.view;
+        img_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+        VkWriteDescriptorSet w{};
+        w.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w.dstSet          = heap_set;
+        w.dstBinding      = 2;
+        w.dstArrayElement = slot;
+        w.descriptorCount = 1;
+        w.descriptorType  = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        w.pImageInfo      = &img_info;
+        writes.push_back(w);
+
+        if (handle_mapped) {
+            auto* dst   = static_cast<uint32_t*>(handle_mapped) + (slot * 2);
+            dst[0]      = slot;
+            dst[1]      = 0u;
+        }
+    }
+
+    if (!writes.empty()) {
+        rhi->vtable.vkUpdateDescriptorSets(rhi->device, static_cast<uint>(writes.size()), writes.data(), 0, nullptr);
+    }
+    heap_synced_generation = generation;
+    return heap_set;
 }
 
 VkDescriptorSet VulkanResourceTable::get_or_sync_descriptor_set(const VulkanBindGroupLayout& bgl)
@@ -292,9 +430,45 @@ VkDescriptorSet VulkanResourceTable::get_or_sync_descriptor_set(const VulkanBind
     Vector<VkWriteDescriptorSet>   writes;
     Vector<VkDescriptorImageInfo>  image_infos;
     Vector<VkDescriptorBufferInfo> buffer_infos;
-    writes.reserve(entries.size());
+    writes.reserve(entries.size() + 1);
     image_infos.reserve(entries.size());
-    buffer_infos.reserve(entries.size());
+    buffer_infos.reserve(entries.size() + 1);
+
+    // If binding 4 is a StorageBuffer (StructuredBuffer<DescriptorHandle<Texture2D<float4>>>),
+    // lazily allocate and bind handle_buffer so the shader reads uint2{slot, 0}.
+    if (single_prefix_count == 5 && bgl.entries[4].type == GPUResourceType::BUFFER) {
+        if (handle_buffer == VK_NULL_HANDLE) {
+            uint               tex_capacity = std::max(desc.size, 1u);
+            VkBufferCreateInfo bci{};
+            bci.sType       = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+            bci.size        = static_cast<VkDeviceSize>(tex_capacity) * sizeof(uint32_t) * 2;
+            bci.usage       = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+            bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+            VmaAllocationCreateInfo aci{};
+            aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+            aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+
+            VmaAllocationInfo alloc_info{};
+            vk_check(vmaCreateBuffer(rhi->alloc, &bci, &aci, &handle_buffer, &handle_allocation, &alloc_info));
+            handle_mapped = alloc_info.pMappedData;
+        }
+
+        auto& buf_info  = buffer_infos.emplace_back();
+        buf_info.buffer = handle_buffer;
+        buf_info.offset = 0;
+        buf_info.range  = VK_WHOLE_SIZE;
+
+        VkWriteDescriptorSet w{};
+        w.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w.dstSet          = bs.set;
+        w.dstBinding      = bgl.entries[4].binding.index;
+        w.dstArrayElement = 0;
+        w.descriptorCount = 1;
+        w.descriptorType  = infer_descriptor_type(bgl.entries[4]);
+        w.pBufferInfo     = &buf_info;
+        writes.push_back(w);
+    }
 
     for (const auto& [idx, entry] : entries) {
         const GPUBindGroupLayoutEntry* target_entry  = nullptr;

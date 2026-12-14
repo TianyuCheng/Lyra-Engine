@@ -343,6 +343,14 @@ void cmd::set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index
         rhi->vtable.vkCmdBindDescriptorSets(cmd.command_buffer, cmd.last_bound_point, cmd.last_bound_layout,
             index, 1, &set, 0, nullptr);
     }
+
+    if (pip_layout.has_bindless_heap) {
+        VkDescriptorSet heap_set = tbl.get_or_sync_heap_set();
+        if (heap_set != VK_NULL_HANDLE) {
+            rhi->vtable.vkCmdBindDescriptorSets(cmd.command_buffer, cmd.last_bound_point, cmd.last_bound_layout,
+                3, 1, &heap_set, 0, nullptr);
+        }
+    }
 }
 
 void cmd::set_immediates(GPUCommandEncoderHandle cmdbuffer, uint offset, uint size, const void* data)

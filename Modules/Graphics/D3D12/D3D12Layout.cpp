@@ -65,6 +65,114 @@ D3D12_DESCRIPTOR_RANGE_TYPE infer_descriptor_type(const GPUBindGroupLayoutEntry&
     }
 }
 
+#pragma region D3D12ResourceTable
+D3D12ResourceTable::D3D12ResourceTable(const GPUResourceTableDescriptor& descriptor)
+    : desc(descriptor), label(descriptor.label)
+{
+    auto rhi          = get_rhi();
+    uint tex_capacity = std::max(desc.size, 1u);
+
+    default_alloc = rhi->gpu_default_heap.allocator.allocate(1u + tex_capacity);
+    sampler_alloc = rhi->gpu_sampler_heap.allocator.allocate(4u);
+
+    D3D12_HEAP_PROPERTIES heap_props{};
+    heap_props.Type = D3D12_HEAP_TYPE_UPLOAD;
+
+    D3D12_RESOURCE_DESC buf_desc{};
+    buf_desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
+    buf_desc.Width            = static_cast<UINT64>(tex_capacity) * sizeof(uint32_t) * 2u;
+    buf_desc.Height           = 1;
+    buf_desc.DepthOrArraySize = 1;
+    buf_desc.MipLevels        = 1;
+    buf_desc.SampleDesc.Count = 1;
+    buf_desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+    if (SUCCEEDED(rhi->device->CreateCommittedResource(
+            &heap_props,
+            D3D12_HEAP_FLAG_NONE,
+            &buf_desc,
+            D3D12_RESOURCE_STATE_GENERIC_READ,
+            nullptr,
+            IID_PPV_ARGS(&handle_buffer)))) {
+        D3D12_RANGE read_range{0, 0};
+        void*       mapped = nullptr;
+        if (SUCCEEDED(handle_buffer->Map(0, &read_range, &mapped))) {
+            handle_mapped = static_cast<uint32_t*>(mapped);
+            std::memset(handle_mapped, 0, buf_desc.Width);
+        }
+
+        D3D12_SHADER_RESOURCE_VIEW_DESC srv_desc{};
+        srv_desc.Format                     = DXGI_FORMAT_UNKNOWN;
+        srv_desc.ViewDimension              = D3D12_SRV_DIMENSION_BUFFER;
+        srv_desc.Shader4ComponentMapping    = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        srv_desc.Buffer.NumElements         = tex_capacity;
+        srv_desc.Buffer.StructureByteStride = sizeof(uint32_t) * 2u;
+        rhi->device->CreateShaderResourceView(
+            handle_buffer,
+            &srv_desc,
+            rhi->gpu_default_heap.cpu(static_cast<uint>(default_alloc.offset)));
+    }
+}
+
+void D3D12ResourceTable::update(uint count, const GPUResourceTableEntry* in_entries)
+{
+    if (!in_entries) return;
+    auto rhi = get_rhi();
+    for (uint i = 0; i < count; ++i) {
+        const auto& entry = in_entries[i];
+        if (entry.index >= desc.size) continue;
+        entries[entry.index] = entry;
+
+        if (entry.type == GPUResourceType::SAMPLER && entry.index < 4u && entry.sampler.valid()) {
+            auto& smp = fetch_resource(rhi->samplers, entry.sampler);
+            rhi->device->CopyDescriptorsSimple(
+                1,
+                rhi->gpu_sampler_heap.cpu(static_cast<uint>(sampler_alloc.offset) + entry.index),
+                smp.descriptor.handle,
+                D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
+        } else if ((entry.type == GPUResourceType::TEXTURE || entry.type == GPUResourceType::STORAGE_TEXTURE) &&
+                   entry.index >= 4u && entry.texture.valid()) {
+            auto& view     = fetch_resource(rhi->views, entry.texture);
+            uint  slot     = entry.index - 4u;
+            uint  heap_idx = static_cast<uint>(default_alloc.offset) + 1u + slot;
+            rhi->device->CopyDescriptorsSimple(
+                1,
+                rhi->gpu_default_heap.cpu(heap_idx),
+                view.srv.handle,
+                D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+            if (handle_mapped) {
+                handle_mapped[slot * 2u + 0u] = heap_idx;
+                handle_mapped[slot * 2u + 1u] = 0u;
+            }
+        }
+    }
+}
+
+void D3D12ResourceTable::destroy()
+{
+    auto rhi = get_rhi();
+    if (handle_buffer) {
+        if (handle_mapped) {
+            handle_buffer->Unmap(0, nullptr);
+            handle_mapped = nullptr;
+        }
+        handle_buffer->Release();
+        handle_buffer = nullptr;
+    }
+    if (rhi) {
+        if (default_alloc.valid()) {
+            rhi->gpu_default_heap.allocator.deallocate(default_alloc);
+            default_alloc = {};
+        }
+        if (sampler_alloc.valid()) {
+            rhi->gpu_sampler_heap.allocator.deallocate(sampler_alloc);
+            sampler_alloc = {};
+        }
+    }
+    entries.clear();
+}
+#pragma endregion D3D12ResourceTable
+
 #pragma region D3D12PipelineLayout
 D3D12PipelineLayout::D3D12PipelineLayout()
 {
@@ -160,7 +268,9 @@ D3D12PipelineLayout::D3D12PipelineLayout(const GPUPipelineLayoutDescriptor& desc
     root_signature_desc.pParameters                = root_parameters.data();
     root_signature_desc.NumStaticSamplers          = 0;
     root_signature_desc.pStaticSamplers            = nullptr;
-    root_signature_desc.Flags                      = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+    root_signature_desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT |
+                                D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED |
+                                D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED;
 
     // use versioned root signature for better performance
     D3D12_VERSIONED_ROOT_SIGNATURE_DESC versioned_desc = {};

@@ -484,6 +484,15 @@ void api::delete_device()
     for (auto& pipeline : rhi->pipelines)
         pipeline.destroy();
 
+    // clean up remaining resource tables (before VMA allocator)
+    for (auto& tbl : rhi->resource_tables)
+        tbl.destroy();
+
+    if (rhi->bindless_heap_set_layout != VK_NULL_HANDLE && rhi->device) {
+        rhi->vtable.vkDestroyDescriptorSetLayout(rhi->device, rhi->bindless_heap_set_layout, nullptr);
+        rhi->bindless_heap_set_layout = VK_NULL_HANDLE;
+    }
+
     // destroy vma allocator
     if (rhi->alloc) {
         vmaDestroyAllocator(rhi->alloc);
