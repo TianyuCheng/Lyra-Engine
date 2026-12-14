@@ -4,6 +4,7 @@
 #include <Lyra/FileSystem/VFSTypes.h>
 #include <Lyra/Runtime/Application.h>
 #include <Lyra/Rendering/SceneLighting.h>
+#include <Lyra/Rendering/RenderWorld.h>
 #include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/RendererManager.h>
 
@@ -221,6 +222,7 @@ void RendererManager::render(
         .render_extent  = target.extent,
         .display_extent = target.extent,
         .services       = &context.services,
+        .render_world   = context.services.try_get<RenderWorld*>(),
     };
 
     render(ctx);

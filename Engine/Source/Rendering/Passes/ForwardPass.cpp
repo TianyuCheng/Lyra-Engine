@@ -485,12 +485,20 @@ ForwardPassData ForwardPass::add(
                                           ? mesh.shading_model_id
                                           : BuiltinShadingModels::STANDARD;
             return get_or_create_pipeline(model_id);
-        });
+        },
+        params.visible_mesh_indices,
+        params.has_visibility);
 
     Vector<uint8_t> material_params_bytes;
     Vector<uint>    params_offsets;
-    params_offsets.reserve(params.scene.meshes.size());
-    for (const auto& mesh : params.scene.meshes) {
+    const usize     mesh_count = params.has_visibility ? params.visible_mesh_indices.size() : params.scene.meshes.size();
+    params_offsets.reserve(mesh_count);
+    for (usize idx_pos = 0; idx_pos < mesh_count; ++idx_pos) {
+        const uint mesh_idx = params.has_visibility ? params.visible_mesh_indices[idx_pos] : static_cast<uint>(idx_pos);
+        if (mesh_idx >= static_cast<uint>(params.scene.meshes.size())) {
+            continue;
+        }
+        const auto& mesh = params.scene.meshes[mesh_idx];
         if (!mesh.packed_params.empty()) {
             params_offsets.push_back(
                 MaterialShaderCompiler::append_packed_params(mesh.packed_params, material_params_bytes));

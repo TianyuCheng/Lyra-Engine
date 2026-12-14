@@ -14,6 +14,7 @@
 #include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/RenderEvent.h>
 #include <Lyra/Rendering/RenderScene.h>
+#include <Lyra/Rendering/SceneCull.h>
 #include <Lyra/Rendering/ViewUniforms.h>
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/SceneLighting.h>
@@ -75,6 +76,11 @@ namespace lyra
         // per-frame typed data sharing (backed by frame_arena)
         Services*    frame_data  = nullptr;
         MemoryArena* frame_arena = nullptr;
+
+        // renderer-initiated scene culling
+        const RenderWorld* render_world = nullptr;
+
+        CullQuery cull() const { return CullQuery(render_world); }
 
         // RenderEvent dispatcher (bound by RendererManager)
         void (*invoke_event)(void* user_data, RenderEvent event, const RenderFrameContext& ctx) = nullptr;

@@ -65,6 +65,8 @@ namespace lyra
         GPULoadOp                           color_load_op        = GPULoadOp::CLEAR;
         GPULoadOp                           depth_load_op        = GPULoadOp::LOAD;
         GPUBuffer                           indirect_buffer      = {};
+        View<uint>                    visible_mesh_indices = {};
+        bool                                has_visibility       = false;
     };
 
     /**

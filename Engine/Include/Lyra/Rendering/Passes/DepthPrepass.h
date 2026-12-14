@@ -68,7 +68,9 @@ namespace lyra
             FrameGraphBuilder& builder,
             const RenderView&  view,
             const RenderScene& scene,
-            GPUExtent2D        extent) -> DepthPrepassData;
+            GPUExtent2D        extent,
+            View<uint>   visible_mesh_indices = {},
+            bool               has_visibility       = false) -> DepthPrepassData;
 
         bool valid() const { return pipeline.valid() && geometry_cache && geometry_cache->valid(); }
 

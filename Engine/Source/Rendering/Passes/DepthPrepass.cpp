@@ -76,9 +76,23 @@ DepthPrepassData DepthPrepass::add(
     FrameGraphBuilder& builder,
     const RenderView&  view,
     const RenderScene& scene,
-    GPUExtent2D        extent)
+    GPUExtent2D        extent,
+    View<uint>   visible_mesh_indices,
+    bool               has_visibility)
 {
     (void)view;
+
+    Vector<MeshPrimitive> visible_meshes;
+    if (has_visibility) {
+        visible_meshes.reserve(visible_mesh_indices.size());
+        for (uint idx : visible_mesh_indices) {
+            if (idx < static_cast<uint>(scene.meshes.size())) {
+                visible_meshes.push_back(scene.meshes[idx]);
+            }
+        }
+    } else {
+        visible_meshes = scene.meshes;
+    }
 
     return builder.add_pass<DepthPrepassData>(
         "DepthPrepass",
@@ -95,7 +109,7 @@ DepthPrepassData DepthPrepass::add(
             data.depth_texture = pass_builder.create<FrameGraphTexture>(desc);
             data.depth_texture = pass_builder.render(data.depth_texture);
         },
-        [this, extent, meshes = scene.meshes](const DepthPrepassData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
+        [this, extent, meshes = std::move(visible_meshes)](const DepthPrepassData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
             if (!ctx || !ctx->cmdlist.handle.valid() || !pipeline.valid()) {
                 return;
             }

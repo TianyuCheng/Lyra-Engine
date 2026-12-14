@@ -156,9 +156,16 @@ GBufferData GBufferPass::add(
     FrameGraphBuilder& builder,
     const RenderView&  view,
     const RenderScene& scene,
-    GPUExtent2D        extent)
+    GPUExtent2D        extent,
+    View<uint>   visible_mesh_indices,
+    bool               has_visibility)
 {
     (void)view;
+
+    Vector<uint> visible_indices;
+    if (has_visibility) {
+        visible_indices.assign(visible_mesh_indices.begin(), visible_mesh_indices.end());
+    }
 
     return builder.add_pass<GBufferData>(
         "GBufferPass",
@@ -219,7 +226,7 @@ GBufferData GBufferPass::add(
             data.shading_model_clearcoat   = pass_builder.render(data.shading_model_clearcoat);
             data.depth_stencil             = pass_builder.render(data.depth_stencil);
         },
-        [this, extent, &scene](const GBufferData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
+        [this, extent, &scene, has_visibility, visible_indices = std::move(visible_indices)](const GBufferData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
             if (!ctx || !ctx->cmdlist.handle.valid() || !pipeline.valid()) {
                 return;
             }
@@ -277,8 +284,14 @@ GBufferData GBufferPass::add(
                 }
             }
 
-            // rasterize all opaque scene meshes into G-Buffer
-            for (const auto& mesh : scene.meshes) {
+            // rasterize visible opaque scene meshes into G-Buffer
+            const usize draw_count = has_visibility ? visible_indices.size() : scene.meshes.size();
+            for (usize i = 0; i < draw_count; ++i) {
+                const uint mesh_idx = has_visibility ? visible_indices[i] : static_cast<uint>(i);
+                if (mesh_idx >= static_cast<uint>(scene.meshes.size())) {
+                    continue;
+                }
+                const auto& mesh = scene.meshes[mesh_idx];
                 if (!mesh.geometry.valid() || mesh.index_count == 0) {
                     continue;
                 }

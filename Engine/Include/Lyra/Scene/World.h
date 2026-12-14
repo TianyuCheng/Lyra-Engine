@@ -3,6 +3,7 @@
 #ifndef LYRA_ENGINE_SCENE_WORLD_H
 #define LYRA_ENGINE_SCENE_WORLD_H
 
+#include <memory>
 #include <Lyra/Utilities/ECS.h>
 
 // local imports
@@ -19,6 +20,9 @@ namespace lyra
     {
         // underlying ECS registry.
         Registry registry;
+
+        // lifetime token for safe observer invalidation when World is destroyed
+        std::shared_ptr<uint8_t> lifetime_token = std::make_shared<uint8_t>(1);
 
         /**
          * @brief Access the underlying registry.

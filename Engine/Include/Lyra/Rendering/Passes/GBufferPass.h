@@ -62,7 +62,9 @@ namespace lyra
             FrameGraphBuilder& builder,
             const RenderView&  view,
             const RenderScene& scene,
-            GPUExtent2D        extent) -> GBufferData;
+            GPUExtent2D        extent,
+            View<uint>   visible_mesh_indices = {},
+            bool               has_visibility       = false) -> GBufferData;
 
         bool valid() const { return pipeline.valid(); }
 

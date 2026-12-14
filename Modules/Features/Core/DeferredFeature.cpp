@@ -331,7 +331,17 @@ void DeferredFeature::execute(const RenderFrameContext& ctx)
     FrameGraphHandle<FrameGraphTexture> point_shadow_h = shadows ? shadows->point_shadow_cubes : FrameGraphHandle<FrameGraphTexture>{};
 
     // 1. G-Buffer pass
-    auto gbuffer = gbuffer_pass.add(ctx.builder, view, ctx.scene, extent);
+    const CullResult* vis = ctx.frame_data ? ctx.frame_data->try_get<CullResult>() : nullptr;
+    if (!vis && ctx.render_world && ctx.frame_arena) {
+        vis = ctx.publish<CullResult>(ctx.cull().frustum(ctx.view).execute(ctx.frame_arena));
+    }
+    auto gbuffer = gbuffer_pass.add(
+        ctx.builder,
+        view,
+        ctx.scene,
+        extent,
+        vis ? vis->mesh_indices : View<uint>{},
+        vis != nullptr);
 
     DeferredCameraUniforms camera_uniforms{};
     camera_uniforms.proj     = view.projection;

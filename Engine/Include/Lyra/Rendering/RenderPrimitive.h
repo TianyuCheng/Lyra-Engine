@@ -86,6 +86,7 @@ namespace lyra
         CustomPipelineID    custom_pipeline_id = {};
         MaterialParams      material_params    = {};
         Vector<uint8_t>     packed_params      = {};
+        bool                cast_shadows       = true;
     };
 
     /**
@@ -106,6 +107,7 @@ namespace lyra
         CustomPipelineID    custom_pipeline_id = {};
         MaterialParams      material_params    = {};
         Vector<uint8_t>     packed_params      = {};
+        bool                cast_shadows       = true;
     };
 
     /**
@@ -126,6 +128,7 @@ namespace lyra
         CustomPipelineID    custom_pipeline_id = {};
         MaterialParams      material_params    = {};
         Vector<uint8_t>     packed_params      = {};
+        bool                cast_shadows       = true;
     };
 
     /**

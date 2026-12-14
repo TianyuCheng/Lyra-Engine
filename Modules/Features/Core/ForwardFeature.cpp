@@ -57,7 +57,17 @@ void ForwardFeature::execute_depth_prepass(const RenderFrameContext& ctx)
     RenderView view    = ctx.view;
     view.render_extent = extent;
 
-    auto dp_data   = depth_prepass.add(ctx.builder, view, ctx.scene, extent);
+    const CullResult* vis = ctx.frame_data ? ctx.frame_data->try_get<CullResult>() : nullptr;
+    if (!vis && ctx.render_world && ctx.frame_arena) {
+        vis = ctx.publish<CullResult>(ctx.cull().frustum(ctx.view).execute(ctx.frame_arena));
+    }
+    auto dp_data = depth_prepass.add(
+        ctx.builder,
+        view,
+        ctx.scene,
+        extent,
+        vis ? vis->mesh_indices : View<uint>{},
+        vis != nullptr);
     targets->depth = dp_data.depth_texture;
     ctx.publish<BackgroundState>(BackgroundState{
         .needs_color_clear = true,
@@ -98,6 +108,11 @@ void ForwardFeature::execute_opaque(const RenderFrameContext& ctx)
         lights_slice = ctx.scene_lighting->lights_slice;
     }
 
+    const CullResult* vis = ctx.frame_data ? ctx.frame_data->try_get<CullResult>() : nullptr;
+    if (!vis && ctx.render_world && ctx.frame_arena) {
+        vis = ctx.publish<CullResult>(ctx.cull().frustum(ctx.view).execute(ctx.frame_arena));
+    }
+
     ForwardPassParams params{
         .color_target         = targets->color,
         .depth_target         = targets->depth,
@@ -123,6 +138,8 @@ void ForwardFeature::execute_opaque(const RenderFrameContext& ctx)
         .depth_prepass_active = prepass_active,
         .color_load_op        = needs_color_clear ? GPULoadOp::CLEAR : GPULoadOp::LOAD,
         .depth_load_op        = needs_depth_clear ? GPULoadOp::CLEAR : GPULoadOp::LOAD,
+        .visible_mesh_indices = vis ? vis->mesh_indices : View<uint>{},
+        .has_visibility       = vis != nullptr,
     };
 
     auto fp_data   = forward_pass.add(ctx.builder, params);

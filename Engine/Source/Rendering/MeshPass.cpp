@@ -72,11 +72,14 @@ void MeshPass::prepare(
     GPUDevice          dev,
     const RenderScene& scene,
     const RenderView&  view,
-    PipelineResolver   resolve_pipeline)
+    PipelineResolver   resolve_pipeline,
+    View<uint>   visible_mesh_indices,
+    bool               has_visibility)
 {
     clear();
 
-    if (scene.meshes.empty()) {
+    const usize item_count = has_visibility ? visible_mesh_indices.size() : scene.meshes.size();
+    if (scene.meshes.empty() || item_count == 0) {
         return;
     }
 
@@ -90,9 +93,13 @@ void MeshPass::prepare(
     };
 
     Vector<SortableMesh> sortable_items;
-    sortable_items.reserve(scene.meshes.size());
+    sortable_items.reserve(item_count);
 
-    for (uint i = 0; i < static_cast<uint>(scene.meshes.size()); ++i) {
+    for (usize idx_pos = 0; idx_pos < item_count; ++idx_pos) {
+        const uint i = has_visibility ? visible_mesh_indices[idx_pos] : static_cast<uint>(idx_pos);
+        if (i >= static_cast<uint>(scene.meshes.size())) {
+            continue;
+        }
         const auto& mesh = scene.meshes[i];
         if (!mesh.geometry.valid() || mesh.index_count == 0) {
             continue;

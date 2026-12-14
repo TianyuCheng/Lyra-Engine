@@ -1,5 +1,6 @@
 #include <Lyra/Components/Sun.h>
 #include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Geometry.h>
 #include <Lyra/Components/Mesh.h>
 #include <Lyra/Components/Light.h>
 #include <Lyra/Components/Camera.h>
@@ -65,22 +66,136 @@ RenderWorld::RenderWorld(GeometryCache& geometry_cache, AssetServer* ams)
     // do nothing
 }
 
+RenderWorld::~RenderWorld()
+{
+    unbind_world_observers();
+}
+
+void RenderWorld::unbind_world_observers()
+{
+    if (!bound_world_token.expired()) {
+        for (auto& conn : ecs_connections) {
+            conn.release();
+        }
+    }
+    ecs_connections.clear();
+    bound_world = nullptr;
+    bound_world_token.reset();
+}
+
+void RenderWorld::invalidate_cache()
+{
+    retained_meshes.clear();
+    entity_to_retained_idx.clear();
+    retained_skinned_indices.clear();
+    mesh_octree.clear();
+    out_of_bounds_mesh_entities.clear();
+    dirty_asset_entities.clear();
+    dirty_transform_entities.clear();
+    removed_mesh_entities.clear();
+    moved_last_frame_entities.clear();
+    scene.meshes.clear();
+    scene.meshlets.clear();
+    scene.bvh_instances.clear();
+    needs_full_rebuild  = true;
+    has_prev_lod_camera = false;
+}
+
+void RenderWorld::sync_octree_entity(Entity entity, const Bounds3D& world_bounds)
+{
+    if (mesh_octree.update(entity, world_bounds)) {
+        out_of_bounds_mesh_entities.erase(entity);
+        return;
+    }
+    if (mesh_octree.insert(entity, world_bounds)) {
+        out_of_bounds_mesh_entities.erase(entity);
+        return;
+    }
+    out_of_bounds_mesh_entities.insert(entity);
+}
+
+void RenderWorld::remove_octree_entity(Entity entity)
+{
+    mesh_octree.remove(entity);
+    out_of_bounds_mesh_entities.erase(entity);
+}
+
+void RenderWorld::on_mesh_dirty(Registry& /*reg*/, Entity entity)
+{
+    removed_mesh_entities.erase(entity);
+    dirty_asset_entities.insert(entity);
+    dirty_transform_entities.insert(entity);
+}
+
+void RenderWorld::on_mesh_destroyed(Registry& /*reg*/, Entity entity)
+{
+    dirty_asset_entities.erase(entity);
+    dirty_transform_entities.erase(entity);
+    removed_mesh_entities.insert(entity);
+}
+
+void RenderWorld::on_transform_dirty(Registry& /*reg*/, Entity entity)
+{
+    if (entity_to_retained_idx.contains(entity)) {
+        dirty_transform_entities.insert(entity);
+    }
+}
+
+void RenderWorld::bind_world_observers(const World& ecs_world)
+{
+    if (bound_world == &ecs_world && !bound_world_token.expired()) {
+        return;
+    }
+
+    unbind_world_observers();
+    invalidate_cache();
+
+    bound_world       = &ecs_world;
+    bound_world_token = ecs_world.lifetime_token;
+
+    auto& reg = const_cast<Registry&>(ecs_world.registry);
+    ecs_connections.push_back(reg.on_construct<Mesh>().connect<&RenderWorld::on_mesh_dirty>(this));
+    ecs_connections.push_back(reg.on_update<Mesh>().connect<&RenderWorld::on_mesh_dirty>(this));
+    ecs_connections.push_back(reg.on_destroy<Mesh>().connect<&RenderWorld::on_mesh_destroyed>(this));
+    ecs_connections.push_back(reg.on_construct<SkinnedMesh>().connect<&RenderWorld::on_mesh_dirty>(this));
+    ecs_connections.push_back(reg.on_update<SkinnedMesh>().connect<&RenderWorld::on_mesh_dirty>(this));
+    ecs_connections.push_back(reg.on_destroy<SkinnedMesh>().connect<&RenderWorld::on_mesh_destroyed>(this));
+    ecs_connections.push_back(reg.on_update<TransformLocal>().connect<&RenderWorld::on_transform_dirty>(this));
+    ecs_connections.push_back(reg.on_update<TransformWorld>().connect<&RenderWorld::on_transform_dirty>(this));
+}
+
 void RenderWorld::reset_temporal_history()
 {
     has_prev_view                   = false;
     frame_index                     = 0;
     prev_unjittered_view_projection = Matrix4x4(1.0f);
     prev_entity_transforms.clear();
+    scratch_entity_transforms.clear();
+    for (auto& rec : retained_meshes) {
+        rec.prev_xform = rec.world_xform;
+    }
+    moved_last_frame_entities.clear();
 }
 
-// todo: evolve full per-frame extraction to retained gpu scene:
-//   1. spatial acceleration (octree/bvh) for camera frustum extraction
-//   2. dirty transform tracking to avoid full re-extraction of static geometry
-//   3. persistent gpu instance buffers with compute culling
 void RenderWorld::extract(const World& ecs_world, const RendererCapabilities& capabilities, float /*delta_time*/)
 {
-    scene.clear();
+    // Clear only per-frame non-retained collections; meshes/meshlets/bvh_instances are updated incrementally.
     skinning_jobs.clear();
+    scene.sdfs.clear();
+    scene.volumes.clear();
+    scene.gaussian_splats.clear();
+    scene.directional_lights.clear();
+    scene.local_lights.clear();
+    scene.scene_tlas              = {};
+    scene.scene_vbuffer           = {};
+    scene.scene_ibuffer           = {};
+    scene.scene_materials         = {};
+    scene.emissive_triangles      = {};
+    scene.emissive_triangle_count = 0;
+    scene.material_textures_table = {};
+    scene.environment_map         = {};
+    scene.env_sh.fill(Vector4(0.0f));
+    scene.clear_color = Vector4(0.18f, 0.18f, 0.20f, 1.0f);
 
     extract_view(ecs_world);
     extract_lights(ecs_world);
@@ -116,6 +231,11 @@ void RenderWorld::extract_view(const World& ecs_world)
         view.prev_view_projection       = has_prev_view ? prev_unjittered_view_projection : unjittered_vp;
         prev_unjittered_view_projection = unjittered_vp;
         has_prev_view                   = true;
+
+        const Frustum frustum = Frustum::from_view_projection(unjittered_vp);
+        for (uint i = 0; i < 6; ++i) {
+            view.frustum_planes[i] = Vector4(frustum.planes[i].normal, frustum.planes[i].distance);
+        }
 
         Matrix4x4 jittered_proj = proj;
         if (taa_jitter_enabled && view.render_extent.width > 0 && view.render_extent.height > 0) {
@@ -253,6 +373,14 @@ void RenderWorld::extract_lights(const World& ecs_world)
 
 void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilities& capabilities)
 {
+    last_extracted_entity_count = 0;
+    bind_world_observers(ecs_world);
+
+    if (capabilities.supported_primitives != cached_primitive_support) {
+        cached_primitive_support = capabilities.supported_primitives;
+        invalidate_cache();
+    }
+
     // determine geometry forms required by the active renderer
     GeometryForms requested = GeometryForm::INDEXED;
     if (capabilities.supported_primitives.contains(PrimitiveSupport::MESHLET)) {
@@ -263,226 +391,548 @@ void RenderWorld::extract_meshes(const World& ecs_world, const RendererCapabilit
         requested |= GeometryForm::RAY_TRACING;
     }
 
-    HashMap<Entity, Matrix4x4> next_prev_transforms;
-    HashSet<uint>              active_skinned_entities;
+    bool needs_compaction = false;
+    Vector<Entity> dirty_list;
 
-    auto extract_entity = [&](
-                              Entity              entity,
-                              MeshAssetHandle     mesh_handle,
-                              MaterialAssetHandle mat_handle,
-                              GeometryForms       preferred_forms,
-                              const SkinnedMesh*  skinned_comp) {
-        if (!mesh_handle.valid()) {
-            return;
-        }
+    if (needs_full_rebuild) {
+        retained_meshes.clear();
+        entity_to_retained_idx.clear();
+        retained_skinned_indices.clear();
+        mesh_octree.clear();
+        out_of_bounds_mesh_entities.clear();
+        scene.meshes.clear();
+        scene.meshlets.clear();
+        scene.bvh_instances.clear();
+        dirty_asset_entities.clear();
+        dirty_transform_entities.clear();
+        removed_mesh_entities.clear();
+        moved_last_frame_entities.clear();
 
-        Matrix4x4 world_xform = get_entity_world_transform(ecs_world, entity);
-        Matrix4x4 prev_xform  = world_xform;
-        if (auto prev_it = prev_entity_transforms.find(entity); prev_it != prev_entity_transforms.end()) {
-            prev_xform = prev_it->second;
-        }
-        next_prev_transforms[entity] = world_xform;
-
-        // resolve or acquire gpu geometry
-        const MeshGeometryEntry* entry = geometry_cache.get(mesh_handle);
-        if (!entry) {
-            if (const auto proc = find_procedural_mesh(mesh_handle.guid)) {
-                entry = geometry_cache.acquire(mesh_handle, *proc, requested | preferred_forms);
-            } else if (asset_server) {
-                auto mesh_asset = asset_server->get_asset(mesh_handle);
-                if (!mesh_asset) {
-                    (void)asset_server->load_asset<MeshAsset>(mesh_handle.guid);
-                    mesh_asset = asset_server->get_asset(mesh_handle);
-                }
-                if (mesh_asset) {
-                    entry = geometry_cache.acquire(mesh_handle, *mesh_asset, requested | preferred_forms);
-                }
+        auto enqueue_full = [&](Entity entity, bool is_skinned) {
+            const uint idx                 = static_cast<uint>(retained_meshes.size());
+            entity_to_retained_idx[entity] = idx;
+            auto& rec                      = retained_meshes.emplace_back();
+            rec.entity                     = entity;
+            rec.is_skinned                 = is_skinned;
+            rec.dirty_assets               = true;
+            rec.dirty_transform            = true;
+            if (is_skinned) {
+                retained_skinned_indices.push_back(idx);
             }
-        } else {
-            auto needed = (requested | preferred_forms);
-            if ((entry->loaded_forms & needed) != needed) {
-                if (const auto proc = find_procedural_mesh(mesh_handle.guid)) {
-                    entry = geometry_cache.acquire(mesh_handle, *proc, needed);
-                } else if (asset_server) {
-                    if (auto mesh_asset = asset_server->get_asset(mesh_handle)) {
-                        entry = geometry_cache.acquire(mesh_handle, *mesh_asset, needed);
-                    }
-                }
-            }
-        }
-
-        if (!entry || entry->lods.empty()) {
-            return;
-        }
-
-        const Bounds3D world_bounds = entry->local_bounds.transformed(world_xform);
-        const uint     lod_index    = MeshLODSelector::select(*entry, world_bounds, view);
-        const auto&    selected_lod = entry->lods[lod_index];
-
-        auto resolve_material = [&](MaterialAssetHandle handle) -> std::tuple<ShadingModelID, MaterialParams, CustomPipelineID> {
-            ShadingModelID   model_id = BuiltinShadingModels::STANDARD;
-            MaterialParams   params   = {};
-            CustomPipelineID pipe     = CustomPipelineID::standard();
-
-            if (handle.valid()) {
-                const MaterialAsset* mat_ptr = nullptr;
-
-                auto it = registered_materials.find(handle.guid);
-                if (it != registered_materials.end()) {
-                    mat_ptr = &it->second;
-                } else if (auto proc_mat = find_procedural_material(handle.guid)) {
-                    mat_ptr = proc_mat;
-                } else if (asset_server) {
-                    mat_ptr = asset_server->get_asset(handle);
-                    if (!mat_ptr) {
-                        (void)asset_server->load_asset<MaterialAsset>(handle.guid);
-                        mat_ptr = asset_server->get_asset(handle);
-                    }
-                }
-
-                if (mat_ptr) {
-                    if (mat_ptr->shading_model_id != 0) {
-                        model_id = mat_ptr->shading_model_id;
-                    } else if (auto resolved = ShadingModelRegistry::resolve_id(mat_ptr->shader_id)) {
-                        model_id = *resolved;
-                    } else {
-                        model_id = BuiltinShadingModels::STANDARD;
-                    }
-                    params.base_color           = mat_ptr->base_color_factor;
-                    params.roughness            = mat_ptr->roughness_factor;
-                    params.metallic             = mat_ptr->metallic_factor;
-                    params.clear_coat           = mat_ptr->clear_coat_factor;
-                    params.clear_coat_roughness = mat_ptr->clear_coat_roughness;
-                    params.emissive             = Vector4(mat_ptr->emissive_factor, 1.0f);
-                    params.custom_data          = mat_ptr->custom_data;
-                    params.alpha_cutoff         = mat_ptr->alpha_cutoff;
-                }
-            }
-            return {model_id, params, pipe};
+            dirty_list.push_back(entity);
         };
 
-        auto [default_model_id, default_params, default_pipe] = resolve_material(mat_handle);
-
-        // prepare deformed geometry if this is a skinned mesh with valid skinning attributes & bones
-        Optional<IndexedGeometry> deformed_indexed;
-
-        const uint entity_id = static_cast<uint>(entt::to_integral(entity));
-        if (skinned_comp && skinning_pass && skinning_pass->is_initialized() &&
-            selected_lod.indexed.has_value() && selected_lod.indexed->stream_offsets.has_skinning() &&
-            !skinned_comp->bone_matrices.empty()) {
-            bool needs_copy  = false;
-            deformed_indexed = skinning_pass->acquire_deformed_geometry(entity_id, *selected_lod.indexed, needs_copy);
-            active_skinned_entities.insert(entity_id);
-
-            SkinningJob job{};
-            job.entity_id          = entity_id;
-            job.source_geometry    = *selected_lod.indexed;
-            job.deformed_geometry  = *deformed_indexed;
-            job.bone_matrices      = skinned_comp->bone_matrices;
-            job.mode               = skinned_comp->mode;
-            job.needs_static_copy  = needs_copy;
-            job.tangent_components = 4;
-            skinning_jobs.push_back(std::move(job));
+        auto mesh_view = ecs_world.registry.view<Mesh>();
+        for (auto entity : mesh_view) {
+            enqueue_full(entity, false);
         }
 
-        // 1. indexed trimesh extraction
-        if (capabilities.supported_primitives.contains(PrimitiveSupport::MESH) && selected_lod.indexed.has_value()) {
-            const auto& geom = deformed_indexed.has_value() ? *deformed_indexed : *selected_lod.indexed;
-            if (selected_lod.surfaces.empty()) {
-                auto prim               = MeshPrimitive{};
-                prim.geometry           = geom;
-                prim.first_index        = 0;
-                prim.index_count        = geom.index_count;
-                prim.material           = mat_handle;
-                prim.transform          = world_xform;
-                prim.prev_transform     = prev_xform;
-                prim.world_bounds       = entry->local_bounds.transformed(world_xform);
-                prim.instance_id        = entity_id;
-                prim.material_id        = static_cast<uint>(prim.material.guid & 0xFFFFFFFF);
-                prim.shading_model_id   = default_model_id;
-                prim.material_params    = default_params;
-                prim.custom_pipeline_id = default_pipe;
-                scene.meshes.push_back(prim);
+        auto skinned_view = ecs_world.registry.view<SkinnedMesh>();
+        for (auto entity : skinned_view) {
+            if (!entity_to_retained_idx.contains(entity)) {
+                enqueue_full(entity, true);
+            }
+        }
+
+        needs_full_rebuild = false;
+    } else {
+        // 1. Sync prev_transform for entities that moved last frame and did not move again this frame.
+        for (Entity e : moved_last_frame_entities) {
+            if (dirty_transform_entities.contains(e)) {
+                continue;
+            }
+            if (auto it = entity_to_retained_idx.find(e); it != entity_to_retained_idx.end()) {
+                auto& rec = retained_meshes[it->second];
+                if (rec.alive && rec.prev_xform != rec.world_xform) {
+                    rec.prev_xform = rec.world_xform;
+                    for (uint s = 0; s < rec.mesh_count; ++s) {
+                        scene.meshes[rec.mesh_first + s].prev_transform = rec.world_xform;
+                    }
+                    for (uint s = 0; s < rec.meshlet_count; ++s) {
+                        scene.meshlets[rec.meshlet_first + s].prev_transform = rec.world_xform;
+                    }
+                }
+            }
+        }
+        moved_last_frame_entities.clear();
+
+        // 2. Detect transform changes (dirty flags, TransformWorld changes, or direct TransformLocal mutations)
+        //    and re-evaluate LODs for multi-LOD entities if the camera moved.
+        const bool camera_moved_for_lod =
+            !has_prev_lod_camera || glm::length2(view.camera_position - prev_lod_camera_pos) > 1e-4f;
+
+        for (const auto& rec : retained_meshes) {
+            if (!rec.alive) {
+                continue;
+            }
+            bool xform_changed = false;
+            if (auto* tl = ecs_world.registry.try_get<TransformLocal>(rec.entity)) {
+                if (tl->flags.contains(TransformFlag::WORLD_DIRTY) ||
+                    tl->flags.contains(TransformFlag::LOCAL_DIRTY) ||
+                    tl->position != rec.cached_local_pos ||
+                    tl->rotation != rec.cached_local_rot ||
+                    tl->scale != rec.cached_local_scale) {
+                    xform_changed = true;
+                }
+            }
+            if (!xform_changed) {
+                if (auto* tw = ecs_world.registry.try_get<TransformWorld>(rec.entity)) {
+                    if (tw->xform != Matrix4x4(1.0f) && tw->xform != rec.world_xform) {
+                        xform_changed = true;
+                    }
+                }
+            }
+            if (xform_changed) {
+                dirty_transform_entities.insert(rec.entity);
+            } else if (camera_moved_for_lod && rec.geometry_entry && rec.geometry_entry->lods.size() > 1) {
+                const uint new_lod = MeshLODSelector::select(*rec.geometry_entry, rec.world_bounds, view);
+                if (new_lod != rec.selected_lod) {
+                    dirty_transform_entities.insert(rec.entity);
+                }
+            }
+        }
+
+        // 3. Mark removed entities for compaction.
+        for (Entity e : removed_mesh_entities) {
+            remove_octree_entity(e);
+            if (auto it = entity_to_retained_idx.find(e); it != entity_to_retained_idx.end()) {
+                retained_meshes[it->second].alive = false;
+                entity_to_retained_idx.erase(it);
+                needs_compaction = true;
+            }
+        }
+        removed_mesh_entities.clear();
+
+        // 4. Merge dirty_asset_entities and dirty_transform_entities into dirty_list.
+        auto ensure_record = [&](Entity entity, bool mark_assets, bool mark_xform) {
+            if (auto it = entity_to_retained_idx.find(entity); it != entity_to_retained_idx.end()) {
+                auto& rec = retained_meshes[it->second];
+                if (!rec.dirty_assets && !rec.dirty_transform) {
+                    dirty_list.push_back(entity);
+                }
+                rec.dirty_assets    |= mark_assets;
+                rec.dirty_transform |= mark_xform;
             } else {
-                for (uint s_idx = 0; s_idx < selected_lod.surfaces.size(); ++s_idx) {
-                    const auto& surf    = selected_lod.surfaces[s_idx];
-                    auto        prim    = MeshPrimitive{};
+                const uint idx                 = static_cast<uint>(retained_meshes.size());
+                entity_to_retained_idx[entity] = idx;
+                auto& rec                      = retained_meshes.emplace_back();
+                rec.entity                     = entity;
+                rec.is_skinned                 = ecs_world.registry.all_of<SkinnedMesh>(entity);
+                rec.dirty_assets               = true;
+                rec.dirty_transform            = true;
+                if (rec.is_skinned) {
+                    retained_skinned_indices.push_back(idx);
+                }
+                dirty_list.push_back(entity);
+            }
+        };
+
+        for (Entity e : dirty_asset_entities) {
+            if (ecs_world.registry.valid(e) && ecs_world.registry.any_of<Mesh, SkinnedMesh>(e)) {
+                ensure_record(e, true, true);
+            }
+        }
+        for (Entity e : dirty_transform_entities) {
+            if (ecs_world.registry.valid(e) && ecs_world.registry.any_of<Mesh, SkinnedMesh>(e)) {
+                ensure_record(e, false, true);
+            }
+        }
+        dirty_asset_entities.clear();
+        dirty_transform_entities.clear();
+    }
+
+    auto resolve_material = [&](MaterialAssetHandle handle) -> std::tuple<ShadingModelID, MaterialParams, CustomPipelineID> {
+        ShadingModelID   model_id = BuiltinShadingModels::STANDARD;
+        MaterialParams   params   = {};
+        CustomPipelineID pipe     = CustomPipelineID::standard();
+
+        if (handle.valid()) {
+            const MaterialAsset* mat_ptr = nullptr;
+
+            auto it = registered_materials.find(handle.guid);
+            if (it != registered_materials.end()) {
+                mat_ptr = &it->second;
+            } else if (auto proc_mat = find_procedural_material(handle.guid)) {
+                mat_ptr = proc_mat;
+            } else if (asset_server) {
+                mat_ptr = asset_server->get_asset(handle);
+                if (!mat_ptr) {
+                    (void)asset_server->load_asset<MaterialAsset>(handle.guid);
+                    mat_ptr = asset_server->get_asset(handle);
+                }
+            }
+
+            if (mat_ptr) {
+                if (mat_ptr->shading_model_id != 0) {
+                    model_id = mat_ptr->shading_model_id;
+                } else if (auto resolved = ShadingModelRegistry::resolve_id(mat_ptr->shader_id)) {
+                    model_id = *resolved;
+                } else {
+                    model_id = BuiltinShadingModels::STANDARD;
+                }
+                params.base_color           = mat_ptr->base_color_factor;
+                params.roughness            = mat_ptr->roughness_factor;
+                params.metallic             = mat_ptr->metallic_factor;
+                params.clear_coat           = mat_ptr->clear_coat_factor;
+                params.clear_coat_roughness = mat_ptr->clear_coat_roughness;
+                params.emissive             = Vector4(mat_ptr->emissive_factor, 1.0f);
+                params.custom_data          = mat_ptr->custom_data;
+                params.alpha_cutoff         = mat_ptr->alpha_cutoff;
+            }
+        }
+        return {model_id, params, pipe};
+    };
+
+    // 5. Incrementally update only dirty entities.
+    for (Entity entity : dirty_list) {
+        auto rec_it = entity_to_retained_idx.find(entity);
+        if (rec_it == entity_to_retained_idx.end()) {
+            continue;
+        }
+        auto& rec = retained_meshes[rec_it->second];
+        if (!rec.alive) {
+            continue;
+        }
+
+        MeshAssetHandle     mesh_handle     = {};
+        MaterialAssetHandle mat_handle      = {};
+        GeometryForms       preferred_forms = GeometryForm::INDEXED;
+        bool                cast_shadows    = true;
+        const SkinnedMesh*  skinned_comp    = nullptr;
+
+        if (auto* mesh_comp = ecs_world.registry.try_get<Mesh>(entity)) {
+            mesh_handle     = mesh_comp->mesh;
+            mat_handle      = mesh_comp->material;
+            preferred_forms = mesh_comp->preferred_forms;
+            cast_shadows    = mesh_comp->cast_shadows;
+            rec.is_skinned  = false;
+        } else if (auto* sk_comp = ecs_world.registry.try_get<SkinnedMesh>(entity)) {
+            mesh_handle     = sk_comp->mesh;
+            mat_handle      = sk_comp->material;
+            preferred_forms = sk_comp->preferred_forms;
+            cast_shadows    = true;
+            skinned_comp    = sk_comp;
+            rec.is_skinned  = true;
+        } else {
+            remove_octree_entity(entity);
+            rec.alive        = false;
+            needs_compaction = true;
+            entity_to_retained_idx.erase(rec_it);
+            continue;
+        }
+
+        if (!mesh_handle.valid()) {
+            remove_octree_entity(entity);
+            if (rec.mesh_count > 0 || rec.meshlet_count > 0 || rec.bvh_count > 0) {
+                needs_compaction = true;
+            }
+            rec.mesh_count    = 0;
+            rec.meshlet_count = 0;
+            rec.bvh_count     = 0;
+            rec.dirty_assets  = false;
+            rec.dirty_transform = false;
+            continue;
+        }
+
+        last_extracted_entity_count++;
+
+        // Update transform & prev_transform
+        const Matrix4x4 new_world_xform = get_entity_world_transform(ecs_world, entity);
+        if (rec.mesh_count == 0 && rec.meshlet_count == 0 && rec.bvh_count == 0) {
+            rec.prev_xform = new_world_xform;
+        } else {
+            rec.prev_xform = rec.world_xform;
+        }
+        rec.world_xform  = new_world_xform;
+        rec.cast_shadows = cast_shadows;
+        if (auto* tl = ecs_world.registry.try_get<TransformLocal>(entity)) {
+            rec.cached_local_pos   = tl->position;
+            rec.cached_local_rot   = tl->rotation;
+            rec.cached_local_scale = tl->scale;
+        }
+
+        if (rec.world_xform != rec.prev_xform) {
+            moved_last_frame_entities.push_back(entity);
+        }
+
+        // Resolve geometry & default material only when assets are dirty or unresolved
+        if (rec.dirty_assets || !rec.geometry_entry) {
+            const MeshGeometryEntry* entry = geometry_cache.get(mesh_handle);
+            if (!entry) {
+                if (const auto proc = find_procedural_mesh(mesh_handle.guid)) {
+                    entry = geometry_cache.acquire(mesh_handle, *proc, requested | preferred_forms);
+                } else if (asset_server) {
+                    auto mesh_asset = asset_server->get_asset(mesh_handle);
+                    if (!mesh_asset) {
+                        (void)asset_server->load_asset<MeshAsset>(mesh_handle.guid);
+                        mesh_asset = asset_server->get_asset(mesh_handle);
+                    }
+                    if (mesh_asset) {
+                        entry = geometry_cache.acquire(mesh_handle, *mesh_asset, requested | preferred_forms);
+                    }
+                }
+            } else {
+                auto needed = (requested | preferred_forms);
+                if ((entry->loaded_forms & needed) != needed) {
+                    if (const auto proc = find_procedural_mesh(mesh_handle.guid)) {
+                        entry = geometry_cache.acquire(mesh_handle, *proc, needed);
+                    } else if (asset_server) {
+                        if (auto mesh_asset = asset_server->get_asset(mesh_handle)) {
+                            entry = geometry_cache.acquire(mesh_handle, *mesh_asset, needed);
+                        }
+                    }
+                }
+            }
+
+            rec.geometry_entry   = entry;
+            rec.default_material = mat_handle;
+            if (entry) {
+                rec.local_bounds = entry->local_bounds;
+            }
+            auto [model_id, params, pipe] = resolve_material(mat_handle);
+            rec.default_model_id          = model_id;
+            rec.default_params            = params;
+            rec.default_pipe              = pipe;
+        }
+
+        const MeshGeometryEntry* entry = rec.geometry_entry;
+        if (!entry || entry->lods.empty()) {
+            remove_octree_entity(entity);
+            if (rec.mesh_count > 0 || rec.meshlet_count > 0 || rec.bvh_count > 0) {
+                needs_compaction = true;
+            }
+            rec.mesh_count      = 0;
+            rec.meshlet_count   = 0;
+            rec.bvh_count       = 0;
+            rec.dirty_assets    = false;
+            rec.dirty_transform = false;
+            continue;
+        }
+
+        rec.world_bounds    = entry->local_bounds.transformed(rec.world_xform);
+        sync_octree_entity(entity, rec.world_bounds);
+        rec.selected_lod    = MeshLODSelector::select(*entry, rec.world_bounds, view);
+        const auto& sel_lod = entry->lods[rec.selected_lod];
+        const uint  ent_id  = static_cast<uint>(entt::to_integral(entity));
+
+        // 1. Indexed trimesh primitives (patch in-place if count unchanged)
+        if (capabilities.supported_primitives.contains(PrimitiveSupport::MESH) && sel_lod.indexed.has_value()) {
+            const uint new_count = sel_lod.surfaces.empty() ? 1u : static_cast<uint>(sel_lod.surfaces.size());
+            if (new_count != rec.mesh_count) {
+                if (rec.mesh_count > 0) {
+                    needs_compaction = true;
+                }
+                rec.mesh_first = static_cast<uint>(scene.meshes.size());
+                rec.mesh_count = new_count;
+                scene.meshes.resize(rec.mesh_first + new_count);
+            }
+
+            const auto& geom = *sel_lod.indexed;
+            if (sel_lod.surfaces.empty()) {
+                auto& prim               = scene.meshes[rec.mesh_first];
+                prim                     = MeshPrimitive{};
+                prim.geometry            = geom;
+                prim.first_index         = 0;
+                prim.index_count         = geom.index_count;
+                prim.material            = rec.default_material;
+                prim.transform           = rec.world_xform;
+                prim.prev_transform      = rec.prev_xform;
+                prim.world_bounds        = rec.world_bounds;
+                prim.instance_id         = ent_id;
+                prim.material_id         = static_cast<uint>(prim.material.guid & 0xFFFFFFFF);
+                prim.shading_model_id    = rec.default_model_id;
+                prim.material_params     = rec.default_params;
+                prim.custom_pipeline_id  = rec.default_pipe;
+                prim.cast_shadows        = rec.cast_shadows;
+            } else {
+                for (uint s_idx = 0; s_idx < new_count; ++s_idx) {
+                    const auto& surf    = sel_lod.surfaces[s_idx];
+                    auto&       prim    = scene.meshes[rec.mesh_first + s_idx];
+                    prim                = MeshPrimitive{};
                     prim.geometry       = geom;
                     prim.submesh_index  = s_idx;
                     prim.first_index    = surf.slice.first_index;
                     prim.index_count    = surf.slice.index_count;
-                    prim.material       = surf.material.valid() ? surf.material : mat_handle;
-                    prim.transform      = world_xform;
-                    prim.prev_transform = prev_xform;
-                    prim.world_bounds   = Bounds3D(surf.min_bounds, surf.max_bounds).transformed(world_xform);
-                    prim.instance_id    = entity_id;
+                    prim.material       = surf.material.valid() ? surf.material : rec.default_material;
+                    prim.transform      = rec.world_xform;
+                    prim.prev_transform = rec.prev_xform;
+                    prim.world_bounds   = Bounds3D(surf.min_bounds, surf.max_bounds).transformed(rec.world_xform);
+                    prim.instance_id    = ent_id;
                     prim.material_id    = static_cast<uint>(prim.material.guid & 0xFFFFFFFF);
+                    prim.cast_shadows   = rec.cast_shadows;
 
-                    if (surf.material.valid() && surf.material != mat_handle) {
+                    if (surf.material.valid() && surf.material != rec.default_material) {
                         auto [surf_model_id, surf_params, surf_pipe] = resolve_material(surf.material);
                         prim.shading_model_id                        = surf_model_id;
                         prim.material_params                         = surf_params;
                         prim.custom_pipeline_id                      = surf_pipe;
                     } else {
-                        prim.shading_model_id   = default_model_id;
-                        prim.material_params    = default_params;
-                        prim.custom_pipeline_id = default_pipe;
+                        prim.shading_model_id   = rec.default_model_id;
+                        prim.material_params    = rec.default_params;
+                        prim.custom_pipeline_id = rec.default_pipe;
                     }
-
-                    scene.meshes.push_back(prim);
                 }
             }
-        }
-
-        // 2. meshlet cluster presentation extraction
-        if (capabilities.supported_primitives.contains(PrimitiveSupport::MESHLET) && selected_lod.meshlet.has_value()) {
-            auto prim     = MeshletPrimitive{};
-            prim.geometry = *selected_lod.meshlet;
-            if (deformed_indexed.has_value()) {
-                prim.geometry.vertex_storage_slice = deformed_indexed->vertex_slice;
+        } else {
+            if (rec.mesh_count > 0) {
+                needs_compaction = true;
             }
+            rec.mesh_count = 0;
+        }
+
+        // 2. Meshlet cluster primitives (patch in-place if count unchanged)
+        if (capabilities.supported_primitives.contains(PrimitiveSupport::MESHLET) && sel_lod.meshlet.has_value()) {
+            if (rec.meshlet_count != 1u) {
+                if (rec.meshlet_count > 0) {
+                    needs_compaction = true;
+                }
+                rec.meshlet_first = static_cast<uint>(scene.meshlets.size());
+                rec.meshlet_count = 1u;
+                scene.meshlets.resize(rec.meshlet_first + 1u);
+            }
+
+            auto& prim              = scene.meshlets[rec.meshlet_first];
+            prim                    = MeshletPrimitive{};
+            prim.geometry           = *sel_lod.meshlet;
             prim.meshlet_offset     = 0;
-            prim.meshlet_count      = selected_lod.meshlet->meshlet_count;
-            prim.material           = mat_handle;
-            prim.transform          = world_xform;
-            prim.world_bounds       = entry->local_bounds.transformed(world_xform);
-            prim.instance_id        = entity_id;
+            prim.meshlet_count      = sel_lod.meshlet->meshlet_count;
+            prim.material           = rec.default_material;
+            prim.transform          = rec.world_xform;
+            prim.prev_transform     = rec.prev_xform;
+            prim.world_bounds       = rec.world_bounds;
+            prim.instance_id        = ent_id;
             prim.material_id        = static_cast<uint>(prim.material.guid & 0xFFFFFFFF);
-            prim.shading_model_id   = default_model_id;
-            prim.material_params    = default_params;
-            prim.custom_pipeline_id = default_pipe;
-            scene.meshlets.push_back(prim);
+            prim.shading_model_id   = rec.default_model_id;
+            prim.material_params    = rec.default_params;
+            prim.custom_pipeline_id = rec.default_pipe;
+            prim.cast_shadows       = rec.cast_shadows;
+        } else {
+            if (rec.meshlet_count > 0) {
+                needs_compaction = true;
+            }
+            rec.meshlet_count = 0;
         }
 
-        // 3. ray tracing bvh instance extraction
-        if (capabilities.supported_primitives.contains(PrimitiveSupport::BVH) && selected_lod.ray_tracing.has_value()) {
-            auto prim                  = BVHPrimitive{};
-            prim.blas                  = selected_lod.ray_tracing->blas.handle;
-            prim.instance_custom_index = entity_id;
+        // 3. Ray tracing BVH instances (patch in-place if count unchanged)
+        if (capabilities.supported_primitives.contains(PrimitiveSupport::BVH) && sel_lod.ray_tracing.has_value()) {
+            if (rec.bvh_count != 1u) {
+                if (rec.bvh_count > 0) {
+                    needs_compaction = true;
+                }
+                rec.bvh_first = static_cast<uint>(scene.bvh_instances.size());
+                rec.bvh_count = 1u;
+                scene.bvh_instances.resize(rec.bvh_first + 1u);
+            }
+
+            auto& prim                 = scene.bvh_instances[rec.bvh_first];
+            prim                       = BVHPrimitive{};
+            prim.blas                  = sel_lod.ray_tracing->blas.handle;
+            prim.instance_custom_index = ent_id;
             prim.mask                  = 0xFF;
-            prim.transform             = world_xform;
-            prim.world_bounds          = entry->local_bounds.transformed(world_xform);
-            scene.bvh_instances.push_back(prim);
+            prim.transform             = rec.world_xform;
+            prim.world_bounds          = rec.world_bounds;
+        } else {
+            if (rec.bvh_count > 0) {
+                needs_compaction = true;
+            }
+            rec.bvh_count = 0;
         }
-    };
 
-    auto mesh_view = ecs_world.registry.view<Mesh>();
-    for (auto entity : mesh_view) {
-        auto& mesh_comp = mesh_view.get<Mesh>(entity);
-        extract_entity(entity, mesh_comp.mesh, mesh_comp.material, mesh_comp.preferred_forms, nullptr);
+        rec.dirty_assets    = false;
+        rec.dirty_transform = false;
     }
 
-    auto skinned_view = ecs_world.registry.view<SkinnedMesh>();
-    for (auto entity : skinned_view) {
-        auto& skinned_comp = skinned_view.get<SkinnedMesh>(entity);
-        extract_entity(entity, skinned_comp.mesh, skinned_comp.material, skinned_comp.preferred_forms, &skinned_comp);
+    // 6. Compact retained records & scene slices only when entities were removed or changed submesh counts.
+    if (needs_compaction) {
+        Vector<RetainedMeshRecord> new_records;
+        Vector<MeshPrimitive>      new_meshes;
+        Vector<MeshletPrimitive>   new_meshlets;
+        Vector<BVHPrimitive>       new_bvhs;
+        new_records.reserve(retained_meshes.size());
+        new_meshes.reserve(scene.meshes.size());
+        new_meshlets.reserve(scene.meshlets.size());
+        new_bvhs.reserve(scene.bvh_instances.size());
+
+        entity_to_retained_idx.clear();
+        retained_skinned_indices.clear();
+
+        for (auto& rec : retained_meshes) {
+            if (!rec.alive) {
+                continue;
+            }
+            const uint new_idx                 = static_cast<uint>(new_records.size());
+            entity_to_retained_idx[rec.entity] = new_idx;
+            if (rec.is_skinned) {
+                retained_skinned_indices.push_back(new_idx);
+            }
+
+            RetainedMeshRecord copy = rec;
+            copy.mesh_first         = static_cast<uint>(new_meshes.size());
+            for (uint s = 0; s < rec.mesh_count; ++s) {
+                new_meshes.push_back(std::move(scene.meshes[rec.mesh_first + s]));
+            }
+            copy.meshlet_first = static_cast<uint>(new_meshlets.size());
+            for (uint s = 0; s < rec.meshlet_count; ++s) {
+                new_meshlets.push_back(std::move(scene.meshlets[rec.meshlet_first + s]));
+            }
+            copy.bvh_first = static_cast<uint>(new_bvhs.size());
+            for (uint s = 0; s < rec.bvh_count; ++s) {
+                new_bvhs.push_back(std::move(scene.bvh_instances[rec.bvh_first + s]));
+            }
+            new_records.push_back(std::move(copy));
+        }
+
+        retained_meshes     = std::move(new_records);
+        scene.meshes        = std::move(new_meshes);
+        scene.meshlets      = std::move(new_meshlets);
+        scene.bvh_instances = std::move(new_bvhs);
     }
 
+    // 7. Update skinning jobs & deformed geometry pointers only for retained skinned entities.
+    HashSet<uint> active_skinned_entities;
     if (skinning_pass && skinning_pass->is_initialized()) {
+        for (uint rec_idx : retained_skinned_indices) {
+            const auto& rec = retained_meshes[rec_idx];
+            if (!rec.alive || !rec.geometry_entry || rec.geometry_entry->lods.empty()) {
+                continue;
+            }
+            const auto* skinned_comp = ecs_world.registry.try_get<SkinnedMesh>(rec.entity);
+            if (!skinned_comp || skinned_comp->bone_matrices.empty()) {
+                continue;
+            }
+
+            const auto& sel_lod = rec.geometry_entry->lods[rec.selected_lod];
+            if (!sel_lod.indexed.has_value() || !sel_lod.indexed->stream_offsets.has_skinning()) {
+                continue;
+            }
+
+            const uint entity_id = static_cast<uint>(entt::to_integral(rec.entity));
+            bool       needs_copy = false;
+            auto       deformed   = skinning_pass->acquire_deformed_geometry(entity_id, *sel_lod.indexed, needs_copy);
+            active_skinned_entities.insert(entity_id);
+
+            SkinningJob job{};
+            job.entity_id          = entity_id;
+            job.source_geometry    = *sel_lod.indexed;
+            job.deformed_geometry  = deformed;
+            job.bone_matrices      = skinned_comp->bone_matrices;
+            job.mode               = skinned_comp->mode;
+            job.needs_static_copy  = needs_copy;
+            job.tangent_components = 4;
+            skinning_jobs.push_back(std::move(job));
+
+            for (uint s = 0; s < rec.mesh_count; ++s) {
+                scene.meshes[rec.mesh_first + s].geometry = deformed;
+            }
+            for (uint s = 0; s < rec.meshlet_count; ++s) {
+                scene.meshlets[rec.meshlet_first + s].geometry.vertex_storage_slice = deformed.vertex_slice;
+            }
+        }
         skinning_pass->prune_unused(active_skinned_entities);
     }
 
-    prev_entity_transforms = std::move(next_prev_transforms);
+    prev_lod_camera_pos = view.camera_position;
+    has_prev_lod_camera = true;
 }
 
 void RenderWorld::extract_sdfs(const World& ecs_world)
@@ -546,15 +996,18 @@ void RenderWorld::build_acceleration_structures(const RendererCapabilities& capa
         return;
     }
 
-    // allocate / resize TLAS if needed
-    if (!scene.scene_tlas.valid()) {
-        auto tlas_desc          = GPUTlasDescriptor{};
-        tlas_desc.label         = "render_world_scene_tlas";
-        tlas_desc.flags         = GPUBVHFlag::PREFER_FAST_TRACE;
-        tlas_desc.max_instances = static_cast<uint>(std::max<usize>(scene.bvh_instances.size(), 64));
-        auto tlas               = device.create_tlas(tlas_desc);
-        scene.scene_tlas        = tlas.handle;
+    // allocate / resize persistent TLAS if needed
+    const uint needed_instances = static_cast<uint>(std::max<usize>(scene.bvh_instances.size(), 64));
+    if (!persistent_tlas.valid() || needed_instances > persistent_tlas_capacity) {
+        auto tlas_desc           = GPUTlasDescriptor{};
+        tlas_desc.label          = "render_world_scene_tlas";
+        tlas_desc.flags          = GPUBVHFlag::PREFER_FAST_TRACE;
+        tlas_desc.max_instances  = needed_instances;
+        auto tlas                = device.create_tlas(tlas_desc);
+        persistent_tlas          = tlas.handle;
+        persistent_tlas_capacity = needed_instances;
     }
+    scene.scene_tlas = persistent_tlas;
 }
 
 void RenderWorld::extract_volumes(const World& ecs_world)
@@ -639,4 +1092,169 @@ void RenderWorld::extract_gaussian_splats(const World& ecs_world, const Renderer
 
         scene.gaussian_splats.push_back(prim);
     }
+}
+
+template <typename T, typename ShadowPred>
+static View<uint> cull_collection(
+    const Vector<T>&     items,
+    View<uint>     source_indices,
+    bool                 has_source,
+    const CullQueryDesc& desc,
+    MemoryArena*         arena,
+    ShadowPred&&         passes_shadow)
+{
+    const usize max_count = has_source ? source_indices.size() : items.size();
+    if (max_count == 0 || items.empty() || !arena) {
+        return {};
+    }
+
+    uint* out_buf = static_cast<uint*>(arena->allocate(sizeof(uint) * max_count, alignof(uint)));
+    if (!out_buf) {
+        return {};
+    }
+
+    usize out_count = 0;
+    auto  test_item = [&](uint idx) {
+        if (idx >= static_cast<uint>(items.size())) {
+            return;
+        }
+        const auto& item = items[idx];
+        if (desc.filter.cast_shadows_only && !passes_shadow(item)) {
+            return;
+        }
+        if (desc.test_bounds(item.world_bounds)) {
+            out_buf[out_count++] = idx;
+        }
+    };
+
+    if (has_source) {
+        for (uint idx : source_indices) {
+            test_item(idx);
+        }
+    } else {
+        for (uint idx = 0; idx < static_cast<uint>(items.size()); ++idx) {
+            test_item(idx);
+        }
+    }
+
+    return View<uint>(out_buf, out_count);
+}
+
+CullResult RenderWorld::execute_cull_query(const CullQueryDesc& desc, MemoryArena* arena) const
+{
+    CullResult result{};
+    if (!arena) {
+        return result;
+    }
+
+    const auto& types = desc.filter.primitive_types;
+    const bool  want_meshes   = types.contains(CullPrimitiveType::MESH);
+    const bool  want_meshlets = types.contains(CullPrimitiveType::MESHLET);
+
+    // Use SceneOctTree acceleration when querying retained mesh/meshlet entities without a .from() source.
+    if (!desc.source.has_value() && !retained_meshes.empty() && (want_meshes || want_meshlets)) {
+        uint* mesh_buf    = (want_meshes && !scene.meshes.empty())
+                                ? static_cast<uint*>(arena->allocate(sizeof(uint) * scene.meshes.size(), alignof(uint)))
+                                : nullptr;
+        uint* meshlet_buf = (want_meshlets && !scene.meshlets.empty())
+                                ? static_cast<uint*>(arena->allocate(sizeof(uint) * scene.meshlets.size(), alignof(uint)))
+                                : nullptr;
+        usize mesh_count    = 0;
+        usize meshlet_count = 0;
+
+        auto emit_entity = [&](Entity entity, const Bounds3D& elem_bounds) {
+            if (!desc.test_bounds(elem_bounds)) {
+                return;
+            }
+            auto it = entity_to_retained_idx.find(entity);
+            if (it == entity_to_retained_idx.end()) {
+                return;
+            }
+            const auto& rec = retained_meshes[it->second];
+            if (!rec.alive) {
+                return;
+            }
+            if (desc.filter.cast_shadows_only && !rec.cast_shadows) {
+                return;
+            }
+
+            if (mesh_buf && rec.mesh_count > 0) {
+                if (rec.mesh_count == 1) {
+                    mesh_buf[mesh_count++] = rec.mesh_first;
+                } else {
+                    for (uint s = 0; s < rec.mesh_count; ++s) {
+                        const uint idx = rec.mesh_first + s;
+                        if (desc.test_bounds(scene.meshes[idx].world_bounds)) {
+                            mesh_buf[mesh_count++] = idx;
+                        }
+                    }
+                }
+            }
+            if (meshlet_buf && rec.meshlet_count > 0) {
+                for (uint s = 0; s < rec.meshlet_count; ++s) {
+                    meshlet_buf[meshlet_count++] = rec.meshlet_first + s;
+                }
+            }
+        };
+
+        mesh_octree.traverse(
+            [&](const Bounds3D& node_bounds) { return desc.test_bounds(node_bounds); },
+            [&](Entity entity, const Bounds3D& elem_bounds) {
+                emit_entity(entity, elem_bounds);
+                return true;
+            });
+
+        for (Entity entity : out_of_bounds_mesh_entities) {
+            if (auto it = entity_to_retained_idx.find(entity); it != entity_to_retained_idx.end()) {
+                emit_entity(entity, retained_meshes[it->second].world_bounds);
+            }
+        }
+
+        if (mesh_buf) {
+            result.mesh_indices = View<uint>(mesh_buf, mesh_count);
+        }
+        if (meshlet_buf) {
+            result.meshlet_indices = View<uint>(meshlet_buf, meshlet_count);
+        }
+    } else {
+        const CullResult empty_source{};
+        const auto&      src = desc.source ? *desc.source : empty_source;
+        if (want_meshes) {
+            result.mesh_indices = cull_collection(
+                scene.meshes, src.mesh_indices, desc.source.has_value(), desc, arena,
+                [](const MeshPrimitive& p) { return p.cast_shadows; });
+        }
+        if (want_meshlets) {
+            result.meshlet_indices = cull_collection(
+                scene.meshlets, src.meshlet_indices, desc.source.has_value(), desc, arena,
+                [](const MeshletPrimitive& p) { return p.cast_shadows; });
+        }
+    }
+    const CullResult empty_source{};
+    const auto&      src = desc.source ? *desc.source : empty_source;
+    if (types.contains(CullPrimitiveType::SDF)) {
+        result.sdf_indices = cull_collection(
+            scene.sdfs, src.sdf_indices, desc.source.has_value(), desc, arena,
+            [](const SDFPrimitive& p) { return p.cast_shadows; });
+    }
+    if (types.contains(CullPrimitiveType::VOLUME)) {
+        result.volume_indices = cull_collection(
+            scene.volumes, src.volume_indices, desc.source.has_value(), desc, arena,
+            [](const VolumePrimitive&) { return false; });
+    }
+    if (types.contains(CullPrimitiveType::GAUSSIAN_SPLAT)) {
+        result.gaussian_splat_indices = cull_collection(
+            scene.gaussian_splats, src.gaussian_splat_indices, desc.source.has_value(), desc, arena,
+            [](const GaussianSplatPrimitive&) { return false; });
+    }
+
+    return result;
+}
+
+CullResult CullQuery::execute(MemoryArena* arena) const
+{
+    if (!world || !arena) {
+        return {};
+    }
+    return world->execute_cull_query(desc, arena);
 }
