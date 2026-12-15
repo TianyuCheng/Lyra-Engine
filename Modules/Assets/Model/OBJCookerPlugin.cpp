@@ -11,7 +11,9 @@
 using namespace lyra;
 using namespace lyra::model;
 
-static void configure_obj(const AssetConfigContext&) {}
+static void configure_obj(const AssetConfigContext&)
+{
+}
 
 struct OBJRawGeometry
 {
@@ -278,8 +280,14 @@ static uint get_obj_extensions(CString* extensions)
 
 namespace lyra::obj::cooker
 {
-    void prepare() {}
-    void cleanup() {}
+    void prepare()
+    {
+    }
+
+    void cleanup()
+    {
+    }
+
     AssetCookerAPI create()
     {
         auto api                     = AssetCookerAPI{};

@@ -329,7 +329,9 @@ static bool cook_gaussian_splat(OSPath source_path, OSPath caches_root, nlohmann
     return true;
 }
 
-static void configure_gsplat(const AssetConfigContext&) {}
+static void configure_gsplat(const AssetConfigContext&)
+{
+}
 
 static bool process_ply(JSON& metadata, OSPath source_path, OSPath caches_root)
 {
@@ -359,8 +361,14 @@ static uint get_splat_extensions(CString* extensions)
 
 namespace lyra::gsplat::ply::cooker
 {
-    void prepare() {}
-    void cleanup() {}
+    void prepare()
+    {
+    }
+
+    void cleanup()
+    {
+    }
+
     AssetCookerAPI create()
     {
         auto api                     = AssetCookerAPI{};
@@ -373,8 +381,14 @@ namespace lyra::gsplat::ply::cooker
 
 namespace lyra::gsplat::splat::cooker
 {
-    void prepare() {}
-    void cleanup() {}
+    void prepare()
+    {
+    }
+
+    void cleanup()
+    {
+    }
+
     AssetCookerAPI create()
     {
         auto api                     = AssetCookerAPI{};

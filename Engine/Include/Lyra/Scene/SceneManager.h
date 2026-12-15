@@ -3,19 +3,21 @@
 #ifndef LYRA_ENGINE_SCENE_SCENE_MANAGER_H
 #define LYRA_ENGINE_SCENE_SCENE_MANAGER_H
 
-#include <Lyra/Scene/World.h>
 #include <Lyra/Utilities/Math.h>
-#include <Lyra/Scene/SceneTree.h>
-#include <Lyra/Assets/AMSServer.h>
+#include <Lyra/Utilities/Path.h>
+#include <Lyra/Scene/SceneNode.h>
 #include <Lyra/Utilities/Result.h>
 #include <Lyra/Utilities/String.h>
+#include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Function.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Assets/Format/ModelAsset.h>
 #include <Lyra/Assets/Format/SceneAsset.h>
 
 namespace lyra
 {
+    struct World;
+    struct SceneTree;
+    struct AssetServer;
     /**
      * @brief scene loading modes.
      */
@@ -70,7 +72,12 @@ namespace lyra
         using UnloadedCallback = Function<void(SceneInstanceID)>;
 
         explicit SceneManager(World& world, SceneTree& hierarchy, AssetServer& ams);
-        virtual ~SceneManager() = default;
+        virtual ~SceneManager();
+
+        SceneManager(const SceneManager&)            = delete;
+        SceneManager& operator=(const SceneManager&) = delete;
+        SceneManager(SceneManager&&) noexcept;
+        SceneManager& operator=(SceneManager&&) noexcept;
 
         // --- object / prefab spawning ---
 
@@ -123,32 +130,17 @@ namespace lyra
         auto get_instance(SceneInstanceID id) const -> const SceneInstance*;
         auto resolve_unique_name(SceneNode parent, const String& base_name) const -> String;
 
-        bool is_dirty() const { return dirty; }
-        void set_dirty(bool is_dirty = true) { dirty = is_dirty; }
+        bool is_dirty() const;
+        void set_dirty(bool is_dirty = true);
 
-        void on_loaded(LoadedCallback cb) { loaded_callbacks.push_back(std::move(cb)); }
-        void on_unloaded(UnloadedCallback cb) { unloaded_callbacks.push_back(std::move(cb)); }
+        void on_loaded(LoadedCallback cb);
+        void on_unloaded(UnloadedCallback cb);
 
         void update();
 
     private:
-        SceneNode spawn_model_internal(
-            const ModelAsset&  model,
-            const SpawnParams& params);
-
-        SceneNode spawn_scene_internal(
-            const SceneAsset&  scene,
-            const SpawnParams& params);
-
-        World&                                  world;
-        SceneTree&                              hierarchy;
-        AssetServer&                            ams;
-        SceneInstanceID                         next_instance_id   = 1;
-        SceneInstanceID                         active_instance_id = INVALID_SCENE_INSTANCE;
-        HashMap<SceneInstanceID, SceneInstance> instances;
-        Vector<LoadedCallback>                  loaded_callbacks;
-        Vector<UnloadedCallback>                unloaded_callbacks;
-        bool                                    dirty = false;
+        struct Impl;
+        Own<Impl> impl;
     };
 
 } // namespace lyra

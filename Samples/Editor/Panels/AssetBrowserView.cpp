@@ -1,5 +1,6 @@
 #include <fstream>
 #include <algorithm>
+#include <absl/strings/ascii.h>
 #include <stb_image.h>
 #include <cmrc/cmrc.hpp>
 #include <Lyra/Utilities/Path.h>

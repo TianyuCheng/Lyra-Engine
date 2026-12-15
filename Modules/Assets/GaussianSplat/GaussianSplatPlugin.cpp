@@ -127,8 +127,14 @@ static uint get_gsplat_extensions(CString* extensions)
 
 namespace lyra::gsplat::loader
 {
-    void prepare() {}
-    void cleanup() {}
+    void prepare()
+    {
+    }
+
+    void cleanup()
+    {
+    }
+
     AssetLoaderAPI create()
     {
         auto api                     = AssetLoaderAPI{};
@@ -141,8 +147,14 @@ namespace lyra::gsplat::loader
 
 namespace lyra::gsplat::saver
 {
-    void prepare() {}
-    void cleanup() {}
+    void prepare()
+    {
+    }
+
+    void cleanup()
+    {
+    }
+
     AssetSaverAPI create()
     {
         auto api = AssetSaverAPI{};

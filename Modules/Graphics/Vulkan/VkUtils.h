@@ -278,7 +278,7 @@ struct VulkanResourceTable
     {
         VkDescriptorPool pool              = VK_NULL_HANDLE;
         VkDescriptorSet  set               = VK_NULL_HANDLE;
-        uint64_t         synced_generation = 0;
+        ulong            synced_generation = 0;
     };
 
     struct HandleBuffer
@@ -289,13 +289,13 @@ struct VulkanResourceTable
     };
 
     GPUResourceTableDescriptor               desc;
-    HashMap<uint64_t, GPUResourceTableEntry> entries;
+    HashMap<ulong, GPUResourceTableEntry> entries;
     HashMap<uintptr_t, BoundSet>             cached_sets;
     HashMap<GPUIndex32, HandleBuffer>        binding_buffers;
     VkDescriptorPool                         heap_pool              = VK_NULL_HANDLE;
     VkDescriptorSet                          heap_set               = VK_NULL_HANDLE;
-    uint64_t                                 heap_synced_generation = 0;
-    uint64_t                                 generation             = 1;
+    ulong                                    heap_synced_generation = 0;
+    ulong                                    generation             = 1;
     CString                                  label                  = "";
 
     explicit VulkanResourceTable() = default;

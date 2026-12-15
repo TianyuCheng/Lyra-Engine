@@ -6,6 +6,7 @@
 #include "helper.h"
 #include <Lyra/JobSystem/JobSystem.h>
 #include <Lyra/Assets/AMSPreview.h>
+#include <Assets/AMSRegistry.h>
 
 using namespace lyra;
 

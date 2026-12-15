@@ -92,7 +92,7 @@ D3D12ResourceTable::D3D12ResourceTable(const GPUResourceTableDescriptor& descrip
 
             D3D12_RESOURCE_DESC buf_desc{};
             buf_desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-            buf_desc.Width            = static_cast<UINT64>(tex_capacity) * sizeof(uint32_t) * 2u;
+            buf_desc.Width            = static_cast<UINT64>(tex_capacity) * sizeof(uint) * 2u;
             buf_desc.Height           = 1;
             buf_desc.DepthOrArraySize = 1;
             buf_desc.MipLevels        = 1;
@@ -110,7 +110,7 @@ D3D12ResourceTable::D3D12ResourceTable(const GPUResourceTableDescriptor& descrip
                 D3D12_RANGE read_range{0, 0};
                 void*       mapped = nullptr;
                 if (SUCCEEDED(hb.buffer->Map(0, &read_range, &mapped))) {
-                    hb.mapped = static_cast<uint32_t*>(mapped);
+                    hb.mapped = static_cast<uint*>(mapped);
                     std::memset(hb.mapped, 0, buf_desc.Width);
                 }
 
@@ -119,7 +119,7 @@ D3D12ResourceTable::D3D12ResourceTable(const GPUResourceTableDescriptor& descrip
                 srv_desc.ViewDimension              = D3D12_SRV_DIMENSION_BUFFER;
                 srv_desc.Shader4ComponentMapping    = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
                 srv_desc.Buffer.NumElements         = tex_capacity;
-                srv_desc.Buffer.StructureByteStride = sizeof(uint32_t) * 2u;
+                srv_desc.Buffer.StructureByteStride = sizeof(uint) * 2u;
                 rhi->device->CreateShaderResourceView(
                     hb.buffer,
                     &srv_desc,
@@ -138,7 +138,7 @@ void D3D12ResourceTable::update(uint count, const GPUResourceTableEntry* in_entr
         const auto& entry = in_entries[i];
         if (entry.index >= desc.size) continue;
 
-        uint64_t key = (static_cast<uint64_t>(entry.binding) << 32) | entry.index;
+        ulong key = (static_cast<ulong>(entry.binding) << 32) | entry.index;
         entries[key] = entry;
 
         auto hb_it     = binding_buffers.find(entry.binding);

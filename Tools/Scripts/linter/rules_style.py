@@ -34,7 +34,7 @@ RE_STATIC_FN_DEF = re.compile(
 )
 RE_NON_STATIC_FN_DEF = re.compile(
     r"^(?:template\s*<[^>]*>\s*)?(?!static\b|namespace\b|struct\b|class\b|enum\b|using\b|if\b|else\b|for\b|while\b|switch\b|return\b|catch\b)"
-    r"(?:[A-Za-z_][\w:<>*&\s]*\s+)?[A-Za-z_~][\w:<>~]*\s*\([^;]*$"
+    r"(?:[A-Za-z_][\w:<>*&\s]+\s+[A-Za-z_~][\w:<>~]*|([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)::~?[A-Za-z_]\w*)\s*\([^;]*$"
 )
 
 def check_style_rules(rel_path: Path, lines: List[str]) -> List[Diagnostic]:
@@ -58,6 +58,7 @@ def check_style_rules(rel_path: Path, lines: List[str]) -> List[Diagnostic]:
     pending_type_decl = False
     fn_brace_depth: Optional[int] = None
     pending_fn_decl = False
+    last_fn_end_line: Optional[int] = None
 
     for idx, line in enumerate(lines, start=1):
         stripped = line.strip()
@@ -168,15 +169,44 @@ def check_style_rules(rel_path: Path, lines: List[str]) -> List[Diagnostic]:
                         return ns.startswith("{")
                     return False
 
-                if RE_STATIC_FN_DEF.match(stripped) and not stripped.endswith(";") and "=" not in stripped.split("(")[0] and _has_body_brace():
+                has_lambda_arg = bool(re.search(r"\[[&=,\s\w]*\]\s*(?:\([^)]*\))?\s*\{", stripped))
+                is_defaulted_fn = (
+                    not has_lambda_arg
+                    and (RE_STATIC_FN_DEF.match(stripped) or RE_NON_STATIC_FN_DEF.match(stripped))
+                    and bool(re.search(r"=\s*(?:default|delete)\s*;\s*$", stripped))
+                )
+
+                if is_defaulted_fn:
+                    if last_fn_end_line is not None and not any(not l.strip() for l in lines[last_fn_end_line:idx - 1]):
+                        rule = "cpp-blank-line-between-fns"
+                        if not is_suppressed(line, rule):
+                            diags.append(Diagnostic("warning", rule, s_path, idx, "Separate function implementations in .cpp files with an empty line."))
+                    last_fn_end_line = idx
+                elif not has_lambda_arg and RE_STATIC_FN_DEF.match(stripped) and not stripped.endswith(";") and "=" not in stripped.split("(")[0] and _has_body_brace():
                     pending_fn_decl = True
+                    if last_fn_end_line is not None and not any(not l.strip() for l in lines[last_fn_end_line:idx - 1]):
+                        rule = "cpp-blank-line-between-fns"
+                        if not is_suppressed(line, rule):
+                            diags.append(Diagnostic("warning", rule, s_path, idx, "Separate function implementations in .cpp files with an empty line."))
+                    if "{" in line.split("//", 1)[0]:
+                        rule = "cpp-multiline-fn-impl"
+                        if not is_suppressed(line, rule):
+                            diags.append(Diagnostic("warning", rule, s_path, idx, "Format .cpp function implementations across multiple lines (Allman braces), not on a single line."))
                     if seen_non_static_fn:
                         rule = "cpp-static-helpers-top"
                         if not is_suppressed(line, rule):
                             diags.append(Diagnostic("warning", rule, s_path, idx, "Place file-local static helper functions in the top section of .cpp files before non-static implementations (Rule #156)."))
-                elif RE_NON_STATIC_FN_DEF.match(stripped) and not stripped.endswith(";") and _has_body_brace():
+                elif not has_lambda_arg and RE_NON_STATIC_FN_DEF.match(stripped) and not stripped.endswith(";") and _has_body_brace():
                     pending_fn_decl = True
                     seen_non_static_fn = True
+                    if last_fn_end_line is not None and not any(not l.strip() for l in lines[last_fn_end_line:idx - 1]):
+                        rule = "cpp-blank-line-between-fns"
+                        if not is_suppressed(line, rule):
+                            diags.append(Diagnostic("warning", rule, s_path, idx, "Separate function implementations in .cpp files with an empty line."))
+                    if "{" in line.split("//", 1)[0]:
+                        rule = "cpp-multiline-fn-impl"
+                        if not is_suppressed(line, rule):
+                            diags.append(Diagnostic("warning", rule, s_path, idx, "Format .cpp function implementations across multiple lines (Allman braces), not on a single line."))
 
         # Update brace depth (approximate, outside single-line comments)
         code_part = line.split("//", 1)[0]
@@ -185,11 +215,21 @@ def check_style_rules(rel_path: Path, lines: List[str]) -> List[Diagnostic]:
         if pending_type_decl and brace_depth > prev_depth:
             type_brace_depths.append(prev_depth + 1)
             pending_type_decl = False
-        if pending_fn_decl and brace_depth > prev_depth:
-            fn_brace_depth = prev_depth + 1
-            pending_fn_decl = False
+        if pending_fn_decl:
+            if brace_depth > prev_depth:
+                fn_brace_depth = prev_depth + 1
+                pending_fn_decl = False
+            elif "{" in code_part and brace_depth == prev_depth:
+                # Single-line function body opened and closed on the same line
+                pending_fn_decl = False
+                last_fn_end_line = idx
         if fn_brace_depth is not None and brace_depth < fn_brace_depth:
             fn_brace_depth = None
+            last_fn_end_line = idx
+        if brace_depth != prev_depth and fn_brace_depth is None and not pending_fn_decl and not type_brace_depths:
+            # Entering/leaving namespace resets function spacing tracking
+            if "namespace" in stripped:
+                last_fn_end_line = None
         while type_brace_depths and brace_depth < type_brace_depths[-1]:
             type_brace_depths.pop()
 

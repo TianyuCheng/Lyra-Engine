@@ -55,7 +55,7 @@ namespace lyra::softgpu
     struct SoftResourceTable
     {
         GPUResourceTableDescriptor               desc;
-        HashMap<uint64_t, GPUResourceTableEntry> entries;
+        HashMap<ulong, GPUResourceTableEntry> entries;
         CString                                  label = "";
 
         SoftResourceTable() = default;

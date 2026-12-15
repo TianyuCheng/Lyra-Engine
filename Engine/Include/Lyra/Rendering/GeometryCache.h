@@ -53,7 +53,7 @@ namespace lyra
         GeometryCache(const GeometryCache&)            = delete;
         GeometryCache& operator=(const GeometryCache&) = delete;
 
-        GeometryCache(GeometryCache&&) noexcept   = default;
+        GeometryCache(GeometryCache&&) noexcept;
         GeometryCache& operator=(GeometryCache&&) = delete;
 
         /**
@@ -112,12 +112,12 @@ namespace lyra
         /**
          * @brief Set maximum VRAM budget for pooled geometry in bytes.
          */
-        void set_vram_budget(usize bytes) { vram_budget = bytes; }
+        void set_vram_budget(usize bytes);
 
         /**
          * @brief Set time-to-live for standby meshes in frames.
          */
-        void set_standby_ttl_frames(uint frames) { standby_ttl_frames = frames; }
+        void set_standby_ttl_frames(uint frames);
 
         /**
          * @brief Immediately drain and clear all active and standby cached GPU meshes.
@@ -127,12 +127,12 @@ namespace lyra
         /**
          * @brief Number of active cached meshes (ref_count > 0).
          */
-        usize active_count() const { return active_cache.size(); }
+        usize active_count() const;
 
         /**
          * @brief Number of standby cached meshes (ref_count == 0).
          */
-        usize standby_count() const { return standby_cache.size(); }
+        usize standby_count() const;
 
         /**
          * @brief Total count of active references across all cached meshes.
@@ -142,35 +142,22 @@ namespace lyra
         /**
          * @brief Total allocated VRAM capacity across buffer slabs in bytes.
          */
-        GPUSize64 get_vram_allocated() const { return buffer_pool.get_total_allocated(); }
+        GPUSize64 get_vram_allocated() const;
 
         /**
          * @brief Active sub-allocated geometry bytes.
          */
-        GPUSize64 get_vram_used() const { return buffer_pool.get_used_bytes(); }
+        GPUSize64 get_vram_used() const;
 
         /**
          * @brief Direct access to underlying GeometryBufferPool.
          */
-        GeometryBufferPool& get_buffer_pool() { return buffer_pool; }
-        const GeometryBufferPool& get_buffer_pool() const { return buffer_pool; }
+        GeometryBufferPool& get_buffer_pool();
+        const GeometryBufferPool& get_buffer_pool() const;
 
     private:
-        void upload_forms(MeshGeometryEntry& entry, const MeshAsset& asset, GeometryForms requested);
-        void upload_indexed_lod(GeometryLOD& gpu_lod, const MeshLOD& lod, Vector<GeometryCopy>& copy_ops, Vector<ubyte>& cpu_staging);
-        void upload_meshlet_lod(GeometryLOD& gpu_lod, const MeshLOD& lod, Vector<GeometryCopy>& copy_ops, Vector<ubyte>& cpu_staging);
-        void upload_ray_tracing_lod(GeometryLOD& gpu_lod, const MeshLOD& lod);
-        void free_entry_geometry(MeshGeometryEntry& entry);
-
-    private:
-        ResourceRetire&                                       retire;
-        GeometryBufferPool                                    buffer_pool;
-        HashMap<MeshAssetHandle, MeshGeometryEntry>           active_cache;
-        HashMap<MeshAssetHandle, MeshGeometryEntry>           standby_cache;
-        HashMap<GaussianSplatAssetHandle, GaussianSplatEntry> gaussian_splat_cache;
-        usize                                                 vram_budget        = DEFAULT_VRAM_BUDGET;
-        uint                                                  standby_ttl_frames = DEFAULT_STANDBY_TTL;
-        uint                                                  current_frame      = 0;
+        struct Impl;
+        Own<Impl> impl;
     };
 
 } // namespace lyra

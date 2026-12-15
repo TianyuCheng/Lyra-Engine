@@ -597,7 +597,9 @@ namespace lyra::matshader::loader
         get_logger()->set_level(parse_log_level_from_env("LYRA_MATSHADER_VERBOSITY"));
     }
 
-    void cleanup() {}
+    void cleanup()
+    {
+    }
 
     AssetLoaderAPI create()
     {
@@ -612,8 +614,13 @@ namespace lyra::matshader::loader
 
 namespace lyra::matshader::saver
 {
-    void prepare() {}
-    void cleanup() {}
+    void prepare()
+    {
+    }
+
+    void cleanup()
+    {
+    }
 
     AssetSaverAPI create()
     {
@@ -627,8 +634,13 @@ namespace lyra::matshader::saver
 
 namespace lyra::matshader::cooker
 {
-    void prepare() {}
-    void cleanup() {}
+    void prepare()
+    {
+    }
+
+    void cleanup()
+    {
+    }
 
     AssetCookerAPI create()
     {

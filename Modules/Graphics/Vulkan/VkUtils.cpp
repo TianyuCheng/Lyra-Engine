@@ -55,7 +55,8 @@ CString to_string(VkResult result)
 // clang-format on
 
 // clang-format off
-CString to_string(VkDebugUtilsMessageSeverityFlagBitsEXT severity) {
+CString to_string(VkDebugUtilsMessageSeverityFlagBitsEXT severity)
+{
     switch (severity) {
         case VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT:        return "Verbose";
         case VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT:           return "Info";
@@ -68,7 +69,8 @@ CString to_string(VkDebugUtilsMessageSeverityFlagBitsEXT severity) {
 // clang-format on
 
 // clang-format off
-CString to_string(VkDebugUtilsMessageTypeFlagsEXT type) {
+CString to_string(VkDebugUtilsMessageTypeFlagsEXT type)
+{
     switch (type) {
         case VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT:        return "General";
         case VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT:     return "Validation";

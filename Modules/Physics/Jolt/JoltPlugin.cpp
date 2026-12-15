@@ -828,8 +828,14 @@ namespace lyra::jolt
         return api;
     }
 
-    void prepare() {}
-    void cleanup() {}
+    void prepare()
+    {
+    }
+
+    void cleanup()
+    {
+    }
+
     PhysicsAPI create()
     {
         return get_api();

@@ -3,8 +3,8 @@
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/FileSystem/VFSTypes.h>
 #include <Lyra/Runtime/Application.h>
-#include <Lyra/Rendering/SceneLighting.h>
 #include <Lyra/Rendering/RenderWorld.h>
+#include <Lyra/Rendering/SceneLighting.h>
 #include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/RendererManager.h>
 

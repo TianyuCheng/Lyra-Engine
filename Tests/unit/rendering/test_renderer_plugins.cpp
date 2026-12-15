@@ -7,6 +7,8 @@
 #include <Lyra/Rendering/ProceduralMesh.h>
 #include <Lyra/Rendering/RenderWorld.h>
 #include <Lyra/Rendering/ResourceRetire.h>
+#include <Lyra/Scene/World.h>
+#include <Lyra/Components/Transform.h>
 #include <Lyra/Components/Camera.h>
 #include <Lyra/Components/Light.h>
 #include <Lyra/Components/Sun.h>

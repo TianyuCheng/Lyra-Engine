@@ -3,8 +3,8 @@
 #ifndef LYRA_ENGINE_SCENE_WORLD_H
 #define LYRA_ENGINE_SCENE_WORLD_H
 
-#include <memory>
 #include <Lyra/Utilities/ECS.h>
+#include <Lyra/Utilities/Pointer.h>
 
 // local imports
 #include <Lyra/Scene/SceneNode.h>
@@ -22,7 +22,7 @@ namespace lyra
         Registry registry;
 
         // lifetime token for safe observer invalidation when World is destroyed
-        std::shared_ptr<uint8_t> lifetime_token = std::make_shared<uint8_t>(1);
+        Ref<ubyte> lifetime_token = std::make_shared<ubyte>(1);
 
         /**
          * @brief Access the underlying registry.

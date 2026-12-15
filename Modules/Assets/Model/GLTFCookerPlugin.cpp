@@ -11,7 +11,9 @@
 using namespace lyra;
 using namespace lyra::model;
 
-static void configure_gltf(const AssetConfigContext&) {}
+static void configure_gltf(const AssetConfigContext&)
+{
+}
 
 static MaterialAsset extract_gltf_material(const tinygltf::Material& g_mat)
 {
@@ -763,8 +765,14 @@ static uint get_gltf_extensions(CString* extensions)
 
 namespace lyra::gltf::cooker
 {
-    void prepare() {}
-    void cleanup() {}
+    void prepare()
+    {
+    }
+
+    void cleanup()
+    {
+    }
+
     AssetCookerAPI create()
     {
         auto api                     = AssetCookerAPI{};

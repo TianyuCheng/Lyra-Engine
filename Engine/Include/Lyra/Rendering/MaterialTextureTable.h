@@ -3,10 +3,10 @@
 #ifndef LYRA_ENGINE_RENDERING_MATERIAL_TEXTURE_TABLE_H
 #define LYRA_ENGINE_RENDERING_MATERIAL_TEXTURE_TABLE_H
 
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Assets/AMSUtils.h>
+#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {
@@ -96,7 +96,7 @@ namespace lyra
         /**
          * @brief Return the Set 2 GPUResourceTable handle.
          */
-        auto get_resource_table() const -> GPUResourceTable { return resource_table; }
+        GPUResourceTable get_resource_table() const { return resource_table; }
 
         /**
          * @brief Return the canonical Set 2 GPUBindGroupLayoutHandle.

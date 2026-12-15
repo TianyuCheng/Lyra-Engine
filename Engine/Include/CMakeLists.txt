@@ -154,10 +154,8 @@ target_sources(lyra-headers INTERFACE
     Lyra/Assets/AMSAPI.h
     Lyra/Assets/AMSEnums.h
     Lyra/Assets/AMSPreview.h
-    Lyra/Assets/AMSRegistry.h
     Lyra/Assets/AMSServer.h
     Lyra/Assets/AMSUtils.h
-    Lyra/Assets/AMSWatcher.h
 
     # formats
     Lyra/Assets/Format/JsonAsset.h

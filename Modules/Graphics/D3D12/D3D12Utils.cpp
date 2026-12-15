@@ -358,6 +358,7 @@ DXGI_ALPHA_MODE d3d12enum(GPUCompositeAlphaMode mode)
             return DXGI_ALPHA_MODE_UNSPECIFIED;
     }
 }
+
 DXGI_SWAP_EFFECT d3d12enum(GPUPresentMode mode)
 {
     switch (mode) {

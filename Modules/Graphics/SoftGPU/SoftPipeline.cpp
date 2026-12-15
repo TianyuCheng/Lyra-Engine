@@ -62,7 +62,7 @@ void SoftResourceTable::update(uint count, const GPUResourceTableEntry* in_entri
     for (uint i = 0; i < count; ++i) {
         const auto& entry = in_entries[i];
         if (entry.index < desc.size) {
-            uint64_t key = (static_cast<uint64_t>(entry.binding) << 32) | entry.index;
+            ulong key = (static_cast<ulong>(entry.binding) << 32) | entry.index;
             entries[key] = entry;
         }
     }
@@ -70,7 +70,7 @@ void SoftResourceTable::update(uint count, const GPUResourceTableEntry* in_entri
 
 const GPUResourceTableEntry* SoftResourceTable::find_entry(GPUIndex32 index, GPUIndex32 binding) const
 {
-    uint64_t key = (static_cast<uint64_t>(binding) << 32) | index;
+    ulong key = (static_cast<ulong>(binding) << 32) | index;
     auto     it  = entries.find(key);
     if (it != entries.end()) {
         return &it->second;

@@ -5,8 +5,8 @@
 
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Rendering/Geometry.h>
-#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {
@@ -26,7 +26,7 @@ namespace lyra
         GeometryBufferPool(const GeometryBufferPool&)            = delete;
         GeometryBufferPool& operator=(const GeometryBufferPool&) = delete;
 
-        GeometryBufferPool(GeometryBufferPool&&) noexcept   = default;
+        GeometryBufferPool(GeometryBufferPool&&) noexcept;
         GeometryBufferPool& operator=(GeometryBufferPool&&) = delete;
 
         /**
@@ -56,48 +56,21 @@ namespace lyra
         /**
          * @brief Total memory allocated across all GPU buffer slabs in bytes.
          */
-        GPUSize64 get_total_allocated() const { return total_capacity; }
+        GPUSize64 get_total_allocated() const;
 
         /**
          * @brief Total active bytes sub-allocated across all slices.
          */
-        GPUSize64 get_used_bytes() const { return used_bytes; }
+        GPUSize64 get_used_bytes() const;
 
         /**
          * @brief Number of active buffer slabs.
          */
-        usize get_slab_count() const { return slabs.size(); }
+        usize get_slab_count() const;
 
     private:
-        struct FreeBlock
-        {
-            GPUSize64 offset = 0;
-            GPUSize64 size   = 0;
-        };
-
-        struct Slab
-        {
-            uint              id = 0;
-            GPUBuffer         buffer;
-            GPUSize64         capacity        = 0;
-            GPUSize64         allocated_bytes = 0;
-            Vector<FreeBlock> free_blocks;
-            bool              is_dedicated = false;
-        };
-
-        auto create_slab(GPUSize64 capacity, bool dedicated = false) -> Slab&;
-        void destroy_buffer(GPUBuffer& buffer);
-
-        auto try_allocate_from_slab(Slab& slab, GPUSize64 size, GPUSize64 alignment) -> Optional<BufferSlice>;
-        void coalesce_free_blocks(Slab& slab);
-
-    private:
-        ResourceRetire& resource_retire;
-        GPUSize64       default_slab_size;
-        GPUSize64       total_capacity = 0;
-        GPUSize64       used_bytes     = 0;
-        uint            next_slab_id   = 1;
-        Vector<Slab>    slabs;
+        struct Impl;
+        Own<Impl> impl;
     };
 
 } // namespace lyra

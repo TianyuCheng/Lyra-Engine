@@ -533,8 +533,13 @@ void lyra::miniaudio::play_one_shot(AudioClipHandle clip, AudioBusHandle bus, fl
     }
 }
 
-void lyra::miniaudio::prepare() {}
-void lyra::miniaudio::cleanup() {}
+void lyra::miniaudio::prepare()
+{
+}
+
+void lyra::miniaudio::cleanup()
+{
+}
 
 AudioAPI lyra::miniaudio::create()
 {

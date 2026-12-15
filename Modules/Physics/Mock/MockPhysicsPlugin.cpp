@@ -486,8 +486,13 @@ void lyra::mockphysics::extract_debug_lines(PhysicsWorldHandle world, Vector<Vec
     }
 }
 
-void lyra::mockphysics::prepare() {}
-void lyra::mockphysics::cleanup() {}
+void lyra::mockphysics::prepare()
+{
+}
+
+void lyra::mockphysics::cleanup()
+{
+}
 
 PhysicsAPI lyra::mockphysics::create()
 {

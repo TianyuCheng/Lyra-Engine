@@ -10,8 +10,8 @@
 #include <Lyra/Utilities/BitFlags.h>
 #include <Lyra/Utilities/Geometry.h>
 #include <Lyra/Utilities/Intersect.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

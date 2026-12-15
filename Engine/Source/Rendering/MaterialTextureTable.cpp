@@ -1,5 +1,5 @@
-#include <Lyra/Utilities/Macros.h>
 #include <Lyra/Graphics/RHIAPI.h>
+#include <Lyra/Utilities/Macros.h>
 #include <Lyra/Graphics/RHIInits.h>
 #include <Lyra/Rendering/SystemTextures.h>
 #include <Lyra/Rendering/MaterialTextureTable.h>
@@ -228,7 +228,7 @@ void MaterialTextureTable::destroy()
     device       = {};
 }
 
-auto MaterialTextureTable::register_texture(AssetID texture_guid, GPUTextureViewHandle view) -> uint
+uint MaterialTextureTable::register_texture(AssetID texture_guid, GPUTextureViewHandle view)
 {
     if (!valid() || !view.valid() || texture_guid == 0) {
         return INVALID_TEXTURE_INDEX;
@@ -289,7 +289,7 @@ void MaterialTextureTable::unregister_texture(AssetID texture_guid)
     }
 }
 
-auto MaterialTextureTable::register_sampler(const GPUSamplerDescriptor& desc) -> uint
+uint MaterialTextureTable::register_sampler(const GPUSamplerDescriptor& desc)
 {
     if (!valid()) {
         return INVALID_SAMPLER_INDEX;
@@ -337,7 +337,7 @@ auto MaterialTextureTable::register_sampler(const GPUSamplerDescriptor& desc) ->
     return slot;
 }
 
-auto MaterialTextureTable::lookup(AssetID texture_guid) const -> uint
+uint MaterialTextureTable::lookup(AssetID texture_guid) const
 {
     auto it = guid_to_slot.find(texture_guid);
     return it != guid_to_slot.end() ? it->second : INVALID_TEXTURE_INDEX;

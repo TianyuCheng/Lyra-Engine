@@ -440,11 +440,11 @@ struct D3D12ResourceTable
     struct HandleBuffer
     {
         ID3D12Resource* buffer = nullptr;
-        uint32_t*       mapped = nullptr;
+        uint*           mapped = nullptr;
     };
 
     GPUResourceTableDescriptor               desc;
-    HashMap<uint64_t, GPUResourceTableEntry> entries;
+    HashMap<ulong, GPUResourceTableEntry> entries;
     AllocationHandle                         default_alloc    = {};
     AllocationHandle                         sampler_alloc    = {};
     uint                                     num_bgl_defaults = 0;

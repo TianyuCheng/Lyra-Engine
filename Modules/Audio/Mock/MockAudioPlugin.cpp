@@ -437,8 +437,13 @@ void lyra::mockaudio::play_one_shot(AudioClipHandle clip, AudioBusHandle bus, fl
 
 namespace lyra::mockaudio
 {
-    void prepare() {}
-    void cleanup() {}
+    void prepare()
+    {
+    }
+
+    void cleanup()
+    {
+    }
 
     AudioAPI create()
     {

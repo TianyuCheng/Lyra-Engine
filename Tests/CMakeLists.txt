@@ -35,7 +35,7 @@ set_target_properties(lyra-testkit PROPERTIES FOLDER "Targets")
 lyra_sample(unit-tests)
 
 target_sources(lyra-unit-tests PRIVATE unit_main.cpp)
-target_link_libraries(lyra-unit-tests PRIVATE doctest::doctest lyra::editor-core)
+target_link_libraries(lyra-unit-tests PRIVATE doctest::doctest lyra::editor-core lyra::private)
 target_include_directories(lyra-unit-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/common)
 target_compile_definitions(lyra-unit-tests PRIVATE LYRA_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 add_dependencies(lyra-unit-tests lyra-headers-gen)

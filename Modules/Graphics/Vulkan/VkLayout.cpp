@@ -258,7 +258,7 @@ VulkanResourceTable::HandleBuffer& VulkanResourceTable::get_or_create_handle_buf
 
     VkBufferCreateInfo bci{};
     bci.sType       = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-    bci.size        = static_cast<VkDeviceSize>(cap) * sizeof(uint32_t) * 2;
+    bci.size        = static_cast<VkDeviceSize>(cap) * sizeof(uint) * 2;
     bci.usage       = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
@@ -279,7 +279,7 @@ void VulkanResourceTable::update(uint count, const GPUResourceTableEntry* in_ent
     for (uint i = 0; i < count; ++i) {
         const auto& entry = in_entries[i];
         if (entry.index < desc.size) {
-            uint64_t key = (static_cast<uint64_t>(entry.binding) << 32) | entry.index;
+            ulong key = (static_cast<ulong>(entry.binding) << 32) | entry.index;
             entries[key] = entry;
             ++generation;
         }
@@ -403,7 +403,7 @@ VkDescriptorSet VulkanResourceTable::get_or_sync_heap_set()
         }
 
         if (auto hb_it = binding_buffers.find(entry.binding); hb_it != binding_buffers.end() && hb_it->second.mapped) {
-            auto* dst = static_cast<uint32_t*>(hb_it->second.mapped) + (slot * 2);
+            auto* dst = static_cast<uint*>(hb_it->second.mapped) + (slot * 2);
             dst[0]    = slot;
             dst[1]    = 0u;
         }

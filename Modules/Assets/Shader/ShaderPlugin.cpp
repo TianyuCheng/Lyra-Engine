@@ -68,7 +68,9 @@ namespace lyra::shader::loader
         get_logger()->set_level(parse_log_level_from_env("LYRA_SHADER_VERBOSITY"));
     }
 
-    void cleanup() {}
+    void cleanup()
+    {
+    }
 
     AssetLoaderAPI create()
     {
@@ -83,8 +85,13 @@ namespace lyra::shader::loader
 
 namespace lyra::shader::saver
 {
-    void prepare() {}
-    void cleanup() {}
+    void prepare()
+    {
+    }
+
+    void cleanup()
+    {
+    }
 
     AssetSaverAPI create()
     {
@@ -98,8 +105,13 @@ namespace lyra::shader::saver
 
 namespace lyra::shader::cooker
 {
-    void prepare() {}
-    void cleanup() {}
+    void prepare()
+    {
+    }
+
+    void cleanup()
+    {
+    }
 
     AssetCookerAPI create()
     {

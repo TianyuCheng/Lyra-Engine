@@ -1,3 +1,4 @@
+#include <Lyra/Assets/AMSServer.h>
 #include <Lyra/Runtime/SceneLayer.h>
 
 using namespace lyra;

@@ -1932,9 +1932,17 @@ void SoftCommandBuffer::execute_commands(SoftDevice& device)
     }
 }
 
-void cmd::insert_debug_marker(GPUCommandEncoderHandle, CString) {}
-void cmd::push_debug_group(GPUCommandEncoderHandle, CString) {}
-void cmd::pop_debug_group(GPUCommandEncoderHandle) {}
+void cmd::insert_debug_marker(GPUCommandEncoderHandle, CString)
+{
+}
+
+void cmd::push_debug_group(GPUCommandEncoderHandle, CString)
+{
+}
+
+void cmd::pop_debug_group(GPUCommandEncoderHandle)
+{
+}
 
 void cmd::wait_fence(GPUCommandEncoderHandle, GPUFenceHandle fence, GPUBarrierSyncFlags)
 {
@@ -2084,22 +2092,46 @@ void cmd::set_scissor_rect(GPUCommandEncoderHandle cmdbuffer, GPUIntegerCoordina
     get_device()->command(cmdbuffer).set_scissor(x, y, w, h);
 }
 
-void cmd::set_blend_constant(GPUCommandEncoderHandle, GPUColor) {}
+void cmd::set_blend_constant(GPUCommandEncoderHandle, GPUColor)
+{
+}
 
 void cmd::set_stencil_reference(GPUCommandEncoderHandle cmdbuffer, GPUStencilValue reference)
 {
     get_device()->command(cmdbuffer).set_stencil_reference(reference);
 }
 
-void cmd::begin_occlusion_query(GPUCommandEncoderHandle, GPUSize32) {}
-void cmd::end_occlusion_query(GPUCommandEncoderHandle) {}
-void cmd::write_timestamp(GPUCommandEncoderHandle, GPUQuerySetHandle, GPUSize32) {}
-void cmd::write_blas_properties(GPUCommandEncoderHandle, GPUQuerySetHandle, GPUSize32, GPUBlasHandle) {}
-void cmd::resolve_query_set(GPUCommandEncoderHandle, GPUQuerySetHandle, GPUSize32, GPUSize32, GPUBufferHandle, GPUSize64) {}
+void cmd::begin_occlusion_query(GPUCommandEncoderHandle, GPUSize32)
+{
+}
 
-void cmd::memory_barrier(GPUCommandEncoderHandle, GPUMemoryBarriers) {}
-void cmd::buffer_barrier(GPUCommandEncoderHandle, GPUBufferBarriers) {}
-void cmd::texture_barrier(GPUCommandEncoderHandle, GPUTextureBarriers) {}
+void cmd::end_occlusion_query(GPUCommandEncoderHandle)
+{
+}
+
+void cmd::write_timestamp(GPUCommandEncoderHandle, GPUQuerySetHandle, GPUSize32)
+{
+}
+
+void cmd::write_blas_properties(GPUCommandEncoderHandle, GPUQuerySetHandle, GPUSize32, GPUBlasHandle)
+{
+}
+
+void cmd::resolve_query_set(GPUCommandEncoderHandle, GPUQuerySetHandle, GPUSize32, GPUSize32, GPUBufferHandle, GPUSize64)
+{
+}
+
+void cmd::memory_barrier(GPUCommandEncoderHandle, GPUMemoryBarriers)
+{
+}
+
+void cmd::buffer_barrier(GPUCommandEncoderHandle, GPUBufferBarriers)
+{
+}
+
+void cmd::texture_barrier(GPUCommandEncoderHandle, GPUTextureBarriers)
+{
+}
 
 void cmd::build_tlases(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle scratch_buffer, GPUTlasBuildEntries entries)
 {
@@ -2111,4 +2143,6 @@ void cmd::build_blases(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle scratc
     get_device()->command(cmdbuffer).build_blases(scratch_buffer, entries);
 }
 
-void cmd::copy_blas(GPUCommandEncoderHandle, GPUBlasHandle, GPUBlasHandle) {}
+void cmd::copy_blas(GPUCommandEncoderHandle, GPUBlasHandle, GPUBlasHandle)
+{
+}

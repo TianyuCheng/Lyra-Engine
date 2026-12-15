@@ -205,7 +205,9 @@ namespace lyra::scene::loader
         get_logger()->set_level(parse_log_level_from_env("LYRA_SCENE_VERBOSITY"));
     }
 
-    void cleanup() {}
+    void cleanup()
+    {
+    }
 
     AssetLoaderAPI create()
     {
@@ -219,8 +221,13 @@ namespace lyra::scene::loader
 
 namespace lyra::scene::saver
 {
-    void prepare() {}
-    void cleanup() {}
+    void prepare()
+    {
+    }
+
+    void cleanup()
+    {
+    }
 
     AssetSaverAPI create()
     {

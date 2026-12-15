@@ -119,7 +119,9 @@ namespace lyra::texture::loader
         get_logger()->set_level(parse_log_level_from_env("LYRA_TEXTURE_VERBOSITY"));
     }
 
-    void cleanup() {}
+    void cleanup()
+    {
+    }
 
     AssetLoaderAPI create()
     {

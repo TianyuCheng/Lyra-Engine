@@ -8,7 +8,9 @@
 using namespace lyra;
 using namespace lyra::texture;
 
-static void configure_cooker(const AssetConfigContext&) {}
+static void configure_cooker(const AssetConfigContext&)
+{
+}
 
 static bool process_ktx(JSON& metadata, OSPath source_path, OSPath target_path)
 {
@@ -70,8 +72,14 @@ static uint get_ktx_extensions(CString* extensions)
 
 namespace lyra::texture::cooker::ktx
 {
-    void prepare() {}
-    void cleanup() {}
+    void prepare()
+    {
+    }
+
+    void cleanup()
+    {
+    }
+
     AssetCookerAPI create()
     {
         auto api                     = AssetCookerAPI{};

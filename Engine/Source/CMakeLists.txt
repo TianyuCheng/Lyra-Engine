@@ -79,6 +79,7 @@ lyra_shared(engine)
 target_sources(lyra-engine PRIVATE
   # assets
   Assets/AMSServer.cpp
+  Assets/AMSServerImpl.cpp
   Assets/AMSRegistry.cpp
   Assets/AMSWatcher.cpp
   Assets/AMSUtils.cpp
@@ -139,15 +140,19 @@ target_sources(lyra-engine PRIVATE
   Rendering/FrameGraphBuilder.cpp
   Rendering/FrameGraphTexture.cpp
   Rendering/GeometryBufferPool.cpp
+  Rendering/GeometryBufferPoolImpl.cpp
   Rendering/GeometryCache.cpp
+  Rendering/GeometryCacheImpl.cpp
   Rendering/ResourceRetire.cpp
   Rendering/RendererManager.cpp
   Rendering/RendererSettings.cpp
   Rendering/RenderFeature.cpp
   Rendering/Pipeline.cpp
   Rendering/SystemTextures.cpp
+  Rendering/SystemTexturesImpl.cpp
   Rendering/ProceduralMesh.cpp
   Rendering/RenderWorld.cpp
+  Rendering/RenderWorldImpl.cpp
   Rendering/ShadingModelRegistry.cpp
   Rendering/MaterialShaderCompiler.cpp
   Rendering/MaterialTextureTable.cpp
@@ -201,6 +206,7 @@ target_sources(lyra-engine PRIVATE
   # scene
   Scene/SceneTree.cpp
   Scene/SceneManager.cpp
+  Scene/SceneManagerImpl.cpp
   Scene/AnimationSystem.cpp
 
   # jobs
@@ -241,6 +247,7 @@ lyra_bindgen(engine
 )
 
 # link headers and common
+target_link_libraries(lyra-engine PRIVATE lyra::private)
 target_link_libraries(lyra-engine PUBLIC lyra::commons)
 target_link_libraries(lyra-engine PUBLIC lyra::headers)
 add_dependencies(lyra-engine lyra-headers-gen)

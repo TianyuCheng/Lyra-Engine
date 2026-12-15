@@ -262,7 +262,7 @@ struct MetalBindGroupHeap
 struct MetalResourceTable
 {
     GPUResourceTableDescriptor               desc;
-    HashMap<uint64_t, GPUResourceTableEntry> entries;
+    HashMap<ulong, GPUResourceTableEntry> entries;
     id<MTLBuffer>                            argument_buffer = nil;
     HashMap<GPUIndex32, id<MTLBuffer>>       binding_buffers;
     CString                                  label = "";

@@ -27,11 +27,15 @@ static void flush_preview_api()
 
 namespace lyra::preview
 {
-    void prepare() {}
+    void prepare()
+    {
+    }
+
     void cleanup()
     {
         BatchPreviewDispatcher::shutdown();
     }
+
     AssetPreviewAPI create()
     {
         AssetPreviewAPI api{};

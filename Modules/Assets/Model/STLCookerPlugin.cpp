@@ -12,7 +12,9 @@ using namespace lyra::model;
 
 namespace fs = fs;
 
-static void configure_stl(const AssetConfigContext&) {}
+static void configure_stl(const AssetConfigContext&)
+{
+}
 
 struct STLRawGeometry
 {
@@ -249,8 +251,14 @@ static uint get_stl_extensions(CString* extensions)
 
 namespace lyra::stl::cooker
 {
-    void prepare() {}
-    void cleanup() {}
+    void prepare()
+    {
+    }
+
+    void cleanup()
+    {
+    }
+
     AssetCookerAPI create()
     {
         auto api                     = AssetCookerAPI{};

@@ -420,7 +420,9 @@ namespace lyra::mesh::loader
         get_logger()->set_level(parse_log_level_from_env("LYRA_MESH_VERBOSITY"));
     }
 
-    void cleanup() {}
+    void cleanup()
+    {
+    }
 
     AssetLoaderAPI create()
     {
@@ -435,8 +437,13 @@ namespace lyra::mesh::loader
 
 namespace lyra::mesh::saver
 {
-    void prepare() {}
-    void cleanup() {}
+    void prepare()
+    {
+    }
+
+    void cleanup()
+    {
+    }
 
     AssetSaverAPI create()
     {
