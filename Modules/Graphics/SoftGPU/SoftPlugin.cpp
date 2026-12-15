@@ -39,9 +39,9 @@ void api::delete_adapter()
 bool api::create_surface(GPUSurfaceHandle& surface, const GPUSurfaceDescriptor& desc)
 {
     auto dev  = get_device();
-    auto  swap = SoftSwapchain(desc, dev->textures, dev->texture_views, dev->fences);
-    auto  ind  = dev->swapchains.add(swap);
-    surface    = GPUSurfaceHandle::create(ind);
+    auto swap = SoftSwapchain(desc, dev->textures, dev->texture_views, dev->fences);
+    auto ind  = dev->swapchains.add(swap);
+    surface   = GPUSurfaceHandle::create(ind);
     return true;
 }
 
@@ -425,7 +425,7 @@ bool api::get_tlas_sizes(GPUTlasHandle, GPUBVHSizes& sizes)
 
 bool api::create_command_buffer(GPUCommandEncoderHandle& cmdbuffer, const GPUCommandBufferDescriptor&)
 {
-    auto dev = get_device();
+    auto  dev = get_device();
     ulong id  = dev->cmd_counter.fetch_add(1);
     cmdbuffer = GPUCommandEncoderHandle(id);
     dev->command(cmdbuffer).reset();
@@ -434,7 +434,7 @@ bool api::create_command_buffer(GPUCommandEncoderHandle& cmdbuffer, const GPUCom
 
 bool api::create_command_bundle(GPUCommandEncoderHandle& cmdbuffer, const GPUCommandBundleDescriptor&)
 {
-    auto dev = get_device();
+    auto  dev = get_device();
     ulong id  = dev->cmd_counter.fetch_add(1);
     cmdbuffer = GPUCommandEncoderHandle(id);
     dev->command(cmdbuffer).reset();
@@ -444,7 +444,7 @@ bool api::create_command_bundle(GPUCommandEncoderHandle& cmdbuffer, const GPUCom
 bool api::submit_command_buffer(GPUCommandEncoderHandle cmdbuffer)
 {
     auto dev = get_device();
-    auto  it  = dev->command_buffers.find(cmdbuffer.value);
+    auto it  = dev->command_buffers.find(cmdbuffer.value);
     if (it != dev->command_buffers.end()) {
         it->second->execute_commands(*dev);
         it->second->reset();

@@ -39,8 +39,8 @@ SoftSwapchain::SoftSwapchain(const GPUSurfaceDescriptor& desc, SoftResourceManag
         tex_desc.usage           = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::COPY_DST | GPUTextureUsage::COPY_SRC;
         tex_desc.label           = "swapchain_texture";
 
-        auto  t_idx   = texture_pool.add(SoftTexture(tex_desc));
-        auto  t_h     = GPUTextureHandle::create(t_idx);
+        auto t_idx   = texture_pool.add(SoftTexture(tex_desc));
+        auto t_h     = GPUTextureHandle::create(t_idx);
         auto tex_ptr = texture_pool.find(t_idx);
 
         // create view

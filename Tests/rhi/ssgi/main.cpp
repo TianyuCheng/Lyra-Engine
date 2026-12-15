@@ -122,66 +122,66 @@ struct SSGIApp : public TestApp
 
         // Floor (5.5m x 5.5m)
         {
-            auto  e = ecs_world.create("Floor");
-            auto& m = ecs_world.add_component<Mesh>(e);
-            m.mesh     = MeshAssetHandle(PROCEDURAL_PLANE_GUID);
-            m.material = MaterialAssetHandle(CORNELL_WHITE_MAT);
-            auto& xf   = ecs_world.add_component<TransformLocal>(e);
+            auto  e     = ecs_world.create("Floor");
+            auto& m     = ecs_world.add_component<Mesh>(e);
+            m.mesh      = MeshAssetHandle(PROCEDURAL_PLANE_GUID);
+            m.material  = MaterialAssetHandle(CORNELL_WHITE_MAT);
+            auto& xf    = ecs_world.add_component<TransformLocal>(e);
             xf.position = Vector3(0.0f, 0.0f, 0.0f);
             xf.scale    = Vector3(5.6f, 1.0f, 5.6f);
         }
 
         // Ceiling
         {
-            auto  e = ecs_world.create("Ceiling");
-            auto& m = ecs_world.add_component<Mesh>(e);
-            m.mesh     = MeshAssetHandle(PROCEDURAL_CUBE_GUID);
-            m.material = MaterialAssetHandle(CORNELL_WHITE_MAT);
-            auto& xf   = ecs_world.add_component<TransformLocal>(e);
+            auto  e     = ecs_world.create("Ceiling");
+            auto& m     = ecs_world.add_component<Mesh>(e);
+            m.mesh      = MeshAssetHandle(PROCEDURAL_CUBE_GUID);
+            m.material  = MaterialAssetHandle(CORNELL_WHITE_MAT);
+            auto& xf    = ecs_world.add_component<TransformLocal>(e);
             xf.position = Vector3(0.0f, 5.5f, 0.0f);
             xf.scale    = Vector3(5.8f, 0.2f, 5.8f);
         }
 
         // Back wall
         {
-            auto  e = ecs_world.create("BackWall");
-            auto& m = ecs_world.add_component<Mesh>(e);
-            m.mesh     = MeshAssetHandle(PROCEDURAL_CUBE_GUID);
-            m.material = MaterialAssetHandle(CORNELL_WHITE_MAT);
-            auto& xf   = ecs_world.add_component<TransformLocal>(e);
+            auto  e     = ecs_world.create("BackWall");
+            auto& m     = ecs_world.add_component<Mesh>(e);
+            m.mesh      = MeshAssetHandle(PROCEDURAL_CUBE_GUID);
+            m.material  = MaterialAssetHandle(CORNELL_WHITE_MAT);
+            auto& xf    = ecs_world.add_component<TransformLocal>(e);
             xf.position = Vector3(0.0f, 2.75f, -2.75f);
             xf.scale    = Vector3(5.8f, 5.6f, 0.2f);
         }
 
         // Left wall (Red)
         {
-            auto  e = ecs_world.create("LeftWall");
-            auto& m = ecs_world.add_component<Mesh>(e);
-            m.mesh     = MeshAssetHandle(PROCEDURAL_CUBE_GUID);
-            m.material = MaterialAssetHandle(CORNELL_RED_MAT);
-            auto& xf   = ecs_world.add_component<TransformLocal>(e);
+            auto  e     = ecs_world.create("LeftWall");
+            auto& m     = ecs_world.add_component<Mesh>(e);
+            m.mesh      = MeshAssetHandle(PROCEDURAL_CUBE_GUID);
+            m.material  = MaterialAssetHandle(CORNELL_RED_MAT);
+            auto& xf    = ecs_world.add_component<TransformLocal>(e);
             xf.position = Vector3(-2.75f, 2.75f, 0.0f);
             xf.scale    = Vector3(0.2f, 5.6f, 5.8f);
         }
 
         // Right wall (Green)
         {
-            auto  e = ecs_world.create("RightWall");
-            auto& m = ecs_world.add_component<Mesh>(e);
-            m.mesh     = MeshAssetHandle(PROCEDURAL_CUBE_GUID);
-            m.material = MaterialAssetHandle(CORNELL_GREEN_MAT);
-            auto& xf   = ecs_world.add_component<TransformLocal>(e);
+            auto  e     = ecs_world.create("RightWall");
+            auto& m     = ecs_world.add_component<Mesh>(e);
+            m.mesh      = MeshAssetHandle(PROCEDURAL_CUBE_GUID);
+            m.material  = MaterialAssetHandle(CORNELL_GREEN_MAT);
+            auto& xf    = ecs_world.add_component<TransformLocal>(e);
             xf.position = Vector3(2.75f, 2.75f, 0.0f);
             xf.scale    = Vector3(0.2f, 5.6f, 5.8f);
         }
 
         // Tall block (left-back)
         {
-            auto  e = ecs_world.create("TallBlock");
-            auto& m = ecs_world.add_component<Mesh>(e);
-            m.mesh     = MeshAssetHandle(PROCEDURAL_CUBE_GUID);
-            m.material = MaterialAssetHandle(CORNELL_WHITE_MAT);
-            auto& xf   = ecs_world.add_component<TransformLocal>(e);
+            auto  e     = ecs_world.create("TallBlock");
+            auto& m     = ecs_world.add_component<Mesh>(e);
+            m.mesh      = MeshAssetHandle(PROCEDURAL_CUBE_GUID);
+            m.material  = MaterialAssetHandle(CORNELL_WHITE_MAT);
+            auto& xf    = ecs_world.add_component<TransformLocal>(e);
             xf.position = Vector3(-0.95f, 1.65f, -0.75f);
             xf.rotation = glm::angleAxis(glm::radians(-18.0f), Vector3(0.0f, 1.0f, 0.0f));
             xf.scale    = Vector3(1.65f, 3.3f, 1.65f);
@@ -189,11 +189,11 @@ struct SSGIApp : public TestApp
 
         // Short block (right-front)
         {
-            auto  e = ecs_world.create("ShortBlock");
-            auto& m = ecs_world.add_component<Mesh>(e);
-            m.mesh     = MeshAssetHandle(PROCEDURAL_CUBE_GUID);
-            m.material = MaterialAssetHandle(CORNELL_WHITE_MAT);
-            auto& xf   = ecs_world.add_component<TransformLocal>(e);
+            auto  e     = ecs_world.create("ShortBlock");
+            auto& m     = ecs_world.add_component<Mesh>(e);
+            m.mesh      = MeshAssetHandle(PROCEDURAL_CUBE_GUID);
+            m.material  = MaterialAssetHandle(CORNELL_WHITE_MAT);
+            auto& xf    = ecs_world.add_component<TransformLocal>(e);
             xf.position = Vector3(0.95f, 0.825f, 0.85f);
             xf.rotation = glm::angleAxis(glm::radians(18.0f), Vector3(0.0f, 1.0f, 0.0f));
             xf.scale    = Vector3(1.65f, 1.65f, 1.65f);

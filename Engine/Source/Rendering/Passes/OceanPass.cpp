@@ -147,16 +147,16 @@ bool OceanPass::init(
     rstates.push_back(color_state);
 
     auto pipeline_res = RenderPipelineBuilder(device, compiler, file_loader)
-                   .with_shader_cache(shader_cache)
-                   .with_shader(shader_desc)
-                   .with_vertex_layouts(vlayouts)
-                   .with_cull_mode(GPUCullMode::NONE)
-                   .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
-                   .with_front_face(GPUFrontFace::CCW)
-                   .with_target(color_format)
-                   .with_depth_stencil(depth_format, true, GPUCompareFunction::LESS_EQUAL)
-                   .with_label("ocean_pipeline")
-                   .build();
+                            .with_shader_cache(shader_cache)
+                            .with_shader(shader_desc)
+                            .with_vertex_layouts(vlayouts)
+                            .with_cull_mode(GPUCullMode::NONE)
+                            .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
+                            .with_front_face(GPUFrontFace::CCW)
+                            .with_target(color_format)
+                            .with_depth_stencil(depth_format, true, GPUCompareFunction::LESS_EQUAL)
+                            .with_label("ocean_pipeline")
+                            .build();
     if (!pipeline_res) {
         spdlog::error("{}", pipeline_res.error());
         return false;

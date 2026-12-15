@@ -53,14 +53,14 @@ bool TonemappingPass::init(
     shader_desc.fragment_entry = ENTRY_POINTS[op_idx];
 
     auto pipeline_res = RenderPipelineBuilder(device, compiler)
-                   .with_shader(shader_desc)
-                   .with_cull_mode(GPUCullMode::NONE)
-                   .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
-                   .with_front_face(GPUFrontFace::CCW)
-                   .without_depth_stencil()
-                   .with_target(cached_output_format)
-                   .with_label(LABELS[op_idx])
-                   .build();
+                            .with_shader(shader_desc)
+                            .with_cull_mode(GPUCullMode::NONE)
+                            .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
+                            .with_front_face(GPUFrontFace::CCW)
+                            .without_depth_stencil()
+                            .with_target(cached_output_format)
+                            .with_label(LABELS[op_idx])
+                            .build();
     if (!pipeline_res) {
         spdlog::error("{}", pipeline_res.error());
         return false;

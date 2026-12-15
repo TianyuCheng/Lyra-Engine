@@ -31,8 +31,12 @@ TEST_CASE("editor::scene_view" * doctest::description("Editor SceneView input qu
         bool hovered = false;
         bool using_g = false;
 
-        view.set_gizmo_hover_query([&hovered]() { return hovered; });
-        view.set_gizmo_using_query([&using_g]() { return using_g; });
+        view.set_gizmo_hover_query([&hovered]() {
+            return hovered;
+        });
+        view.set_gizmo_using_query([&using_g]() {
+            return using_g;
+        });
 
         CHECK_FALSE(view.is_gizmo_captured());
         CHECK_FALSE(view.is_overlay_interacting());

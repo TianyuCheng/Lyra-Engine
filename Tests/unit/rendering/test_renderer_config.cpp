@@ -54,8 +54,8 @@ TEST_SUITE("rendering::renderer_config")
         CHECK_EQ(settings.ssr_max_step, 64);
 
         settings.shadow.pcf_samples = 32;
-        settings.ssr_max_step = 128;
-        settings.enable_ssr   = false;
+        settings.ssr_max_step       = 128;
+        settings.enable_ssr         = false;
 
         String toml_str = settings.serialize_toml();
         auto   restored = DeferredSettings::deserialize_toml(toml_str);

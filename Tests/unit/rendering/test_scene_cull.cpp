@@ -43,8 +43,8 @@ TEST_CASE("rendering::scene_cull_composable_queries")
     scene.meshes.push_back(make_mesh(Vector3(15.0f, 0.0f, -15.0f), Vector3(1.0f), true));
 
     // Set up a camera at origin looking down -Z
-    const Matrix4x4 proj = glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, 100.0f);
-    const Matrix4x4 view = glm::lookAt(Vector3(0.0f), Vector3(0.0f, 0.0f, -1.0f), Vector3(0.0f, 1.0f, 0.0f));
+    const Matrix4x4 proj    = glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, 100.0f);
+    const Matrix4x4 view    = glm::lookAt(Vector3(0.0f), Vector3(0.0f, 0.0f, -1.0f), Vector3(0.0f, 1.0f, 0.0f));
     const Frustum   frustum = Frustum::from_view_projection(proj * view);
 
     auto& rv = rw.get_view();
@@ -129,7 +129,9 @@ TEST_CASE("rendering::render_world_incremental_extraction")
     // Frame 3: move only e0 -> only 1 entity re-extracted, prev_transform preserved
     const Matrix4x4 old_xform = ecs_world.registry.get<TransformWorld>(e0).xform;
     const Matrix4x4 new_xform = glm::translate(Matrix4x4(1.0f), Vector3(2.0f, 0.0f, 0.0f));
-    ecs_world.registry.patch<TransformWorld>(e0, [&](TransformWorld& tw) { tw.xform = new_xform; });
+    ecs_world.registry.patch<TransformWorld>(e0, [&](TransformWorld& tw) {
+        tw.xform = new_xform;
+    });
 
     auto find_mesh = [&](Entity e) -> const MeshPrimitive* {
         const uint id = static_cast<uint>(entt::to_integral(e));
@@ -218,7 +220,7 @@ TEST_CASE("rendering::octree_cull_matches_bruteforce")
                                 .execute(&arena);
 
     // Compare against brute-force over all scene.meshes
-    const auto& meshes = rw.get_scene().meshes;
+    const auto&   meshes = rw.get_scene().meshes;
     CullQueryDesc desc{};
     desc.bounds                   = region;
     desc.sphere                   = sphere;

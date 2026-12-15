@@ -41,7 +41,7 @@ static bool create_packer(FilePackerHandle& packer, OSPath path)
         }
     }
 
-    auto handle_data         = new ZipArchive();
+    auto handle_data          = new ZipArchive();
     handle_data->archive_path = archive_path;
 
     packer.pointer = handle_data;

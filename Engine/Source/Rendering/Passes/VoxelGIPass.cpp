@@ -171,10 +171,10 @@ bool VoxelGIPass::init(
         desc.module        = module_path;
         desc.compute_entry = "csmain";
         auto res           = ComputePipelineBuilder(device, compiler, file_loader)
-                       .with_shader_cache(shader_cache)
-                       .with_shader(desc)
-                       .with_label(label)
-                       .build();
+                                 .with_shader_cache(shader_cache)
+                                 .with_shader(desc)
+                                 .with_label(label)
+                                 .build();
         if (!res) {
             spdlog::error("{}", res.error());
             return {};
@@ -375,14 +375,14 @@ VoxelGIPassData VoxelGIPass::add(FrameGraphBuilder& builder, const VoxelGIPassPa
         }
     }
 
-    const uint current_frame = frame_index++;
-    const usize avail_meshes = params.has_visibility ? params.visible_mesh_indices.size() : params.scene.meshes.size();
-    const uint  proxy_count  = static_cast<uint>(std::min<usize>(avail_meshes, 512));
+    const uint   current_frame = frame_index++;
+    const usize  avail_meshes  = params.has_visibility ? params.visible_mesh_indices.size() : params.scene.meshes.size();
+    const uint   proxy_count   = static_cast<uint>(std::min<usize>(avail_meshes, 512));
     Vector<uint> proxy_indices;
     if (params.has_visibility) {
         proxy_indices.assign(params.visible_mesh_indices.begin(), params.visible_mesh_indices.begin() + proxy_count);
     }
-    const auto uniform_data  = build_uniform(params, res, cascades, proxy_count, current_frame);
+    const auto uniform_data = build_uniform(params, res, cascades, proxy_count, current_frame);
 
     // Stage 1: Clear atomic voxel accumulation buffer
     auto clear_data = builder.add_pass<VoxelGIPassData>(

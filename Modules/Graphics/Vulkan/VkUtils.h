@@ -288,27 +288,27 @@ struct VulkanResourceTable
         void*         mapped     = nullptr;
     };
 
-    GPUResourceTableDescriptor               desc;
+    GPUResourceTableDescriptor            desc;
     HashMap<ulong, GPUResourceTableEntry> entries;
-    HashMap<uintptr_t, BoundSet>             cached_sets;
-    HashMap<GPUIndex32, HandleBuffer>        binding_buffers;
-    VkDescriptorPool                         heap_pool              = VK_NULL_HANDLE;
-    VkDescriptorSet                          heap_set               = VK_NULL_HANDLE;
-    ulong                                    heap_synced_generation = 0;
-    ulong                                    generation             = 1;
-    CString                                  label                  = "";
+    HashMap<uintptr_t, BoundSet>          cached_sets;
+    HashMap<GPUIndex32, HandleBuffer>     binding_buffers;
+    VkDescriptorPool                      heap_pool              = VK_NULL_HANDLE;
+    VkDescriptorSet                       heap_set               = VK_NULL_HANDLE;
+    ulong                                 heap_synced_generation = 0;
+    ulong                                 generation             = 1;
+    CString                               label                  = "";
 
     explicit VulkanResourceTable() = default;
     explicit VulkanResourceTable(const GPUResourceTableDescriptor& descriptor)
         : desc(descriptor), label(descriptor.label) {}
 
     // implementation in VkLayout.cpp
-    HandleBuffer&   get_or_create_handle_buffer(GPUIndex32 binding, uint capacity);
-    void            update(uint count, const GPUResourceTableEntry* in_entries);
+    HandleBuffer& get_or_create_handle_buffer(GPUIndex32 binding, uint capacity);
+    void update(uint count, const GPUResourceTableEntry* in_entries);
     VkDescriptorSet get_or_sync_descriptor_set(const VulkanBindGroupLayout& bgl);
     VkDescriptorSet get_or_sync_heap_set();
-    void            destroy();
-    bool            valid() const { return true; }
+    void destroy();
+    bool valid() const { return true; }
 };
 
 struct VulkanPipelineLayout

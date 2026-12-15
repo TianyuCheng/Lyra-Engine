@@ -138,11 +138,11 @@ bool SSGIPass::init(
         PipelineShaderDescriptor desc{};
         desc.module        = module_path;
         desc.compute_entry = "csmain";
-        auto res = ComputePipelineBuilder(device, compiler, file_loader)
-                       .with_shader_cache(shader_cache)
-                       .with_shader(desc)
-                       .with_label(label)
-                       .build();
+        auto res           = ComputePipelineBuilder(device, compiler, file_loader)
+                                 .with_shader_cache(shader_cache)
+                                 .with_shader(desc)
+                                 .with_label(label)
+                                 .build();
         if (!res) {
             spdlog::error("{}", res.error());
             return {};
@@ -328,9 +328,9 @@ SSGIPassData SSGIPass::add(FrameGraphBuilder& builder, const SSGIPassParams& par
     imported_depth_write.format  = GPUTextureFormat::R32FLOAT;
     imported_depth_write.state   = shader_resource_texture_state(GPUBarrierSync::COMPUTE);
 
-    auto hist_read_h  = builder.import(imported_hist_read);
-    auto hist_write_h = builder.import(imported_hist_write);
-    auto depth_read_h = builder.import(imported_depth_read);
+    auto hist_read_h   = builder.import(imported_hist_read);
+    auto hist_write_h  = builder.import(imported_hist_write);
+    auto depth_read_h  = builder.import(imported_depth_read);
     auto depth_write_h = builder.import(imported_depth_write);
 
     // Stage 1: GTAO + 1-bounce Screen-Space GI

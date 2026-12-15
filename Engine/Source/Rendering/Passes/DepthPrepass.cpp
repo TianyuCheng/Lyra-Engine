@@ -34,13 +34,13 @@ bool DepthPrepass::init(
     ds.format              = cached_depth_format;
 
     auto pipeline_res = RenderPipelineBuilder(device, compiler)
-                   .with_shader(shader_desc)
-                   .with_cull_mode(GPUCullMode::BACK)
-                   .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
-                   .with_front_face(GPUFrontFace::CCW)
-                   .with_depth_stencil(ds)
-                   .with_label("depth_prepass_pipeline")
-                   .build();
+                            .with_shader(shader_desc)
+                            .with_cull_mode(GPUCullMode::BACK)
+                            .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
+                            .with_front_face(GPUFrontFace::CCW)
+                            .with_depth_stencil(ds)
+                            .with_label("depth_prepass_pipeline")
+                            .build();
     if (!pipeline_res) {
         spdlog::error("{}", pipeline_res.error());
         return false;
@@ -79,7 +79,7 @@ DepthPrepassData DepthPrepass::add(
     const RenderView&  view,
     const RenderScene& scene,
     GPUExtent2D        extent,
-    View<uint>   visible_mesh_indices,
+    View<uint>         visible_mesh_indices,
     bool               has_visibility)
 {
     (void)view;

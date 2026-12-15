@@ -434,10 +434,10 @@ bool RadixSortPass::init(
     hist_desc.compute_entry = "cs_histogram";
 
     auto hist_res = ComputePipelineBuilder(device, compiler, file_loader)
-                             .with_shader(hist_desc)
-                             .with_shader_cache(shader_cache)
-                             .with_label("radix_sort_histogram")
-                             .build();
+                        .with_shader(hist_desc)
+                        .with_shader_cache(shader_cache)
+                        .with_label("radix_sort_histogram")
+                        .build();
     if (!hist_res) {
         spdlog::error("{}", hist_res.error());
         prefix_sum.destroy();
@@ -467,10 +467,10 @@ bool RadixSortPass::init(
         shader_desc.module        = "sys://Shaders/Sort/RadixSortIndirect.slang";
         shader_desc.compute_entry = entry;
         auto res                  = ComputePipelineBuilder(device, compiler, file_loader)
-                       .with_shader(shader_desc)
-                       .with_shader_cache(shader_cache)
-                       .with_label(label)
-                       .build();
+                                        .with_shader(shader_desc)
+                                        .with_shader_cache(shader_cache)
+                                        .with_label(label)
+                                        .build();
         if (!res) {
             spdlog::error("{}", res.error());
             return {};

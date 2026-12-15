@@ -34,15 +34,15 @@ namespace lyra
         float base_voxel_size    = 0.25f;
 
         // Cone tracing & lighting response
-        float diffuse_intensity   = 1.0f;
-        float specular_intensity  = 1.0f;
-        float max_trace_distance  = 64.0f;
-        float normal_offset       = 1.5f;
-        uint  diffuse_cones       = 6;
-        bool  enable_specular      = true;
-        bool  enable_multi_bounce  = false;
+        float      diffuse_intensity    = 1.0f;
+        float      specular_intensity   = 1.0f;
+        float      max_trace_distance   = 64.0f;
+        float      normal_offset        = 1.5f;
+        uint       diffuse_cones        = 6;
+        bool       enable_specular      = true;
+        bool       enable_multi_bounce  = false;
         View<uint> visible_mesh_indices = {};
-        bool  has_visibility       = false;
+        bool       has_visibility       = false;
     };
 
     /**

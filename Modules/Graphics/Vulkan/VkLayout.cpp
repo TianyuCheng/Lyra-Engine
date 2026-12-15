@@ -279,7 +279,7 @@ void VulkanResourceTable::update(uint count, const GPUResourceTableEntry* in_ent
     for (uint i = 0; i < count; ++i) {
         const auto& entry = in_entries[i];
         if (entry.index < desc.size) {
-            ulong key = (static_cast<ulong>(entry.binding) << 32) | entry.index;
+            ulong key    = (static_cast<ulong>(entry.binding) << 32) | entry.index;
             entries[key] = entry;
             ++generation;
         }
@@ -404,8 +404,8 @@ VkDescriptorSet VulkanResourceTable::get_or_sync_heap_set()
 
         if (auto hb_it = binding_buffers.find(entry.binding); hb_it != binding_buffers.end() && hb_it->second.mapped) {
             auto dst = static_cast<uint*>(hb_it->second.mapped) + (slot * 2);
-            dst[0]    = slot;
-            dst[1]    = 0u;
+            dst[0]   = slot;
+            dst[1]   = 0u;
         }
     }
 
@@ -489,8 +489,8 @@ VkDescriptorSet VulkanResourceTable::get_or_sync_descriptor_set(const VulkanBind
     if (desc.layout.valid()) {
         for (const auto& bgl_entry : bgl.entries) {
             if (bgl_entry.type != GPUResourceType::BUFFER) continue;
-            auto& hb       = get_or_create_handle_buffer(bgl_entry.binding.index, desc.size);
-            auto& buf_info = buffer_infos.emplace_back();
+            auto& hb        = get_or_create_handle_buffer(bgl_entry.binding.index, desc.size);
+            auto& buf_info  = buffer_infos.emplace_back();
             buf_info.buffer = hb.buffer;
             buf_info.offset = 0;
             buf_info.range  = VK_WHOLE_SIZE;
@@ -580,9 +580,9 @@ VkDescriptorSet VulkanResourceTable::get_or_sync_descriptor_set(const VulkanBind
             case GPUResourceType::SAMPLER:
             {
                 if (!entry.sampler.valid()) continue;
-                auto& smp      = fetch_resource(rhi->samplers, entry.sampler);
+                auto& smp = fetch_resource(rhi->samplers, entry.sampler);
                 if (smp.sampler == VK_NULL_HANDLE) continue;
-                auto& img_info = image_infos.emplace_back();
+                auto& img_info   = image_infos.emplace_back();
                 img_info.sampler = smp.sampler;
                 w.pImageInfo     = &img_info;
                 writes.push_back(w);
@@ -591,7 +591,7 @@ VkDescriptorSet VulkanResourceTable::get_or_sync_descriptor_set(const VulkanBind
             case GPUResourceType::BUFFER:
             {
                 if (!entry.buffer.buffer.valid()) continue;
-                auto& buf       = fetch_resource(rhi->buffers, entry.buffer.buffer);
+                auto& buf = fetch_resource(rhi->buffers, entry.buffer.buffer);
                 if (buf.buffer == VK_NULL_HANDLE) continue;
                 auto& buf_info  = buffer_infos.emplace_back();
                 buf_info.buffer = buf.buffer;

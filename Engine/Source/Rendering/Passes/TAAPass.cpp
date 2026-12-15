@@ -22,10 +22,10 @@ bool TAAPass::init(GPUDevice dev, Compiler compiler, const SystemResources& syst
     desc.compute_entry = "csmain";
 
     auto pipeline_res = ComputePipelineBuilder(device, compiler, file_loader)
-                   .with_shader_cache(shader_cache)
-                   .with_shader(desc)
-                   .with_label("taa_compute_pipeline")
-                   .build();
+                            .with_shader_cache(shader_cache)
+                            .with_shader(desc)
+                            .with_label("taa_compute_pipeline")
+                            .build();
     if (!pipeline_res) {
         spdlog::error("{}", pipeline_res.error());
         return false;

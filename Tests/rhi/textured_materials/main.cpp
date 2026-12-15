@@ -40,9 +40,9 @@ struct TexturedMaterialsApp : public TestApp
     FrameGraph::Allocator       fg_allocator;
     FrameArena                  arena;
 
-    MaterialTextureTable            tex_table;
-    Array<GPUTexture, 3>            proc_textures;
-    Array<GPUTextureView, 3>        proc_views;
+    MaterialTextureTable              tex_table;
+    Array<GPUTexture, 3>              proc_textures;
+    Array<GPUTextureView, 3>          proc_views;
     HashMap<AssetID, Vector<uint8_t>> packed_material_bytes;
 
     explicit TexturedMaterialsApp(const TestAppDescriptor& desc) : TestApp(desc)
@@ -96,20 +96,20 @@ struct TexturedMaterialsApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        auto tdesc      = GPUTextureDescriptor{};
-        tdesc.label     = label;
-        tdesc.size      = {width, height, 1};
-        tdesc.dimension = GPUTextureDimension::x2D;
-        tdesc.format    = GPUTextureFormat::RGBA8UNORM;
-        tdesc.usage     = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::COPY_DST;
+        auto tdesc              = GPUTextureDescriptor{};
+        tdesc.label             = label;
+        tdesc.size              = {width, height, 1};
+        tdesc.dimension         = GPUTextureDimension::x2D;
+        tdesc.format            = GPUTextureFormat::RGBA8UNORM;
+        tdesc.usage             = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::COPY_DST;
         proc_textures[slot_idx] = device.create_texture(tdesc);
         REQUIRE(proc_textures[slot_idx].valid());
 
         proc_views[slot_idx] = proc_textures[slot_idx].create_view();
         REQUIRE(proc_views[slot_idx].valid());
 
-        const uint row_pitch = ((width * 4u) + 255u) & ~255u;
-        auto sdesc               = GPUBufferDescriptor{};
+        const uint row_pitch     = ((width * 4u) + 255u) & ~255u;
+        auto       sdesc         = GPUBufferDescriptor{};
         sdesc.label              = "textured_materials_staging";
         sdesc.size               = static_cast<GPUSize64>(row_pitch) * height;
         sdesc.usage              = GPUBufferUsage::COPY_SRC | GPUBufferUsage::MAP_WRITE;
@@ -158,8 +158,8 @@ struct TexturedMaterialsApp : public TestApp
         Vector<uint8_t> checker(W * H * 4u);
         for (uint y = 0; y < H; ++y) {
             for (uint x = 0; x < W; ++x) {
-                bool on  = (((x / 8u) + (y / 8u)) & 1u) == 0u;
-                uint idx = (y * W + x) * 4u;
+                bool on          = (((x / 8u) + (y / 8u)) & 1u) == 0u;
+                uint idx         = (y * W + x) * 4u;
                 checker[idx + 0] = on ? 220u : 245u;
                 checker[idx + 1] = on ? 40u : 235u;
                 checker[idx + 2] = on ? 55u : 205u;
@@ -190,8 +190,8 @@ struct TexturedMaterialsApp : public TestApp
                 bool glossy         = ((x / 8u) & 1u) == 0u;
                 uint idx            = (y * W + x) * 4u;
                 mr_stripes[idx + 0] = 255u;
-                mr_stripes[idx + 1] = glossy ? 28u : 230u;  // G = roughness
-                mr_stripes[idx + 2] = glossy ? 255u : 15u;  // B = metallic
+                mr_stripes[idx + 1] = glossy ? 28u : 230u; // G = roughness
+                mr_stripes[idx + 2] = glossy ? 255u : 15u; // B = metallic
                 mr_stripes[idx + 3] = 255u;
             }
         }

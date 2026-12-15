@@ -38,15 +38,15 @@ bool VignettePass::init(
 
     // 3. construct render pipeline via fluent builder
     auto pipeline_res = RenderPipelineBuilder(device, compiler, file_loader)
-                   .with_shader_cache(shader_cache)
-                   .with_shader(shader_desc)
-                   .with_cull_mode(GPUCullMode::NONE)
-                   .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
-                   .with_front_face(GPUFrontFace::CCW)
-                   .without_depth_stencil()
-                   .with_target(cached_output_format)
-                   .with_label("vignette_pipeline")
-                   .build();
+                            .with_shader_cache(shader_cache)
+                            .with_shader(shader_desc)
+                            .with_cull_mode(GPUCullMode::NONE)
+                            .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
+                            .with_front_face(GPUFrontFace::CCW)
+                            .without_depth_stencil()
+                            .with_target(cached_output_format)
+                            .with_label("vignette_pipeline")
+                            .build();
     if (!pipeline_res) {
         spdlog::error("{}", pipeline_res.error());
         return false;

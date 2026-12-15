@@ -24,10 +24,10 @@ struct SoftDrawParams
     const SoftTexture*    bound_tex  = nullptr;
     alignas(16) Array<ubyte, 512> uniform_bytes{};
     alignas(16) Array<ubyte, 512> pb_bytes[8]{};
-    Array<Vector<ubyte>, 8>       pb_overflow_bytes{};
+    Array<Vector<ubyte>, 8>        pb_overflow_bytes{};
     Vector<SoftHostTextureWrapper> host_textures{};
     uint                           host_tex_count = 0;
-    Vector<SoftVertexAttribute>       vb_attrs;
+    Vector<SoftVertexAttribute>    vb_attrs;
 };
 
 static usize resolve_dynamic_offset(const SoftDevice& device, const SoftBindGroup* bg, const Vector<uint>& dynamic_offsets, uint binding)
@@ -74,9 +74,9 @@ static void populate_resource_table_param(
                 if (auto v = device.texture_views.find(entry.texture.to_slotmap_handle<SoftTextureView>())) {
                     if (auto t = device.textures.find(v->texture.to_slotmap_handle<SoftTexture>())) {
                         if (host_tex_count < host_textures.size()) {
-                            uint tex_idx             = host_tex_count++;
-                            host_textures[tex_idx]   = SoftHostTextureWrapper(t, v);
-                            ptr_table[entry.index]   = &host_textures[tex_idx];
+                            uint tex_idx           = host_tex_count++;
+                            host_textures[tex_idx] = SoftHostTextureWrapper(t, v);
+                            ptr_table[entry.index] = &host_textures[tex_idx];
                         }
                     }
                 }

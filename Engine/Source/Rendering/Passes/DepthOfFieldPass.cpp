@@ -24,10 +24,10 @@ bool DepthOfFieldPass::init(GPUDevice dev, Compiler compiler, const SystemResour
     shader_desc.compute_entry = "cs_dof_bokeh";
 
     auto pipeline_res = ComputePipelineBuilder(device, compiler, file_loader)
-                   .with_shader_cache(shader_cache)
-                   .with_shader(shader_desc)
-                   .with_label("dof_pipeline")
-                   .build();
+                            .with_shader_cache(shader_cache)
+                            .with_shader(shader_desc)
+                            .with_label("dof_pipeline")
+                            .build();
     if (!pipeline_res) {
         spdlog::error("{}", pipeline_res.error());
         return false;

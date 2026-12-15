@@ -318,9 +318,9 @@ static String lower_host_sample_grad(const String& src)
         }
 
         out.append(src, pos, hit - pos);
-        usize arg_start = hit + needle.size();
-        int   depth     = 1;
-        usize i         = arg_start;
+        usize         arg_start = hit + needle.size();
+        int           depth     = 1;
+        usize         i         = arg_start;
         Vector<usize> commas;
         while (i < src.size() && depth > 0) {
             char c = src[i];

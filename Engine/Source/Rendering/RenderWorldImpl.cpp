@@ -390,7 +390,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         requested |= GeometryForm::RAY_TRACING;
     }
 
-    bool needs_compaction = false;
+    bool           needs_compaction = false;
     Vector<Entity> dirty_list;
 
     if (needs_full_rebuild) {
@@ -509,7 +509,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
                 if (!rec.dirty_assets && !rec.dirty_transform) {
                     dirty_list.push_back(entity);
                 }
-                rec.dirty_assets    |= mark_assets;
+                rec.dirty_assets |= mark_assets;
                 rec.dirty_transform |= mark_xform;
             } else {
                 const uint idx                 = static_cast<uint>(retained_meshes.size());
@@ -625,10 +625,10 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             if (rec.mesh_count > 0 || rec.meshlet_count > 0 || rec.bvh_count > 0) {
                 needs_compaction = true;
             }
-            rec.mesh_count    = 0;
-            rec.meshlet_count = 0;
-            rec.bvh_count     = 0;
-            rec.dirty_assets  = false;
+            rec.mesh_count      = 0;
+            rec.meshlet_count   = 0;
+            rec.bvh_count       = 0;
+            rec.dirty_assets    = false;
             rec.dirty_transform = false;
             continue;
         }
@@ -708,7 +708,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             continue;
         }
 
-        rec.world_bounds    = entry->local_bounds.transformed(rec.world_xform);
+        rec.world_bounds = entry->local_bounds.transformed(rec.world_xform);
         sync_octree_entity(entity, rec.world_bounds);
         rec.selected_lod    = MeshLODSelector::select(*entry, rec.world_bounds, view);
         const auto& sel_lod = entry->lods[rec.selected_lod];
@@ -728,21 +728,21 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
 
             const auto& geom = *sel_lod.indexed;
             if (sel_lod.surfaces.empty()) {
-                auto& prim               = scene.meshes[rec.mesh_first];
-                prim                     = MeshPrimitive{};
-                prim.geometry            = geom;
-                prim.first_index         = 0;
-                prim.index_count         = geom.index_count;
-                prim.material            = rec.default_material;
-                prim.transform           = rec.world_xform;
-                prim.prev_transform      = rec.prev_xform;
-                prim.world_bounds        = rec.world_bounds;
-                prim.instance_id         = ent_id;
-                prim.material_id         = static_cast<uint>(prim.material.guid & 0xFFFFFFFF);
-                prim.shading_model_id    = rec.default_model_id;
-                prim.material_params     = rec.default_params;
-                prim.custom_pipeline_id  = rec.default_pipe;
-                prim.cast_shadows        = rec.cast_shadows;
+                auto& prim              = scene.meshes[rec.mesh_first];
+                prim                    = MeshPrimitive{};
+                prim.geometry           = geom;
+                prim.first_index        = 0;
+                prim.index_count        = geom.index_count;
+                prim.material           = rec.default_material;
+                prim.transform          = rec.world_xform;
+                prim.prev_transform     = rec.prev_xform;
+                prim.world_bounds       = rec.world_bounds;
+                prim.instance_id        = ent_id;
+                prim.material_id        = static_cast<uint>(prim.material.guid & 0xFFFFFFFF);
+                prim.shading_model_id   = rec.default_model_id;
+                prim.material_params    = rec.default_params;
+                prim.custom_pipeline_id = rec.default_pipe;
+                prim.cast_shadows       = rec.cast_shadows;
             } else {
                 for (uint s_idx = 0; s_idx < new_count; ++s_idx) {
                     const auto& surf    = sel_lod.surfaces[s_idx];
@@ -905,7 +905,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
                 continue;
             }
 
-            const uint entity_id = static_cast<uint>(entt::to_integral(rec.entity));
+            const uint entity_id  = static_cast<uint>(entt::to_integral(rec.entity));
             bool       needs_copy = false;
             auto       deformed   = skinning_pass->acquire_deformed_geometry(entity_id, *sel_lod.indexed, needs_copy);
             active_skinned_entities.insert(entity_id);
@@ -1096,7 +1096,7 @@ void RenderWorld::Impl::extract_gaussian_splats(const World& ecs_world, const Re
 template <typename T, typename ShadowPred>
 static View<uint> cull_collection(
     const Vector<T>&     items,
-    View<uint>     source_indices,
+    View<uint>           source_indices,
     bool                 has_source,
     const CullQueryDesc& desc,
     MemoryArena*         arena,
@@ -1146,18 +1146,18 @@ CullResult RenderWorld::Impl::execute_cull_query(const CullQueryDesc& desc, Memo
         return result;
     }
 
-    const auto& types = desc.filter.primitive_types;
+    const auto& types         = desc.filter.primitive_types;
     const bool  want_meshes   = types.contains(CullPrimitiveType::MESH);
     const bool  want_meshlets = types.contains(CullPrimitiveType::MESHLET);
 
     // Use SceneOctTree acceleration when querying retained mesh/meshlet entities without a .from() source.
     if (!desc.source.has_value() && !retained_meshes.empty() && (want_meshes || want_meshlets)) {
-        uint* mesh_buf    = (want_meshes && !scene.meshes.empty())
-                                ? static_cast<uint*>(arena->allocate(sizeof(uint) * scene.meshes.size(), alignof(uint)))
-                                : nullptr;
-        uint* meshlet_buf = (want_meshlets && !scene.meshlets.empty())
-                                ? static_cast<uint*>(arena->allocate(sizeof(uint) * scene.meshlets.size(), alignof(uint)))
-                                : nullptr;
+        uint* mesh_buf      = (want_meshes && !scene.meshes.empty())
+                                  ? static_cast<uint*>(arena->allocate(sizeof(uint) * scene.meshes.size(), alignof(uint)))
+                                  : nullptr;
+        uint* meshlet_buf   = (want_meshlets && !scene.meshlets.empty())
+                                  ? static_cast<uint*>(arena->allocate(sizeof(uint) * scene.meshlets.size(), alignof(uint)))
+                                  : nullptr;
         usize mesh_count    = 0;
         usize meshlet_count = 0;
 
@@ -1197,7 +1197,9 @@ CullResult RenderWorld::Impl::execute_cull_query(const CullQueryDesc& desc, Memo
         };
 
         mesh_octree.traverse(
-            [&](const Bounds3D& node_bounds) { return desc.test_bounds(node_bounds); },
+            [&](const Bounds3D& node_bounds) {
+                return desc.test_bounds(node_bounds);
+            },
             [&](Entity entity, const Bounds3D& elem_bounds) {
                 emit_entity(entity, elem_bounds);
                 return true;
@@ -1221,12 +1223,16 @@ CullResult RenderWorld::Impl::execute_cull_query(const CullQueryDesc& desc, Memo
         if (want_meshes) {
             result.mesh_indices = cull_collection(
                 scene.meshes, src.mesh_indices, desc.source.has_value(), desc, arena,
-                [](const MeshPrimitive& p) { return p.cast_shadows; });
+                [](const MeshPrimitive& p) {
+                    return p.cast_shadows;
+                });
         }
         if (want_meshlets) {
             result.meshlet_indices = cull_collection(
                 scene.meshlets, src.meshlet_indices, desc.source.has_value(), desc, arena,
-                [](const MeshletPrimitive& p) { return p.cast_shadows; });
+                [](const MeshletPrimitive& p) {
+                    return p.cast_shadows;
+                });
         }
     }
     const CullResult empty_source{};
@@ -1234,17 +1240,23 @@ CullResult RenderWorld::Impl::execute_cull_query(const CullQueryDesc& desc, Memo
     if (types.contains(CullPrimitiveType::SDF)) {
         result.sdf_indices = cull_collection(
             scene.sdfs, src.sdf_indices, desc.source.has_value(), desc, arena,
-            [](const SDFPrimitive& p) { return p.cast_shadows; });
+            [](const SDFPrimitive& p) {
+                return p.cast_shadows;
+            });
     }
     if (types.contains(CullPrimitiveType::VOLUME)) {
         result.volume_indices = cull_collection(
             scene.volumes, src.volume_indices, desc.source.has_value(), desc, arena,
-            [](const VolumePrimitive&) { return false; });
+            [](const VolumePrimitive&) {
+                return false;
+            });
     }
     if (types.contains(CullPrimitiveType::GAUSSIAN_SPLAT)) {
         result.gaussian_splat_indices = cull_collection(
             scene.gaussian_splats, src.gaussian_splat_indices, desc.source.has_value(), desc, arena,
-            [](const GaussianSplatPrimitive&) { return false; });
+            [](const GaussianSplatPrimitive&) {
+                return false;
+            });
     }
 
     return result;

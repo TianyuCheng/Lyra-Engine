@@ -32,15 +32,15 @@ bool EditorGridPass::init(
     shader_desc.fragment_entry = "fsmain";
 
     auto pipeline_res = RenderPipelineBuilder(device, compiler, file_loader)
-                   .with_shader_cache(shader_cache)
-                   .with_shader(shader_desc)
-                   .with_cull_mode(GPUCullMode::NONE)
-                   .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
-                   .with_front_face(GPUFrontFace::CCW)
-                   .with_target(cached_color_format, BlendPreset::ALPHA)
-                   .with_depth_stencil(cached_depth_format, false, GPUCompareFunction::LESS_EQUAL)
-                   .with_label("editor_grid_pipeline")
-                   .build();
+                            .with_shader_cache(shader_cache)
+                            .with_shader(shader_desc)
+                            .with_cull_mode(GPUCullMode::NONE)
+                            .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
+                            .with_front_face(GPUFrontFace::CCW)
+                            .with_target(cached_color_format, BlendPreset::ALPHA)
+                            .with_depth_stencil(cached_depth_format, false, GPUCompareFunction::LESS_EQUAL)
+                            .with_label("editor_grid_pipeline")
+                            .build();
     if (!pipeline_res) {
         spdlog::error("{}", pipeline_res.error());
         return false;

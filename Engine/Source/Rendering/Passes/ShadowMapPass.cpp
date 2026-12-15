@@ -203,13 +203,13 @@ bool ShadowMapPass::init(
     ds.depth_bias_slope_scale = 1.75f;
 
     auto pipeline_res = RenderPipelineBuilder(device, compiler)
-                   .with_shader(shader_desc)
-                   .with_cull_mode(GPUCullMode::BACK)
-                   .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
-                   .with_front_face(GPUFrontFace::CCW)
-                   .with_depth_stencil(ds)
-                   .with_label("shadow_depth_pipeline")
-                   .build();
+                            .with_shader(shader_desc)
+                            .with_cull_mode(GPUCullMode::BACK)
+                            .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
+                            .with_front_face(GPUFrontFace::CCW)
+                            .with_depth_stencil(ds)
+                            .with_label("shadow_depth_pipeline")
+                            .build();
     if (!pipeline_res) {
         spdlog::error("{}", pipeline_res.error());
         return false;

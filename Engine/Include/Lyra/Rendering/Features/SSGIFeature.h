@@ -21,7 +21,7 @@ namespace lyra
         ~SSGIFeature() override = default;
 
         StringView get_name() const override { return "SSGI"; }
-        int        priority(RenderEvent /*event*/) const override { return -20; }
+        int priority(RenderEvent /*event*/) const override { return -20; }
 
         void bind(RenderFeatureSet& features) override;
         bool init(

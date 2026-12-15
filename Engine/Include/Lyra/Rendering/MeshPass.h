@@ -123,7 +123,7 @@ namespace lyra
             const RenderScene& scene,
             const RenderView&  view,
             PipelineResolver   resolve_pipeline,
-            View<uint>   visible_mesh_indices = {},
+            View<uint>         visible_mesh_indices = {},
             bool               has_visibility       = false);
 
         void set_params_offsets(View<uint> offsets);

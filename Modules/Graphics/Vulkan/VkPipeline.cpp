@@ -262,8 +262,8 @@ VulkanPipeline::VulkanPipeline(const GPUComputePipelineDescriptor& desc)
 
 VulkanPipeline::VulkanPipeline(const GPURayTracingPipelineDescriptor& desc) : pipeline(VK_NULL_HANDLE), cache(VK_NULL_HANDLE)
 {
-    auto  rhi        = get_rhi();
-    auto& pip_layout = fetch_resource(rhi->pipeline_layouts, desc.layout);
+    auto  rhi                    = get_rhi();
+    auto& pip_layout             = fetch_resource(rhi->pipeline_layouts, desc.layout);
     this->layout                 = pip_layout.layout;
     this->pipeline_layout_handle = desc.layout;
 

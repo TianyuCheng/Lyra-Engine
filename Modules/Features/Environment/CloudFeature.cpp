@@ -42,9 +42,9 @@ void CloudFeature::execute_shadow(const RenderFrameContext& ctx)
     }
 
     CloudPassParams params = settings;
-    params.view                      = ctx.view;
-    params.scene                     = ctx.scene;
-    params.time                      = ctx.time.total_time;
+    params.view            = ctx.view;
+    params.scene           = ctx.scene;
+    params.time            = ctx.time.total_time;
 
     auto shadow_data = pass.add_shadow_map(ctx.builder, params);
     if (shadow_data.shadow_map.valid()) {
@@ -64,13 +64,13 @@ void CloudFeature::execute(const RenderFrameContext& ctx)
     }
 
     CloudPassParams params = settings;
-    params.color_target              = targets->color;
-    params.depth_target              = targets->depth;
-    params.view                      = ctx.view;
-    params.scene                     = ctx.scene;
-    params.time                      = ctx.time.total_time;
-    params.enable_tonemap            = false;
-    params.color_load_op             = GPULoadOp::LOAD;
+    params.color_target    = targets->color;
+    params.depth_target    = targets->depth;
+    params.view            = ctx.view;
+    params.scene           = ctx.scene;
+    params.time            = ctx.time.total_time;
+    params.enable_tonemap  = false;
+    params.color_load_op   = GPULoadOp::LOAD;
 
     auto data      = pass.add(ctx.builder, params);
     targets->color = data.color_output;

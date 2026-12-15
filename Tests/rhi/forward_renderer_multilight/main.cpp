@@ -30,13 +30,13 @@ struct RendererForwardMultiLightApp : public TestApp
         REQUIRE(api != nullptr);
 
         RendererDescriptor rdesc{};
-        rdesc.device         = device;
-        rdesc.compiler       = *compiler;
-        rdesc.initial_extent = {desc.width, desc.height};
+        rdesc.device          = device;
+        rdesc.compiler        = *compiler;
+        rdesc.initial_extent  = {desc.width, desc.height};
         rdesc.system_textures = &system_textures;
         rdesc.system_samplers = &system_samplers;
-        rdesc.color_format   = get_backbuffer_format();
-        rdesc.depth_format   = GPUTextureFormat::DEPTH32FLOAT;
+        rdesc.color_format    = get_backbuffer_format();
+        rdesc.depth_format    = GPUTextureFormat::DEPTH32FLOAT;
         REQUIRE(api->create_renderer(renderer_handle, rdesc));
         REQUIRE(renderer_handle.valid());
 

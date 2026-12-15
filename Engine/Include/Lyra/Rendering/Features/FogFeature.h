@@ -43,12 +43,12 @@ namespace lyra
         FogPassParams settings;
 
     private:
-        FogPass           pass;
-        GPUDevice         device;
-        Compiler          compiler;
-        ShaderCache*      shader_cache        = nullptr;
-        FileLoader*       file_loader         = nullptr;
-        GPUTextureFormat  cached_color_format = GPUTextureFormat::RGBA16FLOAT;
+        FogPass          pass;
+        GPUDevice        device;
+        Compiler         compiler;
+        ShaderCache*     shader_cache        = nullptr;
+        FileLoader*      file_loader         = nullptr;
+        GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA16FLOAT;
     };
 
 } // namespace lyra

@@ -299,10 +299,10 @@ MaterialValidationResult MaterialShaderAsset::validate_source(
             add_diag(MaterialValidationSeverity::ERROR, "MSH101", "Failed to compile Slang module '" + parsed.shader_module + "': " + mod_res.error());
         } else {
             static std::atomic<ulong> s_probe_counter{0};
-            const String                 probe_mod_name = "_lyra_mat_probe_" + std::to_string(++s_probe_counter);
-            const String                 probe_mod_path = probe_mod_name + ".slang";
-            const String                 import_name    = vfs_path_to_slang_module_name(parsed.shader_module);
-            const String&                type_str       = parsed.shader_type;
+            const String              probe_mod_name = "_lyra_mat_probe_" + std::to_string(++s_probe_counter);
+            const String              probe_mod_path = probe_mod_name + ".slang";
+            const String              import_name    = vfs_path_to_slang_module_name(parsed.shader_module);
+            const String&             type_str       = parsed.shader_type;
 
             String probe_src;
             probe_src += "module " + probe_mod_name + ";\n";
@@ -555,8 +555,8 @@ static bool process_matshader(JSON& metadata, OSPath source_path, OSPath caches_
         return false;
     }
 
-    const AssetID guid      = metadata["guid"].get<AssetID>();
-    const Path    cache_dir = Path(caches_root) / "shading";
+    const AssetID   guid      = metadata["guid"].get<AssetID>();
+    const Path      cache_dir = Path(caches_root) / "shading";
     std::error_code ec;
     fs::create_directories(cache_dir, ec);
 
@@ -575,11 +575,11 @@ static bool process_matshader(JSON& metadata, OSPath source_path, OSPath caches_
 
     JSON params_json = JSON::array();
     for (const auto& f : parsed.params) {
-        JSON entry        = JSON::object();
-        entry["name"]     = f.name;
-        entry["type"]     = param_type_to_string(f.type);
-        entry["offset"]   = f.offset;
-        entry["size"]     = f.size;
+        JSON entry      = JSON::object();
+        entry["name"]   = f.name;
+        entry["type"]   = param_type_to_string(f.type);
+        entry["offset"] = f.offset;
+        entry["size"]   = f.size;
         if (f.has_range) {
             entry["range"] = JSON::array({f.range_min, f.range_max});
         }

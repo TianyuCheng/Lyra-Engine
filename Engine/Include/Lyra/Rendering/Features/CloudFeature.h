@@ -46,12 +46,12 @@ namespace lyra
         CloudPassParams settings;
 
     private:
-        CloudPass           pass;
-        GPUDevice           device;
-        Compiler            compiler;
-        ShaderCache*        shader_cache        = nullptr;
-        FileLoader*         file_loader         = nullptr;
-        GPUTextureFormat    cached_color_format = GPUTextureFormat::RGBA16FLOAT;
+        CloudPass        pass;
+        GPUDevice        device;
+        Compiler         compiler;
+        ShaderCache*     shader_cache        = nullptr;
+        FileLoader*      file_loader         = nullptr;
+        GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA16FLOAT;
     };
 
 } // namespace lyra

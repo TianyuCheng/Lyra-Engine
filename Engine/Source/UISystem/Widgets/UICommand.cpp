@@ -518,9 +518,9 @@ void lyra::ui::command::palette()
             } else {
                 for (int i = 0; i < matched_count; ++i) {
                     auto cmd            = scored[i].cmd;
-                    bool        is_selected    = (g_palette.selected_index == i);
-                    bool        is_cmd_enabled = (!cmd->is_enabled || cmd->is_enabled());
-                    auto        cat_style      = get_category_style(cmd->category);
+                    bool is_selected    = (g_palette.selected_index == i);
+                    bool is_cmd_enabled = (!cmd->is_enabled || cmd->is_enabled());
+                    auto cat_style      = get_category_style(cmd->category);
 
                     ImGui::PushID(cmd->id.c_str());
 
@@ -662,7 +662,7 @@ void lyra::ui::command::palette()
         // active item breadcrumb on the left
         if (g_palette.selected_index >= 0 && g_palette.selected_index < matched_count) {
             auto sel_cmd = scored[g_palette.selected_index].cmd;
-            char        breadcrumb_buf[128];
+            char breadcrumb_buf[128];
             snprintf(breadcrumb_buf, sizeof(breadcrumb_buf), "%s  \xe2\x80\xba  %s", sel_cmd->category.c_str(), sel_cmd->title.c_str());
             draw->AddText(ImVec2(footer_pos.x + 8.0f, footer_center_y), IM_COL32(148, 163, 184, 220), breadcrumb_buf);
         }

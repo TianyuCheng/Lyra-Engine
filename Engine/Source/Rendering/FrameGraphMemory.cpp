@@ -114,11 +114,11 @@ MemoryAliasingPlan FrameGraphMemoryPlanner::compute_plan(
         uint assigned_slot = 0;
         for (auto& slot_state : slots) {
             if (happens_before(slot_state.last_index, idx)) {
-                assigned_slot                         = slot_state.slot;
-                plan.has_aliased_predecessor[idx]     = true;
-                uint prev_pid                         = intervals[slot_state.last_index].physical_id;
-                plan.predecessor_physical_id[idx]     = prev_pid != ~0u ? prev_pid : slot_state.last_index;
-                slot_state.last_index                 = idx;
+                assigned_slot                     = slot_state.slot;
+                plan.has_aliased_predecessor[idx] = true;
+                uint prev_pid                     = intervals[slot_state.last_index].physical_id;
+                plan.predecessor_physical_id[idx] = prev_pid != ~0u ? prev_pid : slot_state.last_index;
+                slot_state.last_index             = idx;
                 break;
             }
         }

@@ -27,12 +27,12 @@ struct alignas(16) VolumetricFogUniform
 static_assert(sizeof(VolumetricFogUniform) == 400, "VolumetricFogUniform must be 400 bytes");
 
 static VolumetricFogUniform build_uniform(
-    const FogPassParams& params,
-    const FroxelGridDesc&          froxel,
-    uint                           volume_count,
-    uint                           dir_light_count,
-    uint                           local_light_count,
-    bool                           prev_valid)
+    const FogPassParams&  params,
+    const FroxelGridDesc& froxel,
+    uint                  volume_count,
+    uint                  dir_light_count,
+    uint                  local_light_count,
+    bool                  prev_valid)
 {
     Vector3 sun_dir       = Vector3(0.0f, 1.0f, 0.0f);
     Vector3 sun_color     = params.sun_color;
@@ -101,10 +101,10 @@ bool FogPass::init(
         desc.module        = module_path;
         desc.compute_entry = "csmain";
         auto res           = ComputePipelineBuilder(device, compiler, file_loader)
-                       .with_shader_cache(shader_cache)
-                       .with_shader(desc)
-                       .with_label(label)
-                       .build();
+                                 .with_shader_cache(shader_cache)
+                                 .with_shader(desc)
+                                 .with_label(label)
+                                 .build();
         if (!res) {
             spdlog::error("{}", res.error());
             return {};

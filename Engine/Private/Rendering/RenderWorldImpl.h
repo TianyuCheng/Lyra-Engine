@@ -16,31 +16,31 @@ namespace lyra
     {
         struct RetainedMeshRecord
         {
-            Entity                   entity           = entt::null;
-            bool                     is_skinned       = false;
-            bool                     cast_shadows     = true;
+            Entity                   entity             = entt::null;
+            bool                     is_skinned         = false;
+            bool                     cast_shadows       = true;
             Matrix4x4                world_xform        = Matrix4x4(1.0f);
             Matrix4x4                prev_xform         = Matrix4x4(1.0f);
             Vector3                  cached_local_pos   = Vector3(0.0f);
             Quaternion               cached_local_rot   = glm::identity<Quaternion>();
             Vector3                  cached_local_scale = Vector3(1.0f);
-            Bounds3D                 local_bounds     = {};
-            Bounds3D                 world_bounds     = {};
-            uint                     selected_lod     = 0;
-            const MeshGeometryEntry* geometry_entry   = nullptr;
-            MaterialAssetHandle      default_material = {};
-            ShadingModelID           default_model_id = BuiltinShadingModels::STANDARD;
-            MaterialParams           default_params   = {};
-            CustomPipelineID         default_pipe     = {};
-            uint                     mesh_first       = 0;
-            uint                     mesh_count       = 0;
-            uint                     meshlet_first    = 0;
-            uint                     meshlet_count    = 0;
-            uint                     bvh_first        = 0;
-            uint                     bvh_count        = 0;
-            bool                     dirty_assets     = true;
-            bool                     dirty_transform  = true;
-            bool                     alive            = true;
+            Bounds3D                 local_bounds       = {};
+            Bounds3D                 world_bounds       = {};
+            uint                     selected_lod       = 0;
+            const MeshGeometryEntry* geometry_entry     = nullptr;
+            MaterialAssetHandle      default_material   = {};
+            ShadingModelID           default_model_id   = BuiltinShadingModels::STANDARD;
+            MaterialParams           default_params     = {};
+            CustomPipelineID         default_pipe       = {};
+            uint                     mesh_first         = 0;
+            uint                     mesh_count         = 0;
+            uint                     meshlet_first      = 0;
+            uint                     meshlet_count      = 0;
+            uint                     bvh_first          = 0;
+            uint                     bvh_count          = 0;
+            bool                     dirty_assets       = true;
+            bool                     dirty_transform    = true;
+            bool                     alive              = true;
         };
 
         Impl(RenderScene& in_scene, RenderView& in_view, GeometryCache& in_geometry_cache, AssetServer* in_ams)
@@ -89,23 +89,23 @@ namespace lyra
         uint                            persistent_tlas_capacity = 0;
 
         // retained incremental mesh cache & ECS dirty tracking
-        Vector<RetainedMeshRecord>     retained_meshes;
-        HashMap<Entity, uint>          entity_to_retained_idx;
-        Vector<uint>                   retained_skinned_indices;
-        SceneOctTree                   mesh_octree{Bounds3D(Vector3(-100000.0f), Vector3(100000.0f))};
-        HashSet<Entity>                out_of_bounds_mesh_entities;
-        HashSet<Entity>                dirty_asset_entities;
-        HashSet<Entity>                dirty_transform_entities;
-        HashSet<Entity>                removed_mesh_entities;
-        Vector<Entity>                 moved_last_frame_entities;
-        const World*                   bound_world                 = nullptr;
-        std::weak_ptr<uint8_t>         bound_world_token           = {};
-        Vector<entt::connection>       ecs_connections             = {};
-        PrimitiveSupports              cached_primitive_support    = {};
-        bool                           needs_full_rebuild          = true;
-        bool                           has_prev_lod_camera         = false;
-        Vector3                        prev_lod_camera_pos         = Vector3(0.0f);
-        uint                           last_extracted_entity_count = 0;
+        Vector<RetainedMeshRecord> retained_meshes;
+        HashMap<Entity, uint>      entity_to_retained_idx;
+        Vector<uint>               retained_skinned_indices;
+        SceneOctTree               mesh_octree{Bounds3D(Vector3(-100000.0f), Vector3(100000.0f))};
+        HashSet<Entity>            out_of_bounds_mesh_entities;
+        HashSet<Entity>            dirty_asset_entities;
+        HashSet<Entity>            dirty_transform_entities;
+        HashSet<Entity>            removed_mesh_entities;
+        Vector<Entity>             moved_last_frame_entities;
+        const World*               bound_world                 = nullptr;
+        std::weak_ptr<uint8_t>     bound_world_token           = {};
+        Vector<entt::connection>   ecs_connections             = {};
+        PrimitiveSupports          cached_primitive_support    = {};
+        bool                       needs_full_rebuild          = true;
+        bool                       has_prev_lod_camera         = false;
+        Vector3                    prev_lod_camera_pos         = Vector3(0.0f);
+        uint                       last_extracted_entity_count = 0;
     };
 } // namespace lyra
 

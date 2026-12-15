@@ -63,10 +63,10 @@ void GaussianSplatFeature::execute(const RenderFrameContext& ctx)
     p.color_load_op           = GPULoadOp::LOAD;
     p.depth_load_op           = GPULoadOp::LOAD;
     if (ctx.render_world && ctx.frame_arena) {
-        auto vis = ctx.cull()
-                       .frustum(ctx.view)
-                       .primitives(CullPrimitiveType::GAUSSIAN_SPLAT)
-                       .execute(ctx.frame_arena);
+        auto vis                = ctx.cull()
+                                      .frustum(ctx.view)
+                                      .primitives(CullPrimitiveType::GAUSSIAN_SPLAT)
+                                      .execute(ctx.frame_arena);
         p.visible_splat_indices = vis.gaussian_splat_indices;
         p.has_visibility        = true;
     }
@@ -83,7 +83,9 @@ void GaussianSplatFeature::inspect()
         ui::number(
             "Max SH Degree",
             sh_deg,
-            [&]() { settings.max_sh_degree = static_cast<uint>(std::clamp(sh_deg, 0.0f, 3.0f)); },
+            [&]() {
+                settings.max_sh_degree = static_cast<uint>(std::clamp(sh_deg, 0.0f, 3.0f));
+            },
             {.speed = 1.0f, .min = 0.0f, .max = 3.0f});
     });
 }

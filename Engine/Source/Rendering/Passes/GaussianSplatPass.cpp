@@ -166,7 +166,7 @@ void GaussianSplatPass::ensure_capacity(uint max_splats)
 GaussianSplatPassData GaussianSplatPass::add(FrameGraphBuilder& builder, const GaussianSplatPassParams& params)
 {
     GaussianSplatPassData result{};
-    const usize splat_item_count = params.has_visibility ? params.visible_splat_indices.size() : params.scene.gaussian_splats.size();
+    const usize           splat_item_count = params.has_visibility ? params.visible_splat_indices.size() : params.scene.gaussian_splats.size();
     if (!valid() || !params.color_target.valid() || params.scene.gaussian_splats.empty() || splat_item_count == 0) {
         result.color_output = params.color_target;
         result.depth_output = params.depth_target;

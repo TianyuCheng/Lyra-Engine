@@ -73,7 +73,7 @@ void MeshPass::prepare(
     const RenderScene& scene,
     const RenderView&  view,
     PipelineResolver   resolve_pipeline,
-    View<uint>   visible_mesh_indices,
+    View<uint>         visible_mesh_indices,
     bool               has_visibility)
 {
     clear();

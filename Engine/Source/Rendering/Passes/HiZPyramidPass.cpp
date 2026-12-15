@@ -17,9 +17,9 @@ bool HiZPyramidPass::init(GPUDevice dev, Compiler compiler)
     shader_desc.compute_entry = "csmain";
 
     auto pipeline_res = ComputePipelineBuilder(device, compiler)
-                   .with_shader(shader_desc)
-                   .with_label("hiz_pyramid_pipeline")
-                   .build();
+                            .with_shader(shader_desc)
+                            .with_label("hiz_pyramid_pipeline")
+                            .build();
     if (!pipeline_res) {
         spdlog::error("{}", pipeline_res.error());
         return false;

@@ -30,11 +30,11 @@ namespace lyra
         GPUTlasHandle scene_tlas;
 
         // consolidated geometry views for ray tracing / path tracing
-        BufferSlice scene_vbuffer{};
-        BufferSlice scene_ibuffer{};
-        BufferSlice  scene_materials{};
-        BufferSlice  emissive_triangles{};
-        uint         emissive_triangle_count = 0;
+        BufferSlice      scene_vbuffer{};
+        BufferSlice      scene_ibuffer{};
+        BufferSlice      scene_materials{};
+        BufferSlice      emissive_triangles{};
+        uint             emissive_triangle_count = 0;
         GPUResourceTable material_textures_table{};
 
         // lighting and environment

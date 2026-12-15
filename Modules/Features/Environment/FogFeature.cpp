@@ -51,11 +51,11 @@ void FogFeature::execute(const RenderFrameContext& ctx)
     }
 
     FogPassParams params = settings;
-    params.color_target            = targets->color;
-    params.depth_target            = targets->depth;
-    params.view                    = ctx.view;
-    params.scene                   = ctx.scene;
-    params.time                    = ctx.time.total_time;
+    params.color_target  = targets->color;
+    params.depth_target  = targets->depth;
+    params.view          = ctx.view;
+    params.scene         = ctx.scene;
+    params.time          = ctx.time.total_time;
 
     if (auto cloud_shadow = ctx.frame_data->try_get<CloudShadowData>()) {
         if (cloud_shadow->shadow_map.valid()) {

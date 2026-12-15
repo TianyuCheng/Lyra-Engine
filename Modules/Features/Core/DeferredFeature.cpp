@@ -41,166 +41,166 @@ bool DeferredFeature::init(GPUDevice in_device, Compiler in_compiler, ShaderCach
         return false;
     }
 
-        fallback_culling_pass.init(device, compiler);
+    fallback_culling_pass.init(device, compiler);
 
-        auto module = lyra::execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "deferred_lighting";
-            desc.path   = "sys://Shaders/Deferred/DeferredLighting.slang";
-            desc.source = nullptr;
-            return compiler.compile(desc);
-        });
+    auto module = lyra::execute([&]() {
+        auto desc   = CompileDescriptor{};
+        desc.module = "deferred_lighting";
+        desc.path   = "sys://Shaders/Deferred/DeferredLighting.slang";
+        desc.source = nullptr;
+        return compiler.compile(desc);
+    });
 
-        if (!module) {
-            return false;
+    if (!module) {
+        return false;
+    }
+
+    auto reflection = compiler.reflect({
+        {*module, "vsmain"},
+        {*module, "fsmain"},
+    });
+
+    if (!reflection) {
+        return false;
+    }
+
+    vshader = lyra::execute([&]() {
+        auto code = (*module)->get_shader_blob("vsmain");
+        if (!code) return GPUShaderModule{};
+        auto desc  = GPUShaderModuleDescriptor{};
+        desc.label = "deferred_lighting_vs";
+        desc.data  = code->data;
+        desc.size  = code->size;
+        return device.create_shader_module(desc);
+    });
+
+    fshader = lyra::execute([&]() {
+        auto code = (*module)->get_shader_blob("fsmain");
+        if (!code) return GPUShaderModule{};
+        auto desc  = GPUShaderModuleDescriptor{};
+        desc.label = "deferred_lighting_fs";
+        desc.data  = code->data;
+        desc.size  = code->size;
+        return device.create_shader_module(desc);
+    });
+
+    blayouts.clear();
+    if (auto bg_layouts = (*reflection)->get_bind_group_layouts()) {
+        for (auto& bdesc : *bg_layouts) {
+            blayouts.push_back(device.create_bind_group_layout(bdesc));
         }
+    }
 
-        auto reflection = compiler.reflect({
-            {*module, "vsmain"},
-            {*module, "fsmain"},
-        });
+    lighting_playout = lyra::execute([&]() {
+        auto pdesc               = GPUPipelineLayoutDescriptor{};
+        pdesc.bind_group_layouts = blayouts;
+        pdesc.immediate_size     = (*reflection)->get_immediate_size().value_or(0);
+        return device.create_pipeline_layout(pdesc);
+    });
 
-        if (!reflection) {
-            return false;
-        }
+    lighting_pipeline = lyra::execute([&]() {
+        Vector<GPUColorTargetState> rstates(1);
+        rstates[0].format       = GPUTextureFormat::RGBA16FLOAT;
+        rstates[0].blend_enable = false;
 
-        vshader = lyra::execute([&]() {
-            auto code = (*module)->get_shader_blob("vsmain");
-            if (!code) return GPUShaderModule{};
-            auto desc  = GPUShaderModuleDescriptor{};
-            desc.label = "deferred_lighting_vs";
-            desc.data  = code->data;
-            desc.size  = code->size;
-            return device.create_shader_module(desc);
-        });
+        auto pdesc                         = GPURenderPipelineDescriptor{};
+        pdesc.layout                       = lighting_playout;
+        pdesc.primitive.cull_mode          = GPUCullMode::NONE;
+        pdesc.primitive.topology           = GPUPrimitiveTopology::TRIANGLE_LIST;
+        pdesc.primitive.front_face         = GPUFrontFace::CCW;
+        pdesc.primitive.strip_index_format = GPUIndexFormat::UINT32;
+        pdesc.multisample.count            = 1;
+        pdesc.vertex.module                = vshader;
+        pdesc.vertex.buffers               = {};
+        pdesc.vertex.entry_point           = "vsmain";
+        pdesc.fragment.module              = fshader;
+        pdesc.fragment.targets             = rstates;
+        pdesc.fragment.entry_point         = "fsmain";
+        return device.create_render_pipeline(pdesc);
+    });
 
-        fshader = lyra::execute([&]() {
-            auto code = (*module)->get_shader_blob("fsmain");
-            if (!code) return GPUShaderModule{};
-            auto desc  = GPUShaderModuleDescriptor{};
-            desc.label = "deferred_lighting_fs";
-            desc.data  = code->data;
-            desc.size  = code->size;
-            return device.create_shader_module(desc);
-        });
+    if (!system_resources.valid()) {
+        return false;
+    }
 
-        blayouts.clear();
-        if (auto bg_layouts = (*reflection)->get_bind_group_layouts()) {
-            for (auto& bdesc : *bg_layouts) {
-                blayouts.push_back(device.create_bind_group_layout(bdesc));
-            }
-        }
+    shadow_sampler = system_resources.samplers->get_nearest_clamp();
 
-        lighting_playout = lyra::execute([&]() {
-            auto pdesc               = GPUPipelineLayoutDescriptor{};
-            pdesc.bind_group_layouts = blayouts;
-            pdesc.immediate_size     = (*reflection)->get_immediate_size().value_or(0);
-            return device.create_pipeline_layout(pdesc);
-        });
+    default_shadow_map  = lyra::execute([&]() {
+        auto sdesc   = GPUTextureDescriptor{};
+        sdesc.label  = "deferred_default_shadow_map";
+        sdesc.size   = {1, 1, 1};
+        sdesc.format = GPUTextureFormat::DEPTH32FLOAT;
+        sdesc.usage  = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::RENDER_ATTACHMENT;
+        return device.create_texture(sdesc);
+    });
+    default_shadow_view = default_shadow_map.create_view();
 
-        lighting_pipeline = lyra::execute([&]() {
-            Vector<GPUColorTargetState> rstates(1);
-            rstates[0].format       = GPUTextureFormat::RGBA16FLOAT;
-            rstates[0].blend_enable = false;
+    default_spot_shadow_map = lyra::execute([&]() {
+        auto sdesc         = GPUTextureDescriptor{};
+        sdesc.label        = "deferred_default_spot_shadow_map";
+        sdesc.size         = {1, 1, 1};
+        sdesc.array_layers = 1;
+        sdesc.dimension    = GPUTextureDimension::x2D;
+        sdesc.format       = GPUTextureFormat::DEPTH32FLOAT;
+        sdesc.usage        = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::RENDER_ATTACHMENT;
+        return device.create_texture(sdesc);
+    });
+    {
+        GPUTextureViewDescriptor svdesc{};
+        svdesc.aspect            = GPUTextureAspect::DEPTH;
+        svdesc.dimension         = GPUTextureViewDimension::x2D_ARRAY;
+        svdesc.format            = GPUTextureFormat::DEPTH32FLOAT;
+        svdesc.base_array_layer  = 0;
+        svdesc.array_layer_count = 1;
+        svdesc.base_mip_level    = 0;
+        svdesc.mip_level_count   = 1;
+        default_spot_shadow_view = default_spot_shadow_map.create_view(svdesc);
+    }
 
-            auto pdesc                         = GPURenderPipelineDescriptor{};
-            pdesc.layout                       = lighting_playout;
-            pdesc.primitive.cull_mode          = GPUCullMode::NONE;
-            pdesc.primitive.topology           = GPUPrimitiveTopology::TRIANGLE_LIST;
-            pdesc.primitive.front_face         = GPUFrontFace::CCW;
-            pdesc.primitive.strip_index_format = GPUIndexFormat::UINT32;
-            pdesc.multisample.count            = 1;
-            pdesc.vertex.module                = vshader;
-            pdesc.vertex.buffers               = {};
-            pdesc.vertex.entry_point           = "vsmain";
-            pdesc.fragment.module              = fshader;
-            pdesc.fragment.targets             = rstates;
-            pdesc.fragment.entry_point         = "fsmain";
-            return device.create_render_pipeline(pdesc);
-        });
+    default_point_shadow_map = lyra::execute([&]() {
+        auto sdesc         = GPUTextureDescriptor{};
+        sdesc.label        = "deferred_default_point_shadow_map";
+        sdesc.size         = {1, 1, 1};
+        sdesc.array_layers = 6;
+        sdesc.dimension    = GPUTextureDimension::x2D;
+        sdesc.format       = GPUTextureFormat::R32FLOAT;
+        sdesc.usage        = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::RENDER_ATTACHMENT;
+        return device.create_texture(sdesc);
+    });
+    {
+        GPUTextureViewDescriptor pvdesc{};
+        pvdesc.aspect             = GPUTextureAspect::COLOR;
+        pvdesc.dimension          = GPUTextureViewDimension::CUBE_ARRAY;
+        pvdesc.format             = GPUTextureFormat::R32FLOAT;
+        pvdesc.base_array_layer   = 0;
+        pvdesc.array_layer_count  = 6;
+        pvdesc.base_mip_level     = 0;
+        pvdesc.mip_level_count    = 1;
+        default_point_shadow_view = default_point_shadow_map.create_view(pvdesc);
+    }
 
-        if (!system_resources.valid()) {
-            return false;
-        }
+    default_spot_shadows_buffer = lyra::execute([&]() {
+        auto bdesc  = GPUBufferDescriptor{};
+        bdesc.label = "deferred_default_spot_shadows_buffer";
+        bdesc.size  = sizeof(GPUSpotShadowData);
+        bdesc.usage = GPUBufferUsage::STORAGE;
+        return device.create_buffer(bdesc);
+    });
 
-        shadow_sampler = system_resources.samplers->get_nearest_clamp();
+    environment_sampler   = system_resources.samplers->get_linear_clamp();
+    default_env_view      = system_resources.textures->get_environment_cubemap_view();
+    default_brdf_lut_view = system_resources.textures->get_brdf_lut_view();
 
-        default_shadow_map  = lyra::execute([&]() {
-            auto sdesc   = GPUTextureDescriptor{};
-            sdesc.label  = "deferred_default_shadow_map";
-            sdesc.size   = {1, 1, 1};
-            sdesc.format = GPUTextureFormat::DEPTH32FLOAT;
-            sdesc.usage  = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::RENDER_ATTACHMENT;
-            return device.create_texture(sdesc);
-        });
-        default_shadow_view = default_shadow_map.create_view();
-
-        default_spot_shadow_map = lyra::execute([&]() {
-            auto sdesc         = GPUTextureDescriptor{};
-            sdesc.label        = "deferred_default_spot_shadow_map";
-            sdesc.size         = {1, 1, 1};
-            sdesc.array_layers = 1;
-            sdesc.dimension    = GPUTextureDimension::x2D;
-            sdesc.format       = GPUTextureFormat::DEPTH32FLOAT;
-            sdesc.usage        = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::RENDER_ATTACHMENT;
-            return device.create_texture(sdesc);
-        });
-        {
-            GPUTextureViewDescriptor svdesc{};
-            svdesc.aspect            = GPUTextureAspect::DEPTH;
-            svdesc.dimension         = GPUTextureViewDimension::x2D_ARRAY;
-            svdesc.format            = GPUTextureFormat::DEPTH32FLOAT;
-            svdesc.base_array_layer  = 0;
-            svdesc.array_layer_count = 1;
-            svdesc.base_mip_level    = 0;
-            svdesc.mip_level_count   = 1;
-            default_spot_shadow_view = default_spot_shadow_map.create_view(svdesc);
-        }
-
-        default_point_shadow_map = lyra::execute([&]() {
-            auto sdesc         = GPUTextureDescriptor{};
-            sdesc.label        = "deferred_default_point_shadow_map";
-            sdesc.size         = {1, 1, 1};
-            sdesc.array_layers = 6;
-            sdesc.dimension    = GPUTextureDimension::x2D;
-            sdesc.format       = GPUTextureFormat::R32FLOAT;
-            sdesc.usage        = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::RENDER_ATTACHMENT;
-            return device.create_texture(sdesc);
-        });
-        {
-            GPUTextureViewDescriptor pvdesc{};
-            pvdesc.aspect             = GPUTextureAspect::COLOR;
-            pvdesc.dimension          = GPUTextureViewDimension::CUBE_ARRAY;
-            pvdesc.format             = GPUTextureFormat::R32FLOAT;
-            pvdesc.base_array_layer   = 0;
-            pvdesc.array_layer_count  = 6;
-            pvdesc.base_mip_level     = 0;
-            pvdesc.mip_level_count    = 1;
-            default_point_shadow_view = default_point_shadow_map.create_view(pvdesc);
-        }
-
-        default_spot_shadows_buffer = lyra::execute([&]() {
-            auto bdesc  = GPUBufferDescriptor{};
-            bdesc.label = "deferred_default_spot_shadows_buffer";
-            bdesc.size  = sizeof(GPUSpotShadowData);
-            bdesc.usage = GPUBufferUsage::STORAGE;
-            return device.create_buffer(bdesc);
-        });
-
-        environment_sampler   = system_resources.samplers->get_linear_clamp();
-        default_env_view      = system_resources.textures->get_environment_cubemap_view();
-        default_brdf_lut_view = system_resources.textures->get_brdf_lut_view();
-
-        lyra::execute([&]() {
-            auto cmd_desc  = GPUCommandBufferDescriptor{};
-            cmd_desc.label = "deferred_default_env_transition_cmd";
-            cmd_desc.queue = GPUQueueType::DEFAULT;
-            auto cmdbuf    = device.create_command_buffer(cmd_desc);
-            cmdbuf.resource_barrier(state_transition(default_spot_shadow_map, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING), 0, 1));
-            cmdbuf.resource_barrier(state_transition(default_point_shadow_map, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING), 0, 6));
-            cmdbuf.submit();
-            device.wait();
-        });
+    lyra::execute([&]() {
+        auto cmd_desc  = GPUCommandBufferDescriptor{};
+        cmd_desc.label = "deferred_default_env_transition_cmd";
+        cmd_desc.queue = GPUQueueType::DEFAULT;
+        auto cmdbuf    = device.create_command_buffer(cmd_desc);
+        cmdbuf.resource_barrier(state_transition(default_spot_shadow_map, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING), 0, 1));
+        cmdbuf.resource_barrier(state_transition(default_point_shadow_map, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING), 0, 6));
+        cmdbuf.submit();
+        device.wait();
+    });
 
     return gbuffer_pass.valid() && lighting_pipeline.valid();
 }
@@ -265,14 +265,14 @@ void DeferredFeature::execute(const RenderFrameContext& ctx)
         GPUBufferSlice in_lights = ctx.scene_lighting ? ctx.scene_lighting->lights_slice : GPUBufferSlice{};
         auto           c_data    = fallback_culling_pass.add(ctx.builder, view, ctx.scene, in_lights);
         fallback_culling         = LightCullingTargets{
-                    .cluster_grid_buffer = c_data.cluster_grid_buffer,
-                    .light_index_list    = c_data.light_index_list,
-                    .lights_slice        = in_lights.valid() ? in_lights : fallback_culling_pass.get_lights_slice(),
-                    .cluster_grid_x      = c_data.cluster_grid_x,
-                    .cluster_grid_y      = c_data.cluster_grid_y,
-                    .cluster_grid_z      = c_data.cluster_grid_z,
-                    .num_lights          = ctx.scene_lighting ? ctx.scene_lighting->total_light_count
-                                                              : static_cast<uint>(ctx.scene.directional_lights.size() + ctx.scene.local_lights.size()),
+            .cluster_grid_buffer = c_data.cluster_grid_buffer,
+            .light_index_list    = c_data.light_index_list,
+            .lights_slice        = in_lights.valid() ? in_lights : fallback_culling_pass.get_lights_slice(),
+            .cluster_grid_x      = c_data.cluster_grid_x,
+            .cluster_grid_y      = c_data.cluster_grid_y,
+            .cluster_grid_z      = c_data.cluster_grid_z,
+            .num_lights          = ctx.scene_lighting ? ctx.scene_lighting->total_light_count
+                                                      : static_cast<uint>(ctx.scene.directional_lights.size() + ctx.scene.local_lights.size()),
         };
         culling = &fallback_culling;
     }
@@ -351,7 +351,7 @@ void DeferredFeature::execute(const RenderFrameContext& ctx)
         GPUTextureViewHandle                environment_map;
     };
 
-    auto bg_state        = ctx.frame_data ? ctx.frame_data->try_get<BackgroundState>() : nullptr;
+    auto                 bg_state        = ctx.frame_data ? ctx.frame_data->try_get<BackgroundState>() : nullptr;
     const bool           has_existing_bg = targets->color.valid() && bg_state && !bg_state->needs_color_clear;
     auto                 existing_color  = targets->color;
     const ShadowMapPass* shadow_pass_ptr = shadows ? shadows->shadow_pass : nullptr;
@@ -517,8 +517,8 @@ void DeferredFeature::execute(const RenderFrameContext& ctx)
             entries[15].binding = 15;
             entries[15].texture = point_view;
 
-            entries[16].type    = GPUResourceType::BUFFER;
-            entries[16].binding = 16;
+            entries[16].type                 = GPUResourceType::BUFFER;
+            entries[16].binding              = 16;
             GPUBufferSlice active_spot_slice = (shadow_pass_ptr && shadow_pass_ptr->get_spot_shadows_slice().valid())
                                                    ? shadow_pass_ptr->get_spot_shadows_slice()
                                                    : spot_slice_in;

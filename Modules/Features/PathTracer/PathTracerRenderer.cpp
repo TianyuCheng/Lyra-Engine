@@ -3,7 +3,6 @@
 #include <Lyra/Rendering.hpp>
 #include <Lyra/Utilities.hpp>
 
-
 using namespace lyra;
 
 static Logger get_logger()

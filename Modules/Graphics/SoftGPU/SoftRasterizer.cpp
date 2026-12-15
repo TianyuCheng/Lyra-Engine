@@ -572,7 +572,7 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
             if (!ctx.color_attachments.empty()) {
                 for (usize i = 0; i < ctx.color_attachments.size(); ++i) {
                     auto tex   = ctx.color_attachments[i];
-                    uint  layer = (i < ctx.color_layers.size()) ? ctx.color_layers[i] : 0u;
+                    uint layer = (i < ctx.color_layers.size()) ? ctx.color_layers[i] : 0u;
                     if (!tex) continue;
                     const auto& ct = (i < ctx.color_targets.size()) ? ctx.color_targets[i] : ctx.color_target;
                     if (ct.write_mask.value == 0) continue;

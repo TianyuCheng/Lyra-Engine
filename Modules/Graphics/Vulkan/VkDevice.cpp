@@ -167,12 +167,12 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
     // optional: used to support bindless descriptors
     auto descriptor_indexing = VkPhysicalDeviceDescriptorIndexingFeatures{};
     if (rhi->features.bindless) {
-        descriptor_indexing.sType                                     = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES;
-        descriptor_indexing.pNext                                     = nullptr;
-        descriptor_indexing.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
-        descriptor_indexing.runtimeDescriptorArray                    = VK_TRUE;
-        descriptor_indexing.descriptorBindingVariableDescriptorCount  = VK_TRUE;
-        descriptor_indexing.descriptorBindingPartiallyBound           = VK_TRUE;
+        descriptor_indexing.sType                                         = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES;
+        descriptor_indexing.pNext                                         = nullptr;
+        descriptor_indexing.shaderSampledImageArrayNonUniformIndexing     = VK_TRUE;
+        descriptor_indexing.runtimeDescriptorArray                        = VK_TRUE;
+        descriptor_indexing.descriptorBindingVariableDescriptorCount      = VK_TRUE;
+        descriptor_indexing.descriptorBindingPartiallyBound               = VK_TRUE;
         descriptor_indexing.descriptorBindingSampledImageUpdateAfterBind  = VK_TRUE;
         descriptor_indexing.descriptorBindingStorageBufferUpdateAfterBind = VK_TRUE;
         descriptor_indexing.descriptorBindingStorageImageUpdateAfterBind  = VK_TRUE;

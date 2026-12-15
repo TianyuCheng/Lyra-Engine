@@ -138,7 +138,7 @@ void D3D12ResourceTable::update(uint count, const GPUResourceTableEntry* in_entr
         const auto& entry = in_entries[i];
         if (entry.index >= desc.size) continue;
 
-        ulong key = (static_cast<ulong>(entry.binding) << 32) | entry.index;
+        ulong key    = (static_cast<ulong>(entry.binding) << 32) | entry.index;
         entries[key] = entry;
 
         auto hb_it     = binding_buffers.find(entry.binding);
@@ -296,9 +296,9 @@ D3D12PipelineLayout::D3D12PipelineLayout(const GPUPipelineLayoutDescriptor& desc
     root_signature_desc.pParameters                = root_parameters.data();
     root_signature_desc.NumStaticSamplers          = 0;
     root_signature_desc.pStaticSamplers            = nullptr;
-    root_signature_desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT |
-                                D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED |
-                                D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED;
+    root_signature_desc.Flags                      = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT |
+                                                     D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED |
+                                                     D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED;
 
     // use versioned root signature for better performance
     D3D12_VERSIONED_ROOT_SIGNATURE_DESC versioned_desc = {};

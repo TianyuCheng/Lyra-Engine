@@ -177,16 +177,16 @@ namespace lyra::skinning_test
             REQUIRE(api != nullptr);
 
             RendererDescriptor rdesc{};
-            rdesc.device         = device;
-            rdesc.compiler       = *compiler;
-            rdesc.shader_cache   = cache.get();
-            rdesc.file_loader    = loader;
+            rdesc.device          = device;
+            rdesc.compiler        = *compiler;
+            rdesc.shader_cache    = cache.get();
+            rdesc.file_loader     = loader;
             rdesc.initial_extent  = {desc.width, desc.height};
             rdesc.system_textures = &system_textures;
             rdesc.system_samplers = &system_samplers;
-        rdesc.system_textures = &system_textures;
-            rdesc.color_format   = get_backbuffer_format();
-            rdesc.depth_format   = GPUTextureFormat::DEPTH32FLOAT;
+            rdesc.system_textures = &system_textures;
+            rdesc.color_format    = get_backbuffer_format();
+            rdesc.depth_format    = GPUTextureFormat::DEPTH32FLOAT;
             REQUIRE(api->create_renderer(renderer_handle, rdesc));
             REQUIRE(renderer_handle.valid());
 

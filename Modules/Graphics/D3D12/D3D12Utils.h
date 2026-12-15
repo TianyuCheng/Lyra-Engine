@@ -443,15 +443,15 @@ struct D3D12ResourceTable
         uint*           mapped = nullptr;
     };
 
-    GPUResourceTableDescriptor               desc;
+    GPUResourceTableDescriptor            desc;
     HashMap<ulong, GPUResourceTableEntry> entries;
-    AllocationHandle                         default_alloc    = {};
-    AllocationHandle                         sampler_alloc    = {};
-    uint                                     num_bgl_defaults = 0;
-    uint                                     num_bgl_samplers = 0;
-    uint                                     sampler_cap      = 0;
-    HashMap<GPUIndex32, HandleBuffer>        binding_buffers;
-    CString                                  label = "";
+    AllocationHandle                      default_alloc    = {};
+    AllocationHandle                      sampler_alloc    = {};
+    uint                                  num_bgl_defaults = 0;
+    uint                                  num_bgl_samplers = 0;
+    uint                                  sampler_cap      = 0;
+    HashMap<GPUIndex32, HandleBuffer>     binding_buffers;
+    CString                               label = "";
 
     explicit D3D12ResourceTable() = default;
     explicit D3D12ResourceTable(const GPUResourceTableDescriptor& descriptor);

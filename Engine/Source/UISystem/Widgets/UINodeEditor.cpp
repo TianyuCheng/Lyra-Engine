@@ -72,7 +72,7 @@ static void process_events()
 
 static void draw_pin_icon(node::PinShape shape, float size = 10.0f)
 {
-    auto draw_list = ImGui::GetWindowDrawList();
+    auto  draw_list = ImGui::GetWindowDrawList();
     auto  p         = ImGui::GetCursorScreenPos();
     float half      = size * 0.5f;
     auto  center    = ImVec2(p.x + half, p.y + half);

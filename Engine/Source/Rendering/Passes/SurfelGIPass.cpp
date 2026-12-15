@@ -136,10 +136,10 @@ bool SurfelGIPass::init(
         desc.module        = module_path;
         desc.compute_entry = "csmain";
         auto res           = ComputePipelineBuilder(device, compiler, file_loader)
-                       .with_shader_cache(shader_cache)
-                       .with_shader(desc)
-                       .with_label(label)
-                       .build();
+                                 .with_shader_cache(shader_cache)
+                                 .with_shader(desc)
+                                 .with_label(label)
+                                 .build();
         if (!res) {
             spdlog::error("{}", res.error());
             return {};

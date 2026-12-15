@@ -283,7 +283,7 @@ static void* load_material_asset(FileLoader* loader, FSPath path)
                         }
                     } else if (prop_name.starts_with("inputs:")) {
                         // Generic parameter or texture handle for any custom MaterialShader (NPR, Hair, Water, etc.)
-                        const String key = prop_name.substr(7);
+                        const String       key = prop_name.substr(7);
                         MaterialParamValue val;
                         if (extract_generic_param(attr, val)) {
                             asset->set(key, val);

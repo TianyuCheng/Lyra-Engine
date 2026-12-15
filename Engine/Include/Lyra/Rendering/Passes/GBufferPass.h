@@ -63,7 +63,7 @@ namespace lyra
             const RenderView&  view,
             const RenderScene& scene,
             GPUExtent2D        extent,
-            View<uint>   visible_mesh_indices = {},
+            View<uint>         visible_mesh_indices = {},
             bool               has_visibility       = false) -> GBufferData;
 
         bool valid() const { return pipeline.valid(); }

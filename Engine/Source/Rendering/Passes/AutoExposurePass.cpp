@@ -18,10 +18,10 @@ bool AutoExposurePass::init(GPUDevice dev, Compiler compiler, ShaderCache* shade
     hist_desc.compute_entry = "cs_build_histogram";
 
     auto hist_res = ComputePipelineBuilder(device, compiler, file_loader)
-                             .with_shader_cache(shader_cache)
-                             .with_shader(hist_desc)
-                             .with_label("auto_exposure_histogram_pipeline")
-                             .build();
+                        .with_shader_cache(shader_cache)
+                        .with_shader(hist_desc)
+                        .with_label("auto_exposure_histogram_pipeline")
+                        .build();
     if (!hist_res) {
         spdlog::error("{}", hist_res.error());
         return false;

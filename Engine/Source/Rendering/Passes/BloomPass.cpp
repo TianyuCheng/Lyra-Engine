@@ -25,10 +25,10 @@ bool BloomPass::init(GPUDevice dev, Compiler compiler, const SystemResources& sy
     down_desc.compute_entry = "cs_downsample";
 
     auto down_res = ComputePipelineBuilder(device, compiler, file_loader)
-                              .with_shader_cache(shader_cache)
-                              .with_shader(down_desc)
-                              .with_label("bloom_downsample_pipeline")
-                              .build();
+                        .with_shader_cache(shader_cache)
+                        .with_shader(down_desc)
+                        .with_label("bloom_downsample_pipeline")
+                        .build();
     if (!down_res) {
         spdlog::error("{}", down_res.error());
         return false;
@@ -41,10 +41,10 @@ bool BloomPass::init(GPUDevice dev, Compiler compiler, const SystemResources& sy
     up_desc.compute_entry = "cs_upsample";
 
     auto up_res = ComputePipelineBuilder(device, compiler, file_loader)
-                            .with_shader_cache(shader_cache)
-                            .with_shader(up_desc)
-                            .with_label("bloom_upsample_pipeline")
-                            .build();
+                      .with_shader_cache(shader_cache)
+                      .with_shader(up_desc)
+                      .with_label("bloom_upsample_pipeline")
+                      .build();
     if (!up_res) {
         spdlog::error("{}", up_res.error());
         return false;

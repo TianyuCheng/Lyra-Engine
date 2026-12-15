@@ -459,7 +459,7 @@ void cmd::set_vertex_buffer(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 slot, 
     auto  rhi = get_rhi();
     auto& cmd = rhi->command(cmdbuffer);
     auto& buf = fetch_resource(rhi->buffers, buffer);
-    auto pip = cmd.pso.pipeline;
+    auto  pip = cmd.pso.pipeline;
 
     auto& vb    = cmd.vertex_buffers.at(slot);
     vb.location = buf.buffer->GetGPUVirtualAddress() + offset;
@@ -498,7 +498,7 @@ void cmd::draw_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indir
     auto  rhi = get_rhi();
     auto& cmd = rhi->command(cmdbuffer);
     auto& buf = fetch_resource(rhi->buffers, indirect_buffer);
-    auto lay = cmd.pso.layout;
+    auto  lay = cmd.pso.layout;
 
     // indirect draw instanced
     lay->create_draw_indirect_signature();
@@ -510,7 +510,7 @@ void cmd::draw_indexed_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHand
     auto  rhi = get_rhi();
     auto& cmd = rhi->command(cmdbuffer);
     auto& buf = fetch_resource(rhi->buffers, indirect_buffer);
-    auto lay = cmd.pso.layout;
+    auto  lay = cmd.pso.layout;
 
     // indirect draw indexed
     lay->create_draw_indexed_indirect_signature();
@@ -534,7 +534,7 @@ void cmd::draw_mesh_tasks_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferH
     auto  rhi = get_rhi();
     auto& cmd = rhi->command(cmdbuffer);
     auto& buf = fetch_resource(rhi->buffers, indirect_buffer);
-    auto lay = cmd.pso.layout;
+    auto  lay = cmd.pso.layout;
     if (lay && lay->signatures.dispatch_indirect) {
         cmd.command_buffer->ExecuteIndirect(lay->signatures.dispatch_indirect.Get(), 1, buf.buffer, indirect_offset, nullptr, 0);
     }
@@ -554,7 +554,7 @@ void cmd::dispatch_workgroups_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBuf
     auto  rhi = get_rhi();
     auto& cmd = rhi->command(cmdbuffer);
     auto& buf = fetch_resource(rhi->buffers, indirect_buffer);
-    auto lay = cmd.pso.layout;
+    auto  lay = cmd.pso.layout;
 
     // dispatch indirect
     lay->create_dispatch_indirect_signature();

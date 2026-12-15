@@ -13,7 +13,7 @@ namespace lyra
     struct SystemSamplers
     {
     public:
-        SystemSamplers()  = default;
+        SystemSamplers() = default;
         ~SystemSamplers();
 
         SystemSamplers(const SystemSamplers&)            = delete;

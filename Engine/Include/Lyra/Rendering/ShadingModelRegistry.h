@@ -30,10 +30,10 @@ namespace lyra
      */
     struct ShadingModelInfo
     {
-        ShadingModelID id;
-        ushort         slot      = 0;
-        String         shader_id = ""; ///< Namespaced info:id (e.g. "lyra:Standard", "game:Toon")
-        String         name;
+        ShadingModelID           id;
+        ushort                   slot      = 0;
+        String                   shader_id = ""; ///< Namespaced info:id (e.g. "lyra:Standard", "game:Toon")
+        String                   name;
         Path                     shader_module_path;
         String                   struct_name;
         uint                     params_size = 0; ///< Reflected byte size of TMat::Params (16-byte aligned)

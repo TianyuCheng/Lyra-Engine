@@ -94,9 +94,9 @@ void ForwardFeature::execute_opaque(const RenderFrameContext& ctx)
     }
 
     auto bg_state          = ctx.frame_data ? ctx.frame_data->try_get<BackgroundState>() : nullptr;
-    bool  needs_color_clear = bg_state ? bg_state->needs_color_clear : true;
-    bool  needs_depth_clear = bg_state ? bg_state->needs_depth_clear : true;
-    bool  prepass_active    = enable_depth_prepass && depth_prepass.valid();
+    bool needs_color_clear = bg_state ? bg_state->needs_color_clear : true;
+    bool needs_depth_clear = bg_state ? bg_state->needs_depth_clear : true;
+    bool prepass_active    = enable_depth_prepass && depth_prepass.valid();
 
     auto shadows = ctx.frame_data ? ctx.frame_data->try_get<ShadowTargets>() : nullptr;
     auto culling = ctx.frame_data ? ctx.frame_data->try_get<LightCullingTargets>() : nullptr;

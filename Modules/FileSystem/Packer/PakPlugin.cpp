@@ -42,7 +42,7 @@ static bool create_packer(FilePackerHandle& packer, OSPath path)
         }
     }
 
-    auto handle_data         = new PakArchive();
+    auto handle_data          = new PakArchive();
     handle_data->archive_path = archive_path;
 
     packer.pointer = handle_data;

@@ -131,8 +131,8 @@ namespace lyra
 
         GPUSamplerHandle linear_sampler;
         GPUSamplerHandle point_sampler;
-        GPUTexture     fallback_motion_tex;
-        GPUTextureView fallback_motion_view;
+        GPUTexture       fallback_motion_tex;
+        GPUTextureView   fallback_motion_view;
 
         GPUTexture     history_textures[2];
         GPUTextureView history_views[2];

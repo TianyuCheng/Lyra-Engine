@@ -559,7 +559,7 @@ def MaterialShader "Broken"
     uniform string lyra:typoAttr     = "oops"
 }
 )";
-        auto res = MaterialShaderAsset::validate_source(bad_src, "broken.matshader");
+        auto    res     = MaterialShaderAsset::validate_source(bad_src, "broken.matshader");
         CHECK_FALSE(res.ok());
         CHECK(has_code(res, "MSH016"));
         CHECK(has_code(res, "MSH019"));
@@ -571,7 +571,7 @@ def MaterialShader "Broken"
 
     // 3. Duplicate info:id check
     {
-        CString valid_src = R"(#usda 1.0
+        CString                   valid_src = R"(#usda 1.0
 def MaterialShader "Dup"
 {
     uniform token  info:id           = "lyra:Standard"
@@ -579,7 +579,7 @@ def MaterialShader "Dup"
     uniform string lyra:shaderType   = "StandardMaterial"
 }
 )";
-        HashSet<String>           existing = {"lyra:Standard"};
+        HashSet<String>           existing  = {"lyra:Standard"};
         MaterialValidationOptions opts{};
         opts.existing_ids = &existing;
 
@@ -712,9 +712,9 @@ def MaterialShader "ToonTest"
     (void)loader.mount("sys://", engine_assets.c_str(), 0);
     (void)loader.mount("app://", app_dir.c_str(), 0);
 
-    String sys_shaders = (engine_assets / "Shaders").generic_string();
-    String app_shaders = (app_dir / "Shaders").generic_string();
-    CString includes[] = {sys_shaders.c_str(), app_shaders.c_str()};
+    String  sys_shaders = (engine_assets / "Shaders").generic_string();
+    String  app_shaders = (app_dir / "Shaders").generic_string();
+    CString includes[]  = {sys_shaders.c_str(), app_shaders.c_str()};
 
     CompilerDescriptor cdesc{};
     cdesc.target    = CompileTarget::SPIRV;
@@ -776,7 +776,7 @@ def MaterialShader "Bad"
     uniform string lyra:shaderType   = "NotAMaterial"
 }
 )";
-        auto res = MaterialShaderAsset::validate_source(bad_contract, "bad.matshader", opts);
+        auto    res          = MaterialShaderAsset::validate_source(bad_contract, "bad.matshader", opts);
         CHECK_FALSE(res.ok());
         bool found_msh102 = false;
         for (const auto& d : res.diagnostics) {

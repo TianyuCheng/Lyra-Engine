@@ -261,11 +261,11 @@ struct MetalBindGroupHeap
 // resource table (Bindless Resource Table: W3C #380 / Dawn ResourceTable)
 struct MetalResourceTable
 {
-    GPUResourceTableDescriptor               desc;
+    GPUResourceTableDescriptor            desc;
     HashMap<ulong, GPUResourceTableEntry> entries;
-    id<MTLBuffer>                            argument_buffer = nil;
-    HashMap<GPUIndex32, id<MTLBuffer>>       binding_buffers;
-    CString                                  label = "";
+    id<MTLBuffer>                         argument_buffer = nil;
+    HashMap<GPUIndex32, id<MTLBuffer>>    binding_buffers;
+    CString                               label = "";
 
     explicit MetalResourceTable() = default;
     explicit MetalResourceTable(const GPUResourceTableDescriptor& descriptor);
