@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/FrameGraphMemory.h>
+#include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/ShadingBuffers.h>
 #include <Lyra/Rendering/ViewUniforms.h>
 
@@ -1134,4 +1135,221 @@ TEST_CASE("fg::multi_queue_synced_aliasing_allowed" * doctest::description("Sync
     CHECK_EQ(hint_a.slot, hint_b.slot);
 
     graph->execute(nullptr, &allocator);
+}
+
+TEST_CASE("fg::multi_queue_transitive_aliasing_allowed" * doctest::description("Transitive Cross-Queue Dependencies Allow Safe Aliasing"))
+{
+    FrameGraphBuilder   builder;
+    FrameGraphAllocator allocator;
+
+    GPUTextureDescriptor desc{};
+    desc.label  = "transitive_tex";
+    desc.size   = GPUExtent3D{64, 64, 1};
+    desc.format = GPUTextureFormat::RGBA8UNORM;
+    desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
+
+    struct PassAData
+    {
+        FrameGraph::TextureHandle tex_a;
+        FrameGraph::TextureHandle token_ab;
+    };
+
+    struct PassBData
+    {
+        FrameGraph::TextureHandle token_ab;
+        FrameGraph::TextureHandle token_bc;
+    };
+
+    struct PassCData
+    {
+        FrameGraph::TextureHandle token_bc;
+        FrameGraph::TextureHandle tex_c;
+    };
+
+    FrameGraphTexture imported_ab{};
+    imported_ab.texture = GPUTextureHandle{1001};
+    auto tok_ab         = builder.import(imported_ab);
+
+    FrameGraphTexture imported_bc{};
+    imported_bc.texture = GPUTextureHandle{1002};
+    auto tok_bc         = builder.import(imported_bc);
+
+    // Graphics A -> Compute B -> Graphics C: tex_a (A) happens-before tex_c (C) transitively
+    auto pass_a = builder.add_pass<PassAData>(
+        "GraphicsA",
+        [&](PassAData& d, FrameGraphPassBuilder& pb) {
+            d.tex_a    = pb.create<FrameGraphTexture>(desc);
+            d.tex_a    = pb.render(d.tex_a);
+            d.token_ab = pb.write(tok_ab);
+        },
+        [](const PassAData&, FrameGraphResources&, FrameGraphContext*) {
+        });
+
+    auto pass_b = builder.add_pass<PassBData>(
+        "ComputeB",
+        [&](PassBData& d, FrameGraphPassBuilder& pb) {
+            pb.set_queue(GPUQueueType::COMPUTE);
+            d.token_ab = pb.read(pass_a.token_ab);
+            d.token_bc = pb.write(tok_bc);
+        },
+        [](const PassBData&, FrameGraphResources&, FrameGraphContext*) {
+        });
+
+    builder.add_pass<PassCData>(
+        "GraphicsC",
+        [&](PassCData& d, FrameGraphPassBuilder& pb) {
+            d.token_bc = pb.read(pass_b.token_bc);
+            d.tex_c    = pb.create<FrameGraphTexture>(desc);
+            d.tex_c    = pb.render(d.tex_c);
+            pb.preserve();
+        },
+        [](const PassCData&, FrameGraphResources&, FrameGraphContext*) {
+        });
+
+    auto graph = builder.build();
+    REQUIRE(graph != nullptr);
+    REQUIRE_EQ(graph->physical_resource_count(), 4);
+
+    // pid 0 = imported_ab, pid 1 = imported_bc, pid 2 = tex_a, pid 3 = tex_c
+    auto hint_a = graph->get_physical_resource(2)->get_memory_hint();
+    auto hint_c = graph->get_physical_resource(3)->get_memory_hint();
+    CHECK(hint_a.is_aliased());
+    CHECK(hint_c.is_aliased());
+    CHECK_EQ(hint_a.slot, hint_c.slot);
+}
+
+TEST_CASE("fg::multi_queue_fanout_consumer_aliasing" * doctest::description("Resource Read by Multiple Queues Must Not Alias While Any Consumer Is Unsynchronized"))
+{
+    FrameGraphBuilder   builder;
+    FrameGraphAllocator allocator;
+
+    GPUTextureDescriptor desc{};
+    desc.label  = "fanout_tex";
+    desc.size   = GPUExtent3D{64, 64, 1};
+    desc.format = GPUTextureFormat::RGBA8UNORM;
+    desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
+
+    struct ProducerData
+    {
+        FrameGraph::TextureHandle shared_tex;
+    };
+
+    struct GraphicsConsumerData
+    {
+        FrameGraph::TextureHandle shared_tex;
+        FrameGraph::TextureHandle gfx_out;
+    };
+
+    struct ComputeConsumerData
+    {
+        FrameGraph::TextureHandle shared_tex;
+        FrameGraph::TextureHandle cmp_out;
+    };
+
+    auto prod = builder.add_pass<ProducerData>(
+        "GraphicsProducer",
+        [&](ProducerData& d, FrameGraphPassBuilder& pb) {
+            d.shared_tex = pb.create<FrameGraphTexture>(desc);
+            d.shared_tex = pb.render(d.shared_tex);
+        },
+        [](const ProducerData&, FrameGraphResources&, FrameGraphContext*) {
+        });
+
+    builder.add_pass<GraphicsConsumerData>(
+        "GraphicsConsumer",
+        [&](GraphicsConsumerData& d, FrameGraphPassBuilder& pb) {
+            d.shared_tex = pb.read(prod.shared_tex);
+            d.gfx_out    = pb.create<FrameGraphTexture>(desc);
+            d.gfx_out    = pb.render(d.gfx_out);
+            pb.preserve();
+        },
+        [](const GraphicsConsumerData&, FrameGraphResources&, FrameGraphContext*) {
+        });
+
+    builder.add_pass<ComputeConsumerData>(
+        "ComputeConsumer",
+        [&](ComputeConsumerData& d, FrameGraphPassBuilder& pb) {
+            pb.set_queue(GPUQueueType::COMPUTE);
+            d.shared_tex = pb.read(prod.shared_tex);
+            d.cmp_out    = pb.create<FrameGraphTexture>(desc);
+            d.cmp_out    = pb.write(d.cmp_out);
+            pb.preserve();
+        },
+        [](const ComputeConsumerData&, FrameGraphResources&, FrameGraphContext*) {
+        });
+
+    auto graph = builder.build();
+    REQUIRE(graph != nullptr);
+    REQUIRE_EQ(graph->physical_resource_count(), 3);
+
+    // shared_tex (pid 0) is read by both GraphicsConsumer and ComputeConsumer, which are concurrent
+    // with each other -> neither gfx_out (pid 1) nor cmp_out (pid 2) may alias shared_tex (pid 0).
+    auto hint_shared = graph->get_physical_resource(0)->get_memory_hint();
+    auto hint_gfx    = graph->get_physical_resource(1)->get_memory_hint();
+    auto hint_cmp    = graph->get_physical_resource(2)->get_memory_hint();
+    CHECK_NE(hint_shared.slot, hint_gfx.slot);
+    CHECK_NE(hint_shared.slot, hint_cmp.slot);
+}
+
+TEST_CASE("fg::multi_queue_sync_fence_retirement" * doctest::description("Multi-Queue FrameGraph Retires Sync Fences via ResourceRetire"))
+{
+    auto device = RHI::get_current_device();
+
+    FrameGraphBuilder   builder;
+    FrameGraphAllocator allocator;
+
+    GPUTextureDescriptor desc{};
+    desc.label  = "fence_retire_tex";
+    desc.size   = GPUExtent3D{32, 32, 1};
+    desc.format = GPUTextureFormat::RGBA8UNORM;
+    desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
+
+    struct PassAData
+    {
+        FrameGraph::TextureHandle token;
+    };
+
+    struct PassBData
+    {
+        FrameGraph::TextureHandle token;
+    };
+
+    auto pass_a = builder.add_pass<PassAData>(
+        "GraphicsProducer",
+        [&](PassAData& d, FrameGraphPassBuilder& pb) {
+            d.token = pb.create<FrameGraphTexture>(desc);
+            d.token = pb.render(d.token);
+        },
+        [](const PassAData&, FrameGraphResources&, FrameGraphContext*) {
+        });
+
+    builder.add_pass<PassBData>(
+        "ComputeConsumer",
+        [&](PassBData& d, FrameGraphPassBuilder& pb) {
+            pb.set_queue(GPUQueueType::COMPUTE);
+            d.token = pb.read(pass_a.token);
+            pb.preserve();
+        },
+        [](const PassBData&, FrameGraphResources&, FrameGraphContext*) {
+        });
+
+    auto graph = builder.build();
+    REQUIRE(graph != nullptr);
+    REQUIRE_EQ(graph->get_sync_points().size(), 1u);
+
+    ResourceRetire retire;
+    retire.init(2u);
+
+    FrameGraphContext ctx{};
+    ctx.device = device;
+    ctx.retire = &retire;
+
+    graph->execute(&ctx, &allocator);
+    CHECK_EQ(retire.get_queue<GPUFence>().size(), 1u);
+
+    retire.tick();
+    CHECK_EQ(retire.get_queue<GPUFence>().size(), 1u);
+
+    retire.tick();
+    CHECK_EQ(retire.get_queue<GPUFence>().size(), 0u);
 }

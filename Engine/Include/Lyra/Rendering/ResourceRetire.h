@@ -171,6 +171,8 @@ namespace lyra
                 bind_group_heaps.retire(resource);
             else if constexpr (std::is_same_v<DecayedT, GPUBindGroupLayout>)
                 bind_group_layouts.retire(resource);
+            else if constexpr (std::is_same_v<DecayedT, GPUResourceTable>)
+                resource_tables.retire(resource);
             else if constexpr (std::is_same_v<DecayedT, GPUPipelineLayout>)
                 pipeline_layouts.retire(resource);
             else if constexpr (std::is_same_v<DecayedT, GPURenderPipeline>)
@@ -226,6 +228,8 @@ namespace lyra
                 return bind_group_heaps;
             else if constexpr (std::is_same_v<DecayedT, GPUBindGroupLayout>)
                 return bind_group_layouts;
+            else if constexpr (std::is_same_v<DecayedT, GPUResourceTable>)
+                return resource_tables;
             else if constexpr (std::is_same_v<DecayedT, GPUPipelineLayout>)
                 return pipeline_layouts;
             else if constexpr (std::is_same_v<DecayedT, GPURenderPipeline>)
@@ -250,6 +254,7 @@ namespace lyra
         ResourceRetireQueue<GPUBlas>               blases;
         ResourceRetireQueue<GPUBindGroupHeap>      bind_group_heaps;
         ResourceRetireQueue<GPUBindGroupLayout>    bind_group_layouts;
+        ResourceRetireQueue<GPUResourceTable>      resource_tables;
         ResourceRetireQueue<GPUPipelineLayout>     pipeline_layouts;
         ResourceRetireQueue<GPURenderPipeline>     render_pipelines;
         ResourceRetireQueue<GPUComputePipeline>    compute_pipelines;

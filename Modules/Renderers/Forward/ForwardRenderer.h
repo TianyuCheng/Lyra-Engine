@@ -24,14 +24,15 @@ struct ForwardRenderer
     ~ForwardRenderer() = default;
 
     auto init(
-        GPUDevice             device,
-        Compiler              compiler,
-        const SystemTextures* system_textures,
-        GPUTextureFormat      color_format = GPUTextureFormat::RGBA8UNORM,
-        GPUTextureFormat      depth_format = GPUTextureFormat::DEPTH32FLOAT,
-        ShaderCache*          shader_cache    = nullptr,
-        FileLoader*           file_loader     = nullptr,
-        const SystemSamplers* system_samplers = nullptr) -> bool;
+        GPUDevice                   device,
+        Compiler                    compiler,
+        const SystemTextures*       system_textures,
+        GPUTextureFormat            color_format      = GPUTextureFormat::RGBA8UNORM,
+        GPUTextureFormat            depth_format      = GPUTextureFormat::DEPTH32FLOAT,
+        ShaderCache*                shader_cache      = nullptr,
+        FileLoader*                 file_loader       = nullptr,
+        const SystemSamplers*       system_samplers   = nullptr,
+        const MaterialTextureTable* material_textures = nullptr) -> bool;
     auto shutdown() -> void;
 
     auto render(const RenderFrameContext& ctx) -> FrameGraphHandle<FrameGraphTexture>;
@@ -67,10 +68,10 @@ struct ForwardRenderer
     auto draw_inspector() -> void;
 
 private:
-    GPUDevice        device;
-    Compiler         compiler;
-    ForwardSettings  settings;
-    RendererStats    stats;
+    GPUDevice             device;
+    Compiler              compiler;
+    ForwardSettings       settings;
+    RendererStats         stats;
     GPUTextureFormat      cached_color_format    = GPUTextureFormat::RGBA8UNORM;
     GPUTextureFormat      cached_depth_format    = GPUTextureFormat::DEPTH32FLOAT;
     const SystemTextures* cached_system_textures = nullptr;

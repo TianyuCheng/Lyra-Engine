@@ -32,7 +32,8 @@ static bool create_renderer(RendererHandle& out_handle, const RendererDescriptor
                 descriptor.depth_format,
                 descriptor.shader_cache,
                 descriptor.file_loader,
-                descriptor.system_samplers)) {
+                descriptor.system_samplers,
+                descriptor.material_textures)) {
             return false;
         }
     }

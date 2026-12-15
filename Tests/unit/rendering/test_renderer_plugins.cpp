@@ -346,6 +346,8 @@ TEST_CASE("rendering::procedural_mesh" * doctest::description("Verify generation
 
 TEST_CASE("rendering::render_world" * doctest::description("Verify RenderWorld multi-form geometry extraction and ECS synchronization"))
 {
+    static_assert(!std::is_move_constructible_v<RenderWorld>);
+    static_assert(!std::is_move_assignable_v<RenderWorld>);
     World          ecs_world;
     ResourceRetire retire;
     GeometryCache  cache(retire);

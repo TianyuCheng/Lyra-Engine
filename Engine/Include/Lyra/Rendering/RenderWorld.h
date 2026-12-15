@@ -36,8 +36,8 @@ namespace lyra
 
         RenderWorld(const RenderWorld&)            = delete;
         RenderWorld& operator=(const RenderWorld&) = delete;
-        RenderWorld(RenderWorld&&) noexcept;
-        RenderWorld& operator=(RenderWorld&&) noexcept;
+        RenderWorld(RenderWorld&&)                 = delete;
+        RenderWorld& operator=(RenderWorld&&)      = delete;
 
         /**
          * @brief Synchronize and extract the ECS world into the GPU render scene

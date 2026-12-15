@@ -13,6 +13,7 @@
 #include <Lyra/Rendering/SystemTextures.h>
 #include <Lyra/Rendering/RendererManager.h>
 #include <Lyra/Rendering/SystemResources.h>
+#include <Lyra/Rendering/MaterialTextureTable.h>
 #include <Lyra/Rendering/Passes/SkinningPass.h>
 
 // local import
@@ -101,7 +102,13 @@ namespace lyra
         /**
          * @brief Access bundled non-owning view of system textures and samplers.
          */
-        SystemResources get_system_resources() const { return {&system_textures, &system_samplers}; }
+        SystemResources get_system_resources() const { return {&system_textures, &system_samplers, &material_texture_table}; }
+
+        /**
+         * @brief Access the engine-wide bindless material texture & sampler table.
+         */
+        MaterialTextureTable& get_material_texture_table() { return material_texture_table; }
+        const MaterialTextureTable& get_material_texture_table() const { return material_texture_table; }
 
         /**
          * @brief Access extracted scene and view packets for the current frame.
@@ -158,8 +165,9 @@ namespace lyra
         RendererManager renderer_manager;
 
         // -- system fallback textures & procedural LUTs --
-        SystemTextures system_textures;
-        SystemSamplers system_samplers;
+        SystemTextures       system_textures;
+        SystemSamplers       system_samplers;
+        MaterialTextureTable material_texture_table;
 
         // -- GPU compute skinning pass --
         SkinningPass skinning_pass;

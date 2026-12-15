@@ -1,6 +1,9 @@
 #include <doctest/doctest.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Rendering/ResourceRetire.h>
+#include <Lyra/Rendering/SystemSamplers.h>
+#include <Lyra/Rendering/SystemTextures.h>
+#include <Lyra/Rendering/MaterialTextureTable.h>
 
 using namespace lyra;
 
@@ -99,4 +102,72 @@ TEST_CASE("rendering::resource_retire" * doctest::description("ResourceRetire co
         CHECK(retire.empty());
         CHECK(retire.size() == 0);
     }
+}
+
+TEST_CASE("rendering::material_texture_table_lifetime" * doctest::description("MaterialTextureTable non-movability, deferred slot reclamation, and reserve retirement"))
+{
+    static_assert(!std::is_move_constructible_v<MaterialTextureTable>);
+    static_assert(!std::is_move_assignable_v<MaterialTextureTable>);
+
+    auto device = RHI::get_current_device();
+
+    SystemTextures sys_textures;
+    SystemSamplers sys_samplers;
+    REQUIRE(sys_textures.init(device));
+    REQUIRE(sys_samplers.init(device));
+    SystemResources sys_resources{&sys_textures, &sys_samplers};
+
+    auto make_tex_view = [&](GPUTexture& out_tex) -> GPUTextureView {
+        GPUTextureDescriptor desc{};
+        desc.label  = "mat_table_test_tex";
+        desc.size   = GPUExtent3D{4, 4, 1};
+        desc.format = GPUTextureFormat::RGBA8UNORM;
+        desc.usage  = GPUTextureUsage::TEXTURE_BINDING;
+        out_tex     = device.create_texture(desc);
+        REQUIRE(out_tex.valid());
+        auto view = out_tex.create_view();
+        REQUIRE(view.valid());
+        return view;
+    };
+
+    SUBCASE("Deferred slot reclamation waits frames_in_flight ticks before reuse")
+    {
+        ResourceRetire retire;
+        retire.init(2u);
+
+        MaterialTextureTable table;
+        // capacity = 4 -> 3 built-in slots (0..2) + 1 user slot (3)
+        REQUIRE(table.init(device, sys_resources, 4u, &retire));
+
+        GPUTexture     tex1, tex2;
+        GPUTextureView view1 = make_tex_view(tex1);
+        GPUTextureView view2 = make_tex_view(tex2);
+
+        const uint slot1 = table.register_texture(201u, view1.handle);
+        CHECK_EQ(slot1, MaterialTextureTable::FIRST_USER_SLOT);
+
+        table.unregister_texture(201u);
+        CHECK_EQ(table.lookup(201u), MaterialTextureTable::INVALID_TEXTURE_INDEX);
+
+        // Only 1 tick elapsed (frames_in_flight == 2): slot1 is still pending, so registering
+        // a new texture triggers reserve() instead of reusing slot1 prematurely.
+        table.tick();
+        const uint slot2 = table.register_texture(202u, view2.handle);
+        CHECK_NE(slot2, slot1);
+        CHECK_EQ(table.capacity(), 8u);
+        // Old GPUResourceTable from reserve() was retired via ResourceRetire
+        CHECK_EQ(retire.get_queue<GPUResourceTable>().size(), 1u);
+
+        // 2nd tick releases slot1 back into free_slots
+        table.tick();
+        retire.drain();
+
+        view1.destroy();
+        view2.destroy();
+        tex1.destroy();
+        tex2.destroy();
+    }
+
+    sys_samplers.shutdown();
+    sys_textures.shutdown();
 }

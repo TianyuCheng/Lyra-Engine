@@ -66,7 +66,7 @@ namespace lyra
         GPULoadOp                           color_load_op        = GPULoadOp::CLEAR;
         GPULoadOp                           depth_load_op        = GPULoadOp::LOAD;
         GPUBuffer                           indirect_buffer      = {};
-        View<uint>                    visible_mesh_indices = {};
+        View<uint>                          visible_mesh_indices = {};
         bool                                has_visibility       = false;
     };
 
@@ -83,8 +83,8 @@ namespace lyra
         ForwardPass(const ForwardPass&)            = delete;
         ForwardPass& operator=(const ForwardPass&) = delete;
 
-        ForwardPass(ForwardPass&&) noexcept            = default;
-        ForwardPass& operator=(ForwardPass&&) noexcept = default;
+        ForwardPass(ForwardPass&&)            = delete;
+        ForwardPass& operator=(ForwardPass&&) = delete;
 
         /**
          * @brief initializes forward rasterization pipeline layouts and uniform buffers.
@@ -178,7 +178,8 @@ namespace lyra
         GPUSamplerHandle                              environment_sampler;
         GPUTextureViewHandle                          default_env_view;
         GPUTextureViewHandle                          default_brdf_lut_view;
-        MaterialTextureTable                          default_material_textures;
+        const MaterialTextureTable*                   material_textures = nullptr;
+        GPUBindGroupLayout                            fallback_material_bgl;
 
         GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;
         GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;

@@ -64,6 +64,7 @@ namespace lyra
     struct FrameArena;
     struct ViewUniforms;
     struct SceneLighting;
+    struct ResourceRetire;
 
     template <typename T, typename = void>
     struct has_pre_read : std::false_type
@@ -462,6 +463,7 @@ namespace lyra
         FrameArena*      arena          = nullptr;
         ViewUniforms*    view_uniforms  = nullptr;
         SceneLighting*   scene_lighting = nullptr;
+        ResourceRetire*  retire         = nullptr;
 
         auto allocate(const GPUBindGroupDescriptor& descriptor) const -> GPUBindGroup;
         auto allocate_uniform(usize size, usize alignment = 256) const -> GPUBufferSlice;

@@ -47,8 +47,17 @@ bool ForwardPass::init(
         return false;
     }
 
-    if (!sys_resources.valid() || !default_material_textures.init(device, sys_resources)) {
+    if (!sys_resources.valid()) {
         return false;
+    }
+
+    material_textures = sys_resources.material_textures;
+    GPUBindGroupLayoutHandle mat_tex_bgl{};
+    if (material_textures && material_textures->valid()) {
+        mat_tex_bgl = material_textures->get_layout();
+    } else {
+        fallback_material_bgl = MaterialTextureTable::create_bind_group_layout(device);
+        mat_tex_bgl           = fallback_material_bgl.handle;
     }
 
     ReflectedPipelineLayout layout{};
@@ -67,7 +76,7 @@ bool ForwardPass::init(
         for (const auto& bgl : layout.bind_group_layouts) {
             bgl_handles.push_back(bgl.handle);
         }
-        bgl_handles.push_back(default_material_textures.get_layout());
+        bgl_handles.push_back(mat_tex_bgl);
         auto pdesc               = GPUPipelineLayoutDescriptor{};
         pdesc.bind_group_layouts = bgl_handles;
         pdesc.immediate_size     = layout.immediate_size;
@@ -238,7 +247,11 @@ void ForwardPass::destroy()
     if (default_material_params_buffer.valid()) {
         default_material_params_buffer.destroy();
     }
-    default_material_textures.destroy();
+    if (fallback_material_bgl.valid()) {
+        fallback_material_bgl.destroy();
+        fallback_material_bgl = {};
+    }
+    material_textures = nullptr;
 
     pipeline_layout.destroy();
     device = {};
@@ -653,7 +666,7 @@ ForwardPassData ForwardPass::add(
             // and engine-wide bindless material texture table (Set 2)
             GPUResourceTable mat_tex_table = params.scene.material_textures_table.valid()
                                                  ? params.scene.material_textures_table
-                                                 : default_material_textures.get_resource_table();
+                                                 : (material_textures ? material_textures->get_resource_table() : GPUResourceTable{});
             pass_meshes->draw(command, pass_bg, params.indirect_buffer, mat_tex_table);
 
             command.end_render_pass();

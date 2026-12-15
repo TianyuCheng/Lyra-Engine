@@ -7,14 +7,15 @@
 using namespace lyra;
 
 bool ForwardRenderer::init(
-    GPUDevice             in_device,
-    Compiler              in_compiler,
-    const SystemTextures* system_textures,
-    GPUTextureFormat      in_color_format,
-    GPUTextureFormat      in_depth_format,
-    ShaderCache*          shader_cache,
-    FileLoader*           file_loader,
-    const SystemSamplers* system_samplers)
+    GPUDevice                   in_device,
+    Compiler                    in_compiler,
+    const SystemTextures*       system_textures,
+    GPUTextureFormat            in_color_format,
+    GPUTextureFormat            in_depth_format,
+    ShaderCache*                shader_cache,
+    FileLoader*                 file_loader,
+    const SystemSamplers*       system_samplers,
+    const MaterialTextureTable* material_textures)
 {
     if (is_initialized()) {
         if (cached_color_format == in_color_format && cached_depth_format == in_depth_format) {
@@ -36,7 +37,7 @@ bool ForwardRenderer::init(
     geometry_bind_group_cache = make_ref<GeometryBindGroupCache>();
 
     // 1. initialize reusable ForwardFeature (linear HDR intermediate target + optional depth prepass)
-    forward_feature.set_system_resources({system_textures, system_samplers});
+    forward_feature.set_system_resources({system_textures, system_samplers, material_textures});
     forward_feature.set_geometry_cache(geometry_bind_group_cache);
     forward_feature.set_depth_format(cached_depth_format);
     if (!forward_feature.init(device, compiler, shader_cache, file_loader)) {
@@ -166,12 +167,12 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
         if (has_shadow_vis) {
             const float shadow_radius = view.far_plane > 0.0f ? view.far_plane : 100.0f;
             shadow_vis                = ctx.cull()
-                             .sphere(view.camera_position, shadow_radius)
-                             .primitives(CullPrimitiveType::MESH)
-                             .shadows_only()
-                             .execute(ctx.frame_arena);
+                                            .sphere(view.camera_position, shadow_radius)
+                                            .primitives(CullPrimitiveType::MESH)
+                                            .shadows_only()
+                                            .execute(ctx.frame_arena);
         }
-        auto s_data    = shadow_pass.add(
+        auto s_data = shadow_pass.add(
             builder, view, ctx.scene, 1, 2048, 1024, shadow_vis.mesh_indices, has_shadow_vis);
         shadow_map_h   = s_data.shadow_map_array;
         spot_shadow_h  = s_data.spot_shadow_maps;

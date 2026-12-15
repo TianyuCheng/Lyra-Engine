@@ -19,6 +19,7 @@ namespace lyra
     struct ShaderCache;
     struct SystemTextures;
     struct SystemSamplers;
+    struct MaterialTextureTable;
 
     /**
      * @brief available renderer backend implementations.
@@ -136,17 +137,18 @@ namespace lyra
      */
     struct RendererDescriptor
     {
-        GPUDevice        device;
-        Compiler         compiler;
-        ShaderCache*     shader_cache    = nullptr;
-        FileLoader*      file_loader     = nullptr;
-        SystemTextures*  system_textures = nullptr;
-        SystemSamplers*  system_samplers = nullptr;
-        GPUTextureFormat color_format    = GPUTextureFormat::BGRA8UNORM;
-        GPUTextureFormat depth_format    = GPUTextureFormat::DEPTH32FLOAT;
-        GPUExtent2D      initial_extent{1280, 720};
+        GPUDevice                   device;
+        Compiler                    compiler;
+        ShaderCache*                shader_cache      = nullptr;
+        FileLoader*                 file_loader       = nullptr;
+        SystemTextures*             system_textures   = nullptr;
+        SystemSamplers*             system_samplers   = nullptr;
+        const MaterialTextureTable* material_textures = nullptr;
+        GPUTextureFormat            color_format      = GPUTextureFormat::BGRA8UNORM;
+        GPUTextureFormat            depth_format      = GPUTextureFormat::DEPTH32FLOAT;
+        GPUExtent2D                 initial_extent{1280, 720};
 
-        SystemResources get_system_resources() const { return {system_textures, system_samplers}; }
+        SystemResources get_system_resources() const { return {system_textures, system_samplers, material_textures}; }
     };
 
     /**

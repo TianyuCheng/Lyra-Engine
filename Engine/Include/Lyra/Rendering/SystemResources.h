@@ -7,14 +7,16 @@ namespace lyra
 {
     struct SystemTextures;
     struct SystemSamplers;
+    struct MaterialTextureTable;
 
     /**
-     * @brief Non-owning view bundling engine-wide SystemTextures and SystemSamplers.
+     * @brief Non-owning view bundling engine-wide SystemTextures, SystemSamplers, and MaterialTextureTable.
      */
     struct SystemResources
     {
-        const SystemTextures* textures = nullptr;
-        const SystemSamplers* samplers = nullptr;
+        const SystemTextures*       textures          = nullptr;
+        const SystemSamplers*       samplers          = nullptr;
+        const MaterialTextureTable* material_textures = nullptr;
 
         bool valid() const { return textures != nullptr && samplers != nullptr; }
     };

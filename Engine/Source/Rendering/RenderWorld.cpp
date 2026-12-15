@@ -31,10 +31,6 @@ RenderWorld::RenderWorld(GeometryCache& geometry_cache, AssetServer* ams)
 
 RenderWorld::~RenderWorld() = default;
 
-RenderWorld::RenderWorld(RenderWorld&&) noexcept = default;
-
-RenderWorld& RenderWorld::operator=(RenderWorld&&) noexcept = default;
-
 void RenderWorld::extract(const World& ecs_world, const RendererCapabilities& capabilities, float delta_time)
 {
     impl->extract(ecs_world, capabilities, delta_time);

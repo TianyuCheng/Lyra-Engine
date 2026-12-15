@@ -50,16 +50,22 @@ void RenderLayer::bind(Application& app)
         Compiler  compiler = p_compiler ? *p_compiler : Compiler{};
         system_textures.init(device, compiler, p_assets);
         system_samplers.init(device);
+        material_texture_table.init(
+            device,
+            SystemResources{&system_textures, &system_samplers},
+            MaterialTextureTable::DEFAULT_MAX_TEXTURES,
+            &resource_retire);
 
         auto desc   = RendererDescriptor{};
         desc.device = device;
         if (p_compiler) {
             desc.compiler = *p_compiler;
         }
-        desc.shader_cache    = app.get_services().try_get<ShaderCache*>();
-        desc.file_loader     = app.get_services().try_get<FileLoader*>();
-        desc.system_textures = &system_textures;
-        desc.system_samplers = &system_samplers;
+        desc.shader_cache      = app.get_services().try_get<ShaderCache*>();
+        desc.file_loader       = app.get_services().try_get<FileLoader*>();
+        desc.system_textures   = &system_textures;
+        desc.system_samplers   = &system_samplers;
+        desc.material_textures = &material_texture_table;
 
         desc.color_format   = surface->get_current_format();
         desc.initial_extent = surface->get_current_extent();
@@ -78,6 +84,7 @@ void RenderLayer::bind(Application& app)
     app.get_services().add<RendererManager*>(&renderer_manager);
     app.get_services().add<SystemTextures*>(&system_textures);
     app.get_services().add<SystemSamplers*>(&system_samplers);
+    app.get_services().add<MaterialTextureTable*>(&material_texture_table);
     app.get_services().add<FrameGraphAllocator*>(&renderer_manager.get_allocator());
 
     // camera projection: runs before rendering
@@ -102,6 +109,7 @@ void RenderLayer::update(AppContext& context)
 void RenderLayer::pre_render(AppContext& context)
 {
     resource_retire.tick();
+    material_texture_table.tick();
     geometry_cache.tick();
 
     if (auto world = context.services.try_get<World>()) {
@@ -138,6 +146,7 @@ void RenderLayer::destroy(AppContext& context)
 {
     renderer_manager.shutdown(context);
     skinning_pass.destroy();
+    material_texture_table.destroy();
     system_samplers.shutdown();
     system_textures.shutdown();
     geometry_cache.clear();

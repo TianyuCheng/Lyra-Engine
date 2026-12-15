@@ -1,6 +1,8 @@
+#include <limits>
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Graphics/RHIInits.h>
+#include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/SystemSamplers.h>
 #include <Lyra/Rendering/SystemTextures.h>
 #include <Lyra/Rendering/MaterialTextureTable.h>
@@ -12,7 +14,32 @@ MaterialTextureTable::~MaterialTextureTable()
     destroy();
 }
 
-bool MaterialTextureTable::init(GPUDevice dev, const SystemResources& system_resources, uint max_texture_capacity)
+GPUBindGroupLayout MaterialTextureTable::create_bind_group_layout(GPUDevice dev)
+{
+    Array<GPUBindGroupLayoutEntry, 2> entries{};
+    for (uint i = 0; i < 2; ++i) {
+        entries[i].binding                      = GPUBindingIndex{static_cast<ushort>(i)};
+        entries[i].binding.from_argument_buffer = true;
+        entries[i].type                         = GPUResourceType::BUFFER;
+        entries[i].count                        = 1u;
+        entries[i].visibility                   = GPUShaderStage::VERTEX | GPUShaderStage::FRAGMENT | GPUShaderStage::COMPUTE;
+        entries[i].buffer.type                  = GPUBufferBindingType::READ_ONLY_STORAGE;
+        entries[i].buffer.has_dynamic_offset    = false;
+        entries[i].buffer.min_binding_size      = 0;
+    }
+
+    auto bgl_desc    = GPUBindGroupLayoutDescriptor{};
+    bgl_desc.label   = "material_texture_table_bgl";
+    bgl_desc.entries = entries;
+    return dev.create_bind_group_layout(bgl_desc);
+}
+
+bool MaterialTextureTable::init(
+    GPUDevice              dev,
+    const SystemResources& system_resources,
+    uint                   max_texture_capacity,
+    ResourceRetire*        in_retire,
+    uint                   in_frames_in_flight)
 {
     if (valid()) {
         destroy();
@@ -32,8 +59,18 @@ bool MaterialTextureTable::init(GPUDevice dev, const SystemResources& system_res
         return false;
     }
 
-    device       = dev;
-    max_textures = max_texture_capacity;
+    device           = dev;
+    max_textures     = max_texture_capacity;
+    retire           = in_retire;
+    frames_in_flight = in_frames_in_flight;
+    if (frames_in_flight == 0u && retire != nullptr) {
+        frames_in_flight = retire->get_queue<GPUResourceTable>().get_frames_in_flight();
+    }
+    current_frame = 0u;
+    pending_free_slots.clear();
+    if (frames_in_flight > 0u) {
+        pending_free_slots.resize(frames_in_flight);
+    }
 
     fallback_view_handles[SLOT_WHITE]       = system_textures.get_white_view();
     fallback_view_handles[SLOT_FLAT_NORMAL] = system_textures.get_normal_view();
@@ -51,30 +88,15 @@ bool MaterialTextureTable::init(GPUDevice dev, const SystemResources& system_res
         return desc;
     };
 
-    Array<GPUBindGroupLayoutEntry, 2> entries{};
-    for (uint i = 0; i < 2; ++i) {
-        entries[i].binding                      = GPUBindingIndex{static_cast<ushort>(i)};
-        entries[i].binding.from_argument_buffer = true;
-        entries[i].type                         = GPUResourceType::BUFFER;
-        entries[i].count                        = 1u;
-        entries[i].visibility                   = GPUShaderStage::VERTEX | GPUShaderStage::FRAGMENT | GPUShaderStage::COMPUTE;
-        entries[i].buffer.type                  = GPUBufferBindingType::READ_ONLY_STORAGE;
-        entries[i].buffer.has_dynamic_offset    = false;
-        entries[i].buffer.min_binding_size      = 0;
-    }
+    bind_group_layout = create_bind_group_layout(device);
 
-    auto bgl_desc     = GPUBindGroupLayoutDescriptor{};
-    bgl_desc.label    = "material_texture_table_bgl";
-    bgl_desc.entries  = entries;
-    bind_group_layout = device.create_bind_group_layout(bgl_desc);
-
-    max_samplers           = DEFAULT_MAX_SAMPLERS;
-    auto rt_desc           = GPUResourceTableDescriptor{};
-    rt_desc.label          = "material_texture_resource_table";
-    rt_desc.size           = max_textures;
+    max_samplers             = DEFAULT_MAX_SAMPLERS;
+    auto rt_desc             = GPUResourceTableDescriptor{};
+    rt_desc.label            = "material_texture_resource_table";
+    rt_desc.size             = max_textures;
     rt_desc.sampler_capacity = max_samplers;
-    rt_desc.layout         = bind_group_layout.handle;
-    resource_table         = device.create_resource_table(rt_desc);
+    rt_desc.layout           = bind_group_layout.handle;
+    resource_table           = device.create_resource_table(rt_desc);
 
     slots.assign(max_textures, fallback_view_handles[SLOT_WHITE]);
     slots[SLOT_WHITE]       = fallback_view_handles[SLOT_WHITE];
@@ -155,9 +177,27 @@ void MaterialTextureTable::destroy()
     fallback_view_handles.fill({});
     guid_to_slot.clear();
     free_slots.clear();
+    pending_free_slots.clear();
     slots.clear();
-    max_textures = 0u;
-    device       = {};
+    retire           = nullptr;
+    frames_in_flight = 0u;
+    current_frame    = 0u;
+    max_textures     = 0u;
+    device           = {};
+}
+
+void MaterialTextureTable::tick()
+{
+    if (frames_in_flight == 0u || pending_free_slots.empty()) {
+        return;
+    }
+
+    current_frame = (current_frame + 1u) % frames_in_flight;
+    auto& ready   = pending_free_slots[current_frame];
+    for (uint slot : ready) {
+        free_slots.push_back(slot);
+    }
+    ready.clear();
 }
 
 uint MaterialTextureTable::register_texture(AssetID texture_guid, GPUTextureViewHandle view)
@@ -180,7 +220,12 @@ uint MaterialTextureTable::register_texture(AssetID texture_guid, GPUTextureView
     }
 
     if (free_slots.empty()) {
-        if (!reserve(max_textures * 2u)) {
+        constexpr uint k_max_uint = std::numeric_limits<uint>::max();
+        if (max_textures >= k_max_uint) {
+            return INVALID_TEXTURE_INDEX;
+        }
+        const uint next_capacity = max_textures > k_max_uint / 2u ? k_max_uint : max_textures * 2u;
+        if (!reserve(next_capacity)) {
             return INVALID_TEXTURE_INDEX;
         }
     }
@@ -210,7 +255,11 @@ void MaterialTextureTable::unregister_texture(AssetID texture_guid)
     guid_to_slot.erase(it);
     if (slot >= FIRST_USER_SLOT && slot < max_textures) {
         slots[slot] = fallback_view_handles[SLOT_WHITE];
-        free_slots.push_back(slot);
+        if (frames_in_flight > 0u && !pending_free_slots.empty()) {
+            pending_free_slots[current_frame].push_back(slot);
+        } else {
+            free_slots.push_back(slot);
+        }
 
         GPUResourceTableEntry entry{};
         entry.binding = BINDING_TEXTURES;
@@ -324,7 +373,11 @@ bool MaterialTextureTable::reserve(uint new_capacity)
     }
     max_textures = new_capacity;
 
-    resource_table.destroy();
+    if (retire != nullptr) {
+        retire->retire(resource_table);
+    } else {
+        resource_table.destroy();
+    }
     resource_table = new_table;
     return true;
 }

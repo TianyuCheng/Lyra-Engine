@@ -141,8 +141,8 @@ Result<void> RendererManager::switch_renderer(AppContext& context, StringView pl
         return {};
     }
 
-    const bool                     had_previous     = has_active_renderer();
-    const String                   previous_plugin  = active_name;
+    const bool                      had_previous     = has_active_renderer();
+    const String                    previous_plugin  = active_name;
     const Optional<RendererBackend> previous_backend = active_backend;
 
     // synchronize gpu device before dismantling active pipelines
@@ -254,6 +254,7 @@ void RendererManager::render(
         fg_context.arena          = &arena;
         fg_context.view_uniforms  = ctx.view_uniforms;
         fg_context.scene_lighting = ctx.scene_lighting;
+        fg_context.retire         = context.services.try_get<ResourceRetire*>();
         graph->execute(&fg_context, &allocator);
     }
 

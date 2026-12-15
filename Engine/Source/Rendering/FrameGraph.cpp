@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/FrameGraphMemory.h>
+#include <Lyra/Rendering/ResourceRetire.h>
 
 using namespace lyra;
 
@@ -78,6 +79,30 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
 
     GPUCommandBuffer original_cmdlist = context->cmdlist;
 
+    struct MultiQueueGuard
+    {
+        FrameGraphContext* ctx;
+        GPUCommandBuffer   saved_cmdlist;
+        Vector<GPUFence>&  fences;
+
+        ~MultiQueueGuard()
+        {
+            ctx->cmdlist = saved_cmdlist;
+            if (ctx->retire != nullptr) {
+                for (auto& fence : fences) {
+                    if (fence.valid()) {
+                        ctx->retire->retire(fence);
+                    }
+                }
+            } else if (!fences.empty()) {
+                ctx->device.wait();
+                for (auto& fence : fences) {
+                    fence.destroy();
+                }
+            }
+        }
+    } guard{context, original_cmdlist, sync_fences};
+
     for (auto& batch : batches) {
         GPUCommandBuffer batch_cmd = context->device.create_command_buffer({.queue = batch.queue_type});
         context->cmdlist           = batch_cmd;
@@ -147,8 +172,6 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
     for (uint pid : deferred_deletes) {
         physical_resources.at(pid)->destroy(allocator);
     }
-
-    context->cmdlist = original_cmdlist;
 }
 
 void FrameGraph::compile()
@@ -415,7 +438,7 @@ void FrameGraph::compile()
 
     const usize     n_exec = execution_order.size();
     Vector<uint8_t> hb_matrix;
-    auto          hb = [&](usize i, usize j) -> bool {
+    auto            hb = [&](usize i, usize j) -> bool {
         return hb_matrix[i * n_exec + j] != 0;
     };
 

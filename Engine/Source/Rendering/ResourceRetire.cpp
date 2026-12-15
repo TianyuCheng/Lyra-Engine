@@ -15,6 +15,7 @@ void ResourceRetire::init(uint frames_in_flight)
     blases.init(frames_in_flight);
     bind_group_heaps.init(frames_in_flight);
     bind_group_layouts.init(frames_in_flight);
+    resource_tables.init(frames_in_flight);
     pipeline_layouts.init(frames_in_flight);
     render_pipelines.init(frames_in_flight);
     compute_pipelines.init(frames_in_flight);
@@ -34,6 +35,7 @@ void ResourceRetire::tick()
     blases.tick();
     bind_group_heaps.tick();
     bind_group_layouts.tick();
+    resource_tables.tick();
     pipeline_layouts.tick();
     render_pipelines.tick();
     compute_pipelines.tick();
@@ -53,6 +55,7 @@ void ResourceRetire::drain()
     blases.drain();
     bind_group_heaps.drain();
     bind_group_layouts.drain();
+    resource_tables.drain();
     pipeline_layouts.drain();
     render_pipelines.drain();
     compute_pipelines.drain();
@@ -72,6 +75,7 @@ bool ResourceRetire::empty() const
            blases.empty() &&
            bind_group_heaps.empty() &&
            bind_group_layouts.empty() &&
+           resource_tables.empty() &&
            pipeline_layouts.empty() &&
            render_pipelines.empty() &&
            compute_pipelines.empty() &&
@@ -91,6 +95,7 @@ usize ResourceRetire::size() const
            blases.size() +
            bind_group_heaps.size() +
            bind_group_layouts.size() +
+           resource_tables.size() +
            pipeline_layouts.size() +
            render_pipelines.size() +
            compute_pipelines.size() +

@@ -11,6 +11,7 @@
 
 namespace lyra
 {
+    struct ResourceRetire;
 
     /**
      * @brief GPU handle layout matching Slang `TextureHandle` in `Common/MaterialShader.slang`.
@@ -57,14 +58,24 @@ namespace lyra
         MaterialTextureTable(const MaterialTextureTable&)            = delete;
         MaterialTextureTable& operator=(const MaterialTextureTable&) = delete;
 
-        MaterialTextureTable(MaterialTextureTable&&) noexcept            = default;
-        MaterialTextureTable& operator=(MaterialTextureTable&&) noexcept = default;
+        MaterialTextureTable(MaterialTextureTable&&)            = delete;
+        MaterialTextureTable& operator=(MaterialTextureTable&&) = delete;
 
         /**
          * @brief Initialize fallback textures and default samplers from SystemResources,
          *        bind group layout, and GPUResourceTable.
          */
-        bool init(GPUDevice dev, const SystemResources& system_resources, uint max_texture_capacity = DEFAULT_MAX_TEXTURES);
+        bool init(
+            GPUDevice              dev,
+            const SystemResources& system_resources,
+            uint                   max_texture_capacity = DEFAULT_MAX_TEXTURES,
+            ResourceRetire*        in_retire            = nullptr,
+            uint                   in_frames_in_flight  = 0u);
+
+        /**
+         * @brief Advance one frame for deferred bindless slot reclamation.
+         */
+        void tick();
 
         /**
          * @brief Release all GPU resources owned by this table.
@@ -115,22 +126,31 @@ namespace lyra
         bool reserve(uint new_capacity);
 
         /**
+         * @brief Create the canonical Set 2 bind group layout for bindless material textures & samplers.
+         */
+        static auto create_bind_group_layout(GPUDevice dev) -> GPUBindGroupLayout;
+
+        /**
          * @brief Check whether the table has been initialized.
          */
         bool valid() const { return device.valid() && bind_group_layout.valid() && resource_table.valid(); }
 
     private:
-        GPUDevice                        device;
-        GPUBindGroupLayout               bind_group_layout;
-        GPUResourceTable                 resource_table;
-        Array<GPUTextureViewHandle, 3>   fallback_view_handles{};
-        Vector<GPUSampler>               samplers;
-        Vector<GPUSamplerDescriptor>     sampler_descs;
-        Vector<GPUTextureViewHandle>     slots;
-        HashMap<AssetID, uint>           guid_to_slot;
-        Vector<uint>                     free_slots;
-        uint                             max_textures = 0u;
-        uint                             max_samplers = DEFAULT_MAX_SAMPLERS;
+        GPUDevice                      device;
+        GPUBindGroupLayout             bind_group_layout;
+        GPUResourceTable               resource_table;
+        Array<GPUTextureViewHandle, 3> fallback_view_handles{};
+        Vector<GPUSampler>             samplers;
+        Vector<GPUSamplerDescriptor>   sampler_descs;
+        Vector<GPUTextureViewHandle>   slots;
+        HashMap<AssetID, uint>         guid_to_slot;
+        Vector<uint>                   free_slots;
+        SmallVector<Vector<uint>, 4>   pending_free_slots;
+        ResourceRetire*                retire           = nullptr;
+        uint                           frames_in_flight = 0u;
+        uint                           current_frame    = 0u;
+        uint                           max_textures     = 0u;
+        uint                           max_samplers     = DEFAULT_MAX_SAMPLERS;
     };
 
 } // namespace lyra

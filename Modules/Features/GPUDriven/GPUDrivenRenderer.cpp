@@ -3,7 +3,6 @@
 #include <Lyra/UISystem.hpp>
 #include <Lyra/Rendering.hpp>
 
-
 using namespace lyra;
 
 static String slang_module_from_shader_path(const Path& shader_path)
@@ -85,9 +84,9 @@ void GPUDrivenRenderer::init_pipelines()
     cull_desc.compute_entry = "csmain";
 
     if (auto res = ComputePipelineBuilder(device, compiler)
-                       .with_shader(cull_desc)
-                       .with_label("gpu_cull_instances")
-                       .build()) {
+            .with_shader(cull_desc)
+            .with_label("gpu_cull_instances")
+            .build()) {
         cull_instance_pipeline = std::move(*res);
     } else {
         spdlog::error("{}", res.error());
@@ -110,9 +109,9 @@ void GPUDrivenRenderer::init_meshlet_pipeline()
     meshlet_cull_desc.compute_entry = "cs_meshlet_cull";
 
     if (auto res = ComputePipelineBuilder(device, compiler)
-                       .with_shader(meshlet_cull_desc)
-                       .with_label("gpu_cull_meshlets")
-                       .build()) {
+            .with_shader(meshlet_cull_desc)
+            .with_label("gpu_cull_meshlets")
+            .build()) {
         cull_meshlet_pipeline = std::move(*res);
     } else {
         spdlog::error("{}", res.error());
@@ -429,10 +428,10 @@ void GPUDrivenRenderer::init_visibility_pipelines()
         cls_desc.module        = "sys://Shaders/GPUDriven/MaterialClassify.slang";
         cls_desc.compute_entry = "cs_classify_tiles";
         if (auto res = ComputePipelineBuilder(device, compiler, descriptor.file_loader)
-                           .with_shader(cls_desc)
-                           .with_shader_cache(descriptor.shader_cache)
-                           .with_label("gpudriven_mat_classify_pipeline")
-                           .build()) {
+                .with_shader(cls_desc)
+                .with_shader_cache(descriptor.shader_cache)
+                .with_label("gpudriven_mat_classify_pipeline")
+                .build()) {
             mat_classify_pipeline = std::move(*res);
         } else {
             spdlog::error("{}", res.error());
@@ -442,10 +441,10 @@ void GPUDrivenRenderer::init_visibility_pipelines()
         cmp_desc.module        = "sys://Shaders/GPUDriven/MaterialClassify.slang";
         cmp_desc.compute_entry = "cs_compact_tiles";
         if (auto res = ComputePipelineBuilder(device, compiler, descriptor.file_loader)
-                           .with_shader(cmp_desc)
-                           .with_shader_cache(descriptor.shader_cache)
-                           .with_label("gpudriven_mat_compact_pipeline")
-                           .build()) {
+                .with_shader(cmp_desc)
+                .with_shader_cache(descriptor.shader_cache)
+                .with_label("gpudriven_mat_compact_pipeline")
+                .build()) {
             mat_compact_pipeline = std::move(*res);
         } else {
             spdlog::error("{}", res.error());
@@ -468,9 +467,17 @@ void GPUDrivenRenderer::init_visibility_pipelines()
                 return device.create_shader_module(sdesc);
             };
 
-            if (!descriptor.get_system_resources().valid() || !default_material_textures.init(device, descriptor.get_system_resources())) {
+            if (!descriptor.get_system_resources().valid()) {
                 spdlog::error("GPUDrivenRenderer::init_visibility_pipelines: missing or invalid SystemResources");
                 return;
+            }
+            material_textures = descriptor.material_textures;
+            GPUBindGroupLayoutHandle mat_tex_bgl{};
+            if (material_textures && material_textures->valid()) {
+                mat_tex_bgl = material_textures->get_layout();
+            } else {
+                fallback_material_bgl = MaterialTextureTable::create_bind_group_layout(device);
+                mat_tex_bgl           = fallback_material_bgl.handle;
             }
 
             Array<GPUBindGroupLayoutEntry, 11> bgl_entries{};
@@ -538,15 +545,15 @@ void GPUDrivenRenderer::init_visibility_pipelines()
             pbgl_desc.entries      = params_entries;
             vis_shading_params_bgl = device.create_bind_group_layout(pbgl_desc);
 
-            Array<GPUBindGroupLayoutHandle, 3> bgls    = {
+            Array<GPUBindGroupLayoutHandle, 3> bgls = {
                 vis_shading_cs_bgl.handle,
                 vis_shading_params_bgl.handle,
-                default_material_textures.get_layout(),
+                mat_tex_bgl,
             };
-            auto                               pl_desc = GPUPipelineLayoutDescriptor{};
-            pl_desc.label                              = "gpudriven_vis_shading_cs_pl";
-            pl_desc.bind_group_layouts                 = bgls;
-            vis_shading_cs_pl                          = device.create_pipeline_layout(pl_desc);
+            auto pl_desc               = GPUPipelineLayoutDescriptor{};
+            pl_desc.label              = "gpudriven_vis_shading_cs_pl";
+            pl_desc.bind_group_layouts = bgls;
+            vis_shading_cs_pl          = device.create_pipeline_layout(pl_desc);
 
             // Prewarm specialized visibility compute pipelines for all registered shading models
             for (const auto& model : ShadingModelRegistry::all_models()) {
@@ -610,15 +617,18 @@ void GPUDrivenRenderer::init_visibility_pipelines()
                 bgl_desc.entries    = bgl_entries;
                 vis_translucent_bgl = device.create_bind_group_layout(bgl_desc);
 
-                Array<GPUBindGroupLayoutHandle, 3> bgls    = {
+                GPUBindGroupLayoutHandle           mat_tex_bgl_translucent = (material_textures && material_textures->valid())
+                                                                                 ? material_textures->get_layout()
+                                                                                 : fallback_material_bgl.handle;
+                Array<GPUBindGroupLayoutHandle, 3> bgls                    = {
                     vis_translucent_bgl.handle,
                     vis_shading_params_bgl.handle,
-                    default_material_textures.get_layout(),
+                    mat_tex_bgl_translucent,
                 };
-                auto                               pl_desc = GPUPipelineLayoutDescriptor{};
-                pl_desc.label                              = "gpudriven_vis_translucent_pl";
-                pl_desc.bind_group_layouts                 = bgls;
-                vis_translucent_pl                         = device.create_pipeline_layout(pl_desc);
+                auto pl_desc               = GPUPipelineLayoutDescriptor{};
+                pl_desc.label              = "gpudriven_vis_translucent_pl";
+                pl_desc.bind_group_layouts = bgls;
+                vis_translucent_pl         = device.create_pipeline_layout(pl_desc);
 
                 auto color_target                   = GPUColorTargetState{};
                 color_target.format                 = GPUTextureFormat::RGBA16FLOAT;
@@ -663,12 +673,12 @@ void GPUDrivenRenderer::init_visibility_pipelines()
     // 6. Compute Motion Vectors Pipeline
     {
         PipelineShaderDescriptor mv_desc{};
-        mv_desc.module          = "sys://Shaders/GPUDriven/MotionVectors.slang";
-        mv_desc.compute_entry   = "csmain";
+        mv_desc.module        = "sys://Shaders/GPUDriven/MotionVectors.slang";
+        mv_desc.compute_entry = "csmain";
         if (auto res = ComputePipelineBuilder(device, compiler)
-                           .with_shader(mv_desc)
-                           .with_label("gpudriven_motion_vectors_pipeline")
-                           .build()) {
+                .with_shader(mv_desc)
+                .with_label("gpudriven_motion_vectors_pipeline")
+                .build()) {
             motion_vectors_pipeline = std::move(*res);
         } else {
             spdlog::error("{}", res.error());
@@ -849,7 +859,11 @@ void GPUDrivenRenderer::shutdown()
         vis_shading_params_bgl.destroy();
         vis_shading_params_bgl = {};
     }
-    default_material_textures.destroy();
+    if (fallback_material_bgl.valid()) {
+        fallback_material_bgl.destroy();
+        fallback_material_bgl = {};
+    }
+    material_textures = nullptr;
     if (vis_shading_cs_bgl.valid()) {
         vis_shading_cs_bgl.destroy();
         vis_shading_cs_bgl = {};
@@ -1683,7 +1697,7 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
 
                 GPUResourceTable mat_tex_table = ctx.scene.material_textures_table.valid()
                                                      ? ctx.scene.material_textures_table
-                                                     : default_material_textures.get_resource_table();
+                                                     : (material_textures ? material_textures->get_resource_table() : GPUResourceTable{});
 
                 cmd.set_pipeline(pipe);
                 cmd.set_bind_group(0, bg);
@@ -1853,7 +1867,7 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_translucent_forward_p
 
                 GPUResourceTable mat_tex_table = ctx.scene.material_textures_table.valid()
                                                      ? ctx.scene.material_textures_table
-                                                     : default_material_textures.get_resource_table();
+                                                     : (material_textures ? material_textures->get_resource_table() : GPUResourceTable{});
                 cmd.set_bind_group(0, bg);
                 if (mat_tex_table.valid()) {
                     cmd.set_resource_table(2, mat_tex_table);
@@ -2298,7 +2312,7 @@ void GPUDrivenRenderer::execute_opaque(const RenderFrameContext& ctx)
     auto& builder      = ctx.builder;
     auto  depth_target = targets->depth;
     auto  hdr_color    = targets->color;
-    auto shadows      = ctx.frame_data ? ctx.frame_data->try_get<ShadowTargets>() : nullptr;
+    auto  shadows      = ctx.frame_data ? ctx.frame_data->try_get<ShadowTargets>() : nullptr;
     auto  shadow_map_h = shadows ? shadows->shadow_map_array : FrameGraphHandle<FrameGraphTexture>{};
     auto  vis_buffer   = allocate_vis_buffer_target(builder, extent);
 
@@ -2408,12 +2422,12 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
         if (has_shadow_vis) {
             const float shadow_radius = ctx.view.far_plane > 0.0f ? ctx.view.far_plane : 100.0f;
             shadow_vis                = ctx.cull()
-                             .sphere(ctx.view.camera_position, shadow_radius)
-                             .primitives(CullPrimitiveType::MESH)
-                             .shadows_only()
-                             .execute(ctx.frame_arena);
+                                            .sphere(ctx.view.camera_position, shadow_radius)
+                                            .primitives(CullPrimitiveType::MESH)
+                                            .shadows_only()
+                                            .execute(ctx.frame_arena);
         }
-        auto s_data  = shadow_pass.add(
+        auto s_data = shadow_pass.add(
             builder, ctx.view, ctx.scene, 1, 2048, 1024, shadow_vis.mesh_indices, has_shadow_vis);
         shadow_map_h = s_data.shadow_map_array;
     }
