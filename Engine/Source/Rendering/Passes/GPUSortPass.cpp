@@ -107,28 +107,32 @@ bool PrefixSumPass::init(
     local_desc.module        = "sys://Shaders/Sort/PrefixSum.slang";
     local_desc.compute_entry = "cs_scan_local";
 
-    scan_local_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
+    auto scan_local_res = ComputePipelineBuilder(device, compiler, file_loader)
                               .with_shader(local_desc)
                               .with_shader_cache(shader_cache)
                               .with_label("prefix_sum_scan_local")
                               .build();
-    if (!scan_local_pipeline.valid()) {
+    if (!scan_local_res) {
+        spdlog::error("{}", scan_local_res.error());
         return false;
     }
+    scan_local_pipeline = std::move(*scan_local_res);
 
     PipelineShaderDescriptor add_desc{};
     add_desc.module        = "sys://Shaders/Sort/PrefixSum.slang";
     add_desc.compute_entry = "cs_scan_add";
 
-    scan_add_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
+    auto scan_add_res = ComputePipelineBuilder(device, compiler, file_loader)
                             .with_shader(add_desc)
                             .with_shader_cache(shader_cache)
                             .with_label("prefix_sum_scan_add")
                             .build();
-    if (!scan_add_pipeline.valid()) {
+    if (!scan_add_res) {
+        spdlog::error("{}", scan_add_res.error());
         scan_local_pipeline.destroy();
         return false;
     }
+    scan_add_pipeline = std::move(*scan_add_res);
 
     return true;
 }
@@ -306,28 +310,32 @@ bool BitonicSortPass::init(
     local_desc.module        = "sys://Shaders/Sort/BitonicSort.slang";
     local_desc.compute_entry = "cs_bitonic_local";
 
-    local_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
+    auto local_res = ComputePipelineBuilder(device, compiler, file_loader)
                          .with_shader(local_desc)
                          .with_shader_cache(shader_cache)
                          .with_label("bitonic_sort_local")
                          .build();
-    if (!local_pipeline.valid()) {
+    if (!local_res) {
+        spdlog::error("{}", local_res.error());
         return false;
     }
+    local_pipeline = std::move(*local_res);
 
     PipelineShaderDescriptor global_desc{};
     global_desc.module        = "sys://Shaders/Sort/BitonicSort.slang";
     global_desc.compute_entry = "cs_bitonic_global";
 
-    global_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
+    auto global_res = ComputePipelineBuilder(device, compiler, file_loader)
                           .with_shader(global_desc)
                           .with_shader_cache(shader_cache)
                           .with_label("bitonic_sort_global")
                           .build();
-    if (!global_pipeline.valid()) {
+    if (!global_res) {
+        spdlog::error("{}", global_res.error());
         local_pipeline.destroy();
         return false;
     }
+    global_pipeline = std::move(*global_res);
 
     return true;
 }
@@ -425,40 +433,49 @@ bool RadixSortPass::init(
     hist_desc.module        = "sys://Shaders/Sort/RadixSort.slang";
     hist_desc.compute_entry = "cs_histogram";
 
-    histogram_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
+    auto hist_res = ComputePipelineBuilder(device, compiler, file_loader)
                              .with_shader(hist_desc)
                              .with_shader_cache(shader_cache)
                              .with_label("radix_sort_histogram")
                              .build();
-    if (!histogram_pipeline.valid()) {
+    if (!hist_res) {
+        spdlog::error("{}", hist_res.error());
         prefix_sum.destroy();
         return false;
     }
+    histogram_pipeline = std::move(*hist_res);
 
     PipelineShaderDescriptor scatter_desc{};
     scatter_desc.module        = "sys://Shaders/Sort/RadixSort.slang";
     scatter_desc.compute_entry = "cs_scatter";
 
-    scatter_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
+    auto scatter_res = ComputePipelineBuilder(device, compiler, file_loader)
                            .with_shader(scatter_desc)
                            .with_shader_cache(shader_cache)
                            .with_label("radix_sort_scatter")
                            .build();
-    if (!scatter_pipeline.valid()) {
+    if (!scatter_res) {
+        spdlog::error("{}", scatter_res.error());
         histogram_pipeline.destroy();
         prefix_sum.destroy();
         return false;
     }
+    scatter_pipeline = std::move(*scatter_res);
 
     auto build_indirect_pipe = [&](CString entry, CString label) -> ComputePipelineBundle {
         PipelineShaderDescriptor shader_desc{};
         shader_desc.module        = "sys://Shaders/Sort/RadixSortIndirect.slang";
         shader_desc.compute_entry = entry;
-        return ComputePipelineBuilder(device, compiler, file_loader)
-            .with_shader(shader_desc)
-            .with_shader_cache(shader_cache)
-            .with_label(label)
-            .build();
+        auto res                  = ComputePipelineBuilder(device, compiler, file_loader)
+                       .with_shader(shader_desc)
+                       .with_shader_cache(shader_cache)
+                       .with_label(label)
+                       .build();
+        if (!res) {
+            spdlog::error("{}", res.error());
+            return {};
+        }
+        return std::move(*res);
     };
 
     prepare_indirect_pipeline   = build_indirect_pipe("cs_prepare_indirect_sort", "radix_sort_prepare_indirect");

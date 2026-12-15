@@ -17,13 +17,15 @@ bool LightCullingPass::init(GPUDevice dev, Compiler compiler)
     shader_desc.module        = "sys://Shaders/Forward/LightCulling.slang";
     shader_desc.compute_entry = "csmain";
 
-    pipeline = ComputePipelineBuilder(device, compiler)
+    auto pipeline_res = ComputePipelineBuilder(device, compiler)
                    .with_shader(shader_desc)
                    .with_label("light_culling_pipeline")
                    .build();
-    if (!pipeline.valid()) {
+    if (!pipeline_res) {
+        spdlog::error("{}", pipeline_res.error());
         return false;
     }
+    pipeline = std::move(*pipeline_res);
 
     return valid();
 }

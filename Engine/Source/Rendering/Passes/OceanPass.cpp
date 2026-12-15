@@ -146,7 +146,7 @@ bool OceanPass::init(
     Vector<GPUColorTargetState> rstates;
     rstates.push_back(color_state);
 
-    pipeline = RenderPipelineBuilder(device, compiler, file_loader)
+    auto pipeline_res = RenderPipelineBuilder(device, compiler, file_loader)
                    .with_shader_cache(shader_cache)
                    .with_shader(shader_desc)
                    .with_vertex_layouts(vlayouts)
@@ -157,9 +157,11 @@ bool OceanPass::init(
                    .with_depth_stencil(depth_format, true, GPUCompareFunction::LESS_EQUAL)
                    .with_label("ocean_pipeline")
                    .build();
-    if (!pipeline.valid()) {
+    if (!pipeline_res) {
+        spdlog::error("{}", pipeline_res.error());
         return false;
     }
+    pipeline = std::move(*pipeline_res);
 
     return valid();
 }

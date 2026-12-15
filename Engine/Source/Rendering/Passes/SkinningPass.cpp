@@ -69,11 +69,16 @@ bool SkinningPass::init(GPUDevice dev, Compiler compiler, ResourceRetire* in_ret
     lbs_desc.module        = "sys://Shaders/Skinning/SkinningPass.slang";
     lbs_desc.compute_entry = "csmain_lbs";
 
-    pipeline_lbs = ComputePipelineBuilder(device, compiler, file_loader)
+    auto lbs_res = ComputePipelineBuilder(device, compiler, file_loader)
                        .with_shader(lbs_desc)
                        .with_shader_cache(shader_cache)
                        .with_label("compute_skinning_lbs_pipeline")
                        .build();
+    if (!lbs_res) {
+        spdlog::error("{}", lbs_res.error());
+        return false;
+    }
+    pipeline_lbs = std::move(*lbs_res);
     if (!pipeline_lbs.valid()) {
         return false;
     }
@@ -82,11 +87,16 @@ bool SkinningPass::init(GPUDevice dev, Compiler compiler, ResourceRetire* in_ret
     dqs_desc.module        = "sys://Shaders/Skinning/SkinningPass.slang";
     dqs_desc.compute_entry = "csmain_dqs";
 
-    pipeline_dqs = ComputePipelineBuilder(device, compiler, file_loader)
+    auto dqs_res = ComputePipelineBuilder(device, compiler, file_loader)
                        .with_shader(dqs_desc)
                        .with_shader_cache(shader_cache)
                        .with_label("compute_skinning_dqs_pipeline")
                        .build();
+    if (!dqs_res) {
+        spdlog::error("{}", dqs_res.error());
+        return false;
+    }
+    pipeline_dqs = std::move(*dqs_res);
     if (!pipeline_dqs.valid()) {
         pipeline_lbs.destroy();
         return false;

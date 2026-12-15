@@ -52,14 +52,16 @@ bool MotionVectorPass::init(
     cam_desc.module        = "sys://Shaders/PostProcess/MotionVectors.slang";
     cam_desc.compute_entry = "cs_camera_motion";
 
-    camera_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
-                          .with_shader_cache(shader_cache)
-                          .with_shader(cam_desc)
-                          .with_label("camera_motion_vectors_pipeline")
-                          .build();
-    if (!camera_pipeline.valid()) {
+    auto cam_res = ComputePipelineBuilder(device, compiler, file_loader)
+                       .with_shader_cache(shader_cache)
+                       .with_shader(cam_desc)
+                       .with_label("camera_motion_vectors_pipeline")
+                       .build();
+    if (!cam_res) {
+        spdlog::error("{}", cam_res.error());
         return false;
     }
+    camera_pipeline = std::move(*cam_res);
 
     auto obj_desc           = PipelineShaderDescriptor{};
     obj_desc.module         = "sys://Shaders/PostProcess/MotionVectors.slang";
@@ -83,15 +85,20 @@ bool MotionVectorPass::init(
     rstates[0].format       = GPUTextureFormat::RG16FLOAT;
     rstates[0].blend_enable = false;
 
-    object_pipeline = RenderPipelineBuilder(device, compiler, file_loader)
-                          .with_shader_cache(shader_cache)
-                          .with_shader(obj_desc)
-                          .with_vertex_layouts(vlayouts)
-                          .with_targets(rstates)
-                          .with_depth_stencil(cached_depth_format, false, GPUCompareFunction::LESS_EQUAL)
-                          .with_cull_mode(GPUCullMode::BACK)
-                          .with_label("object_motion_vectors_pipeline")
-                          .build();
+    auto obj_res = RenderPipelineBuilder(device, compiler, file_loader)
+                       .with_shader_cache(shader_cache)
+                       .with_shader(obj_desc)
+                       .with_vertex_layouts(vlayouts)
+                       .with_targets(rstates)
+                       .with_depth_stencil(cached_depth_format, false, GPUCompareFunction::LESS_EQUAL)
+                       .with_cull_mode(GPUCullMode::BACK)
+                       .with_label("object_motion_vectors_pipeline")
+                       .build();
+    if (!obj_res) {
+        spdlog::error("{}", obj_res.error());
+        return false;
+    }
+    object_pipeline = std::move(*obj_res);
 
     return valid();
 }

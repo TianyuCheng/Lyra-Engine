@@ -296,8 +296,9 @@ TEST_CASE("pipeline_manager::automated_reflection_and_layout_synthesis")
         asset.targets.push_back(target);
 
         auto bundle = RenderPipelineBuilder(device, *compiler, &loader).from_asset(asset).build();
-        CHECK(bundle.valid());
-        bundle.destroy();
+        REQUIRE(bundle.has_value());
+        CHECK(bundle->valid());
+        bundle->destroy();
     }
 
     SUBCASE("Declarative compute pipeline creation from PipelineAsset")
@@ -308,8 +309,9 @@ TEST_CASE("pipeline_manager::automated_reflection_and_layout_synthesis")
         asset.shader.compute_entry = "csmain";
 
         auto bundle = ComputePipelineBuilder(device, *compiler, &loader).from_asset(asset).build();
-        CHECK(bundle.valid());
-        bundle.destroy();
+        REQUIRE(bundle.has_value());
+        CHECK(bundle->valid());
+        bundle->destroy();
     }
 
     SUBCASE("Fluent RenderPipelineBuilder and VFS loading")
@@ -337,8 +339,9 @@ TEST_CASE("pipeline_manager::automated_reflection_and_layout_synthesis")
                           .with_label("DeclarativeFXAA")
                           .build();
 
-        CHECK(bundle.valid());
-        bundle.destroy();
+        REQUIRE(bundle.has_value());
+        CHECK(bundle->valid());
+        bundle->destroy();
 
         fs::remove_all(temp_dir);
     }

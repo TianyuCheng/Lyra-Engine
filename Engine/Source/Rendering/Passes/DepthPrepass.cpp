@@ -33,7 +33,7 @@ bool DepthPrepass::init(
     ds.depth_write_enabled = true;
     ds.format              = cached_depth_format;
 
-    pipeline = RenderPipelineBuilder(device, compiler)
+    auto pipeline_res = RenderPipelineBuilder(device, compiler)
                    .with_shader(shader_desc)
                    .with_cull_mode(GPUCullMode::BACK)
                    .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
@@ -41,9 +41,11 @@ bool DepthPrepass::init(
                    .with_depth_stencil(ds)
                    .with_label("depth_prepass_pipeline")
                    .build();
-    if (!pipeline.valid()) {
+    if (!pipeline_res) {
+        spdlog::error("{}", pipeline_res.error());
         return false;
     }
+    pipeline = std::move(*pipeline_res);
 
     const auto& blayouts = pipeline.layout.bind_group_layouts;
     if (cache) {

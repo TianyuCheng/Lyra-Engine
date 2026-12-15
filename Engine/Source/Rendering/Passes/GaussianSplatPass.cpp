@@ -72,15 +72,17 @@ bool GaussianSplatPass::init(
     cull_desc.module        = "sys://Shaders/GaussianSplat/GaussianSplatCull.slang";
     cull_desc.compute_entry = "cs_cull_and_key";
 
-    cull_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
+    auto cull_res = ComputePipelineBuilder(device, compiler, file_loader)
                         .with_shader(cull_desc)
                         .with_shader_cache(shader_cache)
                         .with_label("gsplat_cull")
                         .build();
-    if (!cull_pipeline.valid()) {
+    if (!cull_res) {
+        spdlog::error("{}", cull_res.error());
         radix_sort.destroy();
         return false;
     }
+    cull_pipeline = std::move(*cull_res);
 
     PipelineShaderDescriptor render_desc{};
     render_desc.module         = "sys://Shaders/GaussianSplat/GaussianSplatRender.slang";
@@ -107,12 +109,14 @@ bool GaussianSplatPass::init(
         builder.with_depth_stencil(*depth_format, false, GPUCompareFunction::LESS_EQUAL);
     }
 
-    render_pipeline = builder.build();
-    if (!render_pipeline.valid()) {
+    auto render_res = builder.build();
+    if (!render_res) {
+        spdlog::error("{}", render_res.error());
         cull_pipeline.destroy();
         radix_sort.destroy();
         return false;
     }
+    render_pipeline = std::move(*render_res);
 
     visible_count      = create_gsplat_buffer(device, sizeof(uint) * 4, GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_SRC | GPUBufferUsage::COPY_DST, "gsplat_visible_count");
     draw_indirect_args = create_gsplat_buffer(device, sizeof(GPUDrawIndirectCommand), GPUBufferUsage::STORAGE | GPUBufferUsage::INDIRECT | GPUBufferUsage::COPY_SRC | GPUBufferUsage::COPY_DST, "gsplat_draw_indirect");

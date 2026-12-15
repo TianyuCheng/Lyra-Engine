@@ -31,7 +31,7 @@ bool EditorGridPass::init(
     shader_desc.vertex_entry   = "vsmain";
     shader_desc.fragment_entry = "fsmain";
 
-    pipeline = RenderPipelineBuilder(device, compiler, file_loader)
+    auto pipeline_res = RenderPipelineBuilder(device, compiler, file_loader)
                    .with_shader_cache(shader_cache)
                    .with_shader(shader_desc)
                    .with_cull_mode(GPUCullMode::NONE)
@@ -41,9 +41,11 @@ bool EditorGridPass::init(
                    .with_depth_stencil(cached_depth_format, false, GPUCompareFunction::LESS_EQUAL)
                    .with_label("editor_grid_pipeline")
                    .build();
-    if (!pipeline.valid()) {
+    if (!pipeline_res) {
+        spdlog::error("{}", pipeline_res.error());
         return false;
     }
+    pipeline = std::move(*pipeline_res);
 
     return valid();
 }

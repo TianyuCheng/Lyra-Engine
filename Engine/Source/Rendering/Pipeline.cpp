@@ -457,11 +457,10 @@ RenderPipelineBuilder& RenderPipelineBuilder::with_shader_cache(ShaderCache* cac
     return *this;
 }
 
-RenderPipelineBundle RenderPipelineBuilder::build()
+Result<RenderPipelineBundle> RenderPipelineBuilder::build()
 {
     if (error_message) {
-        spdlog::error("RenderPipelineBuilder: {}", *error_message);
-        return {};
+        return make_unexpected("RenderPipelineBuilder: {}", *error_message);
     }
 
     PipelineBuildContext ctx{device, compiler, loader, shader_cache, asset.shader};
@@ -473,23 +472,20 @@ RenderPipelineBundle RenderPipelineBuilder::build()
 
     auto prepared = ctx.prepare(entry_points, false);
     if (!prepared) {
-        spdlog::error("RenderPipelineBuilder: {}", prepared.error());
-        return {};
+        return make_unexpected("RenderPipelineBuilder: {}", prepared.error());
     }
 
     auto vshader = ctx.create_stage(*prepared, asset.shader.vertex_entry);
     if (!vshader) {
         prepared->layout.destroy();
-        spdlog::error("RenderPipelineBuilder: {}", vshader.error());
-        return {};
+        return make_unexpected("RenderPipelineBuilder: {}", vshader.error());
     }
 
     auto fshader = ctx.create_stage(*prepared, asset.shader.fragment_entry);
     if (!fshader) {
         vshader->destroy();
         prepared->layout.destroy();
-        spdlog::error("RenderPipelineBuilder: {}", fshader.error());
-        return {};
+        return make_unexpected("RenderPipelineBuilder: {}", fshader.error());
     }
 
     // construct GPURenderPipelineDescriptor
@@ -510,8 +506,7 @@ RenderPipelineBundle RenderPipelineBuilder::build()
         vshader->destroy();
         fshader->destroy();
         prepared->layout.destroy();
-        spdlog::error("RenderPipelineBuilder: device failed to create render pipeline: {}", pdesc.label ? pdesc.label : "(unlabeled)");
-        return {};
+        return make_unexpected("RenderPipelineBuilder: device failed to create render pipeline: {}", pdesc.label ? pdesc.label : "(unlabeled)");
     }
 
     Vector<GPUShaderModule> sms;
@@ -611,11 +606,10 @@ ComputePipelineBuilder& ComputePipelineBuilder::with_shader_cache(ShaderCache* c
     return *this;
 }
 
-ComputePipelineBundle ComputePipelineBuilder::build()
+Result<ComputePipelineBundle> ComputePipelineBuilder::build()
 {
     if (error_message) {
-        spdlog::error("ComputePipelineBuilder: {}", *error_message);
-        return {};
+        return make_unexpected("ComputePipelineBuilder: {}", *error_message);
     }
 
     PipelineBuildContext ctx{device, compiler, loader, shader_cache, asset.shader};
@@ -623,15 +617,13 @@ ComputePipelineBundle ComputePipelineBuilder::build()
 
     auto prepared = ctx.prepare(entry_points, true);
     if (!prepared) {
-        spdlog::error("ComputePipelineBuilder: {}", prepared.error());
-        return {};
+        return make_unexpected("ComputePipelineBuilder: {}", prepared.error());
     }
 
     auto cshader = ctx.create_stage(*prepared, asset.shader.compute_entry);
     if (!cshader) {
         prepared->layout.destroy();
-        spdlog::error("ComputePipelineBuilder: {}", cshader.error());
-        return {};
+        return make_unexpected("ComputePipelineBuilder: {}", cshader.error());
     }
 
     // construct GPUComputePipelineDescriptor
@@ -645,8 +637,7 @@ ComputePipelineBundle ComputePipelineBuilder::build()
     if (!pipeline.valid()) {
         cshader->destroy();
         prepared->layout.destroy();
-        spdlog::error("ComputePipelineBuilder: device failed to create compute pipeline: {}", pdesc.label ? pdesc.label : "(unlabeled)");
-        return {};
+        return make_unexpected("ComputePipelineBuilder: device failed to create compute pipeline: {}", pdesc.label ? pdesc.label : "(unlabeled)");
     }
 
     Vector<GPUShaderModule> sms;

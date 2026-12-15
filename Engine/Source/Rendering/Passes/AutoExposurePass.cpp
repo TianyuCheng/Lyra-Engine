@@ -17,28 +17,32 @@ bool AutoExposurePass::init(GPUDevice dev, Compiler compiler, ShaderCache* shade
     hist_desc.module        = "sys://Shaders/PostProcess/AutoExposure.slang";
     hist_desc.compute_entry = "cs_build_histogram";
 
-    histogram_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
+    auto hist_res = ComputePipelineBuilder(device, compiler, file_loader)
                              .with_shader_cache(shader_cache)
                              .with_shader(hist_desc)
                              .with_label("auto_exposure_histogram_pipeline")
                              .build();
-    if (!histogram_pipeline.valid()) {
+    if (!hist_res) {
+        spdlog::error("{}", hist_res.error());
         return false;
     }
+    histogram_pipeline = std::move(*hist_res);
 
     // 2. create compute pipeline for cs_adapt_exposure
     PipelineShaderDescriptor adapt_desc{};
     adapt_desc.module        = "sys://Shaders/PostProcess/AutoExposure.slang";
     adapt_desc.compute_entry = "cs_adapt_exposure";
 
-    adapt_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
+    auto adapt_res = ComputePipelineBuilder(device, compiler, file_loader)
                          .with_shader_cache(shader_cache)
                          .with_shader(adapt_desc)
                          .with_label("auto_exposure_adapt_pipeline")
                          .build();
-    if (!adapt_pipeline.valid()) {
+    if (!adapt_res) {
+        spdlog::error("{}", adapt_res.error());
         return false;
     }
+    adapt_pipeline = std::move(*adapt_res);
 
     // 3. allocate persistent 64-bin histogram buffer (256 bytes)
     histogram_buffer = execute([&]() {

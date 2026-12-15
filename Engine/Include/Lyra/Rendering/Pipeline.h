@@ -177,9 +177,8 @@ namespace lyra
 
         /**
          * @brief Builds pipeline and reflected layout into a self-contained RenderPipelineBundle.
-         * Logs errors directly via spdlog on failure and returns an invalid bundle.
          */
-        auto build() -> RenderPipelineBundle;
+        auto build() -> Result<RenderPipelineBundle>;
 
     private:
         GPUDevice                     device;
@@ -216,9 +215,8 @@ namespace lyra
 
         /**
          * @brief Builds compute pipeline and reflected layout into a ComputePipelineBundle.
-         * Logs errors directly via spdlog on failure and returns an invalid bundle.
          */
-        auto build() -> ComputePipelineBundle;
+        auto build() -> Result<ComputePipelineBundle>;
 
     private:
         GPUDevice        device;

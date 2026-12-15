@@ -202,7 +202,7 @@ bool ShadowMapPass::init(
     ds.depth_bias             = 2;
     ds.depth_bias_slope_scale = 1.75f;
 
-    pipeline = RenderPipelineBuilder(device, compiler)
+    auto pipeline_res = RenderPipelineBuilder(device, compiler)
                    .with_shader(shader_desc)
                    .with_cull_mode(GPUCullMode::BACK)
                    .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
@@ -210,9 +210,11 @@ bool ShadowMapPass::init(
                    .with_depth_stencil(ds)
                    .with_label("shadow_depth_pipeline")
                    .build();
-    if (!pipeline.valid()) {
+    if (!pipeline_res) {
+        spdlog::error("{}", pipeline_res.error());
         return false;
     }
+    pipeline = std::move(*pipeline_res);
 
     // 2. compile point light cubemap linear radial depth pipeline (front face CW due to Y-flipped projection)
     PipelineShaderDescriptor point_shader_desc{};
@@ -225,7 +227,7 @@ bool ShadowMapPass::init(
     point_ds.depth_write_enabled = true;
     point_ds.format              = cached_depth_format;
 
-    point_pipeline = RenderPipelineBuilder(device, compiler)
+    auto point_res = RenderPipelineBuilder(device, compiler)
                          .with_shader(point_shader_desc)
                          .with_target(GPUTextureFormat::R32FLOAT)
                          .with_cull_mode(GPUCullMode::BACK)
@@ -234,10 +236,12 @@ bool ShadowMapPass::init(
                          .with_depth_stencil(point_ds)
                          .with_label("point_shadow_depth_pipeline")
                          .build();
-    if (!point_pipeline.valid()) {
+    if (!point_res) {
+        spdlog::error("{}", point_res.error());
         pipeline.destroy();
         return false;
     }
+    point_pipeline = std::move(*point_res);
 
     const auto& blayouts = pipeline.layout.bind_group_layouts;
     if (cache) {

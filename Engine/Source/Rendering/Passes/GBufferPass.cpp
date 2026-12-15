@@ -123,7 +123,7 @@ bool GBufferPass::init(
     rstates[3].format       = GPUTextureFormat::RG8UINT;
     rstates[3].blend_enable = false;
 
-    pipeline = RenderPipelineBuilder(device, compiler)
+    auto pipeline_res = RenderPipelineBuilder(device, compiler)
                    .with_shader(shader_desc)
                    .with_vertex_layouts(vlayouts)
                    .with_cull_mode(GPUCullMode::BACK)
@@ -133,9 +133,11 @@ bool GBufferPass::init(
                    .with_depth_stencil(cached_depth_format, true, GPUCompareFunction::LESS_EQUAL)
                    .with_label("gbuffer_pipeline")
                    .build();
-    if (!pipeline.valid()) {
+    if (!pipeline_res) {
+        spdlog::error("{}", pipeline_res.error());
         return false;
     }
+    pipeline = std::move(*pipeline_res);
 
     return valid();
 }
