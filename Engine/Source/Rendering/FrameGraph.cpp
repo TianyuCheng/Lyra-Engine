@@ -19,7 +19,7 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
         registry.put(resource.rsid, resource.entry);
     }
 
-    if (!has_compute_queue || !context || !context->device.valid()) {
+    if (!has_multi_queue || !context || !context->device.valid()) {
         FrameGraphBarrierBatch barriers;
 
         for (uint psid : execution_order) {
@@ -141,6 +141,11 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
 
         // submit completed batch command buffer
         batch_cmd.submit();
+    }
+
+    // destroy transient physical resources whose lifetimes could overlap unsynchronized batches
+    for (uint pid : deferred_deletes) {
+        physical_resources.at(pid)->destroy(allocator);
     }
 
     context->cmdlist = original_cmdlist;
@@ -268,19 +273,23 @@ void FrameGraph::compile()
     }
     assert(execution_order.size() == active_count && "FrameGraph: Cycle detected in render pass dependencies!");
 
-    // identify if any active pass runs on an asynchronous compute queue
+    // identify if any active pass runs on a non-default queue (compute or transfer)
     has_compute_queue = false;
+    has_multi_queue   = false;
     for (uint psid : execution_order) {
-        if (passes.at(psid).get_queue() == GPUQueueType::COMPUTE) {
+        GPUQueueType q_type = passes.at(psid).get_queue();
+        if (q_type == GPUQueueType::COMPUTE) {
             has_compute_queue = true;
-            break;
+            has_multi_queue   = true;
+        } else if (q_type != GPUQueueType::DEFAULT) {
+            has_multi_queue = true;
         }
     }
 
     batches.clear();
     sync_points.clear();
 
-    if (!has_compute_queue) {
+    if (!has_multi_queue) {
         if (!execution_order.empty()) {
             FrameGraphQueueBatch batch;
             batch.batch_id   = 0;
@@ -360,6 +369,7 @@ void FrameGraph::compile()
         pass.creates.clear();
         pass.deletes.clear();
     }
+    deferred_deletes.clear();
 
     struct PhysicalLifetime
     {
@@ -371,6 +381,7 @@ void FrameGraph::compile()
     };
 
     Vector<PhysicalLifetime> physical_lifetimes(physical_resources.size());
+    Vector<Vector<usize>>    physical_accesses(physical_resources.size());
     for (usize i = 0; i < execution_order.size(); ++i) {
         uint  psid = execution_order[i];
         auto& pass = passes.at(psid);
@@ -389,6 +400,10 @@ void FrameGraph::compile()
                     lt.last_idx  = i;
                     lt.last_pass = psid;
                 }
+                auto& acc = physical_accesses[pid];
+                if (acc.empty() || acc.back() != i) {
+                    acc.push_back(i);
+                }
             }
         };
 
@@ -398,12 +413,60 @@ void FrameGraph::compile()
             update_physical(write.resource.id);
     }
 
+    const usize     n_exec = execution_order.size();
+    Vector<uint8_t> hb_matrix;
+    auto          hb = [&](usize i, usize j) -> bool {
+        return hb_matrix[i * n_exec + j] != 0;
+    };
+
+    if (has_multi_queue && n_exec > 0) {
+        hb_matrix.assign(n_exec * n_exec, 0);
+        for (usize i = 0; i < n_exec; ++i) {
+            uint         u   = execution_order[i];
+            GPUQueueType q_u = passes.at(u).get_queue();
+            auto         it  = adj.find(u);
+            for (usize j = i + 1; j < n_exec; ++j) {
+                uint v = execution_order[j];
+                if (q_u == passes.at(v).get_queue() || (it != adj.end() && it->second.contains(v))) {
+                    hb_matrix[i * n_exec + j] = 1;
+                }
+            }
+        }
+        // transitive closure over topological order
+        for (usize k = 0; k < n_exec; ++k) {
+            for (usize i = 0; i < k; ++i) {
+                if (hb_matrix[i * n_exec + k]) {
+                    for (usize j = k + 1; j < n_exec; ++j) {
+                        if (hb_matrix[k * n_exec + j]) {
+                            hb_matrix[i * n_exec + j] = 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Vector<ResourceLifetimeInterval> intervals(physical_lifetimes.size());
     for (usize pid = 0; pid < physical_lifetimes.size(); ++pid) {
         auto& lt = physical_lifetimes[pid];
         if (lt.has_access && physical_resources.at(pid)->type == FrameGraphResourceType::TRANSIENT) {
             passes.at(lt.first_pass).creates.push_back(static_cast<uint>(pid));
-            passes.at(lt.last_pass).deletes.push_back(static_cast<uint>(pid));
+
+            bool safe_immediate_delete = true;
+            if (has_multi_queue) {
+                for (usize j = lt.last_idx + 1; j < n_exec; ++j) {
+                    if (!hb(lt.last_idx, j)) {
+                        safe_immediate_delete = false;
+                        break;
+                    }
+                }
+            }
+
+            if (safe_immediate_delete) {
+                passes.at(lt.last_pass).deletes.push_back(static_cast<uint>(pid));
+            } else {
+                deferred_deletes.push_back(static_cast<uint>(pid));
+            }
 
             intervals[pid].physical_id = static_cast<uint>(pid);
             intervals[pid].start_pass  = static_cast<uint>(lt.first_idx);
@@ -412,7 +475,24 @@ void FrameGraph::compile()
         }
     }
 
-    auto plan = FrameGraphMemoryPlanner::compute_plan(intervals);
+    MemoryAliasingPlan plan;
+    if (has_multi_queue && n_exec > 0) {
+        plan = FrameGraphMemoryPlanner::compute_plan(intervals, [&](uint pid_a, uint pid_b) -> bool {
+            const auto& acc_a = physical_accesses[pid_a];
+            const auto& acc_b = physical_accesses[pid_b];
+            for (usize ia : acc_a) {
+                for (usize ib : acc_b) {
+                    if (ia >= ib || !hb(ia, ib)) {
+                        return false;
+                    }
+                }
+            }
+            return !acc_a.empty() && !acc_b.empty();
+        });
+    } else {
+        plan = FrameGraphMemoryPlanner::compute_plan(intervals);
+    }
+
     for (usize pid = 0; pid < physical_resources.size(); ++pid) {
         if (intervals[pid].is_active) {
             physical_resources[pid]->set_memory_hint(plan.resource_hints[pid]);

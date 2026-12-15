@@ -1018,3 +1018,120 @@ TEST_CASE("fg::async_compute_cross_queue_sync" * doctest::description("Async Com
     // Execute multi-queue graph with allocator
     graph->execute(nullptr, &allocator);
 }
+
+TEST_CASE("fg::multi_queue_concurrent_aliasing_prevented" * doctest::description("Unsynchronized Multi-Queue Passes Must Not Share Alias Slots"))
+{
+    FrameGraphBuilder   builder;
+    FrameGraphAllocator allocator;
+
+    GPUTextureDescriptor desc{};
+    desc.label  = "concurrent_tex";
+    desc.size   = GPUExtent3D{64, 64, 1};
+    desc.format = GPUTextureFormat::RGBA8UNORM;
+    desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::STORAGE_BINDING;
+
+    struct Data
+    {
+        FrameGraph::TextureHandle tex;
+    };
+
+    // Independent Pass A on Graphics queue
+    builder.add_pass<Data>(
+        "GraphicsBranch",
+        [&](Data& d, FrameGraphPassBuilder& pb) {
+            d.tex = pb.create<FrameGraphTexture>(desc);
+            d.tex = pb.render(d.tex);
+            pb.preserve();
+        },
+        [](const Data&, FrameGraphResources&, FrameGraphContext*) {
+        });
+
+    // Independent Pass B on Async Compute queue (no dependency edge from GraphicsBranch)
+    builder.add_pass<Data>(
+        "ComputeBranch",
+        [&](Data& d, FrameGraphPassBuilder& pb) {
+            pb.set_queue(GPUQueueType::COMPUTE);
+            d.tex = pb.create<FrameGraphTexture>(desc);
+            d.tex = pb.write(d.tex);
+            pb.preserve();
+        },
+        [](const Data&, FrameGraphResources&, FrameGraphContext*) {
+        });
+
+    auto graph = builder.build();
+    REQUIRE(graph != nullptr);
+    CHECK(graph->has_async_compute());
+    CHECK_EQ(graph->get_sync_points().size(), 0);
+    REQUIRE_EQ(graph->physical_resource_count(), 2);
+
+    auto hint0 = graph->get_physical_resource(0)->get_memory_hint();
+    auto hint1 = graph->get_physical_resource(1)->get_memory_hint();
+    CHECK(hint0.is_aliased());
+    CHECK(hint1.is_aliased());
+    CHECK_NE(hint0.slot, hint1.slot);
+
+    graph->execute(nullptr, &allocator);
+}
+
+TEST_CASE("fg::multi_queue_synced_aliasing_allowed" * doctest::description("Synchronized Cross-Queue Passes May Share Alias Slots"))
+{
+    FrameGraphBuilder   builder;
+    FrameGraphAllocator allocator;
+
+    GPUTextureDescriptor desc{};
+    desc.label  = "synced_tex";
+    desc.size   = GPUExtent3D{64, 64, 1};
+    desc.format = GPUTextureFormat::RGBA8UNORM;
+    desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
+
+    struct PassAData
+    {
+        FrameGraph::TextureHandle tex_a;
+        FrameGraph::TextureHandle sync_token;
+    };
+
+    struct PassBData
+    {
+        FrameGraph::TextureHandle sync_token;
+        FrameGraph::TextureHandle tex_b;
+    };
+
+    auto pass_a = builder.add_pass<PassAData>(
+        "GraphicsProducer",
+        [&](PassAData& d, FrameGraphPassBuilder& pb) {
+            d.tex_a      = pb.create<FrameGraphTexture>(desc);
+            d.tex_a      = pb.render(d.tex_a);
+            d.sync_token = pb.create<FrameGraphTexture>(desc);
+            d.sync_token = pb.render(d.sync_token);
+        },
+        [](const PassAData&, FrameGraphResources&, FrameGraphContext*) {
+        });
+
+    builder.add_pass<PassBData>(
+        "ComputeConsumer",
+        [&](PassBData& d, FrameGraphPassBuilder& pb) {
+            pb.set_queue(GPUQueueType::COMPUTE);
+            d.sync_token = pb.read(pass_a.sync_token);
+            d.tex_b      = pb.create<FrameGraphTexture>(desc);
+            d.tex_b      = pb.write(d.tex_b);
+            pb.preserve();
+        },
+        [](const PassBData&, FrameGraphResources&, FrameGraphContext*) {
+        });
+
+    auto graph = builder.build();
+    REQUIRE(graph != nullptr);
+    CHECK(graph->has_async_compute());
+    REQUIRE_EQ(graph->get_sync_points().size(), 1);
+    REQUIRE_EQ(graph->physical_resource_count(), 3);
+
+    // tex_a (pid 0) is only used in Pass A, which happens-before Pass B via sync_token (pid 1).
+    // tex_b (pid 2) is only used in Pass B, so it can safely alias tex_a's slot.
+    auto hint_a = graph->get_physical_resource(0)->get_memory_hint();
+    auto hint_b = graph->get_physical_resource(2)->get_memory_hint();
+    CHECK(hint_a.is_aliased());
+    CHECK(hint_b.is_aliased());
+    CHECK_EQ(hint_a.slot, hint_b.slot);
+
+    graph->execute(nullptr, &allocator);
+}

@@ -353,7 +353,7 @@ namespace lyra
                 return nullptr;
 
             assert(data[rsid]->get_type_id() == get_resource_type_id<T>() && "FrameGraphResources::get<T>: resource type mismatch!");
-            auto* resource = static_cast<FrameGraphResourceEntry<T>*>(data[rsid]);
+            auto resource = static_cast<FrameGraphResourceEntry<T>*>(data[rsid]);
             return resource ? &resource->value : nullptr;
         }
 
@@ -364,7 +364,7 @@ namespace lyra
                 return nullptr;
 
             assert(data[rsid]->get_type_id() == get_resource_type_id<T>() && "FrameGraphResources::get_mut<T>: resource type mismatch!");
-            auto* resource = static_cast<FrameGraphResourceEntry<T>*>(data[rsid]);
+            auto resource = static_cast<FrameGraphResourceEntry<T>*>(data[rsid]);
             return resource ? &resource->value : nullptr;
         }
 
@@ -760,7 +760,9 @@ namespace lyra
         Vector<uint>                         execution_order;
         Vector<FrameGraphQueueBatch>         batches;
         Vector<FrameGraphSyncPoint>          sync_points;
+        Vector<uint>                         deferred_deletes;
         bool                                 has_compute_queue = false;
+        bool                                 has_multi_queue   = false;
         FrameGraphResources                  registry;
     };
 
