@@ -92,7 +92,7 @@ namespace lyra
         {
             auto it = params.find(String(key));
             if (it != params.end()) {
-                if (const auto* val = std::get_if<T>(&it->second)) {
+                if (auto val = std::get_if<T>(&it->second)) {
                     return *val;
                 }
             }

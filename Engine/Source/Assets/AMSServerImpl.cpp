@@ -1,13 +1,13 @@
 #include <ctime>
 #include <fstream>
 
-#include <absl/strings/ascii.h>
-#include <Lyra/Utilities/Sync.h>
-#include <Lyra/Utilities/Logger.h>
 #include <Assets/AMSWatcher.h>
+#include <absl/strings/ascii.h>
 #include <Assets/AMSRegistry.h>
-#include <Lyra/Assets/AMSServer.h>
+#include <Lyra/Utilities/Sync.h>
 #include <Assets/AMSServerImpl.h>
+#include <Lyra/Assets/AMSServer.h>
+#include <Lyra/Utilities/Logger.h>
 #include <Lyra/Assets/AMSPreview.h>
 #include <Lyra/FileSystem/VFSPath.h>
 #include <Lyra/Utilities/Function.h>

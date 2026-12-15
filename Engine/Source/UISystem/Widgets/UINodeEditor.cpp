@@ -24,7 +24,7 @@ static ed::EditorContext* get_default_context()
 
 static ed::EditorContext* ensure_context()
 {
-    auto* cur = ed::GetCurrentEditor();
+    auto cur = ed::GetCurrentEditor();
     if (!cur) {
         cur = get_default_context();
         ed::SetCurrentEditor(cur);
@@ -72,7 +72,7 @@ static void process_events()
 
 static void draw_pin_icon(node::PinShape shape, float size = 10.0f)
 {
-    auto* draw_list = ImGui::GetWindowDrawList();
+    auto draw_list = ImGui::GetWindowDrawList();
     auto  p         = ImGui::GetCursorScreenPos();
     float half      = size * 0.5f;
     auto  center    = ImVec2(p.x + half, p.y + half);
@@ -215,7 +215,7 @@ void node::editor(CString id, ActionRef content)
 
 void node::editor(NodeEditorContext& context, ActionRef content)
 {
-    auto* prev = ed::GetCurrentEditor();
+    auto prev = ed::GetCurrentEditor();
     ed::SetCurrentEditor(static_cast<ed::EditorContext*>(context.native_handle()));
     ed::Begin("editor");
     content();

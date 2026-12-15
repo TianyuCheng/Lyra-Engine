@@ -11,7 +11,7 @@ SceneLayer::SceneLayer() : world(), hierarchy(world), scene_manager(nullptr)
 void SceneLayer::bind(Application& app)
 {
     // retrieve asset server from services
-    auto* ams = app.get_services().try_get<AssetServer*>();
+    auto ams = app.get_services().try_get<AssetServer*>();
     if (!ams) {
         spdlog::error("SceneLayer requires a valid AssetServer registered on the services");
         return;

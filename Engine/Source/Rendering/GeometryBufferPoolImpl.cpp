@@ -1,10 +1,10 @@
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Graphics/RHIInits.h>
 #include <Lyra/Graphics/RHIUtils.h>
+#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Rendering/ResourceRetire.h>
-#include <Lyra/Rendering/GeometryBufferPool.h>
 #include <Rendering/GeometryBufferPoolImpl.h>
+#include <Lyra/Rendering/GeometryBufferPool.h>
 
 using namespace lyra;
 

@@ -88,7 +88,7 @@ static void* skel_load(FileLoader* loader, FSPath path)
     uint bone_count = 0;
     if (!reader.read(bone_count)) return nullptr;
 
-    auto* asset = new SkeletonAsset();
+    auto asset = new SkeletonAsset();
     asset->bones.resize(bone_count);
     for (uint i = 0; i < bone_count; ++i) {
         auto& bone = asset->bones[i];
@@ -122,7 +122,7 @@ static uint skel_extensions(CString* extensions)
 static bool skel_save(const void* data, OSPath path)
 {
     if (!data || !path) return false;
-    const auto* asset = static_cast<const SkeletonAsset*>(data);
+    auto asset = static_cast<const SkeletonAsset*>(data);
 
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!out.is_open()) {

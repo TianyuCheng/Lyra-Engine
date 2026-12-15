@@ -107,8 +107,8 @@ SoftRenderPipeline::SoftRenderPipeline(const GPURenderPipelineDescriptor& desc)
     if (desc.vertex.module.valid()) {
         vshader_module = desc.vertex.module;
         if (desc.vertex.entry_point) ventry_point = desc.vertex.entry_point;
-        auto* dev = get_device();
-        auto* sm  = dev ? dev->shader_modules.find(desc.vertex.module.to_slotmap_handle<SoftShaderModule>()) : nullptr;
+        auto dev = get_device();
+        auto sm  = dev ? dev->shader_modules.find(desc.vertex.module.to_slotmap_handle<SoftShaderModule>()) : nullptr;
         if (sm) {
             vshader_func = sm->host_func;
         }
@@ -116,8 +116,8 @@ SoftRenderPipeline::SoftRenderPipeline(const GPURenderPipelineDescriptor& desc)
     if (desc.fragment.module.valid()) {
         fshader_module = desc.fragment.module;
         if (desc.fragment.entry_point) fentry_point = desc.fragment.entry_point;
-        auto* dev = get_device();
-        auto* sm  = dev ? dev->shader_modules.find(desc.fragment.module.to_slotmap_handle<SoftShaderModule>()) : nullptr;
+        auto dev = get_device();
+        auto sm  = dev ? dev->shader_modules.find(desc.fragment.module.to_slotmap_handle<SoftShaderModule>()) : nullptr;
         if (sm) {
             fshader_func = sm->host_func;
             depth_offset = sm->depth_offset;
@@ -139,8 +139,8 @@ SoftRenderPipeline::SoftRenderPipeline(const GPUMeshPipelineDescriptor& desc)
     if (desc.mesh.module.valid()) {
         vshader_module = desc.mesh.module;
         if (desc.mesh.entry_point) ventry_point = desc.mesh.entry_point;
-        auto* dev = get_device();
-        auto* sm  = dev ? dev->shader_modules.find(desc.mesh.module.to_slotmap_handle<SoftShaderModule>()) : nullptr;
+        auto dev = get_device();
+        auto sm  = dev ? dev->shader_modules.find(desc.mesh.module.to_slotmap_handle<SoftShaderModule>()) : nullptr;
         if (sm) {
             vshader_func = sm->host_func;
         }
@@ -148,8 +148,8 @@ SoftRenderPipeline::SoftRenderPipeline(const GPUMeshPipelineDescriptor& desc)
     if (desc.fragment.module.valid()) {
         fshader_module = desc.fragment.module;
         if (desc.fragment.entry_point) fentry_point = desc.fragment.entry_point;
-        auto* dev = get_device();
-        auto* sm  = dev ? dev->shader_modules.find(desc.fragment.module.to_slotmap_handle<SoftShaderModule>()) : nullptr;
+        auto dev = get_device();
+        auto sm  = dev ? dev->shader_modules.find(desc.fragment.module.to_slotmap_handle<SoftShaderModule>()) : nullptr;
         if (sm) {
             fshader_func = sm->host_func;
             depth_offset = sm->depth_offset;
@@ -163,8 +163,8 @@ SoftComputePipeline::SoftComputePipeline(const GPUComputePipelineDescriptor& des
       label(desc.label)
 {
     if (desc.compute.module.valid()) {
-        auto* dev = get_device();
-        auto* sm  = dev ? dev->shader_modules.find(desc.compute.module.to_slotmap_handle<SoftShaderModule>()) : nullptr;
+        auto dev = get_device();
+        auto sm  = dev ? dev->shader_modules.find(desc.compute.module.to_slotmap_handle<SoftShaderModule>()) : nullptr;
         if (sm) {
             cshader_func = sm->host_func;
         }

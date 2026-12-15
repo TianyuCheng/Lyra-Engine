@@ -209,7 +209,7 @@ void SoftTlas::build(const GPUTlasBuildEntry& entry, const SoftResourceManager<S
     for (const auto& desc_inst : entry.instances) {
         if (!desc_inst.blas.valid()) continue;
 
-        const auto* blas = blas_pool.find(desc_inst.blas.to_slotmap_handle<SoftBlas>());
+        auto blas = blas_pool.find(desc_inst.blas.to_slotmap_handle<SoftBlas>());
         if (!blas || !blas->scene) continue;
 
         RTCGeometry inst_geom = rtcNewGeometry(device, RTC_GEOMETRY_TYPE_INSTANCE);

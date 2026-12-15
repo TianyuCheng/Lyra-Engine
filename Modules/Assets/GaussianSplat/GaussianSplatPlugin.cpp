@@ -88,7 +88,7 @@ static bool save_gsplat_asset(const void* in_asset, OSPath path)
         return false;
     }
 
-    const auto*     asset = static_cast<const GaussianSplatAsset*>(in_asset);
+    auto asset = static_cast<const GaussianSplatAsset*>(in_asset);
     Path            out_path(path);
     std::error_code ec;
     fs::create_directories(out_path.parent_path(), ec);

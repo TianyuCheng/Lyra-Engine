@@ -21,7 +21,7 @@ static Vector<uint> decode_lod_indices(const IndexedTopology& indexed)
     Vector<uint> indices;
     if (indexed.index_format == GPUIndexFormat::UINT16) {
         const usize count = indexed.index_data.size() / sizeof(ushort);
-        const auto* src16 = reinterpret_cast<const ushort*>(indexed.index_data.data());
+        auto src16 = reinterpret_cast<const ushort*>(indexed.index_data.data());
         indices.resize(count);
         for (usize i = 0; i < count; ++i) {
             indices[i] = static_cast<uint>(src16[i]);
@@ -30,7 +30,7 @@ static Vector<uint> decode_lod_indices(const IndexedTopology& indexed)
     }
 
     const usize count = indexed.index_data.size() / sizeof(uint);
-    const auto* src32 = reinterpret_cast<const uint*>(indexed.index_data.data());
+    auto src32 = reinterpret_cast<const uint*>(indexed.index_data.data());
     indices.assign(src32, src32 + count);
     return indices;
 }
@@ -40,7 +40,7 @@ static Vector<float> extract_lod_positions(const MeshAttribute& pos_attr, usize 
     Vector<float> positions(vertex_count * 3);
     const ubyte*  base_ptr = pos_attr.data.data();
     for (usize v = 0; v < vertex_count; ++v) {
-        const auto* p        = reinterpret_cast<const float*>(base_ptr + v * pos_stride);
+        auto p        = reinterpret_cast<const float*>(base_ptr + v * pos_stride);
         positions[v * 3 + 0] = p[0];
         positions[v * 3 + 1] = p[1];
         positions[v * 3 + 2] = p[2];
@@ -170,7 +170,7 @@ static IndexedTopology encode_lod_indices(const Vector<uint>& lod_indices, GPUIn
     if (base_format == GPUIndexFormat::UINT16 && unique_verts <= 0xFFFFu) {
         indexed.index_format = GPUIndexFormat::UINT16;
         indexed.index_data.resize(lod_indices.size() * sizeof(ushort));
-        auto* dst16 = reinterpret_cast<ushort*>(indexed.index_data.data());
+        auto dst16 = reinterpret_cast<ushort*>(indexed.index_data.data());
         for (usize i = 0; i < lod_indices.size(); ++i) {
             dst16[i] = static_cast<ushort>(lod_indices[i]);
         }

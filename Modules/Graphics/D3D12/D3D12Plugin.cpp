@@ -421,7 +421,7 @@ bool api::get_raytracing_shader_group_handles(GPURayTracingPipelineHandle pipeli
         return false;
     }
 
-    auto* dst = static_cast<uint8_t*>(data);
+    auto dst = static_cast<uint8_t*>(data);
     for (uint i = 0; i < group_count; ++i) {
         const void* id = props->GetShaderIdentifier(pip.rt_group_exports[first_group + i].c_str());
         if (!id) {

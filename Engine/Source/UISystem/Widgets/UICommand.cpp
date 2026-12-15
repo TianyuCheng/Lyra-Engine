@@ -435,7 +435,7 @@ void lyra::ui::command::palette()
 
         InputCallbackData cb_data{&g_palette.selected_index, matched_count};
         auto              input_cb = [](ImGuiInputTextCallbackData* data) -> int {
-            auto* cb = static_cast<InputCallbackData*>(data->UserData);
+            auto cb = static_cast<InputCallbackData*>(data->UserData);
             if (data->EventKey == ImGuiKey_UpArrow) {
                 if (*cb->selected_index > 0) {
                     (*cb->selected_index)--;
@@ -464,7 +464,7 @@ void lyra::ui::command::palette()
         const CommandDescriptor* cmd_to_execute  = nullptr;
         auto                     trigger_execute = [&](int idx) {
             if (idx >= 0 && idx < matched_count) {
-                const auto* item = scored[idx].cmd;
+                auto item = scored[idx].cmd;
                 if (!item->is_enabled || item->is_enabled()) {
                     cmd_to_execute = item;
                 }
@@ -517,7 +517,7 @@ void lyra::ui::command::palette()
                 ImGui::TextColored(ImVec4(0.40f, 0.45f, 0.55f, 1.0f), "%s  No matching commands found", LYRA_ICON_SEARCH);
             } else {
                 for (int i = 0; i < matched_count; ++i) {
-                    const auto* cmd            = scored[i].cmd;
+                    auto cmd            = scored[i].cmd;
                     bool        is_selected    = (g_palette.selected_index == i);
                     bool        is_cmd_enabled = (!cmd->is_enabled || cmd->is_enabled());
                     auto        cat_style      = get_category_style(cmd->category);
@@ -661,7 +661,7 @@ void lyra::ui::command::palette()
 
         // active item breadcrumb on the left
         if (g_palette.selected_index >= 0 && g_palette.selected_index < matched_count) {
-            const auto* sel_cmd = scored[g_palette.selected_index].cmd;
+            auto sel_cmd = scored[g_palette.selected_index].cmd;
             char        breadcrumb_buf[128];
             snprintf(breadcrumb_buf, sizeof(breadcrumb_buf), "%s  \xe2\x80\xba  %s", sel_cmd->category.c_str(), sel_cmd->title.c_str());
             draw->AddText(ImVec2(footer_pos.x + 8.0f, footer_center_y), IM_COL32(148, 163, 184, 220), breadcrumb_buf);

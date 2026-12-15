@@ -123,7 +123,7 @@ static uint get_model_extensions(CString* extensions)
 
 static bool save_model_asset(const void* raw_asset, OSPath path)
 {
-    const auto* asset = reinterpret_cast<const ModelAsset*>(raw_asset);
+    auto asset = reinterpret_cast<const ModelAsset*>(raw_asset);
     if (!asset) return false;
 
     std::ofstream file(path);

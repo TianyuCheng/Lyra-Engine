@@ -85,7 +85,7 @@ void FrameGraphAllocator::recycle(const GPUTextureDescriptor& descriptor, FGText
 
 void FrameGraphAllocator::reclaim_unused()
 {
-    auto* api = RHI::api();
+    auto api = RHI::api();
 
     for (auto& [desc, vec] : textures) {
         std::erase_if(vec, [api](FGTextureEntry& entry) {
@@ -125,7 +125,7 @@ void FrameGraphAllocator::reclaim_unused()
 
 void FrameGraphAllocator::reclaim_unused_if(FunctionRef<bool(const GPUTextureDescriptor&)> texture_pred)
 {
-    auto* api = RHI::api();
+    auto api = RHI::api();
 
     for (auto& [desc, vec] : textures) {
         if (texture_pred(desc)) {
@@ -152,7 +152,7 @@ void FrameGraphAllocator::reclaim_unused_if(FunctionRef<bool(const GPUTextureDes
 
 void FrameGraphAllocator::reclaim_unused_if(FunctionRef<bool(const GPUBufferDescriptor&)> buffer_pred)
 {
-    auto* api = RHI::api();
+    auto api = RHI::api();
 
     for (auto& [desc, vec] : buffers) {
         if (buffer_pred(desc)) {
@@ -181,7 +181,7 @@ void FrameGraphAllocator::reclaim_unused_if(FunctionRef<bool(const GPUTextureDes
 
 void FrameGraphAllocator::tick(uint max_unused_frames)
 {
-    auto* api = RHI::api();
+    auto api = RHI::api();
 
     for (auto& [desc, vec] : textures) {
         std::erase_if(vec, [api, max_unused_frames](FGTextureEntry& entry) {
@@ -250,7 +250,7 @@ FrameGraphAllocator::~FrameGraphAllocator()
 
 void FrameGraphAllocator::clear()
 {
-    auto* api = RHI::api();
+    auto api = RHI::api();
 
     if (!api) {
         buffers.clear();

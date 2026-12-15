@@ -62,7 +62,7 @@ void FrameArena::init(GPUDevice dev, uint fif, uint heap_ps, uint uniform_ps)
 
 void FrameArena::destroy()
 {
-    auto* api = RHI::api();
+    auto api = RHI::api();
     for (auto& heap : bind_group_heaps) {
         if (heap.valid() && api) {
             heap.destroy();

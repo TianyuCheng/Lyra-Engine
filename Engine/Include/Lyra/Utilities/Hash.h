@@ -41,7 +41,7 @@ namespace lyra
         void mix_bytes(const void* data, usize size)
         {
             if (data == nullptr || size == 0) return;
-            const auto* bytes = reinterpret_cast<const uint8_t*>(data);
+            auto bytes = reinterpret_cast<const uint8_t*>(data);
             for (usize i = 0; i < size; ++i) {
                 h1 ^= bytes[i];
                 h1 *= 0x100000001b3ULL;

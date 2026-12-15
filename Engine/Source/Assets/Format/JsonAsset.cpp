@@ -30,7 +30,7 @@ static bool json_process(JSON& metadata, OSPath source_path, OSPath)
 
 static bool save_json_asset(const void* raw_asset, OSPath path)
 {
-    const auto* asset = reinterpret_cast<const JsonAsset*>(raw_asset);
+    auto asset = reinterpret_cast<const JsonAsset*>(raw_asset);
     if (!asset) return false;
 
     std::ofstream file(path);

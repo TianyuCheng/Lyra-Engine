@@ -344,7 +344,7 @@ void* JobScheduler::allocate_closure(usize size)
 {
     if (size <= CLOSURE_BLOCK_SIZE) {
         if (g_tl_closure_cache.free_list) {
-            auto* b                      = g_tl_closure_cache.free_list;
+            auto b                      = g_tl_closure_cache.free_list;
             g_tl_closure_cache.free_list = b->next;
             g_tl_closure_cache.count--;
             return b;
@@ -358,7 +358,7 @@ void JobScheduler::deallocate_closure(void* ptr, usize size)
 {
     if (size <= CLOSURE_BLOCK_SIZE && ptr) {
         if (g_tl_closure_cache.count < ThreadClosureCache::MAX_CACHED) {
-            auto* b                      = static_cast<ClosureBlock*>(ptr);
+            auto b                      = static_cast<ClosureBlock*>(ptr);
             b->next                      = g_tl_closure_cache.free_list;
             g_tl_closure_cache.free_list = b;
             g_tl_closure_cache.count++;

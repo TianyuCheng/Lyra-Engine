@@ -142,19 +142,19 @@ const MaterialAsset* lyra::find_procedural_material(AssetID guid)
 
 void lyra::init_procedural_meshes(GeometryCache& cache)
 {
-    if (const auto* cube = find_procedural_mesh(PROCEDURAL_CUBE_GUID)) {
+    if (auto cube = find_procedural_mesh(PROCEDURAL_CUBE_GUID)) {
         cache.acquire(MeshAssetHandle(PROCEDURAL_CUBE_GUID), *cube, GeometryForm::INDEXED);
     }
-    if (const auto* sphere = find_procedural_mesh(PROCEDURAL_SPHERE_GUID)) {
+    if (auto sphere = find_procedural_mesh(PROCEDURAL_SPHERE_GUID)) {
         cache.acquire(MeshAssetHandle(PROCEDURAL_SPHERE_GUID), *sphere, GeometryForm::INDEXED);
     }
-    if (const auto* plane = find_procedural_mesh(PROCEDURAL_PLANE_GUID)) {
+    if (auto plane = find_procedural_mesh(PROCEDURAL_PLANE_GUID)) {
         cache.acquire(MeshAssetHandle(PROCEDURAL_PLANE_GUID), *plane, GeometryForm::INDEXED);
     }
-    if (const auto* cylinder = find_procedural_mesh(PROCEDURAL_CYLINDER_GUID)) {
+    if (auto cylinder = find_procedural_mesh(PROCEDURAL_CYLINDER_GUID)) {
         cache.acquire(MeshAssetHandle(PROCEDURAL_CYLINDER_GUID), *cylinder, GeometryForm::INDEXED);
     }
-    if (const auto* icosphere = find_procedural_mesh(PROCEDURAL_ICOSPHERE_GUID)) {
+    if (auto icosphere = find_procedural_mesh(PROCEDURAL_ICOSPHERE_GUID)) {
         cache.acquire(MeshAssetHandle(PROCEDURAL_ICOSPHERE_GUID), *icosphere, GeometryForm::INDEXED);
     }
 }

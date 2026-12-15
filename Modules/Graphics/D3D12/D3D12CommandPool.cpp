@@ -58,7 +58,7 @@ D3D12CommandPool* D3D12CommandPoolManager::acquire_pool()
     process_completed_pools();
 
     if (!unused_pools.empty()) {
-        auto* pool = unused_pools.back();
+        auto pool = unused_pools.back();
         unused_pools.pop_back();
         ThrowIfFailed(pool->command_list->Reset(pool->command_allocator, nullptr));
         return pool;
@@ -67,7 +67,7 @@ D3D12CommandPool* D3D12CommandPoolManager::acquire_pool()
     auto new_pool = make_own<D3D12CommandPool>();
     new_pool->init(command_type);
     ThrowIfFailed(new_pool->command_list->Reset(new_pool->command_allocator, nullptr));
-    auto* pool_ptr = new_pool.get();
+    auto pool_ptr = new_pool.get();
     all_pools.push_back(std::move(new_pool));
     return pool_ptr;
 }

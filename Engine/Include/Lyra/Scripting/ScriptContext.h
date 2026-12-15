@@ -210,7 +210,7 @@ namespace lyra
             // check if any Disabled<C> component is currently active in the registry
             bool has_disabled   = false;
             auto check_disabled = [&]<typename C>() {
-                const auto* storage = std::as_const(world->registry).template storage<Disabled<std::decay_t<C>>>();
+                auto storage = std::as_const(world->registry).template storage<Disabled<std::decay_t<C>>>();
                 if (storage && !storage->empty()) {
                     has_disabled = true;
                 }

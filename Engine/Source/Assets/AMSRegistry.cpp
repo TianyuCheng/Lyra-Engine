@@ -223,8 +223,8 @@ void AssetRegistry::parse_toml_entry(const toml::array& e)
 {
     if (e.size() < 3) return;
 
-    auto* guid_node = e.get(0) ? e.get(0)->as_integer() : nullptr;
-    auto* path_node = e.get(2) ? e.get(2)->as_string() : nullptr;
+    auto guid_node = e.get(0) ? e.get(0)->as_integer() : nullptr;
+    auto path_node = e.get(2) ? e.get(2)->as_string() : nullptr;
     if (!guid_node || !path_node) return;
 
     AssetTypeID     type{};
@@ -244,7 +244,7 @@ void AssetRegistry::parse_toml_entry(const toml::array& e)
     if (e.size() > 3) {
         if (auto deps_arr = e.get(3)->as_array()) {
             for (auto& dep : *deps_arr) {
-                if (auto* dep_int = dep.as_integer()) {
+                if (auto dep_int = dep.as_integer()) {
                     deps.push_back(static_cast<AssetID>(dep_int->get()));
                 }
             }

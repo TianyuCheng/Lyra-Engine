@@ -300,7 +300,7 @@ static void* load_material_asset(FileLoader* loader, FSPath path)
                 }
             };
 
-            if (const auto* surface = shader->value.as<tinyusdz::UsdPreviewSurface>()) {
+            if (auto surface = shader->value.as<tinyusdz::UsdPreviewSurface>()) {
                 tinyusdz::value::color3f col;
                 if (surface->diffuseColor.get_value().get_scalar(&col)) {
                     asset->base_color_factor.x = col[0];
@@ -334,7 +334,7 @@ static void* load_material_asset(FileLoader* loader, FSPath path)
                 process_props(surface->props);
             }
 
-            if (const auto* node = shader->value.as<tinyusdz::ShaderNode>()) {
+            if (auto node = shader->value.as<tinyusdz::ShaderNode>()) {
                 process_props(node->props);
             }
 
@@ -384,7 +384,7 @@ static void write_generic_param(std::ofstream& file, const String& key, const Ma
 
 static bool save_material_asset(const void* raw_asset, OSPath path)
 {
-    const auto* asset = reinterpret_cast<const MaterialAsset*>(raw_asset);
+    auto asset = reinterpret_cast<const MaterialAsset*>(raw_asset);
     if (!asset) return false;
 
     std::ofstream file(path);

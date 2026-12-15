@@ -222,7 +222,7 @@ namespace lyra
         template <typename AssetType>
         Result<void> save_asset(AssetHandle<AssetType> handle, OSPath path)
         {
-            auto* asset = get_asset(handle);
+            auto asset = get_asset(handle);
             if (!asset) {
                 spdlog::error("Cannot save asset: handle not loaded or invalid");
                 return make_unexpected("Cannot save asset: handle not loaded or invalid");

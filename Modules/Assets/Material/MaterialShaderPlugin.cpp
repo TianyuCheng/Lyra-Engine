@@ -488,7 +488,7 @@ static uint get_matshader_extensions(CString* extensions)
 
 static bool save_matshader_asset(const void* raw_asset, OSPath path)
 {
-    const auto* asset = reinterpret_cast<const MaterialShaderAsset*>(raw_asset);
+    auto asset = reinterpret_cast<const MaterialShaderAsset*>(raw_asset);
     if (!asset || !path) return false;
 
     std::ofstream file(path);

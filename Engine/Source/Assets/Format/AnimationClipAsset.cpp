@@ -118,7 +118,7 @@ static void* anim_load(FileLoader* loader, FSPath path)
         return nullptr;
     }
 
-    auto* asset = new AnimationClipAsset();
+    auto asset = new AnimationClipAsset();
     if (!reader.read_string(asset->clip_name) || !reader.read(asset->duration)) {
         delete asset;
         return nullptr;
@@ -161,7 +161,7 @@ static uint anim_extensions(CString* extensions)
 static bool anim_save(const void* data, OSPath path)
 {
     if (!data || !path) return false;
-    const auto* asset = static_cast<const AnimationClipAsset*>(data);
+    auto asset = static_cast<const AnimationClipAsset*>(data);
 
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!out.is_open()) {

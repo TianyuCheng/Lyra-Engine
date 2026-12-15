@@ -136,7 +136,7 @@ static uint get_scene_extensions(CString* extensions)
 
 static bool save_scene_asset(const void* raw_asset, OSPath path)
 {
-    const auto* asset = reinterpret_cast<const SceneAsset*>(raw_asset);
+    auto asset = reinterpret_cast<const SceneAsset*>(raw_asset);
     if (!asset) return false;
 
     std::ofstream file(path);

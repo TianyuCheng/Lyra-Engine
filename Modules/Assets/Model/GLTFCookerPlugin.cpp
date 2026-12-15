@@ -320,7 +320,7 @@ static void extract_primitive_attribute(
         usize dst_elem_size = sizeof(ushort) * 4;
         attr->element_count += static_cast<uint>(accessor.count);
         attr->data.resize(attr->data.size() + accessor.count * dst_elem_size);
-        auto* dst = reinterpret_cast<ushort*>(attr->data.data() + surface.slice.first_vertex * dst_elem_size);
+        auto dst = reinterpret_cast<ushort*>(attr->data.data() + surface.slice.first_vertex * dst_elem_size);
 
         for (usize k = 0; k < accessor.count; ++k) {
             const uint8_t* p = src + k * stride;
@@ -330,7 +330,7 @@ static void extract_primitive_attribute(
             } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) {
                 memcpy(dst + k * 4, p, dst_elem_size);
             } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT) {
-                const auto* u32 = reinterpret_cast<const uint*>(p);
+                auto u32 = reinterpret_cast<const uint*>(p);
                 for (usize j = 0; j < 4; ++j)
                     dst[k * 4 + j] = static_cast<ushort>(u32[j]);
             }
@@ -342,7 +342,7 @@ static void extract_primitive_attribute(
         usize dst_elem_size = sizeof(float) * 4;
         attr->element_count += static_cast<uint>(accessor.count);
         attr->data.resize(attr->data.size() + accessor.count * dst_elem_size);
-        auto* dst = reinterpret_cast<float*>(attr->data.data() + surface.slice.first_vertex * dst_elem_size);
+        auto dst = reinterpret_cast<float*>(attr->data.data() + surface.slice.first_vertex * dst_elem_size);
 
         for (usize k = 0; k < accessor.count; ++k) {
             const uint8_t* p = src + k * stride;
@@ -352,7 +352,7 @@ static void extract_primitive_attribute(
                 for (usize j = 0; j < 4; ++j)
                     dst[k * 4 + j] = static_cast<float>(p[j]) / 255.0f;
             } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) {
-                const auto* u16 = reinterpret_cast<const ushort*>(p);
+                auto u16 = reinterpret_cast<const ushort*>(p);
                 for (usize j = 0; j < 4; ++j)
                     dst[k * 4 + j] = static_cast<float>(u16[j]) / 65535.0f;
             }

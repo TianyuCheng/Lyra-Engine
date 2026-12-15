@@ -33,7 +33,7 @@ struct SoftDrawParams
 static usize resolve_dynamic_offset(const SoftDevice& device, const SoftBindGroup* bg, const Vector<uint>& dynamic_offsets, uint binding)
 {
     if (!bg || dynamic_offsets.empty() || !bg->desc.layout.valid()) return 0;
-    const auto* bgl = device.bind_group_layouts.find(bg->desc.layout.to_slotmap_handle<SoftBindGroupLayout>());
+    auto bgl = device.bind_group_layouts.find(bg->desc.layout.to_slotmap_handle<SoftBindGroupLayout>());
     if (!bgl) return 0;
     int dyn_idx = bgl->find_dynamic_offset_index(binding);
     if (dyn_idx >= 0 && static_cast<usize>(dyn_idx) < dynamic_offsets.size()) {
@@ -67,7 +67,7 @@ static void populate_resource_table_param(
         }
         if (param.offset + 16 > target_buf_size) return;
 
-        auto** ptr_table = reinterpret_cast<const void**>(pb_overflow.data() + table_off);
+        auto ptr_table = reinterpret_cast<const void**>(pb_overflow.data() + table_off);
         for (const auto& [_, entry] : rt->entries) {
             if (entry.binding != param.binding || entry.index >= elem_count) continue;
             if (entry.type == GPUResourceType::TEXTURE && entry.texture.valid()) {
@@ -213,7 +213,7 @@ static void setup_draw_params(SoftDevice& device, const ExecutionContext& ctx, S
 
     auto populate_params = [&](GPUShaderModuleHandle sm_handle) {
         if (!sm_handle.valid()) return;
-        auto* sm = device.shader_modules.find(sm_handle.to_slotmap_handle<SoftShaderModule>());
+        auto sm = device.shader_modules.find(sm_handle.to_slotmap_handle<SoftShaderModule>());
         if (!sm || sm->param_count == 0) return;
 
         for (uint i = 0; i < sm->param_count; ++i) {
@@ -1301,7 +1301,7 @@ static void execute_dispatch_workgroups(SoftDevice& device, ExecutionContext& ct
     }
 
     if (ctx.compute_pipeline && ctx.compute_pipeline->cshader_func && ctx.compute_pipeline->compute.module.valid()) {
-        auto* sm = device.shader_modules.find(ctx.compute_pipeline->compute.module.to_slotmap_handle<SoftShaderModule>());
+        auto sm = device.shader_modules.find(ctx.compute_pipeline->compute.module.to_slotmap_handle<SoftShaderModule>());
         if (sm) {
             Array<ubyte, 4096>                  uniform_bytes{};
             Array<Array<ubyte, 2048>, 8>        pb_bytes{};
@@ -1946,13 +1946,13 @@ void cmd::pop_debug_group(GPUCommandEncoderHandle)
 
 void cmd::wait_fence(GPUCommandEncoderHandle, GPUFenceHandle fence, GPUBarrierSyncFlags)
 {
-    auto* f = get_device()->fences.find(fence.to_slotmap_handle<SoftFence>());
+    auto f = get_device()->fences.find(fence.to_slotmap_handle<SoftFence>());
     if (f) f->wait();
 }
 
 void cmd::signal_fence(GPUCommandEncoderHandle, GPUFenceHandle fence, GPUBarrierSyncFlags)
 {
-    auto* f = get_device()->fences.find(fence.to_slotmap_handle<SoftFence>());
+    auto f = get_device()->fences.find(fence.to_slotmap_handle<SoftFence>());
     if (f) f->signal();
 }
 

@@ -209,7 +209,7 @@ static void imgui_update_texture(GPUCommandBuffer cmdbuffer, ImGuiRendererData* 
 
 static void imgui_delete_texture(ImGuiPipelineData* pipeline_data, ImGuiRendererData* renderer_data, ImGuiTextureManager::handle texid)
 {
-    auto* texinfo = renderer_data->textures.find(texid);
+    auto texinfo = renderer_data->textures.find(texid);
     if (!texinfo) return;
 
     // avoid duplicate queueing

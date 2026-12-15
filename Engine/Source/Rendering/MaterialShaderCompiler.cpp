@@ -207,36 +207,36 @@ Vector<uint8_t> MaterialShaderCompiler::pack_params(
         const auto& val = it->second;
         switch (field.type) {
             case ShaderParamType::BOOL:
-                if (const auto* b = std::get_if<bool>(&val)) {
+                if (auto b = std::get_if<bool>(&val)) {
                     uint u = *b ? 1u : 0u;
                     write_bytes(field.offset, &u, sizeof(uint));
                 }
                 break;
             case ShaderParamType::INT:
-                if (const auto* v = std::get_if<int>(&val)) write_bytes(field.offset, v, sizeof(int));
+                if (auto v = std::get_if<int>(&val)) write_bytes(field.offset, v, sizeof(int));
                 break;
             case ShaderParamType::UINT:
-                if (const auto* v = std::get_if<uint>(&val)) write_bytes(field.offset, v, sizeof(uint));
+                if (auto v = std::get_if<uint>(&val)) write_bytes(field.offset, v, sizeof(uint));
                 break;
             case ShaderParamType::FLOAT:
-                if (const auto* v = std::get_if<float>(&val)) write_bytes(field.offset, v, sizeof(float));
+                if (auto v = std::get_if<float>(&val)) write_bytes(field.offset, v, sizeof(float));
                 break;
             case ShaderParamType::FLOAT2:
-                if (const auto* v = std::get_if<Vector2>(&val)) write_bytes(field.offset, v, sizeof(Vector2));
+                if (auto v = std::get_if<Vector2>(&val)) write_bytes(field.offset, v, sizeof(Vector2));
                 break;
             case ShaderParamType::FLOAT3:
-                if (const auto* v = std::get_if<Vector3>(&val)) write_bytes(field.offset, v, sizeof(Vector3));
+                if (auto v = std::get_if<Vector3>(&val)) write_bytes(field.offset, v, sizeof(Vector3));
                 break;
             case ShaderParamType::FLOAT4:
-                if (const auto* v4 = std::get_if<Vector4>(&val)) {
+                if (auto v4 = std::get_if<Vector4>(&val)) {
                     write_bytes(field.offset, v4, sizeof(Vector4));
-                } else if (const auto* v3 = std::get_if<Vector3>(&val)) {
+                } else if (auto v3 = std::get_if<Vector3>(&val)) {
                     Vector4 promoted(*v3, 0.0f);
                     write_bytes(field.offset, &promoted, sizeof(Vector4));
                 }
                 break;
             case ShaderParamType::MAT4:
-                if (const auto* v = std::get_if<Matrix4x4>(&val)) write_bytes(field.offset, v, sizeof(Matrix4x4));
+                if (auto v = std::get_if<Matrix4x4>(&val)) write_bytes(field.offset, v, sizeof(Matrix4x4));
                 break;
             default:
                 break;

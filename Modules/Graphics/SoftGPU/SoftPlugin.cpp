@@ -38,7 +38,7 @@ void api::delete_adapter()
 
 bool api::create_surface(GPUSurfaceHandle& surface, const GPUSurfaceDescriptor& desc)
 {
-    auto* dev  = get_device();
+    auto dev  = get_device();
     auto  swap = SoftSwapchain(desc, dev->textures, dev->texture_views, dev->fences);
     auto  ind  = dev->swapchains.add(swap);
     surface    = GPUSurfaceHandle::create(ind);
@@ -52,8 +52,8 @@ void api::delete_surface(GPUSurfaceHandle surface)
 
 bool api::get_surface_extent(GPUSurfaceHandle surface, GPUExtent2D& extent)
 {
-    auto* dev  = get_device();
-    auto* swap = dev->swapchains.find(surface.to_slotmap_handle<SoftSwapchain>());
+    auto dev  = get_device();
+    auto swap = dev->swapchains.find(surface.to_slotmap_handle<SoftSwapchain>());
     if (!swap) return false;
     extent = swap->extent;
     return true;
@@ -61,8 +61,8 @@ bool api::get_surface_extent(GPUSurfaceHandle surface, GPUExtent2D& extent)
 
 bool api::get_surface_format(GPUSurfaceHandle surface, GPUTextureFormat& format)
 {
-    auto* dev  = get_device();
-    auto* swap = dev->swapchains.find(surface.to_slotmap_handle<SoftSwapchain>());
+    auto dev  = get_device();
+    auto swap = dev->swapchains.find(surface.to_slotmap_handle<SoftSwapchain>());
     if (!swap) return false;
     format = swap->format;
     return true;
@@ -70,8 +70,8 @@ bool api::get_surface_format(GPUSurfaceHandle surface, GPUTextureFormat& format)
 
 uint api::get_surface_frames(GPUSurfaceHandle surface)
 {
-    auto* dev  = get_device();
-    auto* swap = dev->swapchains.find(surface.to_slotmap_handle<SoftSwapchain>());
+    auto dev  = get_device();
+    auto swap = dev->swapchains.find(surface.to_slotmap_handle<SoftSwapchain>());
     if (!swap) return 0;
     return static_cast<uint>(swap->frames.size());
 }
@@ -135,8 +135,8 @@ void api::delete_texture(GPUTextureHandle texture)
 
 bool api::create_texture_view(GPUTextureViewHandle& view, GPUTextureHandle texture, const GPUTextureViewDescriptor& desc)
 {
-    auto* dev = get_device();
-    auto* tex = dev->textures.find(texture.to_slotmap_handle<SoftTexture>());
+    auto dev = get_device();
+    auto tex = dev->textures.find(texture.to_slotmap_handle<SoftTexture>());
     if (!tex) return false;
     auto ind = dev->texture_views.add(SoftTextureView(texture, desc, *tex));
     view     = GPUTextureViewHandle::create(ind);
@@ -155,7 +155,7 @@ bool api::create_shader_module(GPUShaderModuleHandle& shader, const GPUShaderMod
     if (desc.data && desc.size > 0) {
         sm.bytecode.assign(desc.data, desc.data + desc.size);
         if (desc.size == sizeof(HostCallableShader)) {
-            const auto* hcs = reinterpret_cast<const HostCallableShader*>(desc.data);
+            auto hcs = reinterpret_cast<const HostCallableShader*>(desc.data);
             if (hcs->magic == HOST_MAGIC) {
                 sm.host_library = hcs->library;
                 sm.host_func    = hcs->entry_func;
@@ -346,23 +346,23 @@ void api::end_frame()
 bool api::acquire_next_frame(GPUSurfaceHandle surface, GPUTextureHandle& texture, GPUTextureViewHandle& view,
     GPUFenceHandle& available, GPUFenceHandle& complete, bool& suboptimal)
 {
-    auto* dev  = get_device();
-    auto* swap = dev->swapchains.find(surface.to_slotmap_handle<SoftSwapchain>());
+    auto dev  = get_device();
+    auto swap = dev->swapchains.find(surface.to_slotmap_handle<SoftSwapchain>());
     if (!swap) return false;
     return swap->acquire_next_frame(texture, view, available, complete, suboptimal);
 }
 
 bool api::present_curr_frame(GPUSurfaceHandle surface)
 {
-    auto* dev  = get_device();
-    auto* swap = dev->swapchains.find(surface.to_slotmap_handle<SoftSwapchain>());
+    auto dev  = get_device();
+    auto swap = dev->swapchains.find(surface.to_slotmap_handle<SoftSwapchain>());
     if (!swap) return false;
     return swap->present(dev->textures);
 }
 
 void api::get_mapped_state(GPUBufferHandle buffer, GPUMapState& state)
 {
-    auto* b = get_device()->buffers.find(buffer.to_slotmap_handle<SoftBuffer>());
+    auto b = get_device()->buffers.find(buffer.to_slotmap_handle<SoftBuffer>());
     if (b)
         state = b->map_state;
     else
@@ -371,7 +371,7 @@ void api::get_mapped_state(GPUBufferHandle buffer, GPUMapState& state)
 
 void api::get_mapped_range(GPUBufferHandle buffer, MappedBufferRange& range)
 {
-    auto* b = get_device()->buffers.find(buffer.to_slotmap_handle<SoftBuffer>());
+    auto b = get_device()->buffers.find(buffer.to_slotmap_handle<SoftBuffer>());
     if (b)
         range = b->get_mapped_range();
     else
@@ -380,13 +380,13 @@ void api::get_mapped_range(GPUBufferHandle buffer, MappedBufferRange& range)
 
 void api::map_buffer(GPUBufferHandle buffer, GPUMapMode mode, GPUSize64 offset, GPUSize64 size)
 {
-    auto* b = get_device()->buffers.find(buffer.to_slotmap_handle<SoftBuffer>());
+    auto b = get_device()->buffers.find(buffer.to_slotmap_handle<SoftBuffer>());
     if (b) b->map(mode, offset, size);
 }
 
 void api::unmap_buffer(GPUBufferHandle buffer)
 {
-    auto* b = get_device()->buffers.find(buffer.to_slotmap_handle<SoftBuffer>());
+    auto b = get_device()->buffers.find(buffer.to_slotmap_handle<SoftBuffer>());
     if (b) b->unmap();
 }
 
@@ -396,13 +396,13 @@ void api::wait_idle()
 
 void api::wait_fence(GPUFenceHandle fence)
 {
-    auto* f = get_device()->fences.find(fence.to_slotmap_handle<SoftFence>());
+    auto f = get_device()->fences.find(fence.to_slotmap_handle<SoftFence>());
     if (f) f->wait();
 }
 
 bool api::poll_fence(GPUFenceHandle fence)
 {
-    auto* f = get_device()->fences.find(fence.to_slotmap_handle<SoftFence>());
+    auto f = get_device()->fences.find(fence.to_slotmap_handle<SoftFence>());
     if (f) return f->poll();
     return true;
 }
@@ -425,7 +425,7 @@ bool api::get_tlas_sizes(GPUTlasHandle, GPUBVHSizes& sizes)
 
 bool api::create_command_buffer(GPUCommandEncoderHandle& cmdbuffer, const GPUCommandBufferDescriptor&)
 {
-    auto* dev = get_device();
+    auto dev = get_device();
     ulong id  = dev->cmd_counter.fetch_add(1);
     cmdbuffer = GPUCommandEncoderHandle(id);
     dev->command(cmdbuffer).reset();
@@ -434,7 +434,7 @@ bool api::create_command_buffer(GPUCommandEncoderHandle& cmdbuffer, const GPUCom
 
 bool api::create_command_bundle(GPUCommandEncoderHandle& cmdbuffer, const GPUCommandBundleDescriptor&)
 {
-    auto* dev = get_device();
+    auto dev = get_device();
     ulong id  = dev->cmd_counter.fetch_add(1);
     cmdbuffer = GPUCommandEncoderHandle(id);
     dev->command(cmdbuffer).reset();
@@ -443,7 +443,7 @@ bool api::create_command_bundle(GPUCommandEncoderHandle& cmdbuffer, const GPUCom
 
 bool api::submit_command_buffer(GPUCommandEncoderHandle cmdbuffer)
 {
-    auto* dev = get_device();
+    auto dev = get_device();
     auto  it  = dev->command_buffers.find(cmdbuffer.value);
     if (it != dev->command_buffers.end()) {
         it->second->execute_commands(*dev);

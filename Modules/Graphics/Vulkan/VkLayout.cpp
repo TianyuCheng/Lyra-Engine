@@ -403,7 +403,7 @@ VkDescriptorSet VulkanResourceTable::get_or_sync_heap_set()
         }
 
         if (auto hb_it = binding_buffers.find(entry.binding); hb_it != binding_buffers.end() && hb_it->second.mapped) {
-            auto* dst = static_cast<uint*>(hb_it->second.mapped) + (slot * 2);
+            auto dst = static_cast<uint*>(hb_it->second.mapped) + (slot * 2);
             dst[0]    = slot;
             dst[1]    = 0u;
         }

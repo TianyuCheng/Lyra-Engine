@@ -317,13 +317,13 @@ void ReflectResultInternal::init_structs(slang::ProgramLayout* program_layout)
     if (!program_layout) return;
 
     for (uint i = 0; i < program_layout->getParameterCount(); ++i) {
-        auto* param = program_layout->getParameterByIndex(i);
+        auto param = program_layout->getParameterByIndex(i);
         if (!param || !param->getVariable()) continue;
 
         const char* pname = param->getVariable()->getName();
         if (!pname || pname[0] == '\0') continue;
 
-        auto* tl = param->getTypeLayout();
+        auto tl = param->getTypeLayout();
         if (!tl) continue;
 
         slang::TypeLayoutReflection* struct_layout = nullptr;
@@ -345,11 +345,11 @@ void ReflectResultInternal::init_structs(slang::ProgramLayout* program_layout)
         const uint field_count = struct_layout->getFieldCount();
         reflected.fields.reserve(field_count);
         for (uint f = 0; f < field_count; ++f) {
-            auto* field_layout = struct_layout->getFieldByIndex(f);
+            auto field_layout = struct_layout->getFieldByIndex(f);
             if (!field_layout || !field_layout->getVariable()) continue;
 
-            auto* var       = field_layout->getVariable();
-            auto* ftype_lay = field_layout->getTypeLayout();
+            auto var       = field_layout->getVariable();
+            auto ftype_lay = field_layout->getTypeLayout();
             if (!ftype_lay) continue;
 
             ShaderParamField field{};
@@ -358,7 +358,7 @@ void ReflectResultInternal::init_structs(slang::ProgramLayout* program_layout)
             field.offset = static_cast<uint>(field_layout->getOffset(SLANG_PARAMETER_CATEGORY_UNIFORM));
             field.size   = static_cast<uint>(ftype_lay->getSize(SLANG_PARAMETER_CATEGORY_UNIFORM));
 
-            auto* range_attr = var->findUserAttributeByName(get_global_session(), "lyra_range");
+            auto range_attr = var->findUserAttributeByName(get_global_session(), "lyra_range");
             if (!range_attr) range_attr = var->findUserAttributeByName(get_global_session(), "range");
             if (range_attr && range_attr->getArgumentCount() >= 2) {
                 float mn = 0.0f;

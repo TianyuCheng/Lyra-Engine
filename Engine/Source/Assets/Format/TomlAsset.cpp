@@ -35,7 +35,7 @@ static bool toml_process(JSON& metadata, OSPath source_path, OSPath)
 
 static bool save_toml_asset(const void* raw_asset, OSPath path)
 {
-    const auto* asset = reinterpret_cast<const TomlAsset*>(raw_asset);
+    auto asset = reinterpret_cast<const TomlAsset*>(raw_asset);
     if (!asset) return false;
 
     std::ofstream file(path);

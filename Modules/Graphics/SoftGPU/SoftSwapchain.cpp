@@ -41,7 +41,7 @@ SoftSwapchain::SoftSwapchain(const GPUSurfaceDescriptor& desc, SoftResourceManag
 
         auto  t_idx   = texture_pool.add(SoftTexture(tex_desc));
         auto  t_h     = GPUTextureHandle::create(t_idx);
-        auto* tex_ptr = texture_pool.find(t_idx);
+        auto tex_ptr = texture_pool.find(t_idx);
 
         // create view
         GPUTextureViewDescriptor view_desc{};
@@ -94,7 +94,7 @@ bool SoftSwapchain::present(SoftResourceManager<SoftTexture>& texture_pool)
         HWND hwnd = reinterpret_cast<HWND>(window.native);
         HDC  hdc  = GetDC(hwnd);
         if (hdc) {
-            auto* tex = texture_pool.find(f.texture.to_slotmap_handle<SoftTexture>());
+            auto tex = texture_pool.find(f.texture.to_slotmap_handle<SoftTexture>());
             if (tex && !tex->data.empty()) {
                 BITMAPINFO bmi{};
                 bmi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
@@ -145,7 +145,7 @@ void SoftSwapchain::destroy(SoftResourceManager<SoftTexture>& texture_pool, Soft
 
 void SoftSwapchain::destroy()
 {
-    auto* dev = get_device();
+    auto dev = get_device();
     if (dev) {
         destroy(dev->textures, dev->texture_views, dev->fences);
     }

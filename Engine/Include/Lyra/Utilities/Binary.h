@@ -26,7 +26,7 @@ namespace lyra
         void write(const T& value)
         {
             static_assert(std::is_trivially_copyable_v<T>, "BinaryWriter::write requires a trivially copyable type");
-            const auto* bytes = reinterpret_cast<const ubyte*>(&value);
+            auto bytes = reinterpret_cast<const ubyte*>(&value);
             buffer.insert(buffer.end(), bytes, bytes + sizeof(T));
         }
 
@@ -36,7 +36,7 @@ namespace lyra
         void write_bytes(const void* data, usize size)
         {
             if (size == 0 || data == nullptr) return;
-            const auto* bytes = reinterpret_cast<const ubyte*>(data);
+            auto bytes = reinterpret_cast<const ubyte*>(data);
             buffer.insert(buffer.end(), bytes, bytes + size);
         }
 

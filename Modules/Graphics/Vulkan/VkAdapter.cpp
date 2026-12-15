@@ -16,7 +16,7 @@ static bool is_device_suitable(VkPhysicalDevice device, const Vector<const char*
     vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, availableExtensions.data());
 
     HashSet<StringView> required;
-    for (const auto* ext : requiredExtensions) {
+    for (auto ext : requiredExtensions) {
         required.insert(ext);
     }
 

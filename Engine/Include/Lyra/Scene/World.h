@@ -257,7 +257,7 @@ namespace lyra
         {
             if (!registry.valid(node.entity)) return;
 
-            if (auto* children = registry.try_get<Children>(node.entity)) {
+            if (auto children = registry.try_get<Children>(node.entity)) {
                 auto nodes = children->nodes;
                 for (auto child : nodes) {
                     destroy_tree(child);

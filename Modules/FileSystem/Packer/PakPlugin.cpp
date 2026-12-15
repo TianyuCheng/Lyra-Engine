@@ -42,7 +42,7 @@ static bool create_packer(FilePackerHandle& packer, OSPath path)
         }
     }
 
-    auto* handle_data         = new PakArchive();
+    auto handle_data         = new PakArchive();
     handle_data->archive_path = archive_path;
 
     packer.pointer = handle_data;
@@ -58,7 +58,7 @@ static void delete_packer(FilePackerHandle packer)
         return;
     }
 
-    auto* handle_data = static_cast<PakArchive*>(packer.pointer);
+    auto handle_data = static_cast<PakArchive*>(packer.pointer);
     get_logger()->info("delete_packer: finalizing and closing PAK archive with handle {}", packer.pointer);
 
     // finalize the archive before closing
@@ -86,7 +86,7 @@ static bool write(FilePackerHandle packer, FSPath path, void* buffer, usize size
         return false;
     }
 
-    auto* archive_data = static_cast<PakArchive*>(packer.pointer);
+    auto archive_data = static_cast<PakArchive*>(packer.pointer);
     if (archive_data->is_finalized) {
         get_logger()->error("write: cannot write to finalized archive (handle {})", packer.pointer);
         return false;

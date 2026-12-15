@@ -109,14 +109,14 @@ VulkanCommandPool* VulkanCommandPoolManager::acquire_pool()
     process_completed_pools();
 
     if (!unused_pools.empty()) {
-        auto* pool = unused_pools.back();
+        auto pool = unused_pools.back();
         unused_pools.pop_back();
         return pool;
     }
 
     auto new_pool = make_own<VulkanCommandPool>();
     new_pool->init(queue_family_index);
-    auto* pool_ptr = new_pool.get();
+    auto pool_ptr = new_pool.get();
     all_pools.push_back(std::move(new_pool));
     return pool_ptr;
 }

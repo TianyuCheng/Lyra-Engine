@@ -26,6 +26,7 @@ RE_FOUNDATION_TYPE = re.compile(
     r"(?:uint16_t|uint32_t|uint64_t)\b)"
 )
 RE_CONST_SPAN = re.compile(r"\bSpan\s*<\s*const\b")
+RE_AUTO_PTR = re.compile(r"\bauto\s*\*")
 RE_HEADER_USING_NS = re.compile(r"^using\s+namespace\b")
 RE_ANON_NAMESPACE = re.compile(r"^[ \t]*namespace\s*(?:\{|$)")
 RE_STATIC_FN_DEF = re.compile(
@@ -145,6 +146,12 @@ def check_style_rules(rel_path: Path, lines: List[str]) -> List[Diagnostic]:
             rule = "prefer-view-over-const-span"
             if not is_suppressed(line, rule):
                 diags.append(Diagnostic("warning", rule, s_path, idx, "Prefer View<T> over Span<const T> for read-only contiguous slices (Rule #20)."))
+
+        # Prefer 'auto' over 'auto*'
+        if RE_AUTO_PTR.search(stripped):
+            rule = "prefer-auto-over-auto-ptr"
+            if not is_suppressed(line, rule):
+                diags.append(Diagnostic("warning", rule, s_path, idx, "Prefer 'auto' over 'auto*' (pointer type is already deduced by 'auto')."))
 
         # Header hygiene: forbid top-level using namespace in Engine/ headers
         if in_engine and is_header and RE_HEADER_USING_NS.match(line):
