@@ -5,7 +5,6 @@
 
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Graphics/RHITypes.h>
-#include <Lyra/Utilities/Pointer.h>
 
 namespace lyra
 {
@@ -18,14 +17,14 @@ namespace lyra
     struct SystemTextures
     {
     public:
-        explicit SystemTextures();
+        SystemTextures() = default;
         ~SystemTextures();
 
         SystemTextures(const SystemTextures&)            = delete;
         SystemTextures& operator=(const SystemTextures&) = delete;
 
-        SystemTextures(SystemTextures&&) noexcept;
-        SystemTextures& operator=(SystemTextures&&) noexcept;
+        SystemTextures(SystemTextures&&) noexcept            = default;
+        SystemTextures& operator=(SystemTextures&&) noexcept = default;
 
         /**
          * @brief initialize default GPU fallback textures and compute procedural textures via GPU compute shaders.
@@ -89,8 +88,48 @@ namespace lyra
         GPUTextureViewHandle get_blue_noise_view() const;
 
     private:
-        struct Impl;
-        Own<Impl> impl;
+        void init_solid_textures(GPUDevice device);
+        void init_procedural_textures(GPUDevice device, Compiler compiler, AssetServer* ams);
+
+        GPUDevice device;
+
+        GPUTexture     white_texture;
+        GPUTextureView white_view;
+
+        GPUTexture     black_texture;
+        GPUTextureView black_view;
+
+        GPUTexture     normal_texture;
+        GPUTextureView normal_view;
+
+        GPUTexture     bump_texture;
+        GPUTextureView bump_view;
+
+        GPUTexture     default_pbr_texture;
+        GPUTextureView default_pbr_view;
+
+        GPUTexture     magenta_texture;
+        GPUTextureView magenta_view;
+
+        GPUTexture     checkerboard_texture;
+        GPUTextureView checkerboard_view;
+
+        GPUTexture     skymap_texture;
+        GPUTextureView skymap_view;
+
+        GPUTexture     brdf_lut_texture;
+        GPUTextureView brdf_lut_view;
+
+        GPUTexture     environment_cubemap_texture;
+        GPUTextureView environment_cubemap_view;
+
+        GPUTexture     ies_atlas_texture;
+        GPUTextureView ies_atlas_view;
+
+        GPUTexture     blue_noise_texture;
+        GPUTextureView blue_noise_view;
+
+        bool initialized = false;
     };
 
 } // namespace lyra

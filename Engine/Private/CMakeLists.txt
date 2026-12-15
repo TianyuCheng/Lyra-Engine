@@ -11,7 +11,6 @@ target_sources(lyra-private INTERFACE
 
     # rendering
     Rendering/RenderWorldImpl.h
-    Rendering/SystemTexturesImpl.h
     Rendering/GeometryBufferPoolImpl.h
     Rendering/GeometryCacheImpl.h
 
