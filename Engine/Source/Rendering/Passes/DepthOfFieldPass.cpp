@@ -1,12 +1,17 @@
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Graphics/RHIAPI.h>
+#include <Lyra/Rendering/SystemSamplers.h>
 #include <Lyra/Rendering/Passes/DepthOfFieldPass.h>
 
 using namespace lyra;
 using namespace lyra;
 
-bool DepthOfFieldPass::init(GPUDevice dev, Compiler compiler, ShaderCache* shader_cache, FileLoader* file_loader)
+bool DepthOfFieldPass::init(GPUDevice dev, Compiler compiler, const SystemResources& system_resources, ShaderCache* shader_cache, FileLoader* file_loader)
 {
+    if (!system_resources.valid()) {
+        return false;
+    }
+
     if (valid()) {
         return true;
     }
@@ -18,27 +23,19 @@ bool DepthOfFieldPass::init(GPUDevice dev, Compiler compiler, ShaderCache* shade
     shader_desc.module        = "sys://Shaders/PostProcess/DepthOfField.slang";
     shader_desc.compute_entry = "cs_dof_bokeh";
 
-    pipeline = ComputePipelineBuilder(device, compiler, file_loader)
+    auto pipeline_res = ComputePipelineBuilder(device, compiler, file_loader)
                    .with_shader_cache(shader_cache)
                    .with_shader(shader_desc)
                    .with_label("dof_pipeline")
                    .build();
-    if (!pipeline.valid()) {
+    if (!pipeline_res) {
+        spdlog::error("{}", pipeline_res.error());
         return false;
     }
+    pipeline = std::move(*pipeline_res);
 
-    // 2. create linear clamp sampler
-    linear_sampler = execute([&]() {
-        auto desc           = GPUSamplerDescriptor{};
-        desc.label          = "dof_linear_sampler";
-        desc.min_filter     = GPUFilterMode::LINEAR;
-        desc.mag_filter     = GPUFilterMode::LINEAR;
-        desc.mipmap_filter  = GPUMipmapFilterMode::LINEAR;
-        desc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
-        desc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
-        desc.address_mode_w = GPUAddressMode::CLAMP_TO_EDGE;
-        return device.create_sampler(desc);
-    });
+    // 2. reuse canonical linear clamp sampler
+    linear_sampler = system_resources.samplers->get_linear_clamp();
 
     return valid();
 }
@@ -51,7 +48,7 @@ void DepthOfFieldPass::destroy()
 
     device.wait();
 
-    linear_sampler.destroy();
+    linear_sampler = {};
     pipeline.destroy();
     device = {};
 }

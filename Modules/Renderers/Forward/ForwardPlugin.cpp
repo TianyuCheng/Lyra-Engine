@@ -31,7 +31,8 @@ static bool create_renderer(RendererHandle& out_handle, const RendererDescriptor
                 descriptor.color_format,
                 descriptor.depth_format,
                 descriptor.shader_cache,
-                descriptor.file_loader)) {
+                descriptor.file_loader,
+                descriptor.system_samplers)) {
             return false;
         }
     }
@@ -42,7 +43,7 @@ static bool create_renderer(RendererHandle& out_handle, const RendererDescriptor
 
 static void delete_renderer(RendererHandle handle)
 {
-    if (auto* renderer = handle.as_type<ForwardRenderer>()) {
+    if (auto renderer = handle.as_type<ForwardRenderer>()) {
         renderer->shutdown();
         delete renderer;
     }
@@ -50,14 +51,14 @@ static void delete_renderer(RendererHandle handle)
 
 static void resize(RendererHandle handle, uint width, uint height)
 {
-    if (auto* renderer = handle.as_type<ForwardRenderer>()) {
+    if (auto renderer = handle.as_type<ForwardRenderer>()) {
         renderer->resize(width, height);
     }
 }
 
 static bool configure(RendererHandle handle, const TOML& config)
 {
-    if (auto* renderer = handle.as_type<ForwardRenderer>()) {
+    if (auto renderer = handle.as_type<ForwardRenderer>()) {
         return renderer->configure(config);
     }
     return false;
@@ -65,7 +66,7 @@ static bool configure(RendererHandle handle, const TOML& config)
 
 static TOML serialize(RendererHandle handle)
 {
-    if (auto* renderer = handle.as_type<ForwardRenderer>()) {
+    if (auto renderer = handle.as_type<ForwardRenderer>()) {
         return renderer->serialize();
     }
     return {};
@@ -73,21 +74,21 @@ static TOML serialize(RendererHandle handle)
 
 static void inspect(RendererHandle handle)
 {
-    if (auto* renderer = handle.as_type<ForwardRenderer>()) {
+    if (auto renderer = handle.as_type<ForwardRenderer>()) {
         renderer->draw_inspector();
     }
 }
 
 static void get_statistics(RendererHandle handle, RendererStats& out_stats)
 {
-    if (auto* renderer = handle.as_type<ForwardRenderer>()) {
+    if (auto renderer = handle.as_type<ForwardRenderer>()) {
         renderer->get_statistics(out_stats);
     }
 }
 
 static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrameContext& ctx)
 {
-    if (auto* renderer = handle.as_type<ForwardRenderer>()) {
+    if (auto renderer = handle.as_type<ForwardRenderer>()) {
         return renderer->render(ctx);
     }
     return ctx.color_target;

@@ -1,3 +1,4 @@
+#include <Lyra/Rendering/SystemSamplers.h>
 #include <Lyra/Rendering/Passes/VoxelGIPass.h>
 
 using namespace lyra;
@@ -140,12 +141,17 @@ static VoxelGIUniform build_uniform(
 }
 
 bool VoxelGIPass::init(
-    GPUDevice        in_device,
-    Compiler         compiler,
-    GPUTextureFormat color_format,
-    ShaderCache*     shader_cache,
-    FileLoader*      file_loader)
+    GPUDevice              in_device,
+    Compiler               compiler,
+    const SystemResources& system_resources,
+    GPUTextureFormat       color_format,
+    ShaderCache*           shader_cache,
+    FileLoader*            file_loader)
 {
+    if (!system_resources.valid()) {
+        return false;
+    }
+
     if (valid()) {
         if (cached_color_format == color_format) {
             return true;
@@ -160,76 +166,30 @@ bool VoxelGIPass::init(
         return false;
     }
 
-    {
+    auto build_cs = [&](CString module_path, CString label) -> ComputePipelineBundle {
         PipelineShaderDescriptor desc{};
-        desc.module        = "sys://Shaders/GI/VoxelClear.slang";
+        desc.module        = module_path;
         desc.compute_entry = "csmain";
-        clear_pipeline     = ComputePipelineBuilder(device, compiler, file_loader)
-                                 .with_shader_cache(shader_cache)
-                                 .with_shader(desc)
-                                 .with_label("voxel_gi_clear")
-                                 .build();
-    }
-    {
-        PipelineShaderDescriptor desc{};
-        desc.module            = "sys://Shaders/GI/VoxelInjectScreen.slang";
-        desc.compute_entry     = "csmain";
-        inject_screen_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
-                                     .with_shader_cache(shader_cache)
-                                     .with_shader(desc)
-                                     .with_label("voxel_gi_inject_screen")
-                                     .build();
-    }
-    {
-        PipelineShaderDescriptor desc{};
-        desc.module        = "sys://Shaders/GI/VoxelResolve.slang";
-        desc.compute_entry = "csmain";
-        resolve_pipeline   = ComputePipelineBuilder(device, compiler, file_loader)
-                                 .with_shader_cache(shader_cache)
-                                 .with_shader(desc)
-                                 .with_label("voxel_gi_resolve")
-                                 .build();
-    }
-    {
-        PipelineShaderDescriptor desc{};
-        desc.module        = "sys://Shaders/GI/VoxelAnisoMip.slang";
-        desc.compute_entry = "csmain";
-        aniso_mip_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
-                                 .with_shader_cache(shader_cache)
-                                 .with_shader(desc)
-                                 .with_label("voxel_gi_aniso_mip")
-                                 .build();
-    }
-    {
-        PipelineShaderDescriptor desc{};
-        desc.module         = "sys://Shaders/GI/VoxelConeTrace.slang";
-        desc.compute_entry  = "csmain";
-        cone_trace_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
-                                  .with_shader_cache(shader_cache)
-                                  .with_shader(desc)
-                                  .with_label("voxel_gi_cone_trace")
-                                  .build();
-    }
-    {
-        PipelineShaderDescriptor desc{};
-        desc.module        = "sys://Shaders/GI/VoxelComposite.slang";
-        desc.compute_entry = "csmain";
-        composite_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
-                                 .with_shader_cache(shader_cache)
-                                 .with_shader(desc)
-                                 .with_label("voxel_gi_composite")
-                                 .build();
-    }
+        auto res           = ComputePipelineBuilder(device, compiler, file_loader)
+                       .with_shader_cache(shader_cache)
+                       .with_shader(desc)
+                       .with_label(label)
+                       .build();
+        if (!res) {
+            spdlog::error("{}", res.error());
+            return {};
+        }
+        return std::move(*res);
+    };
 
-    GPUSamplerDescriptor sdesc{};
-    sdesc.label          = "voxel_gi_linear_sampler";
-    sdesc.min_filter     = GPUFilterMode::LINEAR;
-    sdesc.mag_filter     = GPUFilterMode::LINEAR;
-    sdesc.mipmap_filter  = GPUMipmapFilterMode::LINEAR;
-    sdesc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
-    sdesc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
-    sdesc.address_mode_w = GPUAddressMode::CLAMP_TO_EDGE;
-    linear_sampler       = device.create_sampler(sdesc);
+    clear_pipeline         = build_cs("sys://Shaders/GI/VoxelClear.slang", "voxel_gi_clear");
+    inject_screen_pipeline = build_cs("sys://Shaders/GI/VoxelInjectScreen.slang", "voxel_gi_inject_screen");
+    resolve_pipeline       = build_cs("sys://Shaders/GI/VoxelResolve.slang", "voxel_gi_resolve");
+    aniso_mip_pipeline     = build_cs("sys://Shaders/GI/VoxelAnisoMip.slang", "voxel_gi_aniso_mip");
+    cone_trace_pipeline    = build_cs("sys://Shaders/GI/VoxelConeTrace.slang", "voxel_gi_cone_trace");
+    composite_pipeline     = build_cs("sys://Shaders/GI/VoxelComposite.slang", "voxel_gi_composite");
+
+    linear_sampler = system_resources.samplers->get_linear_clamp();
 
     return valid();
 }
@@ -241,7 +201,7 @@ void VoxelGIPass::destroy()
     }
 
     destroy_clipmap();
-    linear_sampler.destroy();
+    linear_sampler = {};
     composite_pipeline.destroy();
     cone_trace_pipeline.destroy();
     aniso_mip_pipeline.destroy();

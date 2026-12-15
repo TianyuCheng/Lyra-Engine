@@ -1,4 +1,5 @@
 #include <Lyra/Utilities/Logger.h>
+#include <Lyra/Rendering/SystemSamplers.h>
 #include <Lyra/Rendering/Passes/DDGIPass.h>
 
 using namespace lyra;
@@ -90,12 +91,17 @@ static DDGIUniform build_ddgi_uniform(
 }
 
 bool DDGIPass::init(
-    GPUDevice        in_device,
-    Compiler         compiler,
-    GPUTextureFormat color_format,
-    ShaderCache*     shader_cache,
-    FileLoader*      file_loader)
+    GPUDevice              in_device,
+    Compiler               compiler,
+    const SystemResources& system_resources,
+    GPUTextureFormat       color_format,
+    ShaderCache*           shader_cache,
+    FileLoader*            file_loader)
 {
+    if (!system_resources.valid()) {
+        return false;
+    }
+
     if (valid()) {
         if (cached_color_format == color_format) {
             return true;
@@ -115,76 +121,30 @@ bool DDGIPass::init(
         return true;
     }
 
-    {
+    auto build_cs = [&](CString module_path, CString label) -> ComputePipelineBundle {
         PipelineShaderDescriptor desc{};
-        desc.module        = "sys://Shaders/GI/DDGIRayTrace.slang";
+        desc.module        = module_path;
         desc.compute_entry = "csmain";
-        raytrace_pipeline  = ComputePipelineBuilder(device, compiler, file_loader)
-                                 .with_shader_cache(shader_cache)
-                                 .with_shader(desc)
-                                 .with_label("ddgi_raytrace")
-                                 .build();
-    }
-    {
-        PipelineShaderDescriptor desc{};
-        desc.module                = "sys://Shaders/GI/DDGIRelocateClassify.slang";
-        desc.compute_entry         = "csmain";
-        relocate_classify_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
-                                         .with_shader_cache(shader_cache)
-                                         .with_shader(desc)
-                                         .with_label("ddgi_relocate_classify")
-                                         .build();
-    }
-    {
-        PipelineShaderDescriptor desc{};
-        desc.module                = "sys://Shaders/GI/DDGIUpdateIrradiance.slang";
-        desc.compute_entry         = "csmain";
-        update_irradiance_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
-                                         .with_shader_cache(shader_cache)
-                                         .with_shader(desc)
-                                         .with_label("ddgi_update_irradiance")
-                                         .build();
-    }
-    {
-        PipelineShaderDescriptor desc{};
-        desc.module              = "sys://Shaders/GI/DDGIUpdateDistance.slang";
-        desc.compute_entry       = "csmain";
-        update_distance_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
-                                       .with_shader_cache(shader_cache)
-                                       .with_shader(desc)
-                                       .with_label("ddgi_update_distance")
-                                       .build();
-    }
-    {
-        PipelineShaderDescriptor desc{};
-        desc.module        = "sys://Shaders/GI/DDGIEvaluate.slang";
-        desc.compute_entry = "csmain";
-        evaluate_pipeline  = ComputePipelineBuilder(device, compiler, file_loader)
-                                 .with_shader_cache(shader_cache)
-                                 .with_shader(desc)
-                                 .with_label("ddgi_evaluate")
-                                 .build();
-    }
-    {
-        PipelineShaderDescriptor desc{};
-        desc.module        = "sys://Shaders/GI/DDGIComposite.slang";
-        desc.compute_entry = "csmain";
-        composite_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
-                                 .with_shader_cache(shader_cache)
-                                 .with_shader(desc)
-                                 .with_label("ddgi_composite")
-                                 .build();
-    }
+        auto res           = ComputePipelineBuilder(device, compiler, file_loader)
+                       .with_shader_cache(shader_cache)
+                       .with_shader(desc)
+                       .with_label(label)
+                       .build();
+        if (!res) {
+            spdlog::error("{}", res.error());
+            return {};
+        }
+        return std::move(*res);
+    };
 
-    GPUSamplerDescriptor sdesc{};
-    sdesc.label          = "ddgi_linear_sampler";
-    sdesc.min_filter     = GPUFilterMode::LINEAR;
-    sdesc.mag_filter     = GPUFilterMode::LINEAR;
-    sdesc.mipmap_filter  = GPUMipmapFilterMode::NEAREST;
-    sdesc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
-    sdesc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
-    sdesc.address_mode_w = GPUAddressMode::CLAMP_TO_EDGE;
-    linear_sampler       = device.create_sampler(sdesc);
+    raytrace_pipeline          = build_cs("sys://Shaders/GI/DDGIRayTrace.slang", "ddgi_raytrace");
+    relocate_classify_pipeline = build_cs("sys://Shaders/GI/DDGIRelocateClassify.slang", "ddgi_relocate_classify");
+    update_irradiance_pipeline = build_cs("sys://Shaders/GI/DDGIUpdateIrradiance.slang", "ddgi_update_irradiance");
+    update_distance_pipeline   = build_cs("sys://Shaders/GI/DDGIUpdateDistance.slang", "ddgi_update_distance");
+    evaluate_pipeline          = build_cs("sys://Shaders/GI/DDGIEvaluate.slang", "ddgi_evaluate");
+    composite_pipeline         = build_cs("sys://Shaders/GI/DDGIComposite.slang", "ddgi_composite");
+
+    linear_sampler = system_resources.samplers->get_linear_clamp();
 
     return valid();
 }
@@ -196,7 +156,7 @@ void DDGIPass::destroy()
     }
 
     destroy_storage();
-    linear_sampler.destroy();
+    linear_sampler = {};
     composite_pipeline.destroy();
     evaluate_pipeline.destroy();
     update_distance_pipeline.destroy();
@@ -269,7 +229,7 @@ void DDGIPass::ensure_storage(Vector3i probe_counts, uint rays_per_probe)
         auto staging             = device.create_buffer(sdesc);
         auto mapped              = staging.get_mapped_range();
         if (mapped.data) {
-            auto* states = reinterpret_cast<GPUProbeState*>(mapped.data);
+            auto states = reinterpret_cast<GPUProbeState*>(mapped.data);
             for (uint i = 0; i < probe_count; ++i) {
                 states[i].offset_state = Vector4(0.0f, 0.0f, 0.0f, 2.0f); // NEWLY_ALLOCATED
             }

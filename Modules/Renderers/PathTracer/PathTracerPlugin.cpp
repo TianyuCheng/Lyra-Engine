@@ -69,7 +69,10 @@ static bool configure(RendererHandle handle, const TOML& config)
 {
     if (auto ptr = handle.as_type<PathTracerRenderer>()) {
         ptr->settings.from_toml(config);
-        ptr->features.configure(config);
+        if (auto res = ptr->features.configure(config); !res) {
+            spdlog::error("PathTracerRenderer::configure failed: {}", res.error());
+            return false;
+        }
         ptr->accumulated_frames = 0;
         return true;
     }
@@ -142,8 +145,8 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
             if (!renderer->path_trace_pipeline.valid() && !renderer->rt_pipeline.valid()) {
                 renderer->init(renderer->device, comp);
             } else {
-                if (renderer->descriptor.system_textures) {
-                    renderer->tonemap_pass.init(renderer->device, comp, *renderer->descriptor.system_textures, renderer->cached_color_format);
+                if (renderer->descriptor.get_system_resources().valid()) {
+                    renderer->tonemap_pass.init(renderer->device, comp, renderer->descriptor.get_system_resources(), renderer->cached_color_format);
                 }
             }
         }
@@ -268,7 +271,7 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
 
     Services           frame_data{};
     RenderFrameContext exec_ctx = renderer->features.prepare_context(ctx, frame_data);
-    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+    if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         targets->color = final_output;
         if (!targets->depth.valid()) {
             targets->depth = ctx.depth_target;
@@ -276,14 +279,14 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
     }
 
     exec_ctx.invoke<RenderEvent::POST_PROCESS>();
-    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+    if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         final_output = targets->color;
     }
 
     if (renderer->tonemap_pass.valid()) {
         FrameGraphHandle<FrameGraphTexture> exposure_h{};
         if (exec_ctx.frame_data) {
-            if (auto* exp = exec_ctx.frame_data->try_get<AutoExposureTarget>()) {
+            if (auto exp = exec_ctx.frame_data->try_get<AutoExposureTarget>()) {
                 exposure_h = exp->exposure_data;
             }
         }
@@ -298,12 +301,12 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
         final_output = tm_data.ldr_output;
     }
 
-    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+    if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         targets->color = final_output;
     }
     exec_ctx.invoke<RenderEvent::OVERLAY>();
     exec_ctx.invoke<RenderEvent::FRAME_POST>();
-    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+    if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         final_output = targets->color;
     }
 

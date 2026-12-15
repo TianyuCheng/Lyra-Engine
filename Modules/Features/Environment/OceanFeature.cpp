@@ -40,7 +40,7 @@ void OceanFeature::execute(const RenderFrameContext& ctx)
         return;
     }
 
-    auto* targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr;
+    auto targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr;
     if (!targets || !targets->color.valid() || !targets->depth.valid()) {
         return;
     }

@@ -1,5 +1,6 @@
 #include <Lyra/Graphics/RHIInits.h>
 #include <Lyra/Rendering/Passes/SkyPass.h>
+#include <Lyra/Rendering/SystemSamplers.h>
 
 using namespace lyra;
 using namespace lyra;
@@ -73,11 +74,16 @@ static CubemapSkyboxUniform make_cubemap_uniform(const RenderView& view, float e
 }
 
 bool SkyPass::init(
-    GPUDevice        device,
-    Compiler         compiler,
-    GPUTextureFormat color_format,
-    GPUTextureFormat depth_format)
+    GPUDevice              device,
+    Compiler               compiler,
+    const SystemResources& system_resources,
+    GPUTextureFormat       color_format,
+    GPUTextureFormat       depth_format)
 {
+    if (!system_resources.valid()) {
+        return false;
+    }
+
     if (valid()) {
         if (cached_color_format == color_format && cached_depth_format == depth_format) {
             return true;
@@ -111,7 +117,12 @@ bool SkyPass::init(
             builder.without_depth_stencil();
         }
 
-        return builder.build();
+        auto res = builder.build();
+        if (!res) {
+            spdlog::error("{}", res.error());
+            return {};
+        }
+        return std::move(*res);
     };
 
     auto create_lut_texture = [&](uint width, uint height, GPUTextureFormat format, CString label) -> GPUTexture {
@@ -167,15 +178,8 @@ bool SkyPass::init(
     multiscatter_lut_tex  = create_lut_texture(32, 32, GPUTextureFormat::RGBA16FLOAT, "multiscatter_lut");
     multiscatter_lut_view = multiscatter_lut_tex.create_view();
 
-    // 4. create linear clamp sampler
-    auto s_desc           = GPUSamplerDescriptor{};
-    s_desc.label          = "sky_linear_sampler";
-    s_desc.min_filter     = GPUFilterMode::LINEAR;
-    s_desc.mag_filter     = GPUFilterMode::LINEAR;
-    s_desc.mipmap_filter  = GPUMipmapFilterMode::LINEAR;
-    s_desc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
-    s_desc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
-    linear_sampler        = device.create_sampler(s_desc);
+    // 4. reuse canonical linear clamp sampler
+    linear_sampler = system_resources.samplers->get_linear_clamp();
 
     // 5. bind group heap
     auto h_desc      = GPUBindGroupHeapDescriptor{};
@@ -287,7 +291,7 @@ void SkyPass::destroy()
     device.wait();
 
     if (heap.valid()) heap.destroy();
-    if (linear_sampler.valid()) linear_sampler.destroy();
+    linear_sampler = {};
 
     multiscatter_bind_group = {};
 

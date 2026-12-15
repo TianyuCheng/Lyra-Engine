@@ -3,6 +3,7 @@
 #include <Lyra/Rendering/RenderVolume.h>
 #include <Lyra/Rendering/SceneLighting.h>
 #include <Lyra/Rendering/Passes/FogPass.h>
+#include <Lyra/Rendering/SystemSamplers.h>
 
 using namespace lyra;
 
@@ -74,12 +75,17 @@ static VolumetricFogUniform build_uniform(
 }
 
 bool FogPass::init(
-    GPUDevice        in_device,
-    Compiler         compiler,
-    GPUTextureFormat color_format,
-    ShaderCache*     shader_cache,
-    FileLoader*      file_loader)
+    GPUDevice              in_device,
+    Compiler               compiler,
+    const SystemResources& system_resources,
+    GPUTextureFormat       color_format,
+    ShaderCache*           shader_cache,
+    FileLoader*            file_loader)
 {
+    if (!system_resources.valid()) {
+        return false;
+    }
+
     if (valid()) {
         if (cached_color_format == color_format) {
             return true;
@@ -90,61 +96,32 @@ bool FogPass::init(
     device              = in_device;
     cached_color_format = color_format;
 
+    auto build_cs = [&](CString module_path, CString label) -> ComputePipelineBundle {
+        PipelineShaderDescriptor desc{};
+        desc.module        = module_path;
+        desc.compute_entry = "csmain";
+        auto res           = ComputePipelineBuilder(device, compiler, file_loader)
+                       .with_shader_cache(shader_cache)
+                       .with_shader(desc)
+                       .with_label(label)
+                       .build();
+        if (!res) {
+            spdlog::error("{}", res.error());
+            return {};
+        }
+        return std::move(*res);
+    };
+
     // 1. Compute pipelines
-    {
-        PipelineShaderDescriptor desc{};
-        desc.module        = "sys://Shaders/Fog/VolumetricFogInject.slang";
-        desc.compute_entry = "csmain";
-        inject_pipeline    = ComputePipelineBuilder(device, compiler, file_loader)
-                                 .with_shader_cache(shader_cache)
-                                 .with_shader(desc)
-                                 .with_label("volumetric_fog_inject")
-                                 .build();
-    }
-    {
-        PipelineShaderDescriptor desc{};
-        desc.module        = "sys://Shaders/Fog/VolumetricFogLight.slang";
-        desc.compute_entry = "csmain";
-        light_pipeline     = ComputePipelineBuilder(device, compiler, file_loader)
-                                 .with_shader_cache(shader_cache)
-                                 .with_shader(desc)
-                                 .with_label("volumetric_fog_light")
-                                 .build();
-    }
-    {
-        PipelineShaderDescriptor desc{};
-        desc.module        = "sys://Shaders/Fog/VolumetricFogIntegrate.slang";
-        desc.compute_entry = "csmain";
-        integrate_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
-                                 .with_shader_cache(shader_cache)
-                                 .with_shader(desc)
-                                 .with_label("volumetric_fog_integrate")
-                                 .build();
-    }
+    inject_pipeline    = build_cs("sys://Shaders/Fog/VolumetricFogInject.slang", "volumetric_fog_inject");
+    light_pipeline     = build_cs("sys://Shaders/Fog/VolumetricFogLight.slang", "volumetric_fog_light");
+    integrate_pipeline = build_cs("sys://Shaders/Fog/VolumetricFogIntegrate.slang", "volumetric_fog_integrate");
 
     // 2. Compute composite pipeline: out = fog.rgb + scene_color * fog.a
-    {
-        PipelineShaderDescriptor desc{};
-        desc.module        = "sys://Shaders/Fog/VolumetricFogComposite.slang";
-        desc.compute_entry = "csmain";
+    composite_pipeline = build_cs("sys://Shaders/Fog/VolumetricFogComposite.slang", "volumetric_fog_composite");
 
-        composite_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
-                                 .with_shader_cache(shader_cache)
-                                 .with_shader(desc)
-                                 .with_label("volumetric_fog_composite")
-                                 .build();
-    }
-
-    // 3. Linear clamp sampler for 3D froxel lookups
-    auto sdesc           = GPUSamplerDescriptor{};
-    sdesc.label          = "volumetric_fog_linear_sampler";
-    sdesc.min_filter     = GPUFilterMode::LINEAR;
-    sdesc.mag_filter     = GPUFilterMode::LINEAR;
-    sdesc.mipmap_filter  = GPUMipmapFilterMode::LINEAR;
-    sdesc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
-    sdesc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
-    sdesc.address_mode_w = GPUAddressMode::CLAMP_TO_EDGE;
-    linear_sampler       = device.create_sampler(sdesc);
+    // 3. Reuse canonical linear clamp sampler for 3D froxel lookups
+    linear_sampler = system_resources.samplers->get_linear_clamp();
 
     // 4. 1x1 fallback texture when cloud shadows are not active
     {
@@ -205,10 +182,7 @@ void FogPass::destroy()
         fallback_cloud_tex.destroy();
         fallback_cloud_tex = {};
     }
-    if (linear_sampler.valid()) {
-        linear_sampler.destroy();
-        linear_sampler = {};
-    }
+    linear_sampler = {};
     inject_pipeline.destroy();
     light_pipeline.destroy();
     integrate_pipeline.destroy();

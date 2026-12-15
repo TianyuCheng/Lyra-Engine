@@ -29,8 +29,9 @@ struct ForwardRenderer
         const SystemTextures* system_textures,
         GPUTextureFormat      color_format = GPUTextureFormat::RGBA8UNORM,
         GPUTextureFormat      depth_format = GPUTextureFormat::DEPTH32FLOAT,
-        ShaderCache*          shader_cache = nullptr,
-        FileLoader*           file_loader  = nullptr) -> bool;
+        ShaderCache*          shader_cache    = nullptr,
+        FileLoader*           file_loader     = nullptr,
+        const SystemSamplers* system_samplers = nullptr) -> bool;
     auto shutdown() -> void;
 
     auto render(const RenderFrameContext& ctx) -> FrameGraphHandle<FrameGraphTexture>;
@@ -45,7 +46,10 @@ struct ForwardRenderer
     bool configure(const TOML& config)
     {
         settings.from_toml(config);
-        features.configure(config);
+        if (auto res = features.configure(config); !res) {
+            spdlog::error("ForwardRenderer::configure failed: {}", res.error());
+            return false;
+        }
         return true;
     }
 

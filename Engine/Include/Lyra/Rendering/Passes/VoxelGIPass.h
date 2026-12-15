@@ -12,6 +12,7 @@
 #include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Utilities/Collections.h>
+#include <Lyra/Rendering/SystemResources.h>
 
 namespace lyra
 {
@@ -82,11 +83,12 @@ namespace lyra
         VoxelGIPass& operator=(VoxelGIPass&&) noexcept = default;
 
         bool init(
-            GPUDevice        device,
-            Compiler         compiler,
-            GPUTextureFormat color_format,
-            ShaderCache*     shader_cache = nullptr,
-            FileLoader*      file_loader  = nullptr);
+            GPUDevice              device,
+            Compiler               compiler,
+            const SystemResources& system_resources,
+            GPUTextureFormat       color_format,
+            ShaderCache*           shader_cache = nullptr,
+            FileLoader*            file_loader  = nullptr);
         void destroy();
         void reset_history();
 
@@ -116,7 +118,7 @@ namespace lyra
         ComputePipelineBundle aniso_mip_pipeline;
         ComputePipelineBundle cone_trace_pipeline;
         ComputePipelineBundle composite_pipeline;
-        GPUSampler            linear_sampler;
+        GPUSamplerHandle      linear_sampler;
 
         // Persistent clipmap storage
         uint                                                           cached_resolution   = 0;

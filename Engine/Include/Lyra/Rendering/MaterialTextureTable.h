@@ -7,10 +7,10 @@
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Utilities/Collections.h>
+#include <Lyra/Rendering/SystemResources.h>
 
 namespace lyra
 {
-    struct SystemTextures;
 
     /**
      * @brief GPU handle layout matching Slang `TextureHandle` in `Common/MaterialShader.slang`.
@@ -49,6 +49,7 @@ namespace lyra
         static constexpr uint SAMPLER_LINEAR_CLAMP   = 1u;
         static constexpr uint SAMPLER_NEAREST_REPEAT = 2u;
         static constexpr uint SAMPLER_NEAREST_CLAMP  = 3u;
+        static constexpr uint FIRST_USER_SAMPLER     = 4u;
 
         MaterialTextureTable() = default;
         ~MaterialTextureTable();
@@ -60,10 +61,10 @@ namespace lyra
         MaterialTextureTable& operator=(MaterialTextureTable&&) noexcept = default;
 
         /**
-         * @brief Initialize fallback textures (reusing SystemTextures when provided), samplers,
+         * @brief Initialize fallback textures and default samplers from SystemResources,
          *        bind group layout, and GPUResourceTable.
          */
-        bool init(GPUDevice dev, const SystemTextures* system_textures = nullptr, uint max_texture_capacity = DEFAULT_MAX_TEXTURES);
+        bool init(GPUDevice dev, const SystemResources& system_resources, uint max_texture_capacity = DEFAULT_MAX_TEXTURES);
 
         /**
          * @brief Release all GPU resources owned by this table.
@@ -122,8 +123,6 @@ namespace lyra
         GPUDevice                        device;
         GPUBindGroupLayout               bind_group_layout;
         GPUResourceTable                 resource_table;
-        Array<GPUTexture, 3>             owned_fallback_textures;
-        Array<GPUTextureView, 3>         owned_fallback_views;
         Array<GPUTextureViewHandle, 3>   fallback_view_handles{};
         Vector<GPUSampler>               samplers;
         Vector<GPUSamplerDescriptor>     sampler_descs;

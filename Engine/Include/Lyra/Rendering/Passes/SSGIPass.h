@@ -10,6 +10,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Rendering/SystemResources.h>
 
 namespace lyra
 {
@@ -84,11 +85,12 @@ namespace lyra
          * @brief Initializes compute pipelines, samplers, and fallback textures.
          */
         bool init(
-            GPUDevice        device,
-            Compiler         compiler,
-            GPUTextureFormat color_format = GPUTextureFormat::RGBA16FLOAT,
-            ShaderCache*     shader_cache = nullptr,
-            FileLoader*      file_loader  = nullptr);
+            GPUDevice              device,
+            Compiler               compiler,
+            const SystemResources& system_resources,
+            GPUTextureFormat       color_format = GPUTextureFormat::RGBA16FLOAT,
+            ShaderCache*           shader_cache = nullptr,
+            FileLoader*            file_loader  = nullptr);
 
         /**
          * @brief Releases all owned GPU pipelines and history textures.
@@ -127,8 +129,8 @@ namespace lyra
         ComputePipelineBundle spatial_pipeline;
         ComputePipelineBundle composite_pipeline;
 
-        GPUSampler     linear_sampler;
-        GPUSampler     point_sampler;
+        GPUSamplerHandle linear_sampler;
+        GPUSamplerHandle point_sampler;
         GPUTexture     fallback_motion_tex;
         GPUTextureView fallback_motion_view;
 

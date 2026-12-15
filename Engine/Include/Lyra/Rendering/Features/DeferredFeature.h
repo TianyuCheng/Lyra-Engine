@@ -49,19 +49,17 @@ namespace lyra
         GPURenderPipeline                lighting_pipeline;
         Vector<GPUBindGroupLayoutHandle> blayouts;
 
-        GPUSampler     shadow_sampler;
-        GPUTexture     default_shadow_map;
-        GPUTextureView default_shadow_view;
-        GPUTexture     default_spot_shadow_map;
-        GPUTextureView default_spot_shadow_view;
-        GPUTexture     default_point_shadow_map;
-        GPUTextureView default_point_shadow_view;
-        GPUBuffer      default_spot_shadows_buffer;
-        GPUSampler     environment_sampler;
-        GPUTexture     default_env_map;
-        GPUTextureView default_env_view;
-        GPUTexture     default_brdf_lut;
-        GPUTextureView default_brdf_lut_view;
+        GPUSamplerHandle     shadow_sampler;
+        GPUTexture           default_shadow_map;
+        GPUTextureView       default_shadow_view;
+        GPUTexture           default_spot_shadow_map;
+        GPUTextureView       default_spot_shadow_view;
+        GPUTexture           default_point_shadow_map;
+        GPUTextureView       default_point_shadow_view;
+        GPUBuffer            default_spot_shadows_buffer;
+        GPUSamplerHandle     environment_sampler;
+        GPUTextureViewHandle default_env_view;
+        GPUTextureViewHandle default_brdf_lut_view;
     };
 
 } // namespace lyra

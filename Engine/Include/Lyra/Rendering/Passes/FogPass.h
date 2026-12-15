@@ -12,6 +12,7 @@
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/RenderScene.h>
+#include <Lyra/Rendering/SystemResources.h>
 
 namespace lyra
 {
@@ -80,11 +81,12 @@ namespace lyra
         FogPass& operator=(FogPass&&) noexcept = default;
 
         bool init(
-            GPUDevice        device,
-            Compiler         compiler,
-            GPUTextureFormat color_format,
-            ShaderCache*     shader_cache = nullptr,
-            FileLoader*      file_loader  = nullptr);
+            GPUDevice              device,
+            Compiler               compiler,
+            const SystemResources& system_resources,
+            GPUTextureFormat       color_format,
+            ShaderCache*           shader_cache = nullptr,
+            FileLoader*            file_loader  = nullptr);
         void destroy();
         void reset_history();
 
@@ -107,7 +109,7 @@ namespace lyra
         ComputePipelineBundle light_pipeline;
         ComputePipelineBundle integrate_pipeline;
         ComputePipelineBundle composite_pipeline;
-        GPUSampler            linear_sampler;
+        GPUSamplerHandle      linear_sampler;
         GPUTexture            fallback_cloud_tex;
         GPUTextureView        fallback_cloud_view;
         GPUTexture            history_textures[2];

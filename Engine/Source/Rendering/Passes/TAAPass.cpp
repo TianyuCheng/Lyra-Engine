@@ -1,11 +1,16 @@
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Rendering/Passes/TAAPass.h>
+#include <Lyra/Rendering/SystemSamplers.h>
 
 using namespace lyra;
 using namespace lyra;
 
-bool TAAPass::init(GPUDevice dev, Compiler compiler, ShaderCache* shader_cache, FileLoader* file_loader)
+bool TAAPass::init(GPUDevice dev, Compiler compiler, const SystemResources& system_resources, ShaderCache* shader_cache, FileLoader* file_loader)
 {
+    if (!system_resources.valid()) {
+        return false;
+    }
+
     if (valid()) {
         return true;
     }
@@ -16,23 +21,18 @@ bool TAAPass::init(GPUDevice dev, Compiler compiler, ShaderCache* shader_cache, 
     desc.module        = "sys://Shaders/PostProcess/TAA.slang";
     desc.compute_entry = "csmain";
 
-    pipeline = ComputePipelineBuilder(device, compiler, file_loader)
+    auto pipeline_res = ComputePipelineBuilder(device, compiler, file_loader)
                    .with_shader_cache(shader_cache)
                    .with_shader(desc)
                    .with_label("taa_compute_pipeline")
                    .build();
-    if (!pipeline.valid()) {
+    if (!pipeline_res) {
+        spdlog::error("{}", pipeline_res.error());
         return false;
     }
+    pipeline = std::move(*pipeline_res);
 
-    auto sampler_desc           = GPUSamplerDescriptor{};
-    sampler_desc.label          = "taa_linear_sampler";
-    sampler_desc.mag_filter     = GPUFilterMode::LINEAR;
-    sampler_desc.min_filter     = GPUFilterMode::LINEAR;
-    sampler_desc.mipmap_filter  = GPUMipmapFilterMode::NEAREST;
-    sampler_desc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
-    sampler_desc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
-    linear_sampler              = device.create_sampler(sampler_desc);
+    linear_sampler = system_resources.samplers->get_linear_clamp();
 
     return valid() && linear_sampler.valid();
 }
@@ -59,7 +59,7 @@ void TAAPass::destroy()
     history_valid  = false;
 
     if (linear_sampler.valid()) {
-        linear_sampler.destroy();
+        linear_sampler = {};
         linear_sampler = {};
     }
     pipeline.destroy();
@@ -216,7 +216,7 @@ TAAData TAAPass::add(
 
             entries[4].type    = GPUResourceType::SAMPLER;
             entries[4].binding = 4;
-            entries[4].sampler = linear_sampler.handle;
+            entries[4].sampler = linear_sampler;
 
             entries[5].type    = GPUResourceType::STORAGE_TEXTURE;
             entries[5].binding = 5;

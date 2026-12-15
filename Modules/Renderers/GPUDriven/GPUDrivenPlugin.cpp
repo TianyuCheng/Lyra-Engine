@@ -46,7 +46,7 @@ static bool create_renderer(RendererHandle& out_handle, const RendererDescriptor
 
 static void delete_renderer(RendererHandle handle)
 {
-    if (auto* renderer = handle.as_type<GPUDrivenRenderer>()) {
+    if (auto renderer = handle.as_type<GPUDrivenRenderer>()) {
         renderer->shutdown();
         delete renderer;
     }
@@ -54,14 +54,14 @@ static void delete_renderer(RendererHandle handle)
 
 static void resize(RendererHandle handle, uint width, uint height)
 {
-    if (auto* renderer = handle.as_type<GPUDrivenRenderer>()) {
+    if (auto renderer = handle.as_type<GPUDrivenRenderer>()) {
         renderer->resize(width, height);
     }
 }
 
 static bool configure(RendererHandle handle, const TOML& config)
 {
-    if (auto* renderer = handle.as_type<GPUDrivenRenderer>()) {
+    if (auto renderer = handle.as_type<GPUDrivenRenderer>()) {
         return renderer->configure(config);
     }
     return false;
@@ -69,7 +69,7 @@ static bool configure(RendererHandle handle, const TOML& config)
 
 static TOML serialize(RendererHandle handle)
 {
-    if (auto* renderer = handle.as_type<GPUDrivenRenderer>()) {
+    if (auto renderer = handle.as_type<GPUDrivenRenderer>()) {
         return renderer->serialize();
     }
     return {};
@@ -77,21 +77,21 @@ static TOML serialize(RendererHandle handle)
 
 static void inspect(RendererHandle handle)
 {
-    if (auto* renderer = handle.as_type<GPUDrivenRenderer>()) {
+    if (auto renderer = handle.as_type<GPUDrivenRenderer>()) {
         renderer->draw_inspector();
     }
 }
 
 static void get_statistics(RendererHandle handle, RendererStats& out_stats)
 {
-    if (auto* renderer = handle.as_type<GPUDrivenRenderer>()) {
+    if (auto renderer = handle.as_type<GPUDrivenRenderer>()) {
         renderer->get_statistics(out_stats);
     }
 }
 
 static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrameContext& ctx)
 {
-    if (auto* renderer = handle.as_type<GPUDrivenRenderer>()) {
+    if (auto renderer = handle.as_type<GPUDrivenRenderer>()) {
         return renderer->render(ctx);
     }
     return ctx.color_target;

@@ -11,12 +11,14 @@
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Utilities/BitFlags.h>
 #include <Lyra/Utilities/Collections.h>
+#include <Lyra/Rendering/SystemResources.h>
 
 namespace lyra
 {
     struct FileLoader;
     struct ShaderCache;
     struct SystemTextures;
+    struct SystemSamplers;
 
     /**
      * @brief available renderer backend implementations.
@@ -139,9 +141,12 @@ namespace lyra
         ShaderCache*     shader_cache    = nullptr;
         FileLoader*      file_loader     = nullptr;
         SystemTextures*  system_textures = nullptr;
+        SystemSamplers*  system_samplers = nullptr;
         GPUTextureFormat color_format    = GPUTextureFormat::BGRA8UNORM;
         GPUTextureFormat depth_format    = GPUTextureFormat::DEPTH32FLOAT;
         GPUExtent2D      initial_extent{1280, 720};
+
+        SystemResources get_system_resources() const { return {system_textures, system_samplers}; }
     };
 
     /**

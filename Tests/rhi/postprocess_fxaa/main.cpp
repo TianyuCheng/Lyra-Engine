@@ -139,7 +139,7 @@ struct PostprocessFXAAApp : public TestApp
         REQUIRE(scene_pipeline.pipeline.valid());
 
         // 2. Initialize FXAA pass
-        REQUIRE(fxaa_pass.init(device, *compiler, get_backbuffer_format()));
+        REQUIRE(fxaa_pass.init(device, *compiler, get_system_resources(), get_backbuffer_format()));
     }
 
     ~PostprocessFXAAApp() override

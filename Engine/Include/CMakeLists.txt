@@ -82,6 +82,8 @@ target_sources(lyra-headers INTERFACE
     Lyra/Rendering/RenderScene.h
     Lyra/Rendering/RendererManager.h
     Lyra/Rendering/SystemTextures.h
+    Lyra/Rendering/SystemSamplers.h
+    Lyra/Rendering/SystemResources.h
     Lyra/Rendering/ProceduralMesh.h
     Lyra/Rendering/RenderWorld.h
     Lyra/Rendering/ShadingBuffers.h

@@ -298,6 +298,7 @@ struct PathTracerMultiLightApp : public TestApp
         rdesc.compiler       = *compiler;
         rdesc.initial_extent = {desc.width, desc.height};
         rdesc.system_textures = &system_textures;
+        rdesc.system_samplers = &system_samplers;
         rdesc.color_format   = get_backbuffer_format();
         rdesc.depth_format   = GPUTextureFormat::DEPTH32FLOAT;
         REQUIRE(api->create_renderer(renderer_handle, rdesc));

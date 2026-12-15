@@ -138,10 +138,12 @@ TestApp::TestApp(const TestAppDescriptor& app_desc) : desc(app_desc)
 
     // initialize system fallback textures
     system_textures.init(device);
+    system_samplers.init(device);
 }
 
 TestApp::~TestApp()
 {
+    system_samplers.shutdown();
     system_textures.shutdown();
     if (render_target.texture.valid() || render_target.buffer.valid()) {
         render_target.destroy();

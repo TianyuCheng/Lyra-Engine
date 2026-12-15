@@ -9,8 +9,10 @@
 #include <Lyra/Rendering/RenderWorld.h>
 #include <Lyra/Rendering/GeometryCache.h>
 #include <Lyra/Rendering/ResourceRetire.h>
+#include <Lyra/Rendering/SystemSamplers.h>
 #include <Lyra/Rendering/SystemTextures.h>
 #include <Lyra/Rendering/RendererManager.h>
+#include <Lyra/Rendering/SystemResources.h>
 #include <Lyra/Rendering/Passes/SkinningPass.h>
 
 // local import
@@ -91,6 +93,17 @@ namespace lyra
         const SystemTextures& get_system_textures() const { return system_textures; }
 
         /**
+         * @brief Access standard built-in immutable GPU samplers.
+         */
+        SystemSamplers& get_system_samplers() { return system_samplers; }
+        const SystemSamplers& get_system_samplers() const { return system_samplers; }
+
+        /**
+         * @brief Access bundled non-owning view of system textures and samplers.
+         */
+        SystemResources get_system_resources() const { return {&system_textures, &system_samplers}; }
+
+        /**
          * @brief Access extracted scene and view packets for the current frame.
          */
         RenderScene& get_extracted_scene() { return render_world.get_scene(); }
@@ -146,6 +159,7 @@ namespace lyra
 
         // -- system fallback textures & procedural LUTs --
         SystemTextures system_textures;
+        SystemSamplers system_samplers;
 
         // -- GPU compute skinning pass --
         SkinningPass skinning_pass;

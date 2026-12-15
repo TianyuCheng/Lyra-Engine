@@ -9,6 +9,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RendererTypes.h>
+#include <Lyra/Rendering/SystemResources.h>
 
 namespace lyra
 {
@@ -49,7 +50,7 @@ namespace lyra
         TAAPass(TAAPass&&) noexcept            = default;
         TAAPass& operator=(TAAPass&&) noexcept = default;
 
-        bool init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr, FileLoader* file_loader = nullptr);
+        bool init(GPUDevice device, Compiler compiler, const SystemResources& system_resources, ShaderCache* shader_cache = nullptr, FileLoader* file_loader = nullptr);
         void destroy();
         void reset_history();
 
@@ -81,7 +82,7 @@ namespace lyra
 
         GPUDevice             device;
         ComputePipelineBundle pipeline;
-        GPUSampler            linear_sampler;
+        GPUSamplerHandle      linear_sampler;
 
         GPUTexture     history_textures[2];
         GPUTextureView history_views[2];

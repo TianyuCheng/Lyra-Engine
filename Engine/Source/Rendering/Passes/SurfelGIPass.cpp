@@ -1,3 +1,4 @@
+#include <Lyra/Rendering/SystemSamplers.h>
 #include <Lyra/Rendering/Passes/SurfelGIPass.h>
 
 using namespace lyra;
@@ -100,12 +101,17 @@ static SurfelGIUniform build_uniform(
 }
 
 bool SurfelGIPass::init(
-    GPUDevice        in_device,
-    Compiler         compiler,
-    GPUTextureFormat color_format,
-    ShaderCache*     shader_cache,
-    FileLoader*      file_loader)
+    GPUDevice              in_device,
+    Compiler               compiler,
+    const SystemResources& system_resources,
+    GPUTextureFormat       color_format,
+    ShaderCache*           shader_cache,
+    FileLoader*            file_loader)
 {
+    if (!system_resources.valid()) {
+        return false;
+    }
+
     if (valid()) {
         if (cached_color_format == color_format) {
             return true;
@@ -125,76 +131,30 @@ bool SurfelGIPass::init(
         return true;
     }
 
-    {
+    auto build_cs = [&](CString module_path, CString label) -> ComputePipelineBundle {
         PipelineShaderDescriptor desc{};
-        desc.module         = "sys://Shaders/GI/SurfelClearHash.slang";
-        desc.compute_entry  = "csmain";
-        clear_hash_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
-                                  .with_shader_cache(shader_cache)
-                                  .with_shader(desc)
-                                  .with_label("surfel_gi_clear_hash")
-                                  .build();
-    }
-    {
-        PipelineShaderDescriptor desc{};
-        desc.module          = "sys://Shaders/GI/SurfelHashInsert.slang";
-        desc.compute_entry   = "csmain";
-        hash_insert_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
-                                   .with_shader_cache(shader_cache)
-                                   .with_shader(desc)
-                                   .with_label("surfel_gi_hash_insert")
-                                   .build();
-    }
-    {
-        PipelineShaderDescriptor desc{};
-        desc.module        = "sys://Shaders/GI/SurfelSpawn.slang";
+        desc.module        = module_path;
         desc.compute_entry = "csmain";
-        spawn_pipeline     = ComputePipelineBuilder(device, compiler, file_loader)
-                                 .with_shader_cache(shader_cache)
-                                 .with_shader(desc)
-                                 .with_label("surfel_gi_spawn")
-                                 .build();
-    }
-    {
-        PipelineShaderDescriptor desc{};
-        desc.module        = "sys://Shaders/GI/SurfelUpdate.slang";
-        desc.compute_entry = "csmain";
-        update_pipeline    = ComputePipelineBuilder(device, compiler, file_loader)
-                                 .with_shader_cache(shader_cache)
-                                 .with_shader(desc)
-                                 .with_label("surfel_gi_update")
-                                 .build();
-    }
-    {
-        PipelineShaderDescriptor desc{};
-        desc.module        = "sys://Shaders/GI/SurfelEvaluate.slang";
-        desc.compute_entry = "csmain";
-        evaluate_pipeline  = ComputePipelineBuilder(device, compiler, file_loader)
-                                 .with_shader_cache(shader_cache)
-                                 .with_shader(desc)
-                                 .with_label("surfel_gi_evaluate")
-                                 .build();
-    }
-    {
-        PipelineShaderDescriptor desc{};
-        desc.module        = "sys://Shaders/GI/SurfelComposite.slang";
-        desc.compute_entry = "csmain";
-        composite_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
-                                 .with_shader_cache(shader_cache)
-                                 .with_shader(desc)
-                                 .with_label("surfel_gi_composite")
-                                 .build();
-    }
+        auto res           = ComputePipelineBuilder(device, compiler, file_loader)
+                       .with_shader_cache(shader_cache)
+                       .with_shader(desc)
+                       .with_label(label)
+                       .build();
+        if (!res) {
+            spdlog::error("{}", res.error());
+            return {};
+        }
+        return std::move(*res);
+    };
 
-    GPUSamplerDescriptor sdesc{};
-    sdesc.label          = "surfel_gi_linear_sampler";
-    sdesc.min_filter     = GPUFilterMode::LINEAR;
-    sdesc.mag_filter     = GPUFilterMode::LINEAR;
-    sdesc.mipmap_filter  = GPUMipmapFilterMode::NEAREST;
-    sdesc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
-    sdesc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
-    sdesc.address_mode_w = GPUAddressMode::CLAMP_TO_EDGE;
-    linear_sampler       = device.create_sampler(sdesc);
+    clear_hash_pipeline  = build_cs("sys://Shaders/GI/SurfelClearHash.slang", "surfel_gi_clear_hash");
+    hash_insert_pipeline = build_cs("sys://Shaders/GI/SurfelHashInsert.slang", "surfel_gi_hash_insert");
+    spawn_pipeline       = build_cs("sys://Shaders/GI/SurfelSpawn.slang", "surfel_gi_spawn");
+    update_pipeline      = build_cs("sys://Shaders/GI/SurfelUpdate.slang", "surfel_gi_update");
+    evaluate_pipeline    = build_cs("sys://Shaders/GI/SurfelEvaluate.slang", "surfel_gi_evaluate");
+    composite_pipeline   = build_cs("sys://Shaders/GI/SurfelComposite.slang", "surfel_gi_composite");
+
+    linear_sampler = system_resources.samplers->get_linear_clamp();
 
     return valid();
 }
@@ -206,7 +166,7 @@ void SurfelGIPass::destroy()
     }
 
     destroy_storage();
-    linear_sampler.destroy();
+    linear_sampler = {};
     composite_pipeline.destroy();
     evaluate_pipeline.destroy();
     update_pipeline.destroy();

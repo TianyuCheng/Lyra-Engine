@@ -6,22 +6,26 @@ using namespace lyra;
 
 static void invoke_feature_set_event(void* user_data, RenderEvent event, const RenderFrameContext& ctx)
 {
-    if (auto* set = static_cast<const RenderFeatureSet*>(user_data)) {
+    if (auto set = static_cast<const RenderFeatureSet*>(user_data)) {
         set->invoke(event, ctx);
     }
 }
 
-void RenderFeatureSet::init(GPUDevice in_device, Compiler in_compiler, ShaderCache* in_shader_cache, FileLoader* in_file_loader)
+void RenderFeatureSet::init(GPUDevice in_device, Compiler in_compiler, ShaderCache* in_shader_cache, FileLoader* in_file_loader, const SystemResources& in_sys_resources)
 {
-    device       = in_device;
-    compiler     = in_compiler;
-    shader_cache = in_shader_cache;
-    file_loader  = in_file_loader;
-    initialized  = true;
+    device           = in_device;
+    compiler         = in_compiler;
+    shader_cache     = in_shader_cache;
+    file_loader      = in_file_loader;
+    system_resources = in_sys_resources;
+    initialized      = true;
 
     for (auto& feature : features) {
-        if (feature && feature->enabled && !feature->initialized) {
-            feature->initialized = feature->init(device, compiler, shader_cache, file_loader);
+        if (feature) {
+            feature->set_system_resources(system_resources);
+            if (feature->enabled && !feature->initialized) {
+                feature->initialized = feature->init(device, compiler, shader_cache, file_loader);
+            }
         }
     }
 }
@@ -61,6 +65,7 @@ RenderFeature* RenderFeatureSet::register_feature(Own<RenderFeature> feature)
     }
 
     RenderFeature* ptr = feature.get();
+    ptr->set_system_resources(system_resources);
     if (initialized && ptr->enabled) {
         ptr->initialized = ptr->init(device, compiler, shader_cache, file_loader);
     }
@@ -116,7 +121,7 @@ void RenderFeatureSet::add_hook(RenderEvent event, RenderEventCallback callback,
 RenderFrameContext RenderFeatureSet::prepare_context(const RenderFrameContext& ctx, Services& frame_data)
 {
     frame_cpu_arena.reset();
-    if (auto* targets = frame_cpu_arena.allocate<SceneTargets>(SceneTargets{ctx.color_target, ctx.depth_target})) {
+    if (auto targets = frame_cpu_arena.allocate<SceneTargets>(SceneTargets{ctx.color_target, ctx.depth_target})) {
         frame_data.set(*targets);
     }
 
@@ -173,13 +178,13 @@ void RenderFeatureSet::inspect()
     });
 }
 
-void RenderFeatureSet::configure(const TOML& config)
+Result<void> RenderFeatureSet::configure(const TOML& config)
 {
-    if (const auto* features_tbl = config["features"].as_table()) {
+    if (auto features_tbl = config["features"].as_table()) {
         for (const auto& [key, val] : *features_tbl) {
-            const auto* ftbl = val.as_table();
+            auto ftbl = val.as_table();
             if (!ftbl) {
-                continue;
+                return make_unexpected("feature '{}' configuration must be a TOML table", key.str());
             }
 
             RenderFeature* feature = find_feature(key.str());
@@ -187,14 +192,19 @@ void RenderFeatureSet::configure(const TOML& config)
                 continue;
             }
 
-            if (feature) {
-                feature->configure(*ftbl);
-                if (initialized && feature->enabled && !feature->initialized) {
-                    feature->initialized = feature->init(device, compiler, shader_cache, file_loader);
+            feature->set_system_resources(system_resources);
+            if (!feature->configure(*ftbl)) {
+                return make_unexpected("failed to configure feature '{}'", key.str());
+            }
+            if (initialized && feature->enabled && !feature->initialized) {
+                feature->initialized = feature->init(device, compiler, shader_cache, file_loader);
+                if (!feature->initialized) {
+                    return make_unexpected("failed to initialize feature '{}' after configuration", key.str());
                 }
             }
         }
     }
+    return {};
 }
 
 void RenderFeatureSet::serialize(TOML& out) const

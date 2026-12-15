@@ -23,7 +23,7 @@ static void update_camera_projection(Camera& camera)
 }
 
 RenderLayer::RenderLayer()
-    : resource_retire(), geometry_cache(resource_retire), renderer_manager(), system_textures(), render_world(geometry_cache)
+    : resource_retire(), geometry_cache(resource_retire), renderer_manager(), system_textures(), system_samplers(), render_world(geometry_cache)
 {
 }
 
@@ -49,6 +49,7 @@ void RenderLayer::bind(Application& app)
         GPUDevice device   = *p_device;
         Compiler  compiler = p_compiler ? *p_compiler : Compiler{};
         system_textures.init(device, compiler, p_assets);
+        system_samplers.init(device);
 
         auto desc   = RendererDescriptor{};
         desc.device = device;
@@ -58,6 +59,7 @@ void RenderLayer::bind(Application& app)
         desc.shader_cache    = app.get_services().try_get<ShaderCache*>();
         desc.file_loader     = app.get_services().try_get<FileLoader*>();
         desc.system_textures = &system_textures;
+        desc.system_samplers = &system_samplers;
 
         desc.color_format   = surface->get_current_format();
         desc.initial_extent = surface->get_current_extent();
@@ -75,6 +77,7 @@ void RenderLayer::bind(Application& app)
     app.get_services().add<GeometryCache*>(&geometry_cache);
     app.get_services().add<RendererManager*>(&renderer_manager);
     app.get_services().add<SystemTextures*>(&system_textures);
+    app.get_services().add<SystemSamplers*>(&system_samplers);
     app.get_services().add<FrameGraphAllocator*>(&renderer_manager.get_allocator());
 
     // camera projection: runs before rendering
@@ -135,6 +138,7 @@ void RenderLayer::destroy(AppContext& context)
 {
     renderer_manager.shutdown(context);
     skinning_pass.destroy();
+    system_samplers.shutdown();
     system_textures.shutdown();
     geometry_cache.clear();
 

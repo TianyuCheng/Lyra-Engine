@@ -111,13 +111,28 @@ void PathTracerRenderer::setup_fallback_as(GPUDevice dev)
     dev.wait();
 }
 
+static auto build_compute_bundle(
+    GPUDevice  device,
+    Compiler   compiler,
+    StringView module_path,
+    StringView entry,
+    CString    label) -> ComputePipelineBundle
+{
+    auto res = ComputePipelineBuilder(device, compiler)
+                   .with_shader_module(module_path)
+                   .with_compute_entry(entry)
+                   .with_label(label)
+                   .build();
+    if (!res) {
+        spdlog::error("{}", res.error());
+        return {};
+    }
+    return std::move(*res);
+}
+
 bool PathTracerRenderer::init_path_tracer_pipelines()
 {
-    path_trace_pipeline = ComputePipelineBuilder(device, compiler)
-                              .with_shader_module("sys://Shaders/PathTracer/PathTracer.slang")
-                              .with_compute_entry("csmain")
-                              .with_label("path_tracer_compute_pipeline")
-                              .build();
+    path_trace_pipeline = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/PathTracer.slang", "csmain", "path_tracer_compute_pipeline");
     if (!path_trace_pipeline.valid()) {
         get_logger()->error("failed to build PathTracer compute pipeline");
         return false;
@@ -135,81 +150,37 @@ bool PathTracerRenderer::init_path_tracer_pipelines()
 
 bool PathTracerRenderer::init_atrous_pipeline()
 {
-    atrous_pipeline = ComputePipelineBuilder(device, compiler)
-                          .with_shader_module("sys://Shaders/PathTracer/AtrousDenoise.slang")
-                          .with_compute_entry("cs_atrous")
-                          .with_label("atrous_compute_pipeline")
-                          .build();
+    atrous_pipeline = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/AtrousDenoise.slang", "cs_atrous", "atrous_compute_pipeline");
     return atrous_pipeline.valid();
 }
 
 bool PathTracerRenderer::init_restir_pipelines()
 {
-    restir_initial_pipeline  = ComputePipelineBuilder(device, compiler)
-                                   .with_shader_module("sys://Shaders/PathTracer/ReSTIRDI.slang")
-                                   .with_compute_entry("cs_restir_initial")
-                                   .with_label("restir_di_initial_pipeline")
-                                   .build();
-    restir_temporal_pipeline = ComputePipelineBuilder(device, compiler)
-                                   .with_shader_module("sys://Shaders/PathTracer/ReSTIRDI.slang")
-                                   .with_compute_entry("cs_restir_temporal")
-                                   .with_label("restir_di_temporal_pipeline")
-                                   .build();
-    restir_spatial_pipeline  = ComputePipelineBuilder(device, compiler)
-                                   .with_shader_module("sys://Shaders/PathTracer/ReSTIRDI.slang")
-                                   .with_compute_entry("cs_restir_spatial")
-                                   .with_label("restir_di_spatial_pipeline")
-                                   .build();
+    restir_initial_pipeline  = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/ReSTIRDI.slang", "cs_restir_initial", "restir_di_initial_pipeline");
+    restir_temporal_pipeline = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/ReSTIRDI.slang", "cs_restir_temporal", "restir_di_temporal_pipeline");
+    restir_spatial_pipeline  = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/ReSTIRDI.slang", "cs_restir_spatial", "restir_di_spatial_pipeline");
     return restir_initial_pipeline.valid() && restir_temporal_pipeline.valid() && restir_spatial_pipeline.valid();
 }
 
 bool PathTracerRenderer::init_restir_gi_pipelines()
 {
-    restir_gi_initial_pipeline  = ComputePipelineBuilder(device, compiler)
-                                      .with_shader_module("sys://Shaders/PathTracer/ReSTIRGI.slang")
-                                      .with_compute_entry("cs_restir_gi_initial")
-                                      .with_label("restir_gi_initial_pipeline")
-                                      .build();
-    restir_gi_temporal_pipeline = ComputePipelineBuilder(device, compiler)
-                                      .with_shader_module("sys://Shaders/PathTracer/ReSTIRGI.slang")
-                                      .with_compute_entry("cs_restir_gi_temporal")
-                                      .with_label("restir_gi_temporal_pipeline")
-                                      .build();
-    restir_gi_spatial_pipeline  = ComputePipelineBuilder(device, compiler)
-                                      .with_shader_module("sys://Shaders/PathTracer/ReSTIRGI.slang")
-                                      .with_compute_entry("cs_restir_gi_spatial")
-                                      .with_label("restir_gi_spatial_pipeline")
-                                      .build();
+    restir_gi_initial_pipeline  = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/ReSTIRGI.slang", "cs_restir_gi_initial", "restir_gi_initial_pipeline");
+    restir_gi_temporal_pipeline = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/ReSTIRGI.slang", "cs_restir_gi_temporal", "restir_gi_temporal_pipeline");
+    restir_gi_spatial_pipeline  = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/ReSTIRGI.slang", "cs_restir_gi_spatial", "restir_gi_spatial_pipeline");
     return restir_gi_initial_pipeline.valid() && restir_gi_temporal_pipeline.valid() && restir_gi_spatial_pipeline.valid();
 }
 
 bool PathTracerRenderer::init_restir_pt_pipelines()
 {
-    restir_pt_initial_pipeline  = ComputePipelineBuilder(device, compiler)
-                                      .with_shader_module("sys://Shaders/PathTracer/ReSTIRPT.slang")
-                                      .with_compute_entry("cs_restir_pt_initial")
-                                      .with_label("restir_pt_initial_pipeline")
-                                      .build();
-    restir_pt_temporal_pipeline = ComputePipelineBuilder(device, compiler)
-                                      .with_shader_module("sys://Shaders/PathTracer/ReSTIRPT.slang")
-                                      .with_compute_entry("cs_restir_pt_temporal")
-                                      .with_label("restir_pt_temporal_pipeline")
-                                      .build();
-    restir_pt_spatial_pipeline  = ComputePipelineBuilder(device, compiler)
-                                      .with_shader_module("sys://Shaders/PathTracer/ReSTIRPT.slang")
-                                      .with_compute_entry("cs_restir_pt_spatial")
-                                      .with_label("restir_pt_spatial_pipeline")
-                                      .build();
+    restir_pt_initial_pipeline  = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/ReSTIRPT.slang", "cs_restir_pt_initial", "restir_pt_initial_pipeline");
+    restir_pt_temporal_pipeline = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/ReSTIRPT.slang", "cs_restir_pt_temporal", "restir_pt_temporal_pipeline");
+    restir_pt_spatial_pipeline  = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/ReSTIRPT.slang", "cs_restir_pt_spatial", "restir_pt_spatial_pipeline");
     return restir_pt_initial_pipeline.valid() && restir_pt_temporal_pipeline.valid() && restir_pt_spatial_pipeline.valid();
 }
 
 bool PathTracerRenderer::init_radiance_cache_pipeline()
 {
-    radiance_cache_pipeline = ComputePipelineBuilder(device, compiler)
-                                  .with_shader_module("sys://Shaders/PathTracer/RadianceCache.slang")
-                                  .with_compute_entry("cs_radiance_cache_resolve")
-                                  .with_label("radiance_cache_pipeline")
-                                  .build();
+    radiance_cache_pipeline = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/RadianceCache.slang", "cs_radiance_cache_resolve", "radiance_cache_pipeline");
     return radiance_cache_pipeline.valid();
 }
 
@@ -225,46 +196,14 @@ bool PathTracerRenderer::init(GPUDevice dev, Compiler comp)
     init_restir_gi_pipelines();
     init_restir_pt_pipelines();
     init_radiance_cache_pipeline();
-    skybox_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT);
-    if (descriptor.system_textures) {
-        tonemap_pass.init(device, compiler, *descriptor.system_textures, cached_color_format);
+    skybox_pass.init(device, compiler, descriptor.get_system_resources(), GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT);
+    if (!descriptor.get_system_resources().valid()) {
+        return false;
     }
 
-    if (!fallback_env_tex.valid()) {
-        auto desc            = GPUTextureDescriptor{};
-        desc.label           = "path_tracer_fallback_env";
-        desc.size            = {1, 1, 1};
-        desc.dimension       = GPUTextureDimension::x2D;
-        desc.array_layers    = 6;
-        desc.format          = GPUTextureFormat::RGBA16FLOAT;
-        desc.usage           = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::COPY_DST;
-        desc.mip_level_count = 1;
-        fallback_env_tex     = device.create_texture(desc);
-        fallback_env_view    = fallback_env_tex.create_view(GPUTextureViewDescriptor{
-            .format            = GPUTextureFormat::RGBA16FLOAT,
-            .dimension         = GPUTextureViewDimension::CUBE,
-            .aspect            = GPUTextureAspect::COLOR,
-            .mip_level_count   = 1,
-            .array_layer_count = 6,
-        });
-
-        auto smp_desc           = GPUSamplerDescriptor{};
-        smp_desc.label          = "path_tracer_env_sampler";
-        smp_desc.min_filter     = GPUFilterMode::LINEAR;
-        smp_desc.mag_filter     = GPUFilterMode::LINEAR;
-        smp_desc.mipmap_filter  = GPUMipmapFilterMode::LINEAR;
-        smp_desc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
-        smp_desc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
-        smp_desc.address_mode_w = GPUAddressMode::CLAMP_TO_EDGE;
-        env_sampler             = device.create_sampler(smp_desc);
-
-        auto cmd_desc  = GPUCommandBufferDescriptor{};
-        cmd_desc.queue = GPUQueueType::DEFAULT;
-        auto cmd       = device.create_command_buffer(cmd_desc);
-        cmd.resource_barrier(state_transition(fallback_env_tex, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::COMPUTE), 0, 6));
-        cmd.submit();
-        device.wait();
-    }
+    tonemap_pass.init(device, compiler, descriptor.get_system_resources(), cached_color_format);
+    fallback_env_view = descriptor.system_textures->get_environment_cubemap_view();
+    env_sampler       = descriptor.system_samplers->get_linear_clamp();
     return true;
 }
 
@@ -447,9 +386,8 @@ void PathTracerRenderer::cleanup()
     atrous_pipeline.destroy();
     skybox_pass.destroy();
     tonemap_pass.destroy();
-    if (env_sampler.valid()) env_sampler.destroy();
-    if (fallback_env_view.valid()) fallback_env_view.destroy();
-    if (fallback_env_tex.valid()) fallback_env_tex.destroy();
+    env_sampler       = {};
+    fallback_env_view = {};
     if (accumulation_view.valid()) accumulation_view.destroy();
     if (accumulation_tex.valid()) accumulation_tex.destroy();
     if (sbt_buffer.valid()) sbt_buffer.destroy();
@@ -1176,11 +1114,11 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
 
             entries[13].type    = GPUResourceType::TEXTURE;
             entries[13].binding = 13;
-            entries[13].texture = scene.environment_map.valid() ? scene.environment_map : fallback_env_view.handle;
+            entries[13].texture = scene.environment_map.valid() ? scene.environment_map : fallback_env_view;
 
             entries[14].type    = GPUResourceType::SAMPLER;
             entries[14].binding = 14;
-            entries[14].sampler = env_sampler.handle;
+            entries[14].sampler = env_sampler;
 
             entries[15].type    = GPUResourceType::BUFFER;
             entries[15].binding = 15;

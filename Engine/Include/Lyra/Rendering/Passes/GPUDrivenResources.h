@@ -7,6 +7,7 @@
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Rendering/SystemResources.h>
 #include <Lyra/Rendering/Passes/GPUDrivenSettings.h>
 
 namespace lyra
@@ -39,19 +40,18 @@ struct GPUDrivenResources
     GPUBuffer vis_tile_offsets_buffer;
 
     // Temporal Hi-Z depth history
-    GPUTexture     hiz_history_texture;
-    GPUTextureView hiz_history_view;
-    GPUSampler     point_sampler;
+    GPUTexture       hiz_history_texture;
+    GPUTextureView   hiz_history_view;
+    GPUSamplerHandle point_sampler;
 
     // Default fallback Hi-Z texture (frame 0)
     GPUTexture     default_hiz_texture;
     GPUTextureView default_hiz_view;
 
     // Bindless material texture table & fallback white texture
-    GPUResourceTable material_texture_table;
-    GPUTexture       default_white_texture;
-    GPUTextureView   default_white_view;
-    GPUSampler       linear_sampler;
+    GPUResourceTable     material_texture_table;
+    GPUTextureViewHandle default_white_view;
+    GPUSamplerHandle     linear_sampler;
 
     uint current_instance_capacity  = 0;
     uint current_meshlet_capacity   = 0;
@@ -63,7 +63,7 @@ struct GPUDrivenResources
     /**
      * @brief Allocate initial samplers, fallback Hi-Z texture, and capacity-sized buffers.
      */
-    bool init(GPUDevice device, const GPUDrivenSettings& settings);
+    bool init(GPUDevice device, const SystemResources& system_resources, const GPUDrivenSettings& settings);
 
     /**
      * @brief Destroy all persistent GPU buffers, textures, views, and samplers.
@@ -132,7 +132,6 @@ private:
 
     GPUBuffer make_storage_buffer(GPUDevice device, usize size, CString label) const;
     void create_default_hiz_texture(GPUDevice device);
-    void create_point_sampler(GPUDevice device);
 };
 
 } // namespace lyra

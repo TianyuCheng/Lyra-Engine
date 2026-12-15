@@ -1,17 +1,23 @@
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Graphics/RHIAPI.h>
+#include <Lyra/Rendering/SystemSamplers.h>
 #include <Lyra/Rendering/Passes/FXAAPass.h>
 
 using namespace lyra;
 using namespace lyra;
 
 bool FXAAPass::init(
-    GPUDevice        dev,
-    Compiler         compiler,
-    GPUTextureFormat output_format,
-    ShaderCache*     shader_cache,
-    FileLoader*      file_loader)
+    GPUDevice              dev,
+    Compiler               compiler,
+    const SystemResources& system_resources,
+    GPUTextureFormat       output_format,
+    ShaderCache*           shader_cache,
+    FileLoader*            file_loader)
 {
+    if (!system_resources.valid()) {
+        return false;
+    }
+
     if (valid()) {
         if (cached_output_format == output_format) {
             return true;
@@ -28,33 +34,25 @@ bool FXAAPass::init(
     shader_desc.vertex_entry   = "vsmain";
     shader_desc.fragment_entry = "fsmain";
 
-    // 2. create bilinear clamp sampler
-    linear_sampler = execute([&]() {
-        auto desc           = GPUSamplerDescriptor{};
-        desc.label          = "fxaa_linear_sampler";
-        desc.min_filter     = GPUFilterMode::LINEAR;
-        desc.mag_filter     = GPUFilterMode::LINEAR;
-        desc.mipmap_filter  = GPUMipmapFilterMode::LINEAR;
-        desc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
-        desc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
-        desc.address_mode_w = GPUAddressMode::CLAMP_TO_EDGE;
-        return device.create_sampler(desc);
-    });
+    // 2. reuse canonical bilinear clamp sampler
+    linear_sampler = system_resources.samplers->get_linear_clamp();
 
     // 3. construct render pipeline via fluent builder
-    pipeline = RenderPipelineBuilder(device, compiler, file_loader)
-                   .with_shader_cache(shader_cache)
-                   .with_shader(shader_desc)
-                   .with_cull_mode(GPUCullMode::NONE)
-                   .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
-                   .with_front_face(GPUFrontFace::CCW)
-                   .without_depth_stencil()
-                   .with_target(cached_output_format)
-                   .with_label("fxaa_pipeline")
-                   .build();
-    if (!pipeline.valid()) {
+    auto pipeline_res = RenderPipelineBuilder(device, compiler, file_loader)
+                            .with_shader_cache(shader_cache)
+                            .with_shader(shader_desc)
+                            .with_cull_mode(GPUCullMode::NONE)
+                            .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
+                            .with_front_face(GPUFrontFace::CCW)
+                            .without_depth_stencil()
+                            .with_target(cached_output_format)
+                            .with_label("fxaa_pipeline")
+                            .build();
+    if (!pipeline_res) {
+        spdlog::error("{}", pipeline_res.error());
         return false;
     }
+    pipeline = std::move(*pipeline_res);
 
     return valid();
 }
@@ -67,7 +65,7 @@ void FXAAPass::destroy()
 
     device.wait();
 
-    linear_sampler.destroy();
+    linear_sampler = {};
     pipeline.destroy();
     device = {};
 }

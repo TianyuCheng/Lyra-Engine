@@ -38,11 +38,11 @@ struct AtmosphereApp : public TestApp
         auto& device = RHI::get_current_device();
 
         geometry_bind_group_cache = make_ref<GeometryBindGroupCache>();
-        REQUIRE(forward_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT, "sys://Shaders", geometry_bind_group_cache));
+        REQUIRE(forward_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT, "sys://Shaders", geometry_bind_group_cache, get_system_resources()));
         REQUIRE(shadow_pass.init(device, *compiler, GPUTextureFormat::DEPTH32FLOAT, "sys://Shaders", geometry_bind_group_cache));
         REQUIRE(light_culling_pass.init(device, *compiler));
-        REQUIRE(skybox_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT));
-        REQUIRE(tonemap_pass.init(device, *compiler, system_textures, get_backbuffer_format()));
+        REQUIRE(skybox_pass.init(device, *compiler, get_system_resources(), GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT));
+        REQUIRE(tonemap_pass.init(device, *compiler, get_system_resources(), get_backbuffer_format()));
 
         geo_cache = make_own<GeometryCache>(retire);
         init_procedural_meshes(*geo_cache);

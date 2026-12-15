@@ -152,9 +152,8 @@ struct PathTracerRenderer
     TonemappingPass       tonemap_pass;
     RenderFeatureSet      features;
     GPUTextureFormat      cached_color_format = GPUTextureFormat::RGBA8UNORM;
-    GPUTexture            fallback_env_tex;
-    GPUTextureView        fallback_env_view;
-    GPUSampler            env_sampler;
+    GPUTextureViewHandle  fallback_env_view;
+    GPUSamplerHandle      env_sampler;
 
     // restir di pipelines & ping-pong resources
     ComputePipelineBundle restir_initial_pipeline;

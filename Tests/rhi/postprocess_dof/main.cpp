@@ -126,8 +126,8 @@ struct PostprocessDoFApp : public TestApp
         REQUIRE(scene_pipeline.pipeline.valid());
 
         // 2. Initialize DOF and tonemapping passes
-        REQUIRE(dof_pass.init(device, *compiler));
-        REQUIRE(tonemap_pass.init(device, *compiler, system_textures, get_backbuffer_format()));
+        REQUIRE(dof_pass.init(device, *compiler, get_system_resources()));
+        REQUIRE(tonemap_pass.init(device, *compiler, get_system_resources(), get_backbuffer_format()));
     }
 
     ~PostprocessDoFApp()

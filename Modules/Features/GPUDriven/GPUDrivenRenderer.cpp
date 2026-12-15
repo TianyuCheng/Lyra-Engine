@@ -84,10 +84,14 @@ void GPUDrivenRenderer::init_pipelines()
     cull_desc.module        = "sys://Shaders/GPUDriven/Culling.slang";
     cull_desc.compute_entry = "csmain";
 
-    cull_instance_pipeline = ComputePipelineBuilder(device, compiler)
-                                 .with_shader(cull_desc)
-                                 .with_label("gpu_cull_instances")
-                                 .build();
+    if (auto res = ComputePipelineBuilder(device, compiler)
+                       .with_shader(cull_desc)
+                       .with_label("gpu_cull_instances")
+                       .build()) {
+        cull_instance_pipeline = std::move(*res);
+    } else {
+        spdlog::error("{}", res.error());
+    }
 
     init_meshlet_pipeline();
     init_visibility_pipelines();
@@ -105,10 +109,14 @@ void GPUDrivenRenderer::init_meshlet_pipeline()
     meshlet_cull_desc.module        = "sys://Shaders/GPUDriven/MeshletCulling.slang";
     meshlet_cull_desc.compute_entry = "cs_meshlet_cull";
 
-    cull_meshlet_pipeline = ComputePipelineBuilder(device, compiler)
-                                .with_shader(meshlet_cull_desc)
-                                .with_label("gpu_cull_meshlets")
-                                .build();
+    if (auto res = ComputePipelineBuilder(device, compiler)
+                       .with_shader(meshlet_cull_desc)
+                       .with_label("gpu_cull_meshlets")
+                       .build()) {
+        cull_meshlet_pipeline = std::move(*res);
+    } else {
+        spdlog::error("{}", res.error());
+    }
 
     auto desc = CompileDescriptor{};
     desc.path = "sys://Shaders/GPUDriven/Meshlet.slang";
@@ -420,20 +428,28 @@ void GPUDrivenRenderer::init_visibility_pipelines()
         PipelineShaderDescriptor cls_desc{};
         cls_desc.module        = "sys://Shaders/GPUDriven/MaterialClassify.slang";
         cls_desc.compute_entry = "cs_classify_tiles";
-        mat_classify_pipeline  = ComputePipelineBuilder(device, compiler, descriptor.file_loader)
-                                     .with_shader(cls_desc)
-                                     .with_shader_cache(descriptor.shader_cache)
-                                     .with_label("gpudriven_mat_classify_pipeline")
-                                     .build();
+        if (auto res = ComputePipelineBuilder(device, compiler, descriptor.file_loader)
+                           .with_shader(cls_desc)
+                           .with_shader_cache(descriptor.shader_cache)
+                           .with_label("gpudriven_mat_classify_pipeline")
+                           .build()) {
+            mat_classify_pipeline = std::move(*res);
+        } else {
+            spdlog::error("{}", res.error());
+        }
 
         PipelineShaderDescriptor cmp_desc{};
         cmp_desc.module        = "sys://Shaders/GPUDriven/MaterialClassify.slang";
         cmp_desc.compute_entry = "cs_compact_tiles";
-        mat_compact_pipeline   = ComputePipelineBuilder(device, compiler, descriptor.file_loader)
-                                     .with_shader(cmp_desc)
-                                     .with_shader_cache(descriptor.shader_cache)
-                                     .with_label("gpudriven_mat_compact_pipeline")
-                                     .build();
+        if (auto res = ComputePipelineBuilder(device, compiler, descriptor.file_loader)
+                           .with_shader(cmp_desc)
+                           .with_shader_cache(descriptor.shader_cache)
+                           .with_label("gpudriven_mat_compact_pipeline")
+                           .build()) {
+            mat_compact_pipeline = std::move(*res);
+        } else {
+            spdlog::error("{}", res.error());
+        }
     }
 
     // 4. Compute Visibility Shading Pipelines (per-ShadingModelID indirect tile shading)
@@ -452,7 +468,10 @@ void GPUDrivenRenderer::init_visibility_pipelines()
                 return device.create_shader_module(sdesc);
             };
 
-            default_material_textures.init(device);
+            if (!descriptor.get_system_resources().valid() || !default_material_textures.init(device, descriptor.get_system_resources())) {
+                spdlog::error("GPUDrivenRenderer::init_visibility_pipelines: missing or invalid SystemResources");
+                return;
+            }
 
             Array<GPUBindGroupLayoutEntry, 11> bgl_entries{};
             bgl_entries[0].binding     = GPUBindingIndex{0};
@@ -646,10 +665,14 @@ void GPUDrivenRenderer::init_visibility_pipelines()
         PipelineShaderDescriptor mv_desc{};
         mv_desc.module          = "sys://Shaders/GPUDriven/MotionVectors.slang";
         mv_desc.compute_entry   = "csmain";
-        motion_vectors_pipeline = ComputePipelineBuilder(device, compiler)
-                                      .with_shader(mv_desc)
-                                      .with_label("gpudriven_motion_vectors_pipeline")
-                                      .build();
+        if (auto res = ComputePipelineBuilder(device, compiler)
+                           .with_shader(mv_desc)
+                           .with_label("gpudriven_motion_vectors_pipeline")
+                           .build()) {
+            motion_vectors_pipeline = std::move(*res);
+        } else {
+            spdlog::error("{}", res.error());
+        }
     }
 }
 
@@ -742,17 +765,17 @@ bool GPUDrivenRenderer::init(
     init_pipelines();
 
     geometry_bind_group_cache = make_ref<GeometryBindGroupCache>();
-    forward_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format, "sys://Shaders", geometry_bind_group_cache);
+    forward_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format, "sys://Shaders", geometry_bind_group_cache, descriptor.get_system_resources());
     shadow_pass.init(device, compiler, cached_depth_format, "sys://Shaders", geometry_bind_group_cache);
     light_culling_pass.init(device, compiler);
     hiz_pass.init(device, compiler);
-    skybox_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
-    taa_pass.init(device, compiler, shader_cache, file_loader);
-    if (descriptor.system_textures) {
-        tonemap_pass.init(device, compiler, *descriptor.system_textures, cached_color_format);
+    skybox_pass.init(device, compiler, descriptor.get_system_resources(), GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
+    taa_pass.init(device, compiler, descriptor.get_system_resources(), shader_cache, file_loader);
+    if (descriptor.get_system_resources().valid()) {
+        tonemap_pass.init(device, compiler, descriptor.get_system_resources(), cached_color_format);
     }
 
-    resources.init(device, settings);
+    resources.init(device, descriptor.get_system_resources(), settings);
 
     features.init(device, compiler, shader_cache, file_loader);
 
@@ -861,7 +884,10 @@ void GPUDrivenRenderer::resize(uint width, uint height)
 bool GPUDrivenRenderer::configure(const TOML& config)
 {
     settings.from_toml(config);
-    features.configure(config);
+    if (auto res = features.configure(config); !res) {
+        spdlog::error("GPUDrivenRenderer::configure failed: {}", res.error());
+        return false;
+    }
     return true;
 }
 
@@ -1197,7 +1223,7 @@ void GPUDrivenRenderer::add_cull_pass(
 
             entries[4].type    = GPUResourceType::SAMPLER;
             entries[4].binding = 4;
-            entries[4].sampler = resources.point_sampler.handle;
+            entries[4].sampler = resources.point_sampler;
 
             entries[5].type          = GPUResourceType::BUFFER;
             entries[5].binding       = 5;
@@ -1623,7 +1649,7 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
 
                 entries[7].type    = GPUResourceType::SAMPLER;
                 entries[7].binding = 7;
-                entries[7].sampler = resources.point_sampler.handle;
+                entries[7].sampler = resources.point_sampler;
 
                 entries[8].type    = GPUResourceType::STORAGE_TEXTURE;
                 entries[8].binding = 8;
@@ -1818,7 +1844,7 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_translucent_forward_p
 
                 entries[6].type    = GPUResourceType::SAMPLER;
                 entries[6].binding = 6;
-                entries[6].sampler = resources.point_sampler.handle;
+                entries[6].sampler = resources.point_sampler;
 
                 auto bg_desc    = GPUBindGroupDescriptor{};
                 bg_desc.layout  = vis_translucent_bgl;
@@ -2218,7 +2244,7 @@ void GPUDrivenRenderer::add_telemetry_readback_pass(
 
 void GPUDrivenRenderer::execute_opaque(const RenderFrameContext& ctx)
 {
-    auto* targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr;
+    auto targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr;
     if (!targets || !targets->color.valid()) {
         return;
     }
@@ -2272,7 +2298,7 @@ void GPUDrivenRenderer::execute_opaque(const RenderFrameContext& ctx)
     auto& builder      = ctx.builder;
     auto  depth_target = targets->depth;
     auto  hdr_color    = targets->color;
-    auto* shadows      = ctx.frame_data ? ctx.frame_data->try_get<ShadowTargets>() : nullptr;
+    auto shadows      = ctx.frame_data ? ctx.frame_data->try_get<ShadowTargets>() : nullptr;
     auto  shadow_map_h = shadows ? shadows->shadow_map_array : FrameGraphHandle<FrameGraphTexture>{};
     auto  vis_buffer   = allocate_vis_buffer_target(builder, extent);
 
@@ -2435,7 +2461,7 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
     // 7d. Prepare per-frame Services & RenderEvent context and invoke post-opaque / upscale / post-process events
     Services           frame_data{};
     RenderFrameContext exec_ctx = features.prepare_context(ctx, frame_data);
-    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+    if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         targets->color = hdr_color;
         targets->depth = depth_target;
     }
@@ -2452,7 +2478,7 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
     }
     exec_ctx.invoke<RenderEvent::UPSCALE>();
     exec_ctx.invoke<RenderEvent::POST_PROCESS>();
-    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+    if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         hdr_color = targets->color;
     }
 
@@ -2461,7 +2487,7 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
     if (tonemap_pass.valid()) {
         FrameGraphHandle<FrameGraphTexture> exposure_h{};
         if (exec_ctx.frame_data) {
-            if (auto* exp = exec_ctx.frame_data->try_get<AutoExposureTarget>()) {
+            if (auto exp = exec_ctx.frame_data->try_get<AutoExposureTarget>()) {
                 exposure_h = exp->exposure_data;
             }
         }
@@ -2476,12 +2502,12 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
         final_color = tm_data.ldr_output;
     }
 
-    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+    if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         targets->color = final_color;
     }
     exec_ctx.invoke<RenderEvent::OVERLAY>();
     exec_ctx.invoke<RenderEvent::FRAME_POST>();
-    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+    if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         final_color = targets->color;
     }
 

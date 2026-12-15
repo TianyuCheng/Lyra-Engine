@@ -10,6 +10,7 @@
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/RenderScene.h>
+#include <Lyra/Rendering/SystemResources.h>
 
 namespace lyra
 {
@@ -67,10 +68,11 @@ namespace lyra
          * @brief Initializes atmospheric LUT pipelines, cubemap skybox pipeline, textures, and samplers.
          */
         bool init(
-            GPUDevice        device,
-            Compiler         compiler,
-            GPUTextureFormat color_format = GPUTextureFormat::RGBA8UNORM,
-            GPUTextureFormat depth_format = GPUTextureFormat::DEPTH32FLOAT);
+            GPUDevice              device,
+            Compiler               compiler,
+            const SystemResources& system_resources,
+            GPUTextureFormat       color_format = GPUTextureFormat::RGBA8UNORM,
+            GPUTextureFormat       depth_format = GPUTextureFormat::DEPTH32FLOAT);
 
         /**
          * @brief Safely releases GPU pipelines, LUT textures, buffers, and shader modules.
@@ -139,7 +141,7 @@ namespace lyra
         GPUTextureView multiscatter_lut_view;
         GPUBindGroup   multiscatter_bind_group;
 
-        GPUSampler linear_sampler;
+        GPUSamplerHandle linear_sampler;
 
         GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;
         GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;

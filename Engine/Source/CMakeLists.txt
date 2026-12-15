@@ -149,7 +149,7 @@ target_sources(lyra-engine PRIVATE
   Rendering/RenderFeature.cpp
   Rendering/Pipeline.cpp
   Rendering/SystemTextures.cpp
-  Rendering/SystemTexturesImpl.cpp
+  Rendering/SystemSamplers.cpp
   Rendering/ProceduralMesh.cpp
   Rendering/RenderWorld.cpp
   Rendering/RenderWorldImpl.cpp

@@ -16,13 +16,15 @@ bool HiZPyramidPass::init(GPUDevice dev, Compiler compiler)
     shader_desc.module        = "sys://Shaders/GPUDriven/HiZ.slang";
     shader_desc.compute_entry = "csmain";
 
-    pipeline = ComputePipelineBuilder(device, compiler)
+    auto pipeline_res = ComputePipelineBuilder(device, compiler)
                    .with_shader(shader_desc)
                    .with_label("hiz_pyramid_pipeline")
                    .build();
-    if (!pipeline.valid()) {
+    if (!pipeline_res) {
+        spdlog::error("{}", pipeline_res.error());
         return false;
     }
+    pipeline = std::move(*pipeline_res);
 
     return valid();
 }

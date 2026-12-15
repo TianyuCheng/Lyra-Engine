@@ -128,7 +128,7 @@ struct PostprocessTonemapApp : public TestApp
         REQUIRE(scene_pipeline.pipeline.valid());
 
         // 2. Initialize Tonemapping pass
-        REQUIRE(tonemap_pass.init(device, *compiler, system_textures, get_backbuffer_format()));
+        REQUIRE(tonemap_pass.init(device, *compiler, get_system_resources(), get_backbuffer_format()));
     }
 
     ~PostprocessTonemapApp() override

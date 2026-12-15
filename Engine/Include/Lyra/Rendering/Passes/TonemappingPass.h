@@ -9,6 +9,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RendererTypes.h>
+#include <Lyra/Rendering/SystemResources.h>
 #include <Lyra/Rendering/RendererSettings.h>
 
 namespace lyra
@@ -47,11 +48,11 @@ namespace lyra
          * @brief initializes tonemapping pipeline and sampler.
          */
         bool init(
-            GPUDevice             device,
-            Compiler              compiler,
-            const SystemTextures& system_textures,
-            GPUTextureFormat      output_format = GPUTextureFormat::RGBA8UNORM,
-            TonemapOperator       op            = TonemapOperator::ACES);
+            GPUDevice        device,
+            Compiler         compiler,
+            SystemResources  system_resources,
+            GPUTextureFormat output_format = GPUTextureFormat::RGBA8UNORM,
+            TonemapOperator  op            = TonemapOperator::ACES);
 
         /**
          * @brief safely destroys GPU pipeline and sampler states.
@@ -76,11 +77,11 @@ namespace lyra
         GPUDevice            device;
         Compiler             compiler;
         RenderPipelineBundle pipeline;
-        GPUSampler           sampler;
+        GPUSamplerHandle     sampler{};
 
-        // non-owning fallback 1x1 views from SystemTextures
-        const SystemTextures* cached_system_textures = nullptr;
-        GPUTextureViewHandle  default_exposure_view{};
+        // non-owning fallback 1x1 views and samplers from SystemResources
+        SystemResources      cached_system_resources{};
+        GPUTextureViewHandle default_exposure_view{};
 
         GPUTextureFormat cached_output_format = GPUTextureFormat::RGBA8UNORM;
         TonemapOperator  cached_operator      = TonemapOperator::ACES;

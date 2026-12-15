@@ -31,9 +31,9 @@ struct VolumetricCloudsApp : public TestApp
 
         auto& device = RHI::get_current_device();
 
-        REQUIRE(skybox_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT));
-        REQUIRE(cloud_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT));
-        REQUIRE(tonemap_pass.init(device, *compiler, system_textures, get_backbuffer_format()));
+        REQUIRE(skybox_pass.init(device, *compiler, get_system_resources(), GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT));
+        REQUIRE(cloud_pass.init(device, *compiler, get_system_resources(), GPUTextureFormat::RGBA16FLOAT));
+        REQUIRE(tonemap_pass.init(device, *compiler, get_system_resources(), get_backbuffer_format()));
     }
 
     ~VolumetricCloudsApp() override

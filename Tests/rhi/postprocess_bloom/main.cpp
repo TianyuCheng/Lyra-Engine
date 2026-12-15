@@ -117,8 +117,8 @@ struct PostprocessBloomApp : public TestApp
         REQUIRE(scene_pipeline.pipeline.valid());
 
         // 2. initialize passes
-        REQUIRE(bloom_pass.init(device, *compiler));
-        REQUIRE(tonemap_pass.init(device, *compiler, system_textures, get_backbuffer_format()));
+        REQUIRE(bloom_pass.init(device, *compiler, get_system_resources()));
+        REQUIRE(tonemap_pass.init(device, *compiler, get_system_resources(), get_backbuffer_format()));
     }
 
     ~PostprocessBloomApp()

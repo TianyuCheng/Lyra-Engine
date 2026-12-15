@@ -25,7 +25,7 @@ bool TAAFeature::init(
         return false;
     }
 
-    if (!taa_pass.init(device, compiler, shader_cache, file_loader)) {
+    if (!taa_pass.init(device, compiler, system_resources, shader_cache, file_loader)) {
         motion_vector_pass.destroy();
         return false;
     }
@@ -51,7 +51,7 @@ void TAAFeature::execute(const RenderFrameContext& ctx)
         return;
     }
 
-    auto* targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr;
+    auto targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr;
     if (!targets || !targets->color.valid() || !targets->depth.valid()) {
         return;
     }
@@ -65,7 +65,7 @@ void TAAFeature::execute(const RenderFrameContext& ctx)
 
     // reuse renderer-provided motion vectors when available (e.g. GPUDriven)
     FrameGraphHandle<FrameGraphTexture> motion_vectors{};
-    if (auto* mv = ctx.frame_data->try_get<MotionVectorTarget>()) {
+    if (auto mv = ctx.frame_data->try_get<MotionVectorTarget>()) {
         motion_vectors = mv->motion_vectors;
     } else if (motion_vector_pass.valid()) {
         RenderView view    = ctx.view;

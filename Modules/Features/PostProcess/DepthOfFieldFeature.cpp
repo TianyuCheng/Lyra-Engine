@@ -14,7 +14,7 @@ bool DepthOfFieldFeature::init(GPUDevice device, Compiler compiler, ShaderCache*
         return false;
     }
 
-    if (!pass.init(device, compiler, shader_cache, file_loader)) {
+    if (!pass.init(device, compiler, system_resources, shader_cache, file_loader)) {
         return false;
     }
     return true;
@@ -31,7 +31,7 @@ void DepthOfFieldFeature::execute(const RenderFrameContext& ctx)
         return;
     }
 
-    auto* targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr;
+    auto targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr;
     if (!targets || !targets->color.valid() || !targets->depth.valid()) {
         return;
     }

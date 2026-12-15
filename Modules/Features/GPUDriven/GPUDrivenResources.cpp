@@ -27,19 +27,6 @@ GPUBuffer GPUDrivenResources::make_storage_buffer(GPUDevice device, usize size, 
     return device.create_buffer(bdesc);
 }
 
-void GPUDrivenResources::create_point_sampler(GPUDevice device)
-{
-    auto smp_desc           = GPUSamplerDescriptor{};
-    smp_desc.label          = "hiz_point_sampler";
-    smp_desc.min_filter     = GPUFilterMode::NEAREST;
-    smp_desc.mag_filter     = GPUFilterMode::NEAREST;
-    smp_desc.mipmap_filter  = GPUMipmapFilterMode::NEAREST;
-    smp_desc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
-    smp_desc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
-    smp_desc.address_mode_w = GPUAddressMode::CLAMP_TO_EDGE;
-    point_sampler           = device.create_sampler(smp_desc);
-}
-
 void GPUDrivenResources::create_default_hiz_texture(GPUDevice device)
 {
     auto def_tex_desc   = GPUTextureDescriptor{};
@@ -82,9 +69,13 @@ void GPUDrivenResources::create_default_hiz_texture(GPUDevice device)
     staging_buf.destroy();
 }
 
-bool GPUDrivenResources::init(GPUDevice device, const GPUDrivenSettings& settings)
+bool GPUDrivenResources::init(GPUDevice device, const SystemResources& system_resources, const GPUDrivenSettings& settings)
 {
-    create_point_sampler(device);
+    if (!system_resources.valid()) {
+        return false;
+    }
+
+    point_sampler = system_resources.samplers->get_nearest_clamp();
     create_default_hiz_texture(device);
 
     camera_buffer            = make_storage_buffer(device, sizeof(GPUCameraData), "gpudriven_camera_uniforms");
@@ -92,25 +83,8 @@ bool GPUDrivenResources::init(GPUDevice device, const GPUDrivenSettings& setting
     vis_dispatch_args_buffer = make_storage_buffer(device, sizeof(GPUDispatchIndirectCommand) * 32, "gpudriven_vis_dispatch_args");
 
     {
-        auto smp_desc           = GPUSamplerDescriptor{};
-        smp_desc.label          = "gpudriven_linear_sampler";
-        smp_desc.min_filter     = GPUFilterMode::LINEAR;
-        smp_desc.mag_filter     = GPUFilterMode::LINEAR;
-        smp_desc.mipmap_filter  = GPUMipmapFilterMode::LINEAR;
-        smp_desc.address_mode_u = GPUAddressMode::REPEAT;
-        smp_desc.address_mode_v = GPUAddressMode::REPEAT;
-        smp_desc.address_mode_w = GPUAddressMode::REPEAT;
-        linear_sampler          = device.create_sampler(smp_desc);
-
-        auto wtex_desc        = GPUTextureDescriptor{};
-        wtex_desc.label       = "gpudriven_default_white";
-        wtex_desc.size        = {1, 1, 1};
-        wtex_desc.format      = GPUTextureFormat::RGBA8UNORM;
-        wtex_desc.usage       = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::COPY_DST;
-        default_white_texture = device.create_texture(wtex_desc);
-        if (default_white_texture.valid()) {
-            default_white_view = default_white_texture.create_view();
-        }
+        linear_sampler     = system_resources.samplers->get_linear_repeat();
+        default_white_view = system_resources.textures->get_white_view();
 
         GPUResourceTableDescriptor table_desc{};
         table_desc.label       = "gpudriven_material_texture_table";
@@ -120,10 +94,10 @@ bool GPUDrivenResources::init(GPUDevice device, const GPUDrivenSettings& setting
             Array<GPUResourceTableEntry, 2> entries{};
             entries[0].index   = 0;
             entries[0].type    = GPUResourceType::TEXTURE;
-            entries[0].texture = default_white_view.handle;
+            entries[0].texture = default_white_view;
             entries[1].index   = 1;
             entries[1].type    = GPUResourceType::SAMPLER;
-            entries[1].sampler = linear_sampler.handle;
+            entries[1].sampler = linear_sampler;
             material_texture_table.update(entries);
         }
     }
@@ -166,18 +140,8 @@ void GPUDrivenResources::destroy()
         material_texture_table.destroy();
         material_texture_table = {};
     }
-    if (default_white_view.valid()) {
-        default_white_view.destroy();
-        default_white_view = {};
-    }
-    if (default_white_texture.valid()) {
-        default_white_texture.destroy();
-        default_white_texture = {};
-    }
-    if (linear_sampler.valid()) {
-        linear_sampler.destroy();
-        linear_sampler = {};
-    }
+    default_white_view = {};
+    linear_sampler     = {};
     if (default_hiz_view.valid()) {
         default_hiz_view.destroy();
         default_hiz_view = {};
@@ -186,10 +150,7 @@ void GPUDrivenResources::destroy()
         default_hiz_texture.destroy();
         default_hiz_texture = {};
     }
-    if (point_sampler.valid()) {
-        point_sampler.destroy();
-        point_sampler = {};
-    }
+    point_sampler = {};
 
     current_instance_capacity  = 0;
     current_meshlet_capacity   = 0;

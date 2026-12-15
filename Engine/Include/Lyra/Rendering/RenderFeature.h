@@ -6,6 +6,7 @@
 #include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Config.h>
 #include <Lyra/Utilities/Memory.h>
+#include <Lyra/Utilities/Result.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Compiler/SLCTypes.h>
@@ -14,6 +15,7 @@
 #include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RenderEvent.h>
 #include <Lyra/Utilities/Collections.h>
+#include <Lyra/Rendering/SystemResources.h>
 
 namespace lyra
 {
@@ -82,8 +84,12 @@ namespace lyra
          */
         virtual TOML serialize() const { return TOML{}; }
 
+        void set_system_resources(const SystemResources& res) { system_resources = res; }
+
         bool enabled     = true;
         bool initialized = false; ///< Managed by RenderFeatureSet.
+
+        SystemResources system_resources{};
     };
 
     /**
@@ -115,7 +121,7 @@ namespace lyra
         /**
          * @brief Initialize all registered features with the given device, compiler, and optional shader cache.
          */
-        void init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr, FileLoader* file_loader = nullptr);
+        void init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr, FileLoader* file_loader = nullptr, const SystemResources& sys_resources = {});
 
         /**
          * @brief Shut down and release all registered features and hooks.
@@ -158,11 +164,17 @@ namespace lyra
         template <typename T>
         T* ensure_feature(StringView name)
         {
-            if (auto* existing = find_feature(name)) {
+            if (auto existing = find_feature(name)) {
+                auto typed = dynamic_cast<T*>(existing);
+                assert(typed != nullptr && "RenderFeatureSet::ensure_feature<T>: feature type mismatch for given name");
+                if (!typed) {
+                    return nullptr;
+                }
+                existing->set_system_resources(system_resources);
                 if (initialized && existing->enabled && !existing->initialized) {
                     existing->initialized = existing->init(device, compiler, shader_cache, file_loader);
                 }
-                return static_cast<T*>(existing);
+                return typed;
             }
             return add_feature<T>();
         }
@@ -244,7 +256,7 @@ namespace lyra
         /**
          * @brief Configure registered features from a TOML table ([features.<name>]).
          */
-        void configure(const TOML& config);
+        auto configure(const TOML& config) -> Result<void>;
 
         /**
          * @brief Serialize registered features into a TOML table under [features.<name>].
@@ -258,6 +270,7 @@ namespace lyra
         Compiler                                    compiler;
         ShaderCache*                                shader_cache = nullptr;
         FileLoader*                                 file_loader  = nullptr;
+        SystemResources                             system_resources{};
         MemoryArena                                 frame_cpu_arena{4096};
         Vector<Own<RenderFeature>>                  features;
         Array<Vector<RenderEventHook>, EVENT_COUNT> event_hooks;

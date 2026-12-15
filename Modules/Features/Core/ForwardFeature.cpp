@@ -18,7 +18,7 @@ bool ForwardFeature::init(GPUDevice device, Compiler compiler, ShaderCache*, Fil
         geometry_bind_group_cache = make_ref<GeometryBindGroupCache>();
     }
 
-    if (!forward_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format, "sys://Shaders", geometry_bind_group_cache)) {
+    if (!forward_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format, "sys://Shaders", geometry_bind_group_cache, system_resources)) {
         return false;
     }
 
@@ -42,7 +42,7 @@ void ForwardFeature::execute_depth_prepass(const RenderFrameContext& ctx)
         return;
     }
 
-    auto* targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr;
+    auto targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr;
     if (!targets) {
         return;
     }
@@ -81,7 +81,7 @@ void ForwardFeature::execute_opaque(const RenderFrameContext& ctx)
         return;
     }
 
-    auto* targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr;
+    auto targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr;
     if (!targets || !targets->color.valid()) {
         return;
     }
@@ -93,13 +93,13 @@ void ForwardFeature::execute_opaque(const RenderFrameContext& ctx)
         return;
     }
 
-    auto* bg_state          = ctx.frame_data ? ctx.frame_data->try_get<BackgroundState>() : nullptr;
+    auto bg_state          = ctx.frame_data ? ctx.frame_data->try_get<BackgroundState>() : nullptr;
     bool  needs_color_clear = bg_state ? bg_state->needs_color_clear : true;
     bool  needs_depth_clear = bg_state ? bg_state->needs_depth_clear : true;
     bool  prepass_active    = enable_depth_prepass && depth_prepass.valid();
 
-    auto* shadows = ctx.frame_data ? ctx.frame_data->try_get<ShadowTargets>() : nullptr;
-    auto* culling = ctx.frame_data ? ctx.frame_data->try_get<LightCullingTargets>() : nullptr;
+    auto shadows = ctx.frame_data ? ctx.frame_data->try_get<ShadowTargets>() : nullptr;
+    auto culling = ctx.frame_data ? ctx.frame_data->try_get<LightCullingTargets>() : nullptr;
 
     GPUBufferSlice lights_slice{};
     if (culling && culling->lights_slice.valid()) {

@@ -1,13 +1,18 @@
 #include <algorithm>
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Graphics/RHIAPI.h>
+#include <Lyra/Rendering/SystemSamplers.h>
 #include <Lyra/Rendering/Passes/BloomPass.h>
 
 using namespace lyra;
 using namespace lyra;
 
-bool BloomPass::init(GPUDevice dev, Compiler compiler, ShaderCache* shader_cache, FileLoader* file_loader)
+bool BloomPass::init(GPUDevice dev, Compiler compiler, const SystemResources& system_resources, ShaderCache* shader_cache, FileLoader* file_loader)
 {
+    if (!system_resources.valid()) {
+        return false;
+    }
+
     if (valid()) {
         return true;
     }
@@ -19,41 +24,35 @@ bool BloomPass::init(GPUDevice dev, Compiler compiler, ShaderCache* shader_cache
     down_desc.module        = "sys://Shaders/PostProcess/Bloom.slang";
     down_desc.compute_entry = "cs_downsample";
 
-    downsample_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
+    auto down_res = ComputePipelineBuilder(device, compiler, file_loader)
                               .with_shader_cache(shader_cache)
                               .with_shader(down_desc)
                               .with_label("bloom_downsample_pipeline")
                               .build();
-    if (!downsample_pipeline.valid()) {
+    if (!down_res) {
+        spdlog::error("{}", down_res.error());
         return false;
     }
+    downsample_pipeline = std::move(*down_res);
 
     // 2. upsample compute pipeline (cs_upsample)
     PipelineShaderDescriptor up_desc{};
     up_desc.module        = "sys://Shaders/PostProcess/Bloom.slang";
     up_desc.compute_entry = "cs_upsample";
 
-    upsample_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
+    auto up_res = ComputePipelineBuilder(device, compiler, file_loader)
                             .with_shader_cache(shader_cache)
                             .with_shader(up_desc)
                             .with_label("bloom_upsample_pipeline")
                             .build();
-    if (!upsample_pipeline.valid()) {
+    if (!up_res) {
+        spdlog::error("{}", up_res.error());
         return false;
     }
+    upsample_pipeline = std::move(*up_res);
 
-    // 3. create bilinear clamp-to-edge sampler
-    linear_sampler = execute([&]() {
-        auto desc           = GPUSamplerDescriptor{};
-        desc.label          = "bloom_linear_sampler";
-        desc.min_filter     = GPUFilterMode::LINEAR;
-        desc.mag_filter     = GPUFilterMode::LINEAR;
-        desc.mipmap_filter  = GPUMipmapFilterMode::LINEAR;
-        desc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
-        desc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
-        desc.address_mode_w = GPUAddressMode::CLAMP_TO_EDGE;
-        return device.create_sampler(desc);
-    });
+    // 3. reuse canonical bilinear clamp-to-edge sampler
+    linear_sampler = system_resources.samplers->get_linear_clamp();
 
     return valid();
 }
@@ -66,7 +65,7 @@ void BloomPass::destroy()
 
     device.wait();
 
-    linear_sampler.destroy();
+    linear_sampler = {};
     downsample_pipeline.destroy();
     upsample_pipeline.destroy();
     device = {};

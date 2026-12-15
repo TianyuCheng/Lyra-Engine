@@ -11,6 +11,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RendererTypes.h>
+#include <Lyra/Rendering/SystemResources.h>
 
 namespace lyra
 {
@@ -54,7 +55,7 @@ namespace lyra
         BloomPass(BloomPass&&) noexcept            = default;
         BloomPass& operator=(BloomPass&&) noexcept = default;
 
-        bool init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr, FileLoader* file_loader = nullptr);
+        bool init(GPUDevice device, Compiler compiler, const SystemResources& system_resources, ShaderCache* shader_cache = nullptr, FileLoader* file_loader = nullptr);
         void destroy();
 
         bool valid() const { return downsample_pipeline.valid() && upsample_pipeline.valid(); }
@@ -82,7 +83,7 @@ namespace lyra
         GPUDevice             device;
         ComputePipelineBundle downsample_pipeline;
         ComputePipelineBundle upsample_pipeline;
-        GPUSampler            linear_sampler;
+        GPUSamplerHandle      linear_sampler;
     };
 
 } // namespace lyra

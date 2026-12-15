@@ -53,6 +53,7 @@ struct DeferredRendererInstance
             return false;
         }
 
+        deferred_feature.set_system_resources(descriptor.get_system_resources());
         deferred_feature.set_depth_format(depth_format);
         if (!deferred_feature.init(device, compiler, descriptor.shader_cache, descriptor.file_loader)) {
             return false;
@@ -60,15 +61,15 @@ struct DeferredRendererInstance
 
         geometry_bind_group_cache = make_ref<GeometryBindGroupCache>();
         shadow_pass.init(device, compiler, cached_depth_format, "sys://Shaders", geometry_bind_group_cache);
-        skybox_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
+        skybox_pass.init(device, compiler, descriptor.get_system_resources(), GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
         motion_vector_pass.init(device, compiler, cached_depth_format, descriptor.shader_cache, descriptor.file_loader);
-        taa_pass.init(device, compiler, descriptor.shader_cache, descriptor.file_loader);
-        if (descriptor.system_textures) {
-            tonemap_pass.init(device, compiler, *descriptor.system_textures, cached_color_format);
+        taa_pass.init(device, compiler, descriptor.get_system_resources(), descriptor.shader_cache, descriptor.file_loader);
+        if (descriptor.get_system_resources().valid()) {
+            tonemap_pass.init(device, compiler, descriptor.get_system_resources(), cached_color_format);
         }
         light_culling_pass.init(device, compiler);
 
-        features.init(device, compiler, descriptor.shader_cache, descriptor.file_loader);
+        features.init(device, compiler, descriptor.shader_cache, descriptor.file_loader, descriptor.get_system_resources());
 
         return deferred_feature.valid();
     }
@@ -153,7 +154,10 @@ static bool configure(RendererHandle handle, const TOML& config)
 {
     if (auto ptr = handle.as_type<DeferredRendererInstance>()) {
         ptr->settings.from_toml(config);
-        ptr->features.configure(config);
+        if (auto res = ptr->features.configure(config); !res) {
+            spdlog::error("DeferredRenderer::configure failed: {}", res.error());
+            return false;
+        }
         return true;
     }
     return false;
@@ -287,7 +291,7 @@ static FrameGraph::TextureHandle render(
 
     FrameGraphHandle<FrameGraphTexture> hdr_color{};
     FrameGraphHandle<FrameGraphTexture> depth_tex{};
-    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+    if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         hdr_color = targets->color;
         depth_tex = targets->depth;
     }
@@ -307,7 +311,7 @@ static FrameGraph::TextureHandle render(
         hdr_color     = sky_data.color_output;
     }
 
-    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+    if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         targets->color = hdr_color;
         targets->depth = depth_tex;
     }
@@ -316,7 +320,7 @@ static FrameGraph::TextureHandle render(
     exec_ctx.invoke<RenderEvent::TRANSPARENT>();
     exec_ctx.invoke<RenderEvent::UPSCALE>();
     exec_ctx.invoke<RenderEvent::POST_PROCESS>();
-    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+    if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         hdr_color = targets->color;
     }
 
@@ -341,7 +345,7 @@ static FrameGraph::TextureHandle render(
     if (renderer->tonemap_pass.valid()) {
         FrameGraphHandle<FrameGraphTexture> exposure_h{};
         if (exec_ctx.frame_data) {
-            if (auto* exp = exec_ctx.frame_data->try_get<AutoExposureTarget>()) {
+            if (auto exp = exec_ctx.frame_data->try_get<AutoExposureTarget>()) {
                 exposure_h = exp->exposure_data;
             }
         }
@@ -356,12 +360,12 @@ static FrameGraph::TextureHandle render(
         final_color = tm_data.ldr_output;
     }
 
-    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+    if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         targets->color = final_color;
     }
     exec_ctx.invoke<RenderEvent::OVERLAY>();
     exec_ctx.invoke<RenderEvent::FRAME_POST>();
-    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+    if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         final_color = targets->color;
     }
 

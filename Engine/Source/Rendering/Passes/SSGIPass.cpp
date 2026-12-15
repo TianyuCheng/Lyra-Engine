@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <Lyra/Graphics/RHIAPI.h>
+#include <Lyra/Rendering/SystemSamplers.h>
 #include <Lyra/Rendering/Passes/SSGIPass.h>
 
 using namespace lyra;
@@ -82,12 +83,17 @@ static SSGIUniform build_ssgi_uniform(
 }
 
 bool SSGIPass::init(
-    GPUDevice        in_device,
-    Compiler         compiler,
-    GPUTextureFormat color_format,
-    ShaderCache*     shader_cache,
-    FileLoader*      file_loader)
+    GPUDevice              in_device,
+    Compiler               compiler,
+    const SystemResources& system_resources,
+    GPUTextureFormat       color_format,
+    ShaderCache*           shader_cache,
+    FileLoader*            file_loader)
 {
+    if (!system_resources.valid()) {
+        return false;
+    }
+
     if (valid()) {
         if (cached_color_format == color_format) {
             return true;
@@ -102,29 +108,8 @@ bool SSGIPass::init(
         return false;
     }
 
-    linear_sampler = execute([&]() {
-        GPUSamplerDescriptor desc{};
-        desc.label          = "ssgi_linear_sampler";
-        desc.min_filter     = GPUFilterMode::LINEAR;
-        desc.mag_filter     = GPUFilterMode::LINEAR;
-        desc.mipmap_filter  = GPUMipmapFilterMode::NEAREST;
-        desc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
-        desc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
-        desc.address_mode_w = GPUAddressMode::CLAMP_TO_EDGE;
-        return device.create_sampler(desc);
-    });
-
-    point_sampler = execute([&]() {
-        GPUSamplerDescriptor desc{};
-        desc.label          = "ssgi_point_sampler";
-        desc.min_filter     = GPUFilterMode::NEAREST;
-        desc.mag_filter     = GPUFilterMode::NEAREST;
-        desc.mipmap_filter  = GPUMipmapFilterMode::NEAREST;
-        desc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
-        desc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
-        desc.address_mode_w = GPUAddressMode::CLAMP_TO_EDGE;
-        return device.create_sampler(desc);
-    });
+    linear_sampler = system_resources.samplers->get_linear_clamp();
+    point_sampler  = system_resources.samplers->get_nearest_clamp();
 
     {
         GPUTextureDescriptor tdesc{};
@@ -153,11 +138,16 @@ bool SSGIPass::init(
         PipelineShaderDescriptor desc{};
         desc.module        = module_path;
         desc.compute_entry = "csmain";
-        return ComputePipelineBuilder(device, compiler, file_loader)
-            .with_shader_cache(shader_cache)
-            .with_shader(desc)
-            .with_label(label)
-            .build();
+        auto res = ComputePipelineBuilder(device, compiler, file_loader)
+                       .with_shader_cache(shader_cache)
+                       .with_shader(desc)
+                       .with_label(label)
+                       .build();
+        if (!res) {
+            spdlog::error("{}", res.error());
+            return {};
+        }
+        return std::move(*res);
     };
 
     gtao_pipeline      = build_cs("sys://Shaders/GI/SSGIGTAO.slang", "ssgi_gtao_pipeline");
@@ -186,8 +176,8 @@ void SSGIPass::destroy()
     spatial_pipeline.destroy();
     temporal_pipeline.destroy();
     gtao_pipeline.destroy();
-    point_sampler.destroy();
-    linear_sampler.destroy();
+    point_sampler  = {};
+    linear_sampler = {};
 
     device = {};
 }

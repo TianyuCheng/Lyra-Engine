@@ -60,9 +60,9 @@ struct SurfelGIApp : public TestApp
         REQUIRE(shadow_pass.init(device, *compiler, GPUTextureFormat::DEPTH32FLOAT, "sys://Shaders", geometry_bind_group_cache));
         REQUIRE(light_culling_pass.init(device, *compiler));
         REQUIRE(gbuffer_pass.init(device, *compiler, GPUTextureFormat::DEPTH32FLOAT));
-        REQUIRE(forward_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT, "sys://Shaders", geometry_bind_group_cache));
-        REQUIRE(surfel_gi_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT));
-        REQUIRE(tonemap_pass.init(device, *compiler, system_textures, get_backbuffer_format()));
+        REQUIRE(forward_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT, "sys://Shaders", geometry_bind_group_cache, get_system_resources()));
+        REQUIRE(surfel_gi_pass.init(device, *compiler, get_system_resources(), GPUTextureFormat::RGBA16FLOAT));
+        REQUIRE(tonemap_pass.init(device, *compiler, get_system_resources(), get_backbuffer_format()));
 
         geo_cache = make_own<GeometryCache>(retire);
         init_procedural_meshes(*geo_cache);

@@ -2,6 +2,8 @@
 #define LYRA_TESTLIB_HELPER_APP_H
 
 #include "./render.h"
+#include <Lyra/Rendering/SystemSamplers.h>
+#include <Lyra/Rendering/SystemResources.h>
 
 struct TestAppDescriptor
 {
@@ -50,6 +52,9 @@ struct TestApp
     FileLoader*             loader = nullptr;
     Own<FileLoader>         owned_loader;
     SystemTextures          system_textures;
+    SystemSamplers          system_samplers;
+
+    SystemResources get_system_resources() const { return {&system_textures, &system_samplers}; }
     bool                    skipped     = false;
     String                  skip_reason = "";
 };

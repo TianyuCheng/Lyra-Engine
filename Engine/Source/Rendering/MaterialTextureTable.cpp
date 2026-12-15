@@ -1,119 +1,43 @@
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Graphics/RHIInits.h>
+#include <Lyra/Rendering/SystemSamplers.h>
 #include <Lyra/Rendering/SystemTextures.h>
 #include <Lyra/Rendering/MaterialTextureTable.h>
 
 using namespace lyra;
-
-static auto create_solid_fallback_texture(
-    GPUDevice        device,
-    CString          label,
-    uint8_t          r,
-    uint8_t          g,
-    uint8_t          b,
-    uint8_t          a,
-    GPUTexture&      out_tex,
-    GPUTextureView&  out_view) -> bool
-{
-    auto tdesc      = GPUTextureDescriptor{};
-    tdesc.label     = label;
-    tdesc.size      = {1, 1, 1};
-    tdesc.dimension = GPUTextureDimension::x2D;
-    tdesc.format    = GPUTextureFormat::RGBA8UNORM;
-    tdesc.usage     = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::COPY_DST;
-    out_tex         = device.create_texture(tdesc);
-    if (!out_tex.valid()) {
-        return false;
-    }
-
-    out_view = out_tex.create_view();
-    if (!out_view.valid()) {
-        out_tex.destroy();
-        out_tex = {};
-        return false;
-    }
-
-    // Upload 1x1 pixel via staging buffer (256-byte row alignment for WebGPU/Vulkan/Metal)
-    auto sdesc              = GPUBufferDescriptor{};
-    sdesc.label             = "material_tex_table_staging";
-    sdesc.size              = 256;
-    sdesc.usage             = GPUBufferUsage::COPY_SRC | GPUBufferUsage::MAP_WRITE;
-    sdesc.mapped_at_creation = true;
-    auto staging            = device.create_buffer(sdesc);
-    if (staging.valid()) {
-        if (auto range = staging.get_mapped_range<uint8_t>(); range.data) {
-            range.data[0] = r;
-            range.data[1] = g;
-            range.data[2] = b;
-            range.data[3] = a;
-        }
-        staging.unmap();
-
-        auto cdesc  = GPUCommandBufferDescriptor{};
-        cdesc.label = "material_tex_table_upload_cmd";
-        cdesc.queue = GPUQueueType::DEFAULT;
-        auto cmd    = device.create_command_buffer(cdesc);
-        cmd.resource_barrier(state_transition(out_tex, undefined_texture_state(), copy_dst_texture_state()));
-
-        GPUTexelCopyTextureInfo dst{};
-        dst.texture   = out_tex.handle;
-        dst.aspect    = GPUTextureAspect::COLOR;
-        dst.mip_level = 0;
-        dst.origin    = {0, 0, 0};
-
-        GPUTexelCopyBufferInfo src{};
-        src.buffer         = staging.handle;
-        src.offset         = 0;
-        src.bytes_per_row  = 256;
-        src.rows_per_image = 1;
-
-        cmd.copy_buffer_to_texture(src, dst, {1, 1, 1});
-        cmd.resource_barrier(state_transition(out_tex, copy_dst_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING)));
-        cmd.submit();
-        device.wait();
-        staging.destroy();
-    }
-
-    return true;
-}
 
 MaterialTextureTable::~MaterialTextureTable()
 {
     destroy();
 }
 
-bool MaterialTextureTable::init(GPUDevice dev, const SystemTextures* system_textures, uint max_texture_capacity)
+bool MaterialTextureTable::init(GPUDevice dev, const SystemResources& system_resources, uint max_texture_capacity)
 {
     if (valid()) {
         destroy();
     }
 
-    if (!dev.valid() || max_texture_capacity <= FIRST_USER_SLOT) {
+    if (!dev.valid() || max_texture_capacity <= FIRST_USER_SLOT || !system_resources.valid()) {
+        return false;
+    }
+
+    const auto& system_textures = *system_resources.textures;
+    const auto& system_samplers = *system_resources.samplers;
+
+    if (!system_textures.get_white_view().valid() ||
+        !system_textures.get_normal_view().valid() ||
+        !system_textures.get_black_view().valid() ||
+        !system_samplers.valid()) {
         return false;
     }
 
     device       = dev;
     max_textures = max_texture_capacity;
 
-    if (system_textures &&
-        system_textures->get_white_view().valid() &&
-        system_textures->get_normal_view().valid() &&
-        system_textures->get_black_view().valid()) {
-        fallback_view_handles[SLOT_WHITE]       = system_textures->get_white_view();
-        fallback_view_handles[SLOT_FLAT_NORMAL] = system_textures->get_normal_view();
-        fallback_view_handles[SLOT_BLACK]       = system_textures->get_black_view();
-    } else {
-        if (!create_solid_fallback_texture(device, "mat_fallback_white", 255, 255, 255, 255, owned_fallback_textures[SLOT_WHITE], owned_fallback_views[SLOT_WHITE]) ||
-            !create_solid_fallback_texture(device, "mat_fallback_normal", 128, 128, 255, 255, owned_fallback_textures[SLOT_FLAT_NORMAL], owned_fallback_views[SLOT_FLAT_NORMAL]) ||
-            !create_solid_fallback_texture(device, "mat_fallback_black", 0, 0, 0, 255, owned_fallback_textures[SLOT_BLACK], owned_fallback_views[SLOT_BLACK])) {
-            destroy();
-            return false;
-        }
-        fallback_view_handles[SLOT_WHITE]       = owned_fallback_views[SLOT_WHITE].handle;
-        fallback_view_handles[SLOT_FLAT_NORMAL] = owned_fallback_views[SLOT_FLAT_NORMAL].handle;
-        fallback_view_handles[SLOT_BLACK]       = owned_fallback_views[SLOT_BLACK].handle;
-    }
+    fallback_view_handles[SLOT_WHITE]       = system_textures.get_white_view();
+    fallback_view_handles[SLOT_FLAT_NORMAL] = system_textures.get_normal_view();
+    fallback_view_handles[SLOT_BLACK]       = system_textures.get_black_view();
 
     auto make_sampler_desc = [&](CString label, GPUFilterMode filter, GPUMipmapFilterMode mip, GPUAddressMode addr) -> GPUSamplerDescriptor {
         auto desc           = GPUSamplerDescriptor{};
@@ -165,10 +89,30 @@ bool MaterialTextureTable::init(GPUDevice dev, const SystemTextures* system_text
 
     samplers.clear();
     sampler_descs.clear();
-    register_sampler(make_sampler_desc("mat_sampler_linear_repeat", GPUFilterMode::LINEAR, GPUMipmapFilterMode::LINEAR, GPUAddressMode::REPEAT));
-    register_sampler(make_sampler_desc("mat_sampler_linear_clamp", GPUFilterMode::LINEAR, GPUMipmapFilterMode::LINEAR, GPUAddressMode::CLAMP_TO_EDGE));
-    register_sampler(make_sampler_desc("mat_sampler_nearest_repeat", GPUFilterMode::NEAREST, GPUMipmapFilterMode::NEAREST, GPUAddressMode::REPEAT));
-    register_sampler(make_sampler_desc("mat_sampler_nearest_clamp", GPUFilterMode::NEAREST, GPUMipmapFilterMode::NEAREST, GPUAddressMode::CLAMP_TO_EDGE));
+    const auto d0 = make_sampler_desc("mat_sampler_linear_repeat", GPUFilterMode::LINEAR, GPUMipmapFilterMode::LINEAR, GPUAddressMode::REPEAT);
+    const auto d1 = make_sampler_desc("mat_sampler_linear_clamp", GPUFilterMode::LINEAR, GPUMipmapFilterMode::LINEAR, GPUAddressMode::CLAMP_TO_EDGE);
+    const auto d2 = make_sampler_desc("mat_sampler_nearest_repeat", GPUFilterMode::NEAREST, GPUMipmapFilterMode::NEAREST, GPUAddressMode::REPEAT);
+    const auto d3 = make_sampler_desc("mat_sampler_nearest_clamp", GPUFilterMode::NEAREST, GPUMipmapFilterMode::NEAREST, GPUAddressMode::CLAMP_TO_EDGE);
+
+    auto seed_sampler = [&](uint slot_idx, GPUSamplerHandle handle, const GPUSamplerDescriptor& desc) {
+        GPUSampler s{};
+        s.handle = handle;
+        samplers.push_back(s);
+        sampler_descs.push_back(desc);
+
+        if (resource_table.valid()) {
+            GPUResourceTableEntry entry{};
+            entry.binding = BINDING_SAMPLERS;
+            entry.index   = slot_idx;
+            entry.type    = GPUResourceType::SAMPLER;
+            entry.sampler = handle;
+            resource_table.update(entry);
+        }
+    };
+    seed_sampler(SAMPLER_LINEAR_REPEAT, system_samplers.get_linear_repeat(), d0);
+    seed_sampler(SAMPLER_LINEAR_CLAMP, system_samplers.get_linear_clamp(), d1);
+    seed_sampler(SAMPLER_NEAREST_REPEAT, system_samplers.get_nearest_repeat(), d2);
+    seed_sampler(SAMPLER_NEAREST_CLAMP, system_samplers.get_nearest_clamp(), d3);
 
     if (resource_table.valid()) {
         Array<GPUResourceTableEntry, FIRST_USER_SLOT> init_entries{};
@@ -200,26 +144,14 @@ void MaterialTextureTable::destroy()
         bind_group_layout.destroy();
         bind_group_layout = {};
     }
-    for (auto& s : samplers) {
-        if (s.valid()) {
-            s.destroy();
-            s = {};
+    for (usize i = FIRST_USER_SAMPLER; i < samplers.size(); ++i) {
+        if (samplers[i].valid()) {
+            samplers[i].destroy();
+            samplers[i] = {};
         }
     }
     samplers.clear();
     sampler_descs.clear();
-    for (auto& v : owned_fallback_views) {
-        if (v.valid()) {
-            v.destroy();
-            v = {};
-        }
-    }
-    for (auto& t : owned_fallback_textures) {
-        if (t.valid()) {
-            t.destroy();
-            t = {};
-        }
-    }
     fallback_view_handles.fill({});
     guid_to_slot.clear();
     free_slots.clear();

@@ -9,6 +9,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RendererTypes.h>
+#include <Lyra/Rendering/SystemResources.h>
 
 namespace lyra
 {
@@ -54,11 +55,12 @@ namespace lyra
          * @brief Initializes vignette pipeline and sampler for the specified output format.
          */
         bool init(
-            GPUDevice        device,
-            Compiler         compiler,
-            GPUTextureFormat output_format = GPUTextureFormat::RGBA8UNORM,
-            ShaderCache*     shader_cache  = nullptr,
-            FileLoader*      file_loader   = nullptr);
+            GPUDevice              device,
+            Compiler               compiler,
+            const SystemResources& system_resources,
+            GPUTextureFormat       output_format = GPUTextureFormat::RGBA8UNORM,
+            ShaderCache*           shader_cache  = nullptr,
+            FileLoader*            file_loader   = nullptr);
 
         /**
          * @brief Releases GPU pipeline and sampler resources.
@@ -94,7 +96,7 @@ namespace lyra
 
         GPUDevice            device;
         RenderPipelineBundle pipeline;
-        GPUSampler           linear_sampler;
+        GPUSamplerHandle     linear_sampler;
         GPUTextureFormat     cached_output_format = GPUTextureFormat::RGBA8UNORM;
     };
 

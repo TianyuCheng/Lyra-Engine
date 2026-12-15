@@ -13,7 +13,8 @@ bool ForwardRenderer::init(
     GPUTextureFormat      in_color_format,
     GPUTextureFormat      in_depth_format,
     ShaderCache*          shader_cache,
-    FileLoader*           file_loader)
+    FileLoader*           file_loader,
+    const SystemSamplers* system_samplers)
 {
     if (is_initialized()) {
         if (cached_color_format == in_color_format && cached_depth_format == in_depth_format) {
@@ -35,6 +36,7 @@ bool ForwardRenderer::init(
     geometry_bind_group_cache = make_ref<GeometryBindGroupCache>();
 
     // 1. initialize reusable ForwardFeature (linear HDR intermediate target + optional depth prepass)
+    forward_feature.set_system_resources({system_textures, system_samplers});
     forward_feature.set_geometry_cache(geometry_bind_group_cache);
     forward_feature.set_depth_format(cached_depth_format);
     if (!forward_feature.init(device, compiler, shader_cache, file_loader)) {
@@ -48,18 +50,18 @@ bool ForwardRenderer::init(
     light_culling_pass.init(device, compiler);
 
     // 5. initialize atmospheric/cubemap skybox pass (linear HDR)
-    skybox_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
+    skybox_pass.init(device, compiler, {system_textures, system_samplers}, GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
 
     // 6. initialize motion vectors, TAA, and tonemapping pass (HDR -> display format)
     motion_vector_pass.init(device, compiler, cached_depth_format, shader_cache, file_loader);
-    taa_pass.init(device, compiler, shader_cache, file_loader);
-    if (system_textures) {
-        tonemap_pass.init(device, compiler, *system_textures, cached_color_format);
+    taa_pass.init(device, compiler, {system_textures, system_samplers}, shader_cache, file_loader);
+    if (system_textures && system_samplers) {
+        tonemap_pass.init(device, compiler, {system_textures, system_samplers}, cached_color_format);
     }
 
     // 7. initialize pluggable feature set
     features.add_feature<FogFeature>()->enabled = false;
-    features.init(device, compiler, shader_cache, file_loader);
+    features.init(device, compiler, shader_cache, file_loader, {system_textures, system_samplers});
 
     return forward_feature.valid();
 }
@@ -196,7 +198,7 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
 
     Services           frame_data{};
     RenderFrameContext exec_ctx = features.prepare_context(ctx, frame_data);
-    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+    if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         targets->color = hdr_alloc.color;
         targets->depth = depth_h;
     }
@@ -208,10 +210,10 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
     // 3. Depth Prepass via ForwardFeature (when in depth debug mode)
     forward_feature.enable_depth_prepass = (settings.debug_mode == 5);
     forward_feature.execute_depth_prepass(exec_ctx);
-    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+    if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         depth_h = targets->depth;
     }
-    if (auto* bg_state = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<BackgroundState>() : nullptr) {
+    if (auto bg_state = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<BackgroundState>() : nullptr) {
         needs_depth_clear = bg_state->needs_depth_clear;
     }
 
@@ -282,7 +284,7 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
         needs_color_clear = false;
     }
 
-    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+    if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         targets->color = current_color;
         targets->depth = depth_h;
     }
@@ -294,7 +296,7 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
     // 6. Forward Base Pass via reusable ForwardFeature
     forward_feature.execute_opaque(exec_ctx);
     auto hdr_resolved = current_color;
-    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+    if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         hdr_resolved = targets->color;
         depth_h      = targets->depth;
     }
@@ -307,7 +309,7 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
     exec_ctx.invoke<RenderEvent::TRANSPARENT>();
     exec_ctx.invoke<RenderEvent::UPSCALE>();
     exec_ctx.invoke<RenderEvent::POST_PROCESS>();
-    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+    if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         hdr_resolved = targets->color;
     }
 
@@ -316,7 +318,7 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
     if (tonemap_pass.valid()) {
         FrameGraphHandle<FrameGraphTexture> exposure_h{};
         if (exec_ctx.frame_data) {
-            if (auto* exp = exec_ctx.frame_data->try_get<AutoExposureTarget>()) {
+            if (auto exp = exec_ctx.frame_data->try_get<AutoExposureTarget>()) {
                 exposure_h = exp->exposure_data;
             }
         }
@@ -331,12 +333,12 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
         final_color = tm_data.ldr_output;
     }
 
-    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+    if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         targets->color = final_color;
     }
     exec_ctx.invoke<RenderEvent::OVERLAY>();
     exec_ctx.invoke<RenderEvent::FRAME_POST>();
-    if (auto* targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+    if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         final_color = targets->color;
     }
 

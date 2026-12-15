@@ -1,5 +1,7 @@
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Rendering/SceneLighting.h>
+#include <Lyra/Rendering/SystemSamplers.h>
+#include <Lyra/Rendering/SystemTextures.h>
 #include <Lyra/Rendering/Passes/ForwardPass.h>
 #include <Lyra/Rendering/Passes/ShadowMapPass.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
@@ -13,7 +15,8 @@ bool ForwardPass::init(
     GPUTextureFormat            color_format,
     GPUTextureFormat            depth_format,
     const Path&                 shaders_root,
-    Ref<GeometryBindGroupCache> cache)
+    Ref<GeometryBindGroupCache> cache,
+    const SystemResources&      sys_resources)
 {
     if (valid()) {
         if (cached_color_format == color_format && cached_depth_format == depth_format) {
@@ -44,7 +47,7 @@ bool ForwardPass::init(
         return false;
     }
 
-    if (!default_material_textures.init(device)) {
+    if (!sys_resources.valid() || !default_material_textures.init(device, sys_resources)) {
         return false;
     }
 
@@ -80,15 +83,7 @@ bool ForwardPass::init(
         mesh_pass.init(device, pipeline_layout.bind_group_layouts[1], cache);
     }
 
-    shadow_sampler = execute([&]() {
-        auto desc           = GPUSamplerDescriptor{};
-        desc.label          = "forward_shadow_sampler";
-        desc.min_filter     = GPUFilterMode::NEAREST;
-        desc.mag_filter     = GPUFilterMode::NEAREST;
-        desc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
-        desc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
-        return device.create_sampler(desc);
-    });
+    shadow_sampler = sys_resources.samplers->get_nearest_clamp();
 
     default_shadow_map  = execute([&]() {
         auto desc   = GPUTextureDescriptor{};
@@ -176,58 +171,15 @@ bool ForwardPass::init(
         return device.create_buffer(desc);
     });
 
-    environment_sampler = execute([&]() {
-        auto desc           = GPUSamplerDescriptor{};
-        desc.label          = "forward_environment_sampler";
-        desc.min_filter     = GPUFilterMode::LINEAR;
-        desc.mag_filter     = GPUFilterMode::LINEAR;
-        desc.mipmap_filter  = GPUMipmapFilterMode::LINEAR;
-        desc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
-        desc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
-        desc.address_mode_w = GPUAddressMode::CLAMP_TO_EDGE;
-        return device.create_sampler(desc);
-    });
-
-    default_env_map = execute([&]() {
-        auto desc            = GPUTextureDescriptor{};
-        desc.label           = "forward_default_env_map";
-        desc.size            = {1, 1, 1};
-        desc.dimension       = GPUTextureDimension::x2D;
-        desc.array_layers    = 6;
-        desc.format          = GPUTextureFormat::RGBA16FLOAT;
-        desc.usage           = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::COPY_DST;
-        desc.mip_level_count = 1;
-        return device.create_texture(desc);
-    });
-    GPUTextureViewDescriptor env_vdesc{};
-    env_vdesc.aspect            = GPUTextureAspect::COLOR;
-    env_vdesc.dimension         = GPUTextureViewDimension::CUBE;
-    env_vdesc.format            = GPUTextureFormat::RGBA16FLOAT;
-    env_vdesc.base_array_layer  = 0;
-    env_vdesc.array_layer_count = 6;
-    env_vdesc.base_mip_level    = 0;
-    env_vdesc.mip_level_count   = 1;
-    default_env_view            = default_env_map.create_view(env_vdesc);
-
-    default_brdf_lut      = execute([&]() {
-        auto desc            = GPUTextureDescriptor{};
-        desc.label           = "forward_default_brdf_lut";
-        desc.size            = {1, 1, 1};
-        desc.dimension       = GPUTextureDimension::x2D;
-        desc.format          = GPUTextureFormat::RGBA16FLOAT;
-        desc.usage           = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::COPY_DST;
-        desc.mip_level_count = 1;
-        return device.create_texture(desc);
-    });
-    default_brdf_lut_view = default_brdf_lut.create_view();
+    environment_sampler   = sys_resources.samplers->get_linear_clamp();
+    default_env_view      = sys_resources.textures->get_environment_cubemap_view();
+    default_brdf_lut_view = sys_resources.textures->get_brdf_lut_view();
 
     execute([&]() {
         auto cmd_desc  = GPUCommandBufferDescriptor{};
         cmd_desc.label = "forward_default_env_transition_cmd";
         cmd_desc.queue = GPUQueueType::DEFAULT;
         auto cmdbuf    = device.create_command_buffer(cmd_desc);
-        cmdbuf.resource_barrier(state_transition(default_env_map, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING), 0, 6));
-        cmdbuf.resource_barrier(state_transition(default_brdf_lut, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING)));
         cmdbuf.resource_barrier(state_transition(default_spot_shadow_map, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING), 0, 1));
         cmdbuf.resource_barrier(state_transition(default_point_shadow_map, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING), 0, 6));
         cmdbuf.submit();
@@ -252,24 +204,10 @@ void ForwardPass::destroy()
     }
     variant_pipelines.clear();
 
-    if (shadow_sampler.valid()) {
-        shadow_sampler.destroy();
-    }
-    if (environment_sampler.valid()) {
-        environment_sampler.destroy();
-    }
-    if (default_env_view.valid()) {
-        default_env_view.destroy();
-    }
-    if (default_env_map.valid()) {
-        default_env_map.destroy();
-    }
-    if (default_brdf_lut_view.valid()) {
-        default_brdf_lut_view.destroy();
-    }
-    if (default_brdf_lut.valid()) {
-        default_brdf_lut.destroy();
-    }
+    shadow_sampler        = {};
+    environment_sampler   = {};
+    default_env_view      = {};
+    default_brdf_lut_view = {};
     if (default_light_index_buffer.valid()) {
         default_light_index_buffer.destroy();
     }
@@ -587,14 +525,14 @@ ForwardPassData ForwardPass::add(
                 active_lights = sl.lights_slice;
             }
 
-            GPUTextureViewHandle env_view = default_env_view.handle;
+            GPUTextureViewHandle env_view = default_env_view;
             if (params.environment_map.valid()) {
                 env_view = params.environment_map;
             } else if (params.scene.environment_map.valid()) {
                 env_view = params.scene.environment_map;
             }
 
-            GPUTextureViewHandle brdf_view = default_brdf_lut_view.handle;
+            GPUTextureViewHandle brdf_view = default_brdf_lut_view;
             if (params.brdf_lut.valid()) {
                 brdf_view = params.brdf_lut;
             }
@@ -625,7 +563,7 @@ ForwardPassData ForwardPass::add(
 
             entries[2].type    = GPUResourceType::SAMPLER;
             entries[2].binding = 2;
-            entries[2].sampler = shadow_sampler.handle;
+            entries[2].sampler = shadow_sampler;
 
             entries[3].type          = GPUResourceType::BUFFER;
             entries[3].binding       = 3;
@@ -653,7 +591,7 @@ ForwardPassData ForwardPass::add(
 
             entries[8].type    = GPUResourceType::SAMPLER;
             entries[8].binding = 8;
-            entries[8].sampler = environment_sampler.handle;
+            entries[8].sampler = environment_sampler;
 
             entries[9].type    = GPUResourceType::TEXTURE;
             entries[9].binding = 9;

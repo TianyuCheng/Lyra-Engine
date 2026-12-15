@@ -101,7 +101,7 @@ struct PostprocessVignetteApp : public TestApp
         REQUIRE(scene_pipeline.pipeline.valid());
 
         // 2. Initialize Vignette pass
-        REQUIRE(vignette_pass.init(device, *compiler, get_backbuffer_format()));
+        REQUIRE(vignette_pass.init(device, *compiler, get_system_resources(), get_backbuffer_format()));
     }
 
     ~PostprocessVignetteApp() override

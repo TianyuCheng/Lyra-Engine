@@ -11,6 +11,7 @@
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/RenderScene.h>
+#include <Lyra/Rendering/SystemResources.h>
 
 namespace lyra
 {
@@ -76,11 +77,12 @@ namespace lyra
         DDGIPass& operator=(DDGIPass&&) noexcept = default;
 
         bool init(
-            GPUDevice        device,
-            Compiler         compiler,
-            GPUTextureFormat color_format,
-            ShaderCache*     shader_cache = nullptr,
-            FileLoader*      file_loader  = nullptr);
+            GPUDevice              device,
+            Compiler               compiler,
+            const SystemResources& system_resources,
+            GPUTextureFormat       color_format,
+            ShaderCache*           shader_cache = nullptr,
+            FileLoader*            file_loader  = nullptr);
         void destroy();
         void reset_history();
 
@@ -110,7 +112,7 @@ namespace lyra
         ComputePipelineBundle update_distance_pipeline;
         ComputePipelineBundle evaluate_pipeline;
         ComputePipelineBundle composite_pipeline;
-        GPUSampler            linear_sampler;
+        GPUSamplerHandle      linear_sampler;
 
         Vector3i cached_probe_counts = Vector3i(0);
         uint     cached_rays         = 0;

@@ -8,6 +8,7 @@
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
+#include <Lyra/Rendering/SystemResources.h>
 
 namespace lyra
 {
@@ -48,7 +49,7 @@ namespace lyra
         DepthOfFieldPass(DepthOfFieldPass&&) noexcept            = default;
         DepthOfFieldPass& operator=(DepthOfFieldPass&&) noexcept = default;
 
-        bool init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr, FileLoader* file_loader = nullptr);
+        bool init(GPUDevice device, Compiler compiler, const SystemResources& system_resources, ShaderCache* shader_cache = nullptr, FileLoader* file_loader = nullptr);
         void destroy();
 
         bool valid() const { return pipeline.valid(); }
@@ -81,7 +82,7 @@ namespace lyra
 
         GPUDevice             device;
         ComputePipelineBundle pipeline;
-        GPUSampler            linear_sampler;
+        GPUSamplerHandle      linear_sampler;
     };
 
 } // namespace lyra

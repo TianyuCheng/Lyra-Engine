@@ -1,4 +1,5 @@
 #include <Lyra/Graphics/RHIAPI.h>
+#include <Lyra/Rendering/SystemSamplers.h>
 #include <Lyra/Rendering/SystemTextures.h>
 #include <Lyra/Rendering/Passes/TonemappingPass.h>
 
@@ -16,24 +17,31 @@ struct TonemapPushConstants
 static_assert(sizeof(TonemapPushConstants) == 16, "TonemapPushConstants must be 16 bytes");
 
 bool TonemappingPass::init(
-    GPUDevice             dev,
-    Compiler              comp,
-    const SystemTextures& system_textures,
-    GPUTextureFormat      output_format,
-    TonemapOperator       op)
+    GPUDevice        dev,
+    Compiler         comp,
+    SystemResources  system_resources,
+    GPUTextureFormat output_format,
+    TonemapOperator  op)
 {
+    if (!system_resources.valid()) {
+        return false;
+    }
+
     if (valid()) {
-        if (cached_output_format == output_format && cached_operator == op && cached_system_textures == &system_textures) {
+        if (cached_output_format == output_format &&
+            cached_operator == op &&
+            cached_system_resources.textures == system_resources.textures &&
+            cached_system_resources.samplers == system_resources.samplers) {
             return true;
         }
         destroy();
     }
 
-    device                 = dev;
-    compiler               = comp;
-    cached_system_textures = &system_textures;
-    cached_output_format   = output_format;
-    cached_operator        = op;
+    device                  = dev;
+    compiler                = comp;
+    cached_system_resources = system_resources;
+    cached_output_format    = output_format;
+    cached_operator         = op;
 
     static constexpr const char* ENTRY_POINTS[5] = {"fs_aces", "fs_reinhard", "fs_agx", "fs_uncharted2", "fs_none"};
     static constexpr const char* LABELS[5]       = {"tonemap_aces_pipeline", "tonemap_reinhard_pipeline", "tonemap_agx_pipeline", "tonemap_uncharted2_pipeline", "tonemap_none_pipeline"};
@@ -44,7 +52,7 @@ bool TonemappingPass::init(
     shader_desc.vertex_entry   = "vsmain";
     shader_desc.fragment_entry = ENTRY_POINTS[op_idx];
 
-    pipeline = RenderPipelineBuilder(device, compiler)
+    auto pipeline_res = RenderPipelineBuilder(device, compiler)
                    .with_shader(shader_desc)
                    .with_cull_mode(GPUCullMode::NONE)
                    .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
@@ -53,23 +61,14 @@ bool TonemappingPass::init(
                    .with_target(cached_output_format)
                    .with_label(LABELS[op_idx])
                    .build();
-    if (!pipeline.valid()) {
+    if (!pipeline_res) {
+        spdlog::error("{}", pipeline_res.error());
         return false;
     }
+    pipeline = std::move(*pipeline_res);
 
-    sampler = execute([&]() {
-        auto desc           = GPUSamplerDescriptor{};
-        desc.label          = "tonemap_linear_sampler";
-        desc.min_filter     = GPUFilterMode::LINEAR;
-        desc.mag_filter     = GPUFilterMode::LINEAR;
-        desc.mipmap_filter  = GPUMipmapFilterMode::LINEAR;
-        desc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
-        desc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
-        desc.address_mode_w = GPUAddressMode::CLAMP_TO_EDGE;
-        return device.create_sampler(desc);
-    });
-
-    default_exposure_view = system_textures.get_white_view();
+    sampler               = system_resources.samplers->get_linear_clamp();
+    default_exposure_view = system_resources.textures->get_white_view();
 
     return valid();
 }
@@ -82,9 +81,9 @@ void TonemappingPass::destroy()
 
     device.wait();
 
-    default_exposure_view  = {};
-    cached_system_textures = nullptr;
-    sampler.destroy();
+    default_exposure_view   = {};
+    cached_system_resources = {};
+    sampler                 = {};
     pipeline.destroy();
 
     device = {};
@@ -100,11 +99,11 @@ TonemappingData TonemappingPass::add(
     FrameGraphHandle<FrameGraphTexture> output_target)
 {
     const auto requested_op = settings.get_operator();
-    if (valid() && cached_system_textures && (cached_operator != requested_op || cached_output_format != output_format)) {
+    if (valid() && cached_system_resources.valid() && (cached_operator != requested_op || cached_output_format != output_format)) {
         if (device.valid()) {
             device.wait();
         }
-        init(device, compiler, *cached_system_textures, output_format, requested_op);
+        init(device, compiler, cached_system_resources, output_format, requested_op);
     }
 
     return builder.add_pass<TonemappingData>(

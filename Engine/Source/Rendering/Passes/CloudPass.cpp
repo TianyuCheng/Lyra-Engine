@@ -1,5 +1,6 @@
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Graphics/RHIInits.h>
+#include <Lyra/Rendering/SystemSamplers.h>
 #include <Lyra/Rendering/Passes/CloudPass.h>
 
 using namespace lyra;
@@ -42,12 +43,17 @@ struct alignas(16) CloudShadowUniform
 static_assert(sizeof(CloudShadowUniform) == 144, "CloudShadowUniform must be 144 bytes");
 
 bool CloudPass::init(
-    GPUDevice        device,
-    Compiler         compiler,
-    GPUTextureFormat color_format,
-    ShaderCache*     shader_cache,
-    FileLoader*      file_loader)
+    GPUDevice              device,
+    Compiler               compiler,
+    const SystemResources& system_resources,
+    GPUTextureFormat       color_format,
+    ShaderCache*           shader_cache,
+    FileLoader*            file_loader)
 {
+    if (!system_resources.valid()) {
+        return false;
+    }
+
     if (valid()) {
         if (cached_color_format == color_format) {
             return true;
@@ -64,16 +70,8 @@ bool CloudPass::init(
     shader_desc.vertex_entry   = "vsmain";
     shader_desc.fragment_entry = "fsmain";
 
-    // 2. linear clamp sampler
-    auto sdesc           = GPUSamplerDescriptor{};
-    sdesc.label          = "volumetric_cloud_linear_sampler";
-    sdesc.min_filter     = GPUFilterMode::LINEAR;
-    sdesc.mag_filter     = GPUFilterMode::LINEAR;
-    sdesc.mipmap_filter  = GPUMipmapFilterMode::LINEAR;
-    sdesc.address_mode_u = GPUAddressMode::CLAMP_TO_EDGE;
-    sdesc.address_mode_v = GPUAddressMode::CLAMP_TO_EDGE;
-    sdesc.address_mode_w = GPUAddressMode::CLAMP_TO_EDGE;
-    linear_sampler       = device.create_sampler(sdesc);
+    // 2. reuse canonical linear clamp sampler
+    linear_sampler = system_resources.samplers->get_linear_clamp();
 
     // 3. default 1x1 depth texture fallback
     default_depth_tex  = execute([&]() {
@@ -115,7 +113,7 @@ bool CloudPass::init(
     color_state.blend.alpha.dst_factor      = GPUBlendFactor::ONE_MINUS_SRC_ALPHA;
     rstates.push_back(color_state);
 
-    pipeline = RenderPipelineBuilder(device, compiler, file_loader)
+    auto pipeline_res = RenderPipelineBuilder(device, compiler, file_loader)
                    .with_shader_cache(shader_cache)
                    .with_shader(shader_desc)
                    .with_cull_mode(GPUCullMode::NONE)
@@ -125,9 +123,11 @@ bool CloudPass::init(
                    .without_depth_stencil()
                    .with_label("volumetric_cloud_pipeline")
                    .build();
-    if (!pipeline.valid()) {
+    if (!pipeline_res) {
+        spdlog::error("{}", pipeline_res.error());
         return false;
     }
+    pipeline = std::move(*pipeline_res);
 
     // 5. directional cloud shadow compute pipeline
     {
@@ -135,11 +135,16 @@ bool CloudPass::init(
         shadow_desc.module        = "sys://Shaders/Sky/CloudShadowMap.slang";
         shadow_desc.compute_entry = "csmain";
 
-        shadow_pipeline = ComputePipelineBuilder(device, compiler, file_loader)
+        auto shadow_res = ComputePipelineBuilder(device, compiler, file_loader)
                               .with_shader_cache(shader_cache)
                               .with_shader(shadow_desc)
                               .with_label("cloud_shadow_map_pipeline")
                               .build();
+        if (shadow_res) {
+            shadow_pipeline = std::move(*shadow_res);
+        } else {
+            spdlog::error("{}", shadow_res.error());
+        }
     }
 
     return valid() && shadow_pipeline.valid();
@@ -155,7 +160,7 @@ void CloudPass::destroy()
 
     if (default_depth_view.valid()) default_depth_view.destroy();
     if (default_depth_tex.valid()) default_depth_tex.destroy();
-    if (linear_sampler.valid()) linear_sampler.destroy();
+    linear_sampler = {};
     shadow_pipeline.destroy();
     pipeline.destroy();
 

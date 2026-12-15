@@ -25,9 +25,9 @@ struct OceanApp : public TestApp
 
         auto& device = RHI::get_current_device();
 
-        REQUIRE(skybox_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT));
+        REQUIRE(skybox_pass.init(device, *compiler, get_system_resources(), GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT));
         REQUIRE(ocean_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT, 128, 128, 60.0f, 60.0f));
-        REQUIRE(tonemap_pass.init(device, *compiler, system_textures, get_backbuffer_format()));
+        REQUIRE(tonemap_pass.init(device, *compiler, get_system_resources(), get_backbuffer_format()));
     }
 
     ~OceanApp() override

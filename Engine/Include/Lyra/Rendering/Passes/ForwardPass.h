@@ -12,6 +12,7 @@
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/RenderScene.h>
+#include <Lyra/Rendering/SystemResources.h>
 #include <Lyra/Rendering/MaterialTextureTable.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
 
@@ -91,10 +92,11 @@ namespace lyra
         bool init(
             GPUDevice                   device,
             Compiler                    compiler,
-            GPUTextureFormat            color_format = GPUTextureFormat::RGBA8UNORM,
-            GPUTextureFormat            depth_format = GPUTextureFormat::DEPTH32FLOAT,
-            const Path&                 shaders_root = "sys://Shaders",
-            Ref<GeometryBindGroupCache> cache        = nullptr);
+            GPUTextureFormat            color_format  = GPUTextureFormat::RGBA8UNORM,
+            GPUTextureFormat            depth_format  = GPUTextureFormat::DEPTH32FLOAT,
+            const Path&                 shaders_root  = "sys://Shaders",
+            Ref<GeometryBindGroupCache> cache         = nullptr,
+            const SystemResources&      sys_resources = {});
 
         /**
          * @brief safely destroys GPU pipeline, layouts, and buffers.
@@ -164,7 +166,7 @@ namespace lyra
         HashMap<ShadingModelID, RenderPipelineBundle> variant_pipelines;
         GPUBuffer                                     default_cluster_grid_buffer;
         GPUBuffer                                     default_light_index_buffer;
-        GPUSampler                                    shadow_sampler;
+        GPUSamplerHandle                              shadow_sampler;
         GPUTexture                                    default_shadow_map;
         GPUTextureView                                default_shadow_view;
         GPUTexture                                    default_spot_shadow_map;
@@ -173,11 +175,9 @@ namespace lyra
         GPUTextureView                                default_point_shadow_view;
         GPUBuffer                                     default_spot_shadows_buffer;
         GPUBuffer                                     default_material_params_buffer;
-        GPUSampler                                    environment_sampler;
-        GPUTexture                                    default_env_map;
-        GPUTextureView                                default_env_view;
-        GPUTexture                                    default_brdf_lut;
-        GPUTextureView                                default_brdf_lut_view;
+        GPUSamplerHandle                              environment_sampler;
+        GPUTextureViewHandle                          default_env_view;
+        GPUTextureViewHandle                          default_brdf_lut_view;
         MaterialTextureTable                          default_material_textures;
 
         GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;

@@ -11,6 +11,7 @@
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/RenderScene.h>
+#include <Lyra/Rendering/SystemResources.h>
 
 namespace lyra
 {
@@ -104,11 +105,12 @@ namespace lyra
         CloudPass& operator=(CloudPass&&) noexcept = default;
 
         bool init(
-            GPUDevice        device,
-            Compiler         compiler,
-            GPUTextureFormat color_format = GPUTextureFormat::RGBA8UNORM,
-            ShaderCache*     shader_cache = nullptr,
-            FileLoader*      file_loader  = nullptr);
+            GPUDevice              device,
+            Compiler               compiler,
+            const SystemResources& system_resources,
+            GPUTextureFormat       color_format = GPUTextureFormat::RGBA8UNORM,
+            ShaderCache*           shader_cache = nullptr,
+            FileLoader*            file_loader  = nullptr);
 
         void destroy();
 
@@ -121,7 +123,7 @@ namespace lyra
         GPUDevice             device;
         RenderPipelineBundle  pipeline;
         ComputePipelineBundle shadow_pipeline;
-        GPUSampler            linear_sampler;
+        GPUSamplerHandle      linear_sampler;
         GPUTexture            default_depth_tex;
         GPUTextureView        default_depth_view;
 

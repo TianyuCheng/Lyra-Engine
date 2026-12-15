@@ -23,7 +23,7 @@ bool FogFeature::init(
         return false;
     }
 
-    if (!pass.init(device, compiler, cached_color_format, shader_cache, file_loader)) {
+    if (!pass.init(device, compiler, system_resources, cached_color_format, shader_cache, file_loader)) {
         return false;
     }
     return true;
@@ -45,7 +45,7 @@ void FogFeature::execute(const RenderFrameContext& ctx)
         return;
     }
 
-    auto* targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr;
+    auto targets = ctx.frame_data ? ctx.frame_data->try_get<SceneTargets>() : nullptr;
     if (!targets || !targets->color.valid() || !targets->depth.valid()) {
         return;
     }
@@ -57,7 +57,7 @@ void FogFeature::execute(const RenderFrameContext& ctx)
     params.scene                   = ctx.scene;
     params.time                    = ctx.time.total_time;
 
-    if (auto* cloud_shadow = ctx.frame_data->try_get<CloudShadowData>()) {
+    if (auto cloud_shadow = ctx.frame_data->try_get<CloudShadowData>()) {
         if (cloud_shadow->shadow_map.valid()) {
             params.cloud_shadow_map      = cloud_shadow->shadow_map;
             params.cloud_light_view_proj = cloud_shadow->light_view_proj;
