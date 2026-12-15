@@ -137,6 +137,14 @@ Result<void> RendererManager::load_renderer(AppContext& context, RendererBackend
 
 Result<void> RendererManager::switch_renderer(AppContext& context, StringView plugin_name)
 {
+    if (has_active_renderer() && active_name == plugin_name) {
+        return {};
+    }
+
+    const bool                     had_previous     = has_active_renderer();
+    const String                   previous_plugin  = active_name;
+    const Optional<RendererBackend> previous_backend = active_backend;
+
     // synchronize gpu device before dismantling active pipelines
     if (auto dev = context.services.try_get<GPUDevice*>()) {
         dev->wait();
@@ -148,7 +156,18 @@ Result<void> RendererManager::switch_renderer(AppContext& context, StringView pl
     }
 
     allocator.clear();
-    return load_renderer(context, plugin_name);
+    auto res = load_renderer(context, plugin_name);
+    if (!res && had_previous && !previous_plugin.empty() && previous_plugin != plugin_name) {
+        spdlog::warn("switch_renderer('{}') failed; attempting rollback to '{}'", plugin_name, previous_plugin);
+        auto rollback = load_renderer(context, previous_plugin);
+        if (rollback) {
+            active_backend = previous_backend;
+            spdlog::info("rollback to renderer '{}' succeeded", previous_plugin);
+        } else {
+            spdlog::error("rollback to renderer '{}' also failed: {}", previous_plugin, rollback.error());
+        }
+    }
+    return res;
 }
 
 Result<void> RendererManager::switch_renderer(AppContext& context, RendererBackend backend)
