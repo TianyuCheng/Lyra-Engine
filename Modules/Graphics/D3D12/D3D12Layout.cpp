@@ -72,45 +72,61 @@ D3D12ResourceTable::D3D12ResourceTable(const GPUResourceTableDescriptor& descrip
     auto rhi          = get_rhi();
     uint tex_capacity = std::max(desc.size, 1u);
 
-    default_alloc = rhi->gpu_default_heap.allocator.allocate(1u + tex_capacity);
-    sampler_alloc = rhi->gpu_sampler_heap.allocator.allocate(4u);
+    if (desc.layout.valid()) {
+        auto& bgl        = fetch_resource(rhi->bind_group_layouts, desc.layout);
+        num_bgl_defaults = bgl.num_defaults;
+        num_bgl_samplers = bgl.num_samplers;
+    }
 
-    D3D12_HEAP_PROPERTIES heap_props{};
-    heap_props.Type = D3D12_HEAP_TYPE_UPLOAD;
+    sampler_cap   = std::max(num_bgl_samplers, desc.sampler_capacity > 0 ? desc.sampler_capacity : 64u);
+    default_alloc = rhi->gpu_default_heap.allocator.allocate(num_bgl_defaults + tex_capacity);
+    sampler_alloc = rhi->gpu_sampler_heap.allocator.allocate(sampler_cap);
 
-    D3D12_RESOURCE_DESC buf_desc{};
-    buf_desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-    buf_desc.Width            = static_cast<UINT64>(tex_capacity) * sizeof(uint32_t) * 2u;
-    buf_desc.Height           = 1;
-    buf_desc.DepthOrArraySize = 1;
-    buf_desc.MipLevels        = 1;
-    buf_desc.SampleDesc.Count = 1;
-    buf_desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    if (desc.layout.valid()) {
+        auto& bgl = fetch_resource(rhi->bind_group_layouts, desc.layout);
+        for (const auto& binfo : bgl.bindings) {
+            if (binfo.type != GPUResourceType::BUFFER) continue;
 
-    if (SUCCEEDED(rhi->device->CreateCommittedResource(
-            &heap_props,
-            D3D12_HEAP_FLAG_NONE,
-            &buf_desc,
-            D3D12_RESOURCE_STATE_GENERIC_READ,
-            nullptr,
-            IID_PPV_ARGS(&handle_buffer)))) {
-        D3D12_RANGE read_range{0, 0};
-        void*       mapped = nullptr;
-        if (SUCCEEDED(handle_buffer->Map(0, &read_range, &mapped))) {
-            handle_mapped = static_cast<uint32_t*>(mapped);
-            std::memset(handle_mapped, 0, buf_desc.Width);
+            D3D12_HEAP_PROPERTIES heap_props{};
+            heap_props.Type = D3D12_HEAP_TYPE_UPLOAD;
+
+            D3D12_RESOURCE_DESC buf_desc{};
+            buf_desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
+            buf_desc.Width            = static_cast<UINT64>(tex_capacity) * sizeof(uint32_t) * 2u;
+            buf_desc.Height           = 1;
+            buf_desc.DepthOrArraySize = 1;
+            buf_desc.MipLevels        = 1;
+            buf_desc.SampleDesc.Count = 1;
+            buf_desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+            HandleBuffer hb{};
+            if (SUCCEEDED(rhi->device->CreateCommittedResource(
+                    &heap_props,
+                    D3D12_HEAP_FLAG_NONE,
+                    &buf_desc,
+                    D3D12_RESOURCE_STATE_GENERIC_READ,
+                    nullptr,
+                    IID_PPV_ARGS(&hb.buffer)))) {
+                D3D12_RANGE read_range{0, 0};
+                void*       mapped = nullptr;
+                if (SUCCEEDED(hb.buffer->Map(0, &read_range, &mapped))) {
+                    hb.mapped = static_cast<uint32_t*>(mapped);
+                    std::memset(hb.mapped, 0, buf_desc.Width);
+                }
+
+                D3D12_SHADER_RESOURCE_VIEW_DESC srv_desc{};
+                srv_desc.Format                     = DXGI_FORMAT_UNKNOWN;
+                srv_desc.ViewDimension              = D3D12_SRV_DIMENSION_BUFFER;
+                srv_desc.Shader4ComponentMapping    = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                srv_desc.Buffer.NumElements         = tex_capacity;
+                srv_desc.Buffer.StructureByteStride = sizeof(uint32_t) * 2u;
+                rhi->device->CreateShaderResourceView(
+                    hb.buffer,
+                    &srv_desc,
+                    rhi->gpu_default_heap.cpu(static_cast<uint>(default_alloc.offset) + binfo.offset));
+            }
+            binding_buffers[binfo.binding] = hb;
         }
-
-        D3D12_SHADER_RESOURCE_VIEW_DESC srv_desc{};
-        srv_desc.Format                     = DXGI_FORMAT_UNKNOWN;
-        srv_desc.ViewDimension              = D3D12_SRV_DIMENSION_BUFFER;
-        srv_desc.Shader4ComponentMapping    = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        srv_desc.Buffer.NumElements         = tex_capacity;
-        srv_desc.Buffer.StructureByteStride = sizeof(uint32_t) * 2u;
-        rhi->device->CreateShaderResourceView(
-            handle_buffer,
-            &srv_desc,
-            rhi->gpu_default_heap.cpu(static_cast<uint>(default_alloc.offset)));
     }
 }
 
@@ -121,28 +137,39 @@ void D3D12ResourceTable::update(uint count, const GPUResourceTableEntry* in_entr
     for (uint i = 0; i < count; ++i) {
         const auto& entry = in_entries[i];
         if (entry.index >= desc.size) continue;
-        entries[entry.index] = entry;
 
-        if (entry.type == GPUResourceType::SAMPLER && entry.index < 4u && entry.sampler.valid()) {
-            auto& smp = fetch_resource(rhi->samplers, entry.sampler);
+        uint64_t key = (static_cast<uint64_t>(entry.binding) << 32) | entry.index;
+        entries[key] = entry;
+
+        auto hb_it     = binding_buffers.find(entry.binding);
+        bool is_handle = (hb_it != binding_buffers.end());
+
+        if (entry.type == GPUResourceType::SAMPLER && entry.sampler.valid()) {
+            uint slot = (is_handle ? num_bgl_samplers : 0u) + entry.index;
+            if (slot >= sampler_cap) continue;
+            uint  heap_idx = static_cast<uint>(sampler_alloc.offset) + slot;
+            auto& smp      = fetch_resource(rhi->samplers, entry.sampler);
             rhi->device->CopyDescriptorsSimple(
                 1,
-                rhi->gpu_sampler_heap.cpu(static_cast<uint>(sampler_alloc.offset) + entry.index),
+                rhi->gpu_sampler_heap.cpu(heap_idx),
                 smp.descriptor.handle,
                 D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
+            if (is_handle && hb_it->second.mapped) {
+                hb_it->second.mapped[entry.index * 2u + 0u] = heap_idx;
+                hb_it->second.mapped[entry.index * 2u + 1u] = 0u;
+            }
         } else if ((entry.type == GPUResourceType::TEXTURE || entry.type == GPUResourceType::STORAGE_TEXTURE) &&
-                   entry.index >= 4u && entry.texture.valid()) {
+                   entry.texture.valid()) {
             auto& view     = fetch_resource(rhi->views, entry.texture);
-            uint  slot     = entry.index - 4u;
-            uint  heap_idx = static_cast<uint>(default_alloc.offset) + 1u + slot;
+            uint  heap_idx = static_cast<uint>(default_alloc.offset) + num_bgl_defaults + entry.index;
             rhi->device->CopyDescriptorsSimple(
                 1,
                 rhi->gpu_default_heap.cpu(heap_idx),
                 view.srv.handle,
                 D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-            if (handle_mapped) {
-                handle_mapped[slot * 2u + 0u] = heap_idx;
-                handle_mapped[slot * 2u + 1u] = 0u;
+            if (is_handle && hb_it->second.mapped) {
+                hb_it->second.mapped[entry.index * 2u + 0u] = heap_idx;
+                hb_it->second.mapped[entry.index * 2u + 1u] = 0u;
             }
         }
     }
@@ -151,14 +178,15 @@ void D3D12ResourceTable::update(uint count, const GPUResourceTableEntry* in_entr
 void D3D12ResourceTable::destroy()
 {
     auto rhi = get_rhi();
-    if (handle_buffer) {
-        if (handle_mapped) {
-            handle_buffer->Unmap(0, nullptr);
-            handle_mapped = nullptr;
+    for (auto& [_, hb] : binding_buffers) {
+        if (hb.buffer) {
+            if (hb.mapped) {
+                hb.buffer->Unmap(0, nullptr);
+            }
+            hb.buffer->Release();
         }
-        handle_buffer->Release();
-        handle_buffer = nullptr;
     }
+    binding_buffers.clear();
     if (rhi) {
         if (default_alloc.valid()) {
             rhi->gpu_default_heap.allocator.deallocate(default_alloc);

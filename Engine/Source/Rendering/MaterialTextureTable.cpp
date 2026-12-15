@@ -115,7 +115,7 @@ bool MaterialTextureTable::init(GPUDevice dev, const SystemTextures* system_text
         fallback_view_handles[SLOT_BLACK]       = owned_fallback_views[SLOT_BLACK].handle;
     }
 
-    auto make_sampler = [&](CString label, GPUFilterMode filter, GPUMipmapFilterMode mip, GPUAddressMode addr) -> GPUSampler {
+    auto make_sampler_desc = [&](CString label, GPUFilterMode filter, GPUMipmapFilterMode mip, GPUAddressMode addr) -> GPUSamplerDescriptor {
         auto desc           = GPUSamplerDescriptor{};
         desc.label          = label;
         desc.min_filter     = filter;
@@ -124,42 +124,33 @@ bool MaterialTextureTable::init(GPUDevice dev, const SystemTextures* system_text
         desc.address_mode_u = addr;
         desc.address_mode_v = addr;
         desc.address_mode_w = addr;
-        return device.create_sampler(desc);
+        return desc;
     };
 
-    samplers[SAMPLER_LINEAR_REPEAT]  = make_sampler("mat_sampler_linear_repeat", GPUFilterMode::LINEAR, GPUMipmapFilterMode::LINEAR, GPUAddressMode::REPEAT);
-    samplers[SAMPLER_LINEAR_CLAMP]   = make_sampler("mat_sampler_linear_clamp", GPUFilterMode::LINEAR, GPUMipmapFilterMode::LINEAR, GPUAddressMode::CLAMP_TO_EDGE);
-    samplers[SAMPLER_NEAREST_REPEAT] = make_sampler("mat_sampler_nearest_repeat", GPUFilterMode::NEAREST, GPUMipmapFilterMode::NEAREST, GPUAddressMode::REPEAT);
-    samplers[SAMPLER_NEAREST_CLAMP]  = make_sampler("mat_sampler_nearest_clamp", GPUFilterMode::NEAREST, GPUMipmapFilterMode::NEAREST, GPUAddressMode::CLAMP_TO_EDGE);
-
-    Array<GPUBindGroupLayoutEntry, MAX_SAMPLERS + 1> entries{};
-    for (uint i = 0; i < MAX_SAMPLERS; ++i) {
+    Array<GPUBindGroupLayoutEntry, 2> entries{};
+    for (uint i = 0; i < 2; ++i) {
         entries[i].binding                      = GPUBindingIndex{static_cast<ushort>(i)};
         entries[i].binding.from_argument_buffer = true;
-        entries[i].type                         = GPUResourceType::SAMPLER;
+        entries[i].type                         = GPUResourceType::BUFFER;
         entries[i].count                        = 1u;
         entries[i].visibility                   = GPUShaderStage::VERTEX | GPUShaderStage::FRAGMENT | GPUShaderStage::COMPUTE;
-        entries[i].sampler.type                 = GPUSamplerBindingType::FILTERING;
+        entries[i].buffer.type                  = GPUBufferBindingType::READ_ONLY_STORAGE;
+        entries[i].buffer.has_dynamic_offset    = false;
+        entries[i].buffer.min_binding_size      = 0;
     }
-
-    entries[MAX_SAMPLERS].binding                      = GPUBindingIndex{static_cast<ushort>(MAX_SAMPLERS)};
-    entries[MAX_SAMPLERS].binding.from_argument_buffer = true;
-    entries[MAX_SAMPLERS].type                         = GPUResourceType::BUFFER;
-    entries[MAX_SAMPLERS].count                        = 1u;
-    entries[MAX_SAMPLERS].visibility                   = GPUShaderStage::VERTEX | GPUShaderStage::FRAGMENT | GPUShaderStage::COMPUTE;
-    entries[MAX_SAMPLERS].buffer.type                  = GPUBufferBindingType::READ_ONLY_STORAGE;
-    entries[MAX_SAMPLERS].buffer.has_dynamic_offset    = false;
-    entries[MAX_SAMPLERS].buffer.min_binding_size      = 0;
 
     auto bgl_desc     = GPUBindGroupLayoutDescriptor{};
     bgl_desc.label    = "material_texture_table_bgl";
     bgl_desc.entries  = entries;
     bind_group_layout = device.create_bind_group_layout(bgl_desc);
 
-    auto rt_desc   = GPUResourceTableDescriptor{};
-    rt_desc.label  = "material_texture_resource_table";
-    rt_desc.size   = MAX_SAMPLERS + max_textures;
-    resource_table = device.create_resource_table(rt_desc);
+    max_samplers           = DEFAULT_MAX_SAMPLERS;
+    auto rt_desc           = GPUResourceTableDescriptor{};
+    rt_desc.label          = "material_texture_resource_table";
+    rt_desc.size           = max_textures;
+    rt_desc.sampler_capacity = max_samplers;
+    rt_desc.layout         = bind_group_layout.handle;
+    resource_table         = device.create_resource_table(rt_desc);
 
     slots.assign(max_textures, fallback_view_handles[SLOT_WHITE]);
     slots[SLOT_WHITE]       = fallback_view_handles[SLOT_WHITE];
@@ -172,17 +163,19 @@ bool MaterialTextureTable::init(GPUDevice dev, const SystemTextures* system_text
         free_slots.push_back(i - 1u);
     }
 
+    samplers.clear();
+    sampler_descs.clear();
+    register_sampler(make_sampler_desc("mat_sampler_linear_repeat", GPUFilterMode::LINEAR, GPUMipmapFilterMode::LINEAR, GPUAddressMode::REPEAT));
+    register_sampler(make_sampler_desc("mat_sampler_linear_clamp", GPUFilterMode::LINEAR, GPUMipmapFilterMode::LINEAR, GPUAddressMode::CLAMP_TO_EDGE));
+    register_sampler(make_sampler_desc("mat_sampler_nearest_repeat", GPUFilterMode::NEAREST, GPUMipmapFilterMode::NEAREST, GPUAddressMode::REPEAT));
+    register_sampler(make_sampler_desc("mat_sampler_nearest_clamp", GPUFilterMode::NEAREST, GPUMipmapFilterMode::NEAREST, GPUAddressMode::CLAMP_TO_EDGE));
+
     if (resource_table.valid()) {
-        Array<GPUResourceTableEntry, MAX_SAMPLERS + FIRST_USER_SLOT> init_entries{};
-        for (uint i = 0; i < MAX_SAMPLERS; ++i) {
-            auto& e   = init_entries[i];
-            e.index   = i;
-            e.type    = GPUResourceType::SAMPLER;
-            e.sampler = samplers[i].handle;
-        }
+        Array<GPUResourceTableEntry, FIRST_USER_SLOT> init_entries{};
         for (uint i = 0; i < FIRST_USER_SLOT; ++i) {
-            auto& e   = init_entries[MAX_SAMPLERS + i];
-            e.index   = MAX_SAMPLERS + i;
+            auto& e   = init_entries[i];
+            e.binding = BINDING_TEXTURES;
+            e.index   = i;
             e.type    = GPUResourceType::TEXTURE;
             e.texture = slots[i];
         }
@@ -213,6 +206,8 @@ void MaterialTextureTable::destroy()
             s = {};
         }
     }
+    samplers.clear();
+    sampler_descs.clear();
     for (auto& v : owned_fallback_views) {
         if (v.valid()) {
             v.destroy();
@@ -244,7 +239,8 @@ auto MaterialTextureTable::register_texture(AssetID texture_guid, GPUTextureView
         slots[slot]     = view;
 
         GPUResourceTableEntry entry{};
-        entry.index   = MAX_SAMPLERS + slot;
+        entry.binding = BINDING_TEXTURES;
+        entry.index   = slot;
         entry.type    = GPUResourceType::TEXTURE;
         entry.texture = view;
         resource_table.update(entry);
@@ -263,7 +259,8 @@ auto MaterialTextureTable::register_texture(AssetID texture_guid, GPUTextureView
     guid_to_slot[texture_guid] = slot;
 
     GPUResourceTableEntry entry{};
-    entry.index   = MAX_SAMPLERS + slot;
+    entry.binding = BINDING_TEXTURES;
+    entry.index   = slot;
     entry.type    = GPUResourceType::TEXTURE;
     entry.texture = view;
     resource_table.update(entry);
@@ -284,11 +281,60 @@ void MaterialTextureTable::unregister_texture(AssetID texture_guid)
         free_slots.push_back(slot);
 
         GPUResourceTableEntry entry{};
-        entry.index   = MAX_SAMPLERS + slot;
+        entry.binding = BINDING_TEXTURES;
+        entry.index   = slot;
         entry.type    = GPUResourceType::TEXTURE;
         entry.texture = slots[slot];
         resource_table.update(entry);
     }
+}
+
+auto MaterialTextureTable::register_sampler(const GPUSamplerDescriptor& desc) -> uint
+{
+    if (!valid()) {
+        return INVALID_SAMPLER_INDEX;
+    }
+
+    auto same_sampler = [](const GPUSamplerDescriptor& a, const GPUSamplerDescriptor& b) -> bool {
+        return a.address_mode_u == b.address_mode_u &&
+               a.address_mode_v == b.address_mode_v &&
+               a.address_mode_w == b.address_mode_w &&
+               a.mag_filter == b.mag_filter &&
+               a.min_filter == b.min_filter &&
+               a.mipmap_filter == b.mipmap_filter &&
+               a.lod_min_clamp == b.lod_min_clamp &&
+               a.lod_max_clamp == b.lod_max_clamp &&
+               a.compare_enable == b.compare_enable &&
+               a.compare == b.compare &&
+               a.max_anisotropy == b.max_anisotropy;
+    };
+
+    for (uint i = 0; i < static_cast<uint>(sampler_descs.size()); ++i) {
+        if (same_sampler(sampler_descs[i], desc)) {
+            return i;
+        }
+    }
+
+    if (samplers.size() >= max_samplers) {
+        return INVALID_SAMPLER_INDEX;
+    }
+
+    GPUSampler smp = device.create_sampler(desc);
+    if (!smp.valid()) {
+        return INVALID_SAMPLER_INDEX;
+    }
+
+    const uint slot = static_cast<uint>(samplers.size());
+    samplers.push_back(smp);
+    sampler_descs.push_back(desc);
+
+    GPUResourceTableEntry entry{};
+    entry.binding = BINDING_SAMPLERS;
+    entry.index   = slot;
+    entry.type    = GPUResourceType::SAMPLER;
+    entry.sampler = smp.handle;
+    resource_table.update(entry);
+    return slot;
 }
 
 auto MaterialTextureTable::lookup(AssetID texture_guid) const -> uint
@@ -306,18 +352,21 @@ bool MaterialTextureTable::reserve(uint new_capacity)
         return true;
     }
 
-    auto rt_desc   = GPUResourceTableDescriptor{};
-    rt_desc.label  = "material_texture_resource_table";
-    rt_desc.size   = MAX_SAMPLERS + new_capacity;
-    auto new_table = device.create_resource_table(rt_desc);
+    auto rt_desc             = GPUResourceTableDescriptor{};
+    rt_desc.label            = "material_texture_resource_table";
+    rt_desc.size             = new_capacity;
+    rt_desc.sampler_capacity = max_samplers;
+    rt_desc.layout           = bind_group_layout.handle;
+    auto new_table           = device.create_resource_table(rt_desc);
     if (!new_table.valid()) {
         return false;
     }
 
     Vector<GPUResourceTableEntry> init_entries;
-    init_entries.reserve(MAX_SAMPLERS + max_textures);
-    for (uint i = 0; i < MAX_SAMPLERS; ++i) {
+    init_entries.reserve(samplers.size() + max_textures);
+    for (uint i = 0; i < static_cast<uint>(samplers.size()); ++i) {
         GPUResourceTableEntry e{};
+        e.binding = BINDING_SAMPLERS;
         e.index   = i;
         e.type    = GPUResourceType::SAMPLER;
         e.sampler = samplers[i].handle;
@@ -326,7 +375,8 @@ bool MaterialTextureTable::reserve(uint new_capacity)
     for (uint i = 0; i < max_textures; ++i) {
         if (slots[i].valid()) {
             GPUResourceTableEntry e{};
-            e.index   = MAX_SAMPLERS + i;
+            e.binding = BINDING_TEXTURES;
+            e.index   = i;
             e.type    = GPUResourceType::TEXTURE;
             e.texture = slots[i];
             init_entries.push_back(e);

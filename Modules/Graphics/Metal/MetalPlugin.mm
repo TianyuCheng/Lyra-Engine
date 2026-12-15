@@ -340,18 +340,28 @@ MetalResourceTable::MetalResourceTable(const GPUResourceTableDescriptor& descrip
     : desc(descriptor), label(descriptor.label)
 {
     auto       rhi         = get_rhi();
-    NSUInteger buffer_size = std::max<NSUInteger>(descriptor.size * sizeof(uint64_t), 256);
-    argument_buffer        = [rhi->device newBufferWithLength:buffer_size options:MTLResourceStorageModeShared];
-    textures_buffer        = [rhi->device newBufferWithLength:buffer_size options:MTLResourceStorageModeShared];
+    NSUInteger arg_size    = std::max<NSUInteger>(descriptor.size * sizeof(uint64_t), 256);
+    argument_buffer        = [rhi->device newBufferWithLength:arg_size options:MTLResourceStorageModeShared];
     if (label && argument_buffer) {
         rhi->set_debug_label(argument_buffer, label);
     }
-    if (label && textures_buffer) {
-        rhi->set_debug_label(textures_buffer, label);
-    }
-    if (argument_buffer && textures_buffer && descriptor.size > 4) {
+
+    if (descriptor.layout.valid() && argument_buffer) {
+        auto&    bgl = fetch_resource(rhi->bind_group_layouts, descriptor.layout);
         uint64_t* ptr = static_cast<uint64_t*>([argument_buffer contents]);
-        ptr[4]        = [textures_buffer gpuAddress];
+        for (const auto& bgl_entry : bgl.entries) {
+            if (bgl_entry.type == GPUResourceType::BUFFER) {
+                NSUInteger buf_size = std::max<NSUInteger>(descriptor.size * sizeof(uint64_t), 256);
+                id<MTLBuffer> buf   = [rhi->device newBufferWithLength:buf_size options:MTLResourceStorageModeShared];
+                if (buf) {
+                    if (label) {
+                        rhi->set_debug_label(buf, label);
+                    }
+                    binding_buffers[bgl_entry.binding.index] = buf;
+                    ptr[bgl_entry.binding.index]             = [buf gpuAddress];
+                }
+            }
+        }
     }
 }
 
@@ -361,54 +371,56 @@ void MetalResourceTable::update(uint count, const GPUResourceTableEntry* in_entr
     auto rhi = get_rhi();
     for (uint i = 0; i < count; ++i) {
         const auto& entry = in_entries[i];
-        if (entry.index < desc.size) {
-            entries[entry.index] = entry;
-            if (argument_buffer) {
-                uint64_t* ptr = static_cast<uint64_t*>([argument_buffer contents]);
-                switch (entry.type) {
-                    case GPUResourceType::BUFFER:
-                    {
-                        if (entry.buffer.buffer.valid()) {
-                            auto& buf = fetch_resource(rhi->buffers, entry.buffer.buffer);
-                            if (buf.buffer) {
-                                ptr[entry.index] = [buf.buffer gpuAddress] + entry.buffer.offset;
-                            }
-                        }
-                        break;
+        if (entry.index >= desc.size) continue;
+
+        uint64_t key = (static_cast<uint64_t>(entry.binding) << 32) | entry.index;
+        entries[key] = entry;
+
+        if (!argument_buffer) continue;
+
+        uint64_t* target_ptr = nullptr;
+        uint      target_idx = entry.index;
+        if (auto it = binding_buffers.find(entry.binding); it != binding_buffers.end() && it->second) {
+            target_ptr = static_cast<uint64_t*>([it->second contents]);
+        } else {
+            target_ptr = static_cast<uint64_t*>([argument_buffer contents]);
+        }
+
+        switch (entry.type) {
+            case GPUResourceType::BUFFER:
+            {
+                if (entry.buffer.buffer.valid()) {
+                    auto& buf = fetch_resource(rhi->buffers, entry.buffer.buffer);
+                    if (buf.buffer) {
+                        target_ptr[target_idx] = [buf.buffer gpuAddress] + entry.buffer.offset;
                     }
-                    case GPUResourceType::TEXTURE:
-                    case GPUResourceType::STORAGE_TEXTURE:
-                    {
-                        if (entry.texture.valid()) {
-                            auto& view = fetch_resource(rhi->views, entry.texture);
-                            if (view.texture) {
-                                uint64_t res_id = [view.texture gpuResourceID]._impl;
-                                if (entry.index >= 4 && textures_buffer) {
-                                    uint64_t* tex_ptr          = static_cast<uint64_t*>([textures_buffer contents]);
-                                    tex_ptr[entry.index - 4]   = res_id;
-                                    ptr[4]                     = [textures_buffer gpuAddress];
-                                } else {
-                                    ptr[entry.index] = res_id;
-                                }
-                            }
-                        }
-                        break;
-                    }
-                    case GPUResourceType::SAMPLER:
-                    {
-                        if (entry.sampler.valid()) {
-                            auto& smp = fetch_resource(rhi->samplers, entry.sampler);
-                            if (smp.sampler) {
-                                ptr[entry.index] = [smp.sampler gpuResourceID]._impl;
-                            }
-                        }
-                        break;
-                    }
-                    default:
-                        ptr[entry.index] = entry.index;
-                        break;
                 }
+                break;
             }
+            case GPUResourceType::TEXTURE:
+            case GPUResourceType::STORAGE_TEXTURE:
+            {
+                if (entry.texture.valid()) {
+                    auto& view = fetch_resource(rhi->views, entry.texture);
+                    if (view.texture) {
+                        target_ptr[target_idx] = [view.texture gpuResourceID]._impl;
+                    }
+                }
+                break;
+            }
+            case GPUResourceType::SAMPLER:
+            {
+                if (entry.sampler.valid()) {
+                    auto& smp = fetch_resource(rhi->samplers, entry.sampler);
+                    if (smp.sampler) {
+                        target_ptr[target_idx] = [smp.sampler gpuResourceID]._impl;
+                    }
+                }
+                break;
+            }
+            default:
+                target_ptr[target_idx] = entry.index;
+                break;
         }
     }
 }
@@ -417,7 +429,7 @@ void MetalResourceTable::destroy()
 {
     @autoreleasepool {
         argument_buffer = nil;
-        textures_buffer = nil;
+        binding_buffers.clear();
     }
     entries.clear();
 }

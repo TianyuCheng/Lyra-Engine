@@ -54,12 +54,12 @@ static void populate_resource_table_param(
 {
     if (!rt) return;
 
-    // StructuredBuffer<DescriptorHandle<Texture2D<float4>>> in a ParameterBlock:
+    // StructuredBuffer<DescriptorHandle<...>> in a ParameterBlock:
     // Slang C++ prelude expects { const void** data; usize count; } (16 bytes).
-    if (param.binding >= 4 && param.size >= 16) {
-        const usize tex_count = (rt->desc.size > param.binding) ? (rt->desc.size - param.binding) : 0;
-        const usize table_off = 512;
-        const usize needed    = table_off + tex_count * sizeof(void*);
+    if (rt->desc.layout.valid() && param.size >= 16) {
+        const usize elem_count = rt->desc.size;
+        const usize table_off  = 512 + static_cast<usize>(param.binding) * elem_count * sizeof(void*);
+        const usize needed     = table_off + elem_count * sizeof(void*);
         if (pb_overflow.size() < needed) {
             pb_overflow.resize(needed, 0);
             target_buf      = pb_overflow.data();
@@ -68,30 +68,35 @@ static void populate_resource_table_param(
         if (param.offset + 16 > target_buf_size) return;
 
         auto** ptr_table = reinterpret_cast<const void**>(pb_overflow.data() + table_off);
-        for (const auto& [idx, entry] : rt->entries) {
-            if (idx < param.binding) continue;
+        for (const auto& [_, entry] : rt->entries) {
+            if (entry.binding != param.binding || entry.index >= elem_count) continue;
             if (entry.type == GPUResourceType::TEXTURE && entry.texture.valid()) {
                 if (auto v = device.texture_views.find(entry.texture.to_slotmap_handle<SoftTextureView>())) {
                     if (auto t = device.textures.find(v->texture.to_slotmap_handle<SoftTexture>())) {
                         if (host_tex_count < host_textures.size()) {
-                            uint tex_idx                   = host_tex_count++;
-                            host_textures[tex_idx]         = SoftHostTextureWrapper(t, v);
-                            ptr_table[idx - param.binding] = &host_textures[tex_idx];
+                            uint tex_idx             = host_tex_count++;
+                            host_textures[tex_idx]   = SoftHostTextureWrapper(t, v);
+                            ptr_table[entry.index]   = &host_textures[tex_idx];
                         }
                     }
+                }
+            } else if (entry.type == GPUResourceType::SAMPLER && entry.sampler.valid()) {
+                if (auto s = device.samplers.find(entry.sampler.to_slotmap_handle<SoftSampler>())) {
+                    ptr_table[entry.index] = s;
                 }
             }
         }
         const void* data_ptr = ptr_table;
         std::memcpy(target_buf + param.offset, &data_ptr, sizeof(void*));
-        std::memcpy(target_buf + param.offset + sizeof(void*), &tex_count, sizeof(usize));
+        std::memcpy(target_buf + param.offset + sizeof(void*), &elem_count, sizeof(usize));
         return;
     }
 
-    for (const auto& [idx, entry] : rt->entries) {
-        if (idx < param.binding) continue;
+    for (const auto& [_, entry] : rt->entries) {
+        if (entry.binding != param.binding && entry.index < param.binding) continue;
+        uint  idx          = (entry.binding == param.binding) ? entry.index : (entry.index - param.binding);
         usize elem_stride  = (entry.type == GPUResourceType::BUFFER && param.size >= 16) ? 16 : sizeof(void*);
-        usize entry_offset = param.offset + (idx - param.binding) * elem_stride;
+        usize entry_offset = param.offset + idx * elem_stride;
         if (entry_offset + sizeof(void*) > target_buf_size) continue;
 
         if (entry.type == GPUResourceType::BUFFER && entry.buffer.buffer.valid()) {

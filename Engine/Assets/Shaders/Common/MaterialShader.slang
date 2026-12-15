@@ -8,6 +8,7 @@ import Common.SphericalHarmonics;
 
 public static const uint MAX_MATERIAL_SAMPLERS = 4u;
 public static const uint INVALID_TEXTURE_INDEX = 0xFFFFFFFFu;
+public static const uint INVALID_SAMPLER_INDEX = 0xFFFFFFFFu;
 
 // Bindless texture reference stored inside any IMaterialShader::Params struct.
 // Automatically reflected as ShaderParamType::TEXTURE_2D (8 bytes).
@@ -15,6 +16,11 @@ public struct TextureHandle
 {
     public uint index;
     public uint sampler;
+};
+
+public struct MaterialSamplerEntry
+{
+    public DescriptorHandle<SamplerState> smp;
 };
 
 public struct MaterialTextureEntry
@@ -26,10 +32,7 @@ public struct MaterialTextureEntry
 // Uses ParameterBlock + DescriptorHandle so all backends share a single unbounded representation.
 public struct MaterialTextureBlock
 {
-    public SamplerState                           linear_repeat;
-    public SamplerState                           linear_clamp;
-    public SamplerState                           nearest_repeat;
-    public SamplerState                           nearest_clamp;
+    public StructuredBuffer<MaterialSamplerEntry> samplers;
     public StructuredBuffer<MaterialTextureEntry> textures;
 };
 
@@ -83,16 +86,8 @@ public float4 sample_material_tex2d(TextureHandle h, float2 uv, SurfaceInput si,
         return fallback;
     }
 
-    if (h.sampler == 1u) {
-        return sample_material_tex_impl(h.index, material_textures.linear_clamp, uv, si);
-    }
-    if (h.sampler == 2u) {
-        return sample_material_tex_impl(h.index, material_textures.nearest_repeat, uv, si);
-    }
-    if (h.sampler == 3u) {
-        return sample_material_tex_impl(h.index, material_textures.nearest_clamp, uv, si);
-    }
-    return sample_material_tex_impl(h.index, material_textures.linear_repeat, uv, si);
+    uint sampler_idx = (h.sampler == INVALID_SAMPLER_INDEX) ? 0u : h.sampler;
+    return sample_material_tex_impl(h.index, material_textures.samplers[sampler_idx].smp, uv, si);
 }
 
 public float4 sample_material_tex2d(TextureHandle h, SurfaceInput si, float4 fallback = float4(1.0))

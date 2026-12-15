@@ -22,17 +22,23 @@ namespace lyra
     };
 
     /**
-     * @brief Engine-wide bindless material texture table (Set 2 across all renderers).
+     * @brief Engine-wide bindless material texture & sampler table (Set 2 across all renderers).
      *
-     * Maps texture AssetIDs to stable slot indices inside a GPUResourceTable-backed
-     * unbounded binding array (`textures[]` + 4 static samplers), with built-in
-     * fallback textures (white, flat normal, black) resident at slots 0..2.
+     * Maps texture AssetIDs and sampler descriptors to stable slot indices inside
+     * GPUResourceTable-backed bindless handle buffers (`samplers` at binding 0,
+     * `textures` at binding 1), with built-in fallback textures (white, flat normal, black)
+     * at texture slots 0..2 and default samplers at sampler slots 0..3.
      */
     struct MaterialTextureTable
     {
         static constexpr uint DEFAULT_MAX_TEXTURES  = 4096u;
+        static constexpr uint DEFAULT_MAX_SAMPLERS  = 256u;
         static constexpr uint MAX_SAMPLERS          = 4u;
         static constexpr uint INVALID_TEXTURE_INDEX = 0xFFFFFFFFu;
+        static constexpr uint INVALID_SAMPLER_INDEX = 0xFFFFFFFFu;
+
+        static constexpr uint BINDING_SAMPLERS = 0u;
+        static constexpr uint BINDING_TEXTURES = 1u;
 
         static constexpr uint SLOT_WHITE       = 0u;
         static constexpr uint SLOT_FLAT_NORMAL = 1u;
@@ -78,6 +84,11 @@ namespace lyra
         void unregister_texture(AssetID texture_guid);
 
         /**
+         * @brief Register a sampler descriptor (deduplicated) and return its bindless sampler slot index.
+         */
+        auto register_sampler(const GPUSamplerDescriptor& desc) -> uint;
+
+        /**
          * @brief Look up the bindless slot index for an AssetID (or INVALID_TEXTURE_INDEX).
          */
         auto lookup(AssetID texture_guid) const -> uint;
@@ -114,11 +125,13 @@ namespace lyra
         Array<GPUTexture, 3>             owned_fallback_textures;
         Array<GPUTextureView, 3>         owned_fallback_views;
         Array<GPUTextureViewHandle, 3>   fallback_view_handles{};
-        Array<GPUSampler, MAX_SAMPLERS>  samplers;
+        Vector<GPUSampler>               samplers;
+        Vector<GPUSamplerDescriptor>     sampler_descs;
         Vector<GPUTextureViewHandle>     slots;
         HashMap<AssetID, uint>           guid_to_slot;
         Vector<uint>                     free_slots;
         uint                             max_textures = 0u;
+        uint                             max_samplers = DEFAULT_MAX_SAMPLERS;
     };
 
 } // namespace lyra

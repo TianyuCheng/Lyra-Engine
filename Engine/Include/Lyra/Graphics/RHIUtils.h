@@ -653,8 +653,9 @@ namespace lyra
      */
     struct GPUResourceTableEntry
     {
-        GPUIndex32      index = 0;
-        GPUResourceType type  = GPUResourceType::TEXTURE;
+        GPUIndex32      binding = 0;
+        GPUIndex32      index   = 0;
+        GPUResourceType type    = GPUResourceType::TEXTURE;
         union
         {
             GPUBufferBinding     buffer = {};
@@ -663,14 +664,16 @@ namespace lyra
             GPUTlasHandle        tlas;
         };
 
-        GPUResourceTableEntry() : index(0), type(GPUResourceType::TEXTURE) {}
+        GPUResourceTableEntry() : binding(0), index(0), type(GPUResourceType::TEXTURE) {}
         ~GPUResourceTableEntry() {}
     };
 
     struct GPUResourceTableDescriptor
     {
-        GPUIndex32 size  = 1024;
-        CString    label = "";
+        GPUIndex32               size             = 1024;
+        GPUIndex32               sampler_capacity = 0;
+        GPUBindGroupLayoutHandle layout           = {};
+        CString                  label            = "";
     };
 
     // Sized Binding Arrays (W3C Issue #822 / WGSL binding_array<T, N>).

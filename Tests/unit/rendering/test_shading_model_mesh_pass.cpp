@@ -171,7 +171,7 @@ TEST_CASE("rendering::shading_model_variant_compilation" * doctest::description(
             REQUIRE_EQ(layouts->size(), 3);
             CHECK_EQ((*layouts)[0].entries.size(), 13);
             CHECK_EQ((*layouts)[1].entries.size(), 1);
-            CHECK_EQ((*layouts)[2].entries.size(), 5);
+            CHECK_EQ((*layouts)[2].entries.size(), 2);
         }
     }
 

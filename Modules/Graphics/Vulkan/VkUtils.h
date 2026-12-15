@@ -281,23 +281,29 @@ struct VulkanResourceTable
         uint64_t         synced_generation = 0;
     };
 
-    GPUResourceTableDescriptor                 desc;
-    HashMap<GPUIndex32, GPUResourceTableEntry> entries;
-    HashMap<uintptr_t, BoundSet>               cached_sets;
-    VkBuffer                                   handle_buffer          = VK_NULL_HANDLE;
-    VmaAllocation                              handle_allocation      = VK_NULL_HANDLE;
-    void*                                      handle_mapped          = nullptr;
-    VkDescriptorPool                           heap_pool              = VK_NULL_HANDLE;
-    VkDescriptorSet                            heap_set               = VK_NULL_HANDLE;
-    uint64_t                                   heap_synced_generation = 0;
-    uint64_t                                   generation             = 1;
-    CString                                    label                  = "";
+    struct HandleBuffer
+    {
+        VkBuffer      buffer     = VK_NULL_HANDLE;
+        VmaAllocation allocation = VK_NULL_HANDLE;
+        void*         mapped     = nullptr;
+    };
+
+    GPUResourceTableDescriptor               desc;
+    HashMap<uint64_t, GPUResourceTableEntry> entries;
+    HashMap<uintptr_t, BoundSet>             cached_sets;
+    HashMap<GPUIndex32, HandleBuffer>        binding_buffers;
+    VkDescriptorPool                         heap_pool              = VK_NULL_HANDLE;
+    VkDescriptorSet                          heap_set               = VK_NULL_HANDLE;
+    uint64_t                                 heap_synced_generation = 0;
+    uint64_t                                 generation             = 1;
+    CString                                  label                  = "";
 
     explicit VulkanResourceTable() = default;
     explicit VulkanResourceTable(const GPUResourceTableDescriptor& descriptor)
         : desc(descriptor), label(descriptor.label) {}
 
     // implementation in VkLayout.cpp
+    HandleBuffer&   get_or_create_handle_buffer(GPUIndex32 binding, uint capacity);
     void            update(uint count, const GPUResourceTableEntry* in_entries);
     VkDescriptorSet get_or_sync_descriptor_set(const VulkanBindGroupLayout& bgl);
     VkDescriptorSet get_or_sync_heap_set();

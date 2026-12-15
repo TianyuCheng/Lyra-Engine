@@ -422,8 +422,10 @@ void cmd::set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index
             [cmd.render_encoder setVertexBuffer:table.argument_buffer offset:0 atIndex:buffer_index];
             [cmd.render_encoder setFragmentBuffer:table.argument_buffer offset:0 atIndex:buffer_index];
         }
-        if (table.textures_buffer) {
-            [cmd.render_encoder useResource:table.textures_buffer usage:MTLResourceUsageRead];
+        for (const auto& [_, buf] : table.binding_buffers) {
+            if (buf) {
+                [cmd.render_encoder useResource:buf usage:MTLResourceUsageRead];
+            }
         }
         for (const auto& [_, entry] : table.entries) {
             switch (entry.type) {
@@ -448,8 +450,10 @@ void cmd::set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index
         if (table.argument_buffer) {
             [cmd.compute_encoder setBuffer:table.argument_buffer offset:0 atIndex:buffer_index];
         }
-        if (table.textures_buffer) {
-            [cmd.compute_encoder useResource:table.textures_buffer usage:MTLResourceUsageRead];
+        for (const auto& [_, buf] : table.binding_buffers) {
+            if (buf) {
+                [cmd.compute_encoder useResource:buf usage:MTLResourceUsageRead];
+            }
         }
         for (const auto& [_, entry] : table.entries) {
             switch (entry.type) {

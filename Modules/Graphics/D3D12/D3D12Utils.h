@@ -437,13 +437,21 @@ struct D3D12BindGroupLayout
 
 struct D3D12ResourceTable
 {
-    GPUResourceTableDescriptor                 desc;
-    HashMap<GPUIndex32, GPUResourceTableEntry> entries;
-    AllocationHandle                           default_alloc = {};
-    AllocationHandle                           sampler_alloc = {};
-    ID3D12Resource*                            handle_buffer = nullptr;
-    uint32_t*                                  handle_mapped = nullptr;
-    CString                                    label         = "";
+    struct HandleBuffer
+    {
+        ID3D12Resource* buffer = nullptr;
+        uint32_t*       mapped = nullptr;
+    };
+
+    GPUResourceTableDescriptor               desc;
+    HashMap<uint64_t, GPUResourceTableEntry> entries;
+    AllocationHandle                         default_alloc    = {};
+    AllocationHandle                         sampler_alloc    = {};
+    uint                                     num_bgl_defaults = 0;
+    uint                                     num_bgl_samplers = 0;
+    uint                                     sampler_cap      = 0;
+    HashMap<GPUIndex32, HandleBuffer>        binding_buffers;
+    CString                                  label = "";
 
     explicit D3D12ResourceTable() = default;
     explicit D3D12ResourceTable(const GPUResourceTableDescriptor& descriptor);
