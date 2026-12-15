@@ -1,25 +1,24 @@
-#include <memory>
 #include <Lyra/Scene/World.h>
 #include <Lyra/Scene/OctTree.h>
-#include <Lyra/Assets/AMSServer.h>
-#include <Lyra/Rendering/GeometryCache.h>
-#include <Lyra/Rendering/Passes/SkinningPass.h>
 #include <Lyra/Components/Sun.h>
 #include <Lyra/Utilities/Math.h>
-#include <Lyra/Utilities/Geometry.h>
 #include <Lyra/Components/Mesh.h>
+#include <Lyra/Assets/AMSServer.h>
 #include <Lyra/Components/Light.h>
 #include <Lyra/Components/Camera.h>
 #include <Lyra/Rendering/MeshLOD.h>
+#include <Lyra/Utilities/Geometry.h>
 #include <Lyra/Components/SDFVolume.h>
 #include <Lyra/Components/Transform.h>
-#include <Lyra/Rendering/RenderWorld.h>
 #include <Rendering/RenderWorldImpl.h>
+#include <Lyra/Rendering/RenderWorld.h>
 #include <Lyra/Components/SkinnedMesh.h>
 #include <Lyra/Components/VolumeMedium.h>
+#include <Lyra/Rendering/GeometryCache.h>
 #include <Lyra/Components/GaussianSplat.h>
 #include <Lyra/Rendering/ProceduralMesh.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
+#include <Lyra/Rendering/Passes/SkinningPass.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
 #include <Lyra/Assets/Format/GaussianSplatAsset.h>
 
@@ -156,8 +155,12 @@ void RenderWorld::Impl::bind_world_observers(const World& ecs_world)
     ecs_connections.push_back(reg.on_construct<SkinnedMesh>().connect<&RenderWorld::Impl::on_mesh_dirty>(this));
     ecs_connections.push_back(reg.on_update<SkinnedMesh>().connect<&RenderWorld::Impl::on_mesh_dirty>(this));
     ecs_connections.push_back(reg.on_destroy<SkinnedMesh>().connect<&RenderWorld::Impl::on_mesh_destroyed>(this));
+    ecs_connections.push_back(reg.on_construct<TransformLocal>().connect<&RenderWorld::Impl::on_transform_dirty>(this));
     ecs_connections.push_back(reg.on_update<TransformLocal>().connect<&RenderWorld::Impl::on_transform_dirty>(this));
+    ecs_connections.push_back(reg.on_destroy<TransformLocal>().connect<&RenderWorld::Impl::on_transform_dirty>(this));
+    ecs_connections.push_back(reg.on_construct<TransformWorld>().connect<&RenderWorld::Impl::on_transform_dirty>(this));
     ecs_connections.push_back(reg.on_update<TransformWorld>().connect<&RenderWorld::Impl::on_transform_dirty>(this));
+    ecs_connections.push_back(reg.on_destroy<TransformWorld>().connect<&RenderWorld::Impl::on_transform_dirty>(this));
 }
 
 void RenderWorld::Impl::reset_temporal_history()
@@ -462,7 +465,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
                 continue;
             }
             bool xform_changed = false;
-            if (auto* tl = ecs_world.registry.try_get<TransformLocal>(rec.entity)) {
+            if (auto tl = ecs_world.registry.try_get<TransformLocal>(rec.entity)) {
                 if (tl->flags.contains(TransformFlag::WORLD_DIRTY) ||
                     tl->flags.contains(TransformFlag::LOCAL_DIRTY) ||
                     tl->position != rec.cached_local_pos ||
@@ -472,7 +475,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
                 }
             }
             if (!xform_changed) {
-                if (auto* tw = ecs_world.registry.try_get<TransformWorld>(rec.entity)) {
+                if (auto tw = ecs_world.registry.try_get<TransformWorld>(rec.entity)) {
                     if (tw->xform != Matrix4x4(1.0f) && tw->xform != rec.world_xform) {
                         xform_changed = true;
                     }
@@ -596,13 +599,13 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         bool                cast_shadows    = true;
         const SkinnedMesh*  skinned_comp    = nullptr;
 
-        if (auto* mesh_comp = ecs_world.registry.try_get<Mesh>(entity)) {
+        if (auto mesh_comp = ecs_world.registry.try_get<Mesh>(entity)) {
             mesh_handle     = mesh_comp->mesh;
             mat_handle      = mesh_comp->material;
             preferred_forms = mesh_comp->preferred_forms;
             cast_shadows    = mesh_comp->cast_shadows;
             rec.is_skinned  = false;
-        } else if (auto* sk_comp = ecs_world.registry.try_get<SkinnedMesh>(entity)) {
+        } else if (auto sk_comp = ecs_world.registry.try_get<SkinnedMesh>(entity)) {
             mesh_handle     = sk_comp->mesh;
             mat_handle      = sk_comp->material;
             preferred_forms = sk_comp->preferred_forms;
@@ -641,7 +644,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         }
         rec.world_xform  = new_world_xform;
         rec.cast_shadows = cast_shadows;
-        if (auto* tl = ecs_world.registry.try_get<TransformLocal>(entity)) {
+        if (auto tl = ecs_world.registry.try_get<TransformLocal>(entity)) {
             rec.cached_local_pos   = tl->position;
             rec.cached_local_rot   = tl->rotation;
             rec.cached_local_scale = tl->scale;
@@ -892,7 +895,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             if (!rec.alive || !rec.geometry_entry || rec.geometry_entry->lods.empty()) {
                 continue;
             }
-            const auto* skinned_comp = ecs_world.registry.try_get<SkinnedMesh>(rec.entity);
+            auto skinned_comp = ecs_world.registry.try_get<SkinnedMesh>(rec.entity);
             if (!skinned_comp || skinned_comp->bone_matrices.empty()) {
                 continue;
             }

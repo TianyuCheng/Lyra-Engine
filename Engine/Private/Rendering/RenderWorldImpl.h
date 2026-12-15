@@ -3,7 +3,6 @@
 #ifndef LYRA_PRIVATE_RENDERING_RENDER_WORLD_IMPL_H
 #define LYRA_PRIVATE_RENDERING_RENDER_WORLD_IMPL_H
 
-#include <memory>
 #include <Lyra/Scene/World.h>
 #include <Lyra/Scene/OctTree.h>
 #include <Lyra/Assets/AMSServer.h>
