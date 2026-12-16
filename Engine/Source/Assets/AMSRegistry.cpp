@@ -465,12 +465,35 @@ void AssetRegistry::update(AssetID guid, StringView path, AssetTypeID type, cons
 
     auto it = guid_to_entry_index.find(guid);
     if (it != guid_to_entry_index.end()) {
-        uint entry_index                  = it->second;
-        entries[entry_index].path         = string_index;
-        entries[entry_index].type         = type;
-        entries[entry_index].dependencies = dependencies;
+        uint  entry_index = it->second;
+        auto& entry       = entries[entry_index];
+
+        // Remove old source path mapping before updating the entry
+        if (entry.path < string_table.size()) {
+            auto pit = path_to_guid.find(string_table[entry.path]);
+            if (pit != path_to_guid.end() && pit->second == guid) {
+                path_to_guid.erase(pit);
+            }
+        }
+
+        // Remove old cooked path mapping when cooked_path is being replaced
+        if (cooked_index != 0xFFFFFFFF && entry.cooked_path != 0xFFFFFFFF && entry.cooked_path < string_table.size()) {
+            auto cit = path_to_guid.find(string_table[entry.cooked_path]);
+            if (cit != path_to_guid.end() && cit->second == guid) {
+                path_to_guid.erase(cit);
+            }
+        }
+
+        entry.path         = string_index;
+        entry.type         = type;
+        entry.dependencies = dependencies;
         if (cooked_index != 0xFFFFFFFF) {
-            entries[entry_index].cooked_path = cooked_index;
+            entry.cooked_path = cooked_index;
+        }
+
+        // Re-register preserved cooked path in case it matched the removed source path
+        if (entry.cooked_path != 0xFFFFFFFF && entry.cooked_path < string_table.size()) {
+            path_to_guid[string_table[entry.cooked_path]] = guid;
         }
     } else {
         uint entry_index = static_cast<uint>(entries.size());

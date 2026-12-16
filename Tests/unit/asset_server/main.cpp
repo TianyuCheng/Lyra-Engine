@@ -761,3 +761,73 @@ TEST_CASE("ams::batched_preview_api")
 
     fs::remove_all(temp_dir);
 }
+
+TEST_CASE("ams::asset_registry_update")
+{
+    constexpr AssetID     guid = 424242;
+    constexpr AssetTypeID type = DummyAsset::type;
+
+    SUBCASE("Rename Asset")
+    {
+        AssetRegistry reg;
+        reg.update(guid, "app://textures/old_name.png", type);
+        CHECK_EQ(reg.get_guid("app://textures/old_name.png"), guid);
+
+        reg.update(guid, "app://textures/new_name.png", type);
+        CHECK_EQ(reg.get_guid("app://textures/old_name.png"), 0);
+        CHECK_EQ(reg.get_guid("app://textures/new_name.png"), guid);
+        CHECK_EQ(reg.get_path(guid), "app://textures/new_name.png");
+    }
+
+    SUBCASE("Move Asset")
+    {
+        AssetRegistry reg;
+        reg.update(guid, "app://dir_a/asset.dummy", type, {}, "app://Caches/asset.cooked");
+        CHECK_EQ(reg.get_guid("app://dir_a/asset.dummy"), guid);
+
+        reg.update(guid, "app://dir_b/sub/asset.dummy", type);
+        CHECK_EQ(reg.get_guid("app://dir_a/asset.dummy"), 0);
+        CHECK_EQ(reg.get_guid("app://dir_b/sub/asset.dummy"), guid);
+        CHECK_EQ(reg.get_path(guid), "app://dir_b/sub/asset.dummy");
+        // Preserved cooked path remains valid when cooked_path is omitted
+        CHECK_EQ(reg.get_cooked_path(guid), "app://Caches/asset.cooked");
+        CHECK_EQ(reg.get_guid("app://Caches/asset.cooked"), guid);
+    }
+
+    SUBCASE("Delete using old path")
+    {
+        AssetRegistry reg;
+        reg.update(guid, "app://old/asset.dummy", type);
+        reg.update(guid, "app://new/asset.dummy", type);
+
+        reg.remove(StringView("app://old/asset.dummy"));
+        CHECK_EQ(reg.get_guid("app://new/asset.dummy"), guid);
+        CHECK_EQ(reg.get_path(guid), "app://new/asset.dummy");
+    }
+
+    SUBCASE("Reimport Asset")
+    {
+        AssetRegistry reg;
+        reg.update(guid, "app://models/hero.glb", type, {10}, "app://Caches/hero_v1.cooked");
+        CHECK_EQ(reg.get_guid("app://models/hero.glb"), guid);
+
+        reg.update(guid, "app://models/hero.glb", type, {10, 20}, "app://Caches/hero_v1.cooked");
+        CHECK_EQ(reg.get_guid("app://models/hero.glb"), guid);
+        CHECK_EQ(reg.get_path(guid), "app://models/hero.glb");
+        CHECK_EQ(reg.get_dependencies(guid).size(), 2);
+    }
+
+    SUBCASE("Change cooked path")
+    {
+        AssetRegistry reg;
+        reg.update(guid, "app://textures/albedo.png", type, {}, "app://Caches/old_albedo.dds");
+        CHECK_EQ(reg.get_guid("app://Caches/old_albedo.dds"), guid);
+        CHECK_EQ(reg.get_cooked_path(guid), "app://Caches/old_albedo.dds");
+
+        reg.update(guid, "app://textures/albedo.png", type, {}, "app://Caches/new_albedo.dds");
+        CHECK_EQ(reg.get_guid("app://Caches/old_albedo.dds"), 0);
+        CHECK_EQ(reg.get_guid("app://Caches/new_albedo.dds"), guid);
+        CHECK_EQ(reg.get_cooked_path(guid), "app://Caches/new_albedo.dds");
+        CHECK_EQ(reg.get_guid("app://textures/albedo.png"), guid);
+    }
+}
