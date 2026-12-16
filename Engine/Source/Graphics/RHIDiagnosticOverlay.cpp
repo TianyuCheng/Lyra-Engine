@@ -4,9 +4,9 @@
 #include <iomanip>
 #include <sstream>
 
-#include "RHIDiagnosticOverlay.h"
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Graphics/RHIError.h>
+#include <Lyra/Graphics/RHIDiagnosticOverlay.h>
 
 using namespace lyra;
 

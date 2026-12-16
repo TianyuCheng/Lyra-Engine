@@ -3,8 +3,8 @@
 #include <Lyra/Graphics/RHIUtils.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Rendering/ResourceRetire.h>
-#include <Rendering/GeometryBufferPoolImpl.h>
 #include <Lyra/Rendering/GeometryBufferPool.h>
+#include <Lyra/Rendering/GeometryBufferPoolImpl.h>
 
 using namespace lyra;
 

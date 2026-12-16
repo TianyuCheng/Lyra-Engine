@@ -1,5 +1,5 @@
-#include "RHIDiagnosticOverlay.h"
 #include <Lyra/Graphics/RHIDiagnostics.h>
+#include <Lyra/Graphics/RHIDiagnosticOverlay.h>
 
 using namespace lyra;
 

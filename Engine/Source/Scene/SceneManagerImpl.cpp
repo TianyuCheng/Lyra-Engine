@@ -8,9 +8,9 @@
 #include <Lyra/Components/Light.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Components/Camera.h>
-#include <Scene/SceneManagerImpl.h>
 #include <Lyra/Scene/SceneManager.h>
 #include <Lyra/JobSystem/JobScheduler.h>
+#include <Lyra/Scene/SceneManagerImpl.h>
 #include <Lyra/Assets/Format/SceneAsset.h>
 #include <Lyra/Rendering/ProceduralMesh.h>
 

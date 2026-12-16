@@ -1,17 +1,17 @@
 #include <ctime>
 #include <fstream>
 
-#include <Assets/AMSWatcher.h>
 #include <absl/strings/ascii.h>
-#include <Assets/AMSRegistry.h>
 #include <Lyra/Utilities/Sync.h>
-#include <Assets/AMSServerImpl.h>
 #include <Lyra/Assets/AMSServer.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Assets/AMSPreview.h>
+#include <Lyra/Assets/AMSWatcher.h>
+#include <Lyra/Assets/AMSRegistry.h>
 #include <Lyra/FileSystem/VFSPath.h>
 #include <Lyra/Utilities/Function.h>
 #include <Lyra/JobSystem/JobSystem.h>
+#include <Lyra/Assets/AMSServerImpl.h>
 #include <Lyra/Assets/Format/MeshAsset.h>
 #include <Lyra/Assets/Format/ModelAsset.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>

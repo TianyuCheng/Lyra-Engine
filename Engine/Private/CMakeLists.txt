@@ -5,17 +5,28 @@ target_sources(lyra-private INTERFACE
   BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}
   FILES
     # asset management system
-    Assets/AMSRegistry.h
-    Assets/AMSWatcher.h
-    Assets/AMSServerImpl.h
+    Lyra/Assets/AMSRegistry.h
+    Lyra/Assets/AMSWatcher.h
+    Lyra/Assets/AMSServerImpl.h
+
+    # graphics
+    Lyra/Graphics/RHIDiagnosticOverlay.h
+
+    # job system
+    Lyra/JobSystem/JobClosurePool.h
+    Lyra/JobSystem/JobSystemInternal.h
 
     # rendering
-    Rendering/RenderWorldImpl.h
-    Rendering/GeometryBufferPoolImpl.h
-    Rendering/GeometryCacheImpl.h
+    Lyra/Rendering/RenderWorldImpl.h
+    Lyra/Rendering/GeometryBufferPoolImpl.h
+    Lyra/Rendering/GeometryCacheImpl.h
 
     # scene
-    Scene/SceneManagerImpl.h
+    Lyra/Scene/SceneManagerImpl.h
+
+    # ui system
+    Lyra/UISystem/ImGui.h
+    Lyra/UISystem/Widgets/UIInternals.h
 )
 
 target_include_directories(lyra-private INTERFACE

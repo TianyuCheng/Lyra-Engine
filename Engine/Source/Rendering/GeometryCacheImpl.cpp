@@ -1,7 +1,7 @@
 #include <Lyra/Geometry.hpp>
 #include <Lyra/Graphics.hpp>
 #include <Lyra/Rendering.hpp>
-#include <Rendering/GeometryCacheImpl.h>
+#include <Lyra/Rendering/GeometryCacheImpl.h>
 
 using namespace lyra;
 

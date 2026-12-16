@@ -1,11 +1,11 @@
 #include <fstream>
 
-#include <Assets/AMSRegistry.h>
 #include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/Config.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
+#include <Lyra/Assets/AMSRegistry.h>
 #include <Lyra/FileSystem/VFSPath.h>
 #include <Lyra/Utilities/Collections.h>
 

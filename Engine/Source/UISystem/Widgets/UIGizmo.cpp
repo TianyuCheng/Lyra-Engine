@@ -1,4 +1,5 @@
-#include "ImGui.h"
+#include <Lyra/UISystem/ImGui.h>
+
 #include <ImGuizmo.h>
 #include <glm/gtc/type_ptr.hpp>
 #include <Lyra/UISystem/Widgets/UIGizmo.h>

@@ -1,4 +1,4 @@
-#include "UIInternals.h"
+#include <Lyra/UISystem/Widgets/UIInternals.h>
 
 using namespace lyra;
 using namespace lyra::ui;
