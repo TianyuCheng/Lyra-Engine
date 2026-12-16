@@ -111,8 +111,8 @@ namespace lyra
         RenderFeatureSet(const RenderFeatureSet&)            = delete;
         RenderFeatureSet& operator=(const RenderFeatureSet&) = delete;
 
-        RenderFeatureSet(RenderFeatureSet&&) noexcept            = default;
-        RenderFeatureSet& operator=(RenderFeatureSet&&) noexcept = default;
+        RenderFeatureSet(RenderFeatureSet&&)            = delete;
+        RenderFeatureSet& operator=(RenderFeatureSet&&) = delete;
 
         /**
          * @brief Initialize all registered features with the given render init context.
