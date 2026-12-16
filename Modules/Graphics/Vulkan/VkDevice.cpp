@@ -62,6 +62,8 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
         return false;
     }
 
+    const auto adapter_features = query_device_supported_features(rhi->adapter, rhi->surface, supported_extensions, supported);
+
     const bool bindless_requested            = is_requested(desc.features, GPUFeatureName::BINDLESS);
     const bool as_requested                  = is_requested(desc.features, GPUFeatureName::ACCELERATION_STRUCTURE) ||
                                                is_requested(desc.features, GPUFeatureName::RAY_QUERY) ||
@@ -70,23 +72,11 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
     const bool raytracing_pipeline_requested = is_requested(desc.features, GPUFeatureName::RAYTRACING_PIPELINE);
     const bool depth_clip_control_requested  = is_requested(desc.features, GPUFeatureName::DEPTH_CLIP_CONTROL);
 
-    const bool bindless_supported =
-        supported_extensions.contains(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME) &&
-        supports_bindless_features(supported.descriptor_indexing);
-    const bool as_supported =
-        supports_acceleration_structure_features(supported_extensions, supported);
-    const bool ray_query_supported =
-        as_supported &&
-        supported_extensions.contains(VK_KHR_RAY_QUERY_EXTENSION_NAME) &&
-        supported.ray_query.rayQuery;
-    const bool raytracing_pipeline_supported =
-        as_supported &&
-        supported_extensions.contains(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME) &&
-        supported_extensions.contains(VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME) &&
-        supported.raytracing_pipeline.rayTracingPipeline;
-    const bool depth_clip_control_supported =
-        supported_extensions.contains(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME) &&
-        supported.depth_clip_control.depthClipControl;
+    const bool bindless_supported            = adapter_features.bindless;
+    const bool as_supported                  = adapter_features.acceleration_structure;
+    const bool ray_query_supported           = adapter_features.ray_query;
+    const bool raytracing_pipeline_supported = adapter_features.raytracing_pipeline;
+    const bool depth_clip_control_supported  = adapter_features.depth_clip_control;
 
     if (bindless_requested && !bindless_supported) {
         logger->error("Vulkan Render Backend: Requested BINDLESS feature is not supported by physical device!");
@@ -109,20 +99,12 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
         return false;
     }
 
-    rhi->features                          = GPUSupportedFeatures{};
-    rhi->features.bindless                 = bindless_supported;
-    rhi->features.acceleration_structure   = as_requested && as_supported;
-    rhi->features.ray_query                = ray_query_requested && ray_query_supported;
-    rhi->features.raytracing_pipeline      = raytracing_pipeline_requested && raytracing_pipeline_supported;
-    rhi->features.depth_clip_control       = depth_clip_control_requested && depth_clip_control_supported;
-    rhi->features.texture_compression_bc   = supported.features2.features.textureCompressionBC;
-    rhi->features.texture_compression_astc = supported.features2.features.textureCompressionASTC_LDR;
-    rhi->features.texture_compression_etc2 = supported.features2.features.textureCompressionETC2;
-    rhi->features.dual_source_blending     = supported.features2.features.dualSrcBlend;
-    rhi->features.clip_distances           = supported.features2.features.shaderClipDistance;
-    rhi->features.indirect_first_instance  = supported.features2.features.drawIndirectFirstInstance;
-    rhi->features.timestamp_query          = true;
-    rhi->features.bgra8unorm_storage       = true;
+    rhi->features                        = adapter_features;
+    rhi->features.bindless               = bindless_supported;
+    rhi->features.acceleration_structure = as_requested && as_supported;
+    rhi->features.ray_query              = ray_query_requested && ray_query_supported;
+    rhi->features.raytracing_pipeline    = raytracing_pipeline_requested && raytracing_pipeline_supported;
+    rhi->features.depth_clip_control     = depth_clip_control_requested && depth_clip_control_supported;
 
     const bool enable_host_query_reset =
         rhi->features.acceleration_structure &&

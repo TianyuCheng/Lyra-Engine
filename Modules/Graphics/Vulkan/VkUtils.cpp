@@ -194,6 +194,114 @@ VulkanPhysicalDeviceFeatures query_physical_device_features(VkPhysicalDevice dev
     return queried;
 }
 
+GPUSupportedFeatures query_device_supported_features(
+    VkPhysicalDevice                          device,
+    VkSurfaceKHR                              surface,
+    const HashSet<String>&                    supported_extensions,
+    const VulkanPhysicalDeviceFeatures&       queried,
+    const VkPhysicalDeviceSubgroupProperties* subgroup_props)
+{
+    GPUSupportedFeatures features{};
+    if (device == VK_NULL_HANDLE) {
+        return features;
+    }
+
+    const auto& device_features = queried.features2.features;
+
+    features.texture_compression_bc   = device_features.textureCompressionBC != VK_FALSE;
+    features.texture_compression_astc = device_features.textureCompressionASTC_LDR != VK_FALSE;
+    features.texture_compression_etc2 = device_features.textureCompressionETC2 != VK_FALSE;
+    features.dual_source_blending     = device_features.dualSrcBlend != VK_FALSE;
+    features.clip_distances           = device_features.shaderClipDistance != VK_FALSE;
+    features.indirect_first_instance  = device_features.drawIndirectFirstInstance != VK_FALSE;
+
+    features.bindless =
+        supported_extensions.contains(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME) &&
+        supports_bindless_features(queried.descriptor_indexing);
+
+    features.acceleration_structure =
+        supports_acceleration_structure_features(supported_extensions, queried);
+
+    features.ray_query =
+        features.acceleration_structure &&
+        supported_extensions.contains(VK_KHR_RAY_QUERY_EXTENSION_NAME) &&
+        queried.ray_query.rayQuery;
+
+    features.raytracing_pipeline =
+        features.acceleration_structure &&
+        supported_extensions.contains(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME) &&
+        supported_extensions.contains(VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME) &&
+        queried.raytracing_pipeline.rayTracingPipeline;
+
+    features.depth_clip_control =
+        supported_extensions.contains(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME) &&
+        queried.depth_clip_control.depthClipControl;
+
+    // Query timestamp_query from timestampValidBits of the selected queue families.
+    uint queue_family_count = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(device, &queue_family_count, nullptr);
+    Vector<VkQueueFamilyProperties> queue_families(queue_family_count);
+    if (queue_family_count > 0) {
+        vkGetPhysicalDeviceQueueFamilyProperties(device, &queue_family_count, queue_families.data());
+    }
+
+    QueueFamilyIndices indices = find_queue_family_indices(device, surface);
+    if (indices.graphics.has_value() && indices.graphics.value() < queue_families.size()) {
+        bool supports_timestamps = queue_families[indices.graphics.value()].timestampValidBits > 0;
+        if (indices.compute.has_value() && indices.compute.value() < queue_families.size()) {
+            supports_timestamps = supports_timestamps &&
+                                  (queue_families[indices.compute.value()].timestampValidBits > 0);
+        }
+        features.timestamp_query = supports_timestamps;
+    }
+
+    // Query format-dependent features from physical device format properties.
+    auto supports_optimal_format_features = [&](VkFormat format, VkFormatFeatureFlags required) -> bool {
+        VkFormatProperties format_props{};
+        vkGetPhysicalDeviceFormatProperties(device, format, &format_props);
+        return (format_props.optimalTilingFeatures & required) == required;
+    };
+
+    features.bgra8unorm_storage = supports_optimal_format_features(
+        VK_FORMAT_B8G8R8A8_UNORM,
+        VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT);
+
+    features.depth32float_stencil8 = supports_optimal_format_features(
+        VK_FORMAT_D32_SFLOAT_S8_UINT,
+        VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT);
+
+    features.float32_filterable =
+        supports_optimal_format_features(VK_FORMAT_R32_SFLOAT, VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) &&
+        supports_optimal_format_features(VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) &&
+        supports_optimal_format_features(VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
+
+    features.float32_blendable =
+        supports_optimal_format_features(VK_FORMAT_R32_SFLOAT, VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT) &&
+        supports_optimal_format_features(VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT) &&
+        supports_optimal_format_features(VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT);
+
+    features.rg11b10ufloat_renderable = supports_optimal_format_features(
+        VK_FORMAT_B10G11R11_UFLOAT_PACK32,
+        VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT);
+
+    // Query subgroup support from physical device subgroup properties.
+    VkPhysicalDeviceSubgroupProperties local_subgroup_props{};
+    if (!subgroup_props) {
+        local_subgroup_props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES;
+        VkPhysicalDeviceProperties2 props2{};
+        props2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+        props2.pNext = &local_subgroup_props;
+        vkGetPhysicalDeviceProperties2(device, &props2);
+        subgroup_props = &local_subgroup_props;
+    }
+    features.subgroups =
+        subgroup_props->subgroupSize > 0 &&
+        (subgroup_props->supportedStages & VK_SHADER_STAGE_COMPUTE_BIT) != 0 &&
+        (subgroup_props->supportedOperations & VK_SUBGROUP_FEATURE_BASIC_BIT) != 0;
+
+    return features;
+}
+
 bool supports_bindless_features(const VkPhysicalDeviceDescriptorIndexingFeatures& features)
 {
     return features.shaderSampledImageArrayNonUniformIndexing &&

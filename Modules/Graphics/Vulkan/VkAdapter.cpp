@@ -185,45 +185,12 @@ static void populate_device_properties(GPUProperties& properties)
     }
 }
 
-static void populate_device_features(GPUSupportedFeatures& features)
+static void populate_device_features(GPUSupportedFeatures& features, const VkPhysicalDeviceSubgroupProperties* subgroup_props)
 {
     auto rhi                  = get_rhi();
     auto supported_extensions = get_supported_device_extensions(rhi->adapter);
     auto queried              = query_physical_device_features(rhi->adapter, supported_extensions);
-
-    const auto& device_features = queried.features2.features;
-
-    features.texture_compression_bc   = device_features.textureCompressionBC;
-    features.texture_compression_astc = device_features.textureCompressionASTC_LDR;
-    features.texture_compression_etc2 = device_features.textureCompressionETC2;
-    features.dual_source_blending     = device_features.dualSrcBlend;
-    features.clip_distances           = device_features.shaderClipDistance;
-    features.indirect_first_instance  = device_features.drawIndirectFirstInstance;
-
-    features.bindless =
-        supported_extensions.contains(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME) &&
-        supports_bindless_features(queried.descriptor_indexing);
-
-    features.acceleration_structure =
-        supports_acceleration_structure_features(supported_extensions, queried);
-
-    features.ray_query =
-        features.acceleration_structure &&
-        supported_extensions.contains(VK_KHR_RAY_QUERY_EXTENSION_NAME) &&
-        queried.ray_query.rayQuery;
-
-    features.raytracing_pipeline =
-        features.acceleration_structure &&
-        supported_extensions.contains(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME) &&
-        supported_extensions.contains(VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME) &&
-        queried.raytracing_pipeline.rayTracingPipeline;
-
-    features.depth_clip_control =
-        supported_extensions.contains(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME) &&
-        queried.depth_clip_control.depthClipControl;
-
-    features.timestamp_query    = true;
-    features.bgra8unorm_storage = true;
+    features                  = query_device_supported_features(rhi->adapter, rhi->surface, supported_extensions, queried, subgroup_props);
 }
 
 bool api::create_adapter(GPUAdapterProps& adapter, const GPUAdapterDescriptor& descriptor)
@@ -284,7 +251,7 @@ bool api::create_adapter(GPUAdapterProps& adapter, const GPUAdapterDescriptor& d
 
     populate_device_properties(adapter.limits);
     populate_device_properties(adapter.properties);
-    populate_device_features(adapter.features);
+    populate_device_features(adapter.features, &subgroup_props);
 
     rhi->props2.pNext = nullptr;
 

@@ -937,6 +937,15 @@ bool has_portability_subset(VkPhysicalDevice physicalDevice);
 auto get_supported_instance_extensions() -> HashSet<String>;
 auto get_supported_device_extensions(VkPhysicalDevice device) -> HashSet<String>;
 auto query_physical_device_features(VkPhysicalDevice device, const HashSet<String>& supported_extensions) -> VulkanPhysicalDeviceFeatures;
+/**
+ * @brief Query supported RHI feature flags from physical device capabilities, queue families, and format properties.
+ */
+auto query_device_supported_features(
+    VkPhysicalDevice                          device,
+    VkSurfaceKHR                              surface,
+    const HashSet<String>&                    supported_extensions,
+    const VulkanPhysicalDeviceFeatures&       queried,
+    const VkPhysicalDeviceSubgroupProperties* subgroup_props = nullptr) -> GPUSupportedFeatures;
 bool supports_bindless_features(const VkPhysicalDeviceDescriptorIndexingFeatures& features);
 bool supports_acceleration_structure_features(const HashSet<String>& supported_extensions, const VulkanPhysicalDeviceFeatures& features);
 auto find_queue_family_indices(VkPhysicalDevice device, VkSurfaceKHR surface) -> QueueFamilyIndices;
