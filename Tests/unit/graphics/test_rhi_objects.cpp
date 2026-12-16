@@ -375,6 +375,94 @@ TEST_CASE("graphics::rhi_objects" * doctest::description("GPUBuffer, GPUTexture,
         texture.destroy();
         heap.destroy();
     }
+
+    SUBCASE("GPUBindGroupHeap descriptor-type exhaustion and reset lifecycle")
+    {
+        GPUBindGroupHeapDescriptor heap_desc{};
+        heap_desc.label     = "exhaustion_reset_heap";
+        heap_desc.page_size = 2;
+        auto heap           = device.create_bind_group_heap(heap_desc);
+        REQUIRE(heap.valid());
+
+        GPUTextureDescriptor tex_desc{};
+        tex_desc.label  = "exhaustion_test_texture";
+        tex_desc.size   = GPUExtent3D{16, 16, 1};
+        tex_desc.format = GPUTextureFormat::RGBA8UNORM;
+        tex_desc.usage  = GPUTextureUsage::TEXTURE_BINDING;
+        auto texture    = device.create_texture(tex_desc);
+        REQUIRE(texture.valid());
+
+        GPUTextureViewDescriptor view_desc{};
+        view_desc.label  = "exhaustion_test_view";
+        view_desc.format = GPUTextureFormat::RGBA8UNORM;
+        auto texview     = texture.create_view(view_desc);
+        REQUIRE(texview.valid());
+
+        GPUBufferDescriptor buf_desc{};
+        buf_desc.label = "exhaustion_test_buffer";
+        buf_desc.size  = 256;
+        buf_desc.usage = GPUBufferUsage::UNIFORM;
+        auto buffer    = device.create_buffer(buf_desc);
+        REQUIRE(buffer.valid());
+
+        // Layout with a bounded texture array (count = 4) and 2 uniform buffers.
+        // With page_size = 2, each pool page needs at least 8 SAMPLED_IMAGE and 4 UNIFORM_BUFFER descriptors.
+        Array<GPUBindGroupLayoutEntry, 2> layout_entries{};
+        layout_entries[0].binding     = {0, 0};
+        layout_entries[0].type        = GPUResourceType::BUFFER;
+        layout_entries[0].visibility  = GPUShaderStage::VERTEX;
+        layout_entries[0].buffer.type = GPUBufferBindingType::UNIFORM;
+        layout_entries[0].count       = 2;
+
+        layout_entries[1].binding                = {1, 0};
+        layout_entries[1].type                   = GPUResourceType::TEXTURE;
+        layout_entries[1].visibility             = GPUShaderStage::FRAGMENT;
+        layout_entries[1].texture.sample_type    = GPUTextureSampleType::FLOAT;
+        layout_entries[1].texture.view_dimension = GPUTextureViewDimension::x2D;
+        layout_entries[1].count                  = 4;
+
+        GPUBindGroupLayoutDescriptor layout_desc{};
+        layout_desc.label   = "exhaustion_test_layout";
+        layout_desc.entries = layout_entries;
+        auto blayout        = device.create_bind_group_layout(layout_desc);
+        REQUIRE(blayout.valid());
+
+        Array<GPUBindGroupEntry, 6> bg_entries{};
+        for (uint i = 0; i < 2; ++i) {
+            bg_entries[i].binding       = 0;
+            bg_entries[i].index         = i;
+            bg_entries[i].type          = GPUResourceType::BUFFER;
+            bg_entries[i].buffer.buffer = buffer.handle;
+            bg_entries[i].buffer.offset = 0;
+            bg_entries[i].buffer.size   = 256;
+        }
+        for (uint i = 0; i < 4; ++i) {
+            bg_entries[2 + i].binding = 1;
+            bg_entries[2 + i].index   = i;
+            bg_entries[2 + i].type    = GPUResourceType::TEXTURE;
+            bg_entries[2 + i].texture = texview.handle;
+        }
+
+        GPUBindGroupDescriptor bg_desc{};
+        bg_desc.heap    = heap;
+        bg_desc.layout  = blayout;
+        bg_desc.entries = bg_entries;
+
+        // Allocate 6 bind groups per cycle across 3 reset cycles (forces >= 3 pool pages per cycle).
+        for (usize cycle = 0; cycle < 3; ++cycle) {
+            for (usize i = 0; i < 6; ++i) {
+                auto bg = device.create_bind_group(bg_desc);
+                REQUIRE(bg.valid());
+            }
+            heap.reset();
+        }
+
+        blayout.destroy();
+        buffer.destroy();
+        texview.destroy();
+        texture.destroy();
+        heap.destroy();
+    }
 }
 
 TEST_CASE("graphics::multi_backend" * doctest::description("Verify concurrent multiple backends and packed handle routing"))
@@ -514,4 +602,101 @@ TEST_CASE("graphics::rhi_interop" * doctest::description("RHIInterop native hand
         verify_backend_interop(RHIBackend::METAL);
     }
 #endif
+}
+
+TEST_CASE("graphics::vulkan_descriptor_pool_lifecycle" * doctest::description("Vulkan descriptor pool exhaustion and reset lifecycle"))
+{
+    RHIDescriptor rhi_desc{};
+    rhi_desc.backend = RHIBackend::VULKAN;
+    rhi_desc.flags   = RHIFlag::DEBUG;
+    auto rhi         = RHI::init(rhi_desc);
+    if (!rhi) return;
+
+    auto adapter = rhi->request_adapter({});
+    auto device  = adapter.request_device({});
+    if (!device.valid()) return;
+
+    GPUBindGroupHeapDescriptor heap_desc{};
+    heap_desc.label     = "vk_exhaustion_reset_heap";
+    heap_desc.page_size = 2;
+    auto heap           = device.create_bind_group_heap(heap_desc);
+    REQUIRE(heap.valid());
+
+    GPUTextureDescriptor tex_desc{};
+    tex_desc.label  = "vk_exhaustion_test_texture";
+    tex_desc.size   = GPUExtent3D{16, 16, 1};
+    tex_desc.format = GPUTextureFormat::RGBA8UNORM;
+    tex_desc.usage  = GPUTextureUsage::TEXTURE_BINDING;
+    auto texture    = device.create_texture(tex_desc);
+    REQUIRE(texture.valid());
+
+    GPUTextureViewDescriptor view_desc{};
+    view_desc.label  = "vk_exhaustion_test_view";
+    view_desc.format = GPUTextureFormat::RGBA8UNORM;
+    auto texview     = texture.create_view(view_desc);
+    REQUIRE(texview.valid());
+
+    GPUBufferDescriptor buf_desc{};
+    buf_desc.label = "vk_exhaustion_test_buffer";
+    buf_desc.size  = 256;
+    buf_desc.usage = GPUBufferUsage::UNIFORM;
+    auto buffer    = device.create_buffer(buf_desc);
+    REQUIRE(buffer.valid());
+
+    // Layout with 2 uniform buffers and a bounded array of 4 textures.
+    Array<GPUBindGroupLayoutEntry, 2> layout_entries{};
+    layout_entries[0].binding     = {0, 0};
+    layout_entries[0].type        = GPUResourceType::BUFFER;
+    layout_entries[0].visibility  = GPUShaderStage::VERTEX;
+    layout_entries[0].buffer.type = GPUBufferBindingType::UNIFORM;
+    layout_entries[0].count       = 2;
+
+    layout_entries[1].binding                = {1, 0};
+    layout_entries[1].type                   = GPUResourceType::TEXTURE;
+    layout_entries[1].visibility             = GPUShaderStage::FRAGMENT;
+    layout_entries[1].texture.sample_type    = GPUTextureSampleType::FLOAT;
+    layout_entries[1].texture.view_dimension = GPUTextureViewDimension::x2D;
+    layout_entries[1].count                  = 4;
+
+    GPUBindGroupLayoutDescriptor layout_desc{};
+    layout_desc.label   = "vk_exhaustion_test_layout";
+    layout_desc.entries = layout_entries;
+    auto blayout        = device.create_bind_group_layout(layout_desc);
+    REQUIRE(blayout.valid());
+
+    Array<GPUBindGroupEntry, 6> bg_entries{};
+    for (uint i = 0; i < 2; ++i) {
+        bg_entries[i].binding       = 0;
+        bg_entries[i].index         = i;
+        bg_entries[i].type          = GPUResourceType::BUFFER;
+        bg_entries[i].buffer.buffer = buffer.handle;
+        bg_entries[i].buffer.offset = 0;
+        bg_entries[i].buffer.size   = 256;
+    }
+    for (uint i = 0; i < 4; ++i) {
+        bg_entries[2 + i].binding = 1;
+        bg_entries[2 + i].index   = i;
+        bg_entries[2 + i].type    = GPUResourceType::TEXTURE;
+        bg_entries[2 + i].texture = texview.handle;
+    }
+
+    GPUBindGroupDescriptor bg_desc{};
+    bg_desc.heap    = heap;
+    bg_desc.layout  = blayout;
+    bg_desc.entries = bg_entries;
+
+    // Allocate 6 bind groups per cycle across 3 reset cycles (forces >= 3 pool pages per cycle).
+    for (usize cycle = 0; cycle < 3; ++cycle) {
+        for (usize i = 0; i < 6; ++i) {
+            auto bg = device.create_bind_group(bg_desc);
+            REQUIRE(bg.valid());
+        }
+        heap.reset();
+    }
+
+    blayout.destroy();
+    buffer.destroy();
+    texview.destroy();
+    texture.destroy();
+    heap.destroy();
 }

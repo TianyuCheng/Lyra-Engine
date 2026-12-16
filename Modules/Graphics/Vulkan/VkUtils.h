@@ -397,9 +397,17 @@ struct VulkanBlas
 
 struct VulkanDescriptorPool
 {
+    struct PoolPage
+    {
+        VkDescriptorPool                pool        = VK_NULL_HANDLE;
+        uint                            used_sets   = 0;
+        uint                            max_sets    = 0;
+        HashMap<VkDescriptorType, uint> used_counts = {};
+        HashMap<VkDescriptorType, uint> max_counts  = {};
+    };
+
     GPUBindGroupHeapDescriptor desc      = {};
-    Vector<VkDescriptorPool>   pools     = {};
-    Vector<uint>               counts    = {};
+    Vector<PoolPage>           pages     = {};
     uint                       poolindex = 0;
 
     explicit VulkanDescriptorPool() : desc({}) {}
@@ -413,12 +421,11 @@ struct VulkanDescriptorPool
 
     void reset();
 
-    auto allocate(
-        VkDescriptorSetLayout layout,
-        uint                  set_count      = 1,
-        uint                  bindless_count = 0) -> VkDescriptorSet;
+    auto allocate(const VulkanBindGroupLayout& layout) -> VkDescriptorSet;
+    auto allocate_batch(const VulkanBindGroupLayout& layout, uint set_count) -> Vector<VkDescriptorSet>;
 
-    uint find_pool_index(uint index);
+    uint find_or_create_page(const HashMap<VkDescriptorType, uint>& required_per_set, uint set_count);
+    uint create_page(const HashMap<VkDescriptorType, uint>& required_per_set, uint set_count);
 };
 
 struct VulkanCommandPool
@@ -909,7 +916,7 @@ auto get_buffer_device_address(VkBuffer buffer) -> VkDeviceAddress;
 
 // vulkan descriptor pool
 auto create_bind_group(const GPUBindGroupDescriptor& desc) -> GPUBindGroupHandle;
-auto create_descriptor_pool(uint max_sets) -> VkDescriptorPool;
+auto create_descriptor_pool(uint max_sets, const HashMap<VkDescriptorType, uint>& type_capacities, bool update_after_bind) -> VkDescriptorPool;
 void reset_descriptor_pool(VkDescriptorPool pool);
 void delete_descriptor_pool(VkDescriptorPool pool);
 
