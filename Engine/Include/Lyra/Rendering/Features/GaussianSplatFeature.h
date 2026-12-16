@@ -23,11 +23,7 @@ namespace lyra
         int priority(RenderEvent /*event*/) const override { return 10; }
 
         void bind(RenderFeatureSet& features) override;
-        bool init(
-            GPUDevice    device,
-            Compiler     compiler,
-            ShaderCache* shader_cache = nullptr,
-            FileLoader*  file_loader  = nullptr) override;
+        bool init(const RenderInitContext& ctx) override;
         void shutdown() override;
 
         void inspect() override;
@@ -43,10 +39,7 @@ namespace lyra
 
     private:
         GaussianSplatPass          pass;
-        GPUDevice                  device;
-        Compiler                   compiler;
-        ShaderCache*               shader_cache        = nullptr;
-        FileLoader*                file_loader         = nullptr;
+        RenderInitContext          init_ctx{};
         GPUTextureFormat           cached_color_format = GPUTextureFormat::RGBA16FLOAT;
         Optional<GPUTextureFormat> cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
     };

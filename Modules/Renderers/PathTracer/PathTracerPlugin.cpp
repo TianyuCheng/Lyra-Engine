@@ -33,8 +33,16 @@ static bool create_renderer(RendererHandle& out_handle, const RendererDescriptor
     instance->compiler   = descriptor.compiler;
 
     if (RHI::api() && descriptor.compiler.handle.valid() && descriptor.device.valid()) {
-        instance->init(descriptor.device, descriptor.compiler);
-        instance->features.init(descriptor.device, descriptor.compiler, descriptor.shader_cache, descriptor.file_loader);
+        const auto&       sys_res = descriptor.get_system_resources();
+        RenderInitContext init_ctx{
+            .device           = descriptor.device,
+            .compiler         = descriptor.compiler,
+            .system_resources = &sys_res,
+            .shader_cache     = descriptor.shader_cache,
+            .file_loader      = descriptor.file_loader,
+        };
+        instance->init(init_ctx);
+        instance->features.init(init_ctx);
     }
 
     out_handle = RendererHandle(instance.release());
@@ -142,11 +150,19 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
                         : (ctx.services ? *ctx.services->try_get<Compiler*>() : Compiler{});
         if (comp.handle.valid()) {
             renderer->cached_color_format = ctx.color_format;
+            const auto&       sys_res     = renderer->descriptor.get_system_resources();
+            RenderInitContext init_ctx{
+                .device           = renderer->device,
+                .compiler         = comp,
+                .system_resources = &sys_res,
+                .shader_cache     = renderer->descriptor.shader_cache,
+                .file_loader      = renderer->descriptor.file_loader,
+            };
             if (!renderer->path_trace_pipeline.valid() && !renderer->rt_pipeline.valid()) {
-                renderer->init(renderer->device, comp);
+                renderer->init(init_ctx);
             } else {
-                if (renderer->descriptor.get_system_resources().valid()) {
-                    renderer->tonemap_pass.init(renderer->device, comp, renderer->descriptor.get_system_resources(), renderer->cached_color_format);
+                if (sys_res.valid()) {
+                    renderer->tonemap_pass.init(init_ctx, {.output_format = renderer->cached_color_format});
                 }
             }
         }

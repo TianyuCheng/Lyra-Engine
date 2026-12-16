@@ -25,28 +25,18 @@ struct GridVertex
     Vector2 uv;
 };
 
-bool OceanPass::init(
-    GPUDevice        device,
-    Compiler         compiler,
-    GPUTextureFormat color_format,
-    GPUTextureFormat depth_format,
-    uint             grid_subdivs_x,
-    uint             grid_subdivs_z,
-    float            grid_width,
-    float            grid_depth,
-    ShaderCache*     shader_cache,
-    FileLoader*      file_loader)
+bool OceanPass::init(const RenderInitContext& ctx, const OceanPassDesc& desc)
 {
     if (valid()) {
-        if (cached_color_format == color_format && cached_depth_format == depth_format) {
+        if (cached_color_format == desc.color_format && cached_depth_format == desc.depth_format) {
             return true;
         }
         destroy();
     }
 
-    this->device              = device;
-    this->cached_color_format = color_format;
-    this->cached_depth_format = depth_format;
+    this->device              = ctx.device;
+    this->cached_color_format = desc.color_format;
+    this->cached_depth_format = desc.depth_format;
 
     // compile and reflect ocean pass shaders
     PipelineShaderDescriptor shader_desc{};
@@ -58,19 +48,19 @@ bool OceanPass::init(
     Vector<GridVertex> vertices;
     Vector<uint>       indices;
 
-    float half_w   = grid_width * 0.5f;
-    float half_d   = grid_depth * 0.5f;
-    uint  vx_count = grid_subdivs_x + 1;
-    uint  vz_count = grid_subdivs_z + 1;
+    float half_w   = desc.grid_width * 0.5f;
+    float half_d   = desc.grid_depth * 0.5f;
+    uint  vx_count = desc.grid_subdivs_x + 1;
+    uint  vz_count = desc.grid_subdivs_z + 1;
 
     vertices.reserve(vx_count * vz_count);
     for (uint z = 0; z < vz_count; ++z) {
-        float fz = static_cast<float>(z) / static_cast<float>(grid_subdivs_z);
-        float pz = -half_d + fz * grid_depth;
+        float fz = static_cast<float>(z) / static_cast<float>(desc.grid_subdivs_z);
+        float pz = -half_d + fz * desc.grid_depth;
 
         for (uint x = 0; x < vx_count; ++x) {
-            float      fx = static_cast<float>(x) / static_cast<float>(grid_subdivs_x);
-            float      px = -half_w + fx * grid_width;
+            float      fx = static_cast<float>(x) / static_cast<float>(desc.grid_subdivs_x);
+            float      px = -half_w + fx * desc.grid_width;
             GridVertex v;
             v.pos = Vector3(px, 0.0f, pz);
             v.uv  = Vector2(fx, fz);
@@ -78,9 +68,9 @@ bool OceanPass::init(
         }
     }
 
-    indices.reserve(grid_subdivs_x * grid_subdivs_z * 6);
-    for (uint z = 0; z < grid_subdivs_z; ++z) {
-        for (uint x = 0; x < grid_subdivs_x; ++x) {
+    indices.reserve(desc.grid_subdivs_x * desc.grid_subdivs_z * 6);
+    for (uint z = 0; z < desc.grid_subdivs_z; ++z) {
+        for (uint x = 0; x < desc.grid_subdivs_x; ++x) {
             uint row1 = z * vx_count;
             uint row2 = (z + 1) * vx_count;
 
@@ -140,21 +130,21 @@ bool OceanPass::init(
     vlayouts.push_back(vlayout);
 
     GPUColorTargetState color_state{};
-    color_state.format       = color_format;
+    color_state.format       = cached_color_format;
     color_state.write_mask   = GPUColorWrite::ALL;
     color_state.blend_enable = false;
     Vector<GPUColorTargetState> rstates;
     rstates.push_back(color_state);
 
-    auto pipeline_res = RenderPipelineBuilder(device, compiler, file_loader)
-                            .with_shader_cache(shader_cache)
+    auto pipeline_res = RenderPipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                            .with_shader_cache(ctx.shader_cache)
                             .with_shader(shader_desc)
                             .with_vertex_layouts(vlayouts)
                             .with_cull_mode(GPUCullMode::NONE)
                             .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
                             .with_front_face(GPUFrontFace::CCW)
-                            .with_target(color_format)
-                            .with_depth_stencil(depth_format, true, GPUCompareFunction::LESS_EQUAL)
+                            .with_target(cached_color_format)
+                            .with_depth_stencil(cached_depth_format, true, GPUCompareFunction::LESS_EQUAL)
                             .with_label("ocean_pipeline")
                             .build();
     if (!pipeline_res) {

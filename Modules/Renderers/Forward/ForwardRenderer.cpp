@@ -36,33 +36,42 @@ bool ForwardRenderer::init(
 
     geometry_bind_group_cache = make_ref<GeometryBindGroupCache>();
 
+    SystemResources   sys_res{system_textures, system_samplers, material_textures};
+    RenderInitContext init_ctx{
+        .device           = device,
+        .compiler         = compiler,
+        .system_resources = &sys_res,
+        .shader_cache     = shader_cache,
+        .file_loader      = file_loader,
+    };
+
     // 1. initialize reusable ForwardFeature (linear HDR intermediate target + optional depth prepass)
-    forward_feature.set_system_resources({system_textures, system_samplers, material_textures});
+    forward_feature.set_system_resources(sys_res);
     forward_feature.set_geometry_cache(geometry_bind_group_cache);
     forward_feature.set_depth_format(cached_depth_format);
-    if (!forward_feature.init(device, compiler, shader_cache, file_loader)) {
+    if (!forward_feature.init(init_ctx)) {
         return false;
     }
 
     // 3. initialize shadow pass
-    shadow_pass.init(device, compiler, cached_depth_format, "sys://Shaders", geometry_bind_group_cache);
+    shadow_pass.init(init_ctx, {.depth_format = cached_depth_format, .cache = geometry_bind_group_cache});
 
     // 4. initialize light culling pass for Forward+
-    light_culling_pass.init(device, compiler);
+    light_culling_pass.init(init_ctx);
 
     // 5. initialize atmospheric/cubemap skybox pass (linear HDR)
-    skybox_pass.init(device, compiler, {system_textures, system_samplers}, GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
+    skybox_pass.init(init_ctx, {.color_format = GPUTextureFormat::RGBA16FLOAT, .depth_format = cached_depth_format});
 
     // 6. initialize motion vectors, TAA, and tonemapping pass (HDR -> display format)
-    motion_vector_pass.init(device, compiler, cached_depth_format, shader_cache, file_loader);
-    taa_pass.init(device, compiler, {system_textures, system_samplers}, shader_cache, file_loader);
+    motion_vector_pass.init(init_ctx, {.depth_format = cached_depth_format});
+    taa_pass.init(init_ctx);
     if (system_textures && system_samplers) {
-        tonemap_pass.init(device, compiler, {system_textures, system_samplers}, cached_color_format);
+        tonemap_pass.init(init_ctx, {.output_format = cached_color_format});
     }
 
     // 7. initialize pluggable feature set
     features.add_feature<FogFeature>()->enabled = false;
-    features.init(device, compiler, shader_cache, file_loader, {system_textures, system_samplers});
+    features.init(init_ctx);
 
     return forward_feature.valid();
 }

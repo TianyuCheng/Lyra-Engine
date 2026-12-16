@@ -9,6 +9,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/RendererTypes.h>
 
@@ -24,6 +25,14 @@ namespace lyra
         FrameGraphHandle<FrameGraphTexture> emissive;                  ///< RG11B10UFLOAT: RGB Emissive Radiance
         FrameGraphHandle<FrameGraphTexture> shading_model_clearcoat;   ///< RG8UINT: R ShadingModelID, G Clearcoat
         FrameGraphHandle<FrameGraphTexture> depth_stencil;             ///< DEPTH32FLOAT or DEPTH24PLUS_STENCIL8
+    };
+
+    /**
+     * @brief initialization descriptor for GBufferPass.
+     */
+    struct GBufferPassDesc
+    {
+        GPUTextureFormat depth_format = GPUTextureFormat::DEPTH32FLOAT;
     };
 
     /**
@@ -45,10 +54,7 @@ namespace lyra
         /**
          * @brief initializes G-Buffer multi-target render pipeline and layouts.
          */
-        bool init(
-            GPUDevice        device,
-            Compiler         compiler,
-            GPUTextureFormat depth_format = GPUTextureFormat::DEPTH32FLOAT);
+        bool init(const RenderInitContext& ctx, const GBufferPassDesc& desc = {});
 
         /**
          * @brief safely destroys GPU pipeline and buffers.

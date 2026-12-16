@@ -10,6 +10,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/SystemResources.h>
 
 namespace lyra
@@ -67,6 +68,14 @@ namespace lyra
     };
 
     /**
+     * @brief initialization descriptor for SSGIPass.
+     */
+    struct SSGIPassDesc
+    {
+        GPUTextureFormat color_format = GPUTextureFormat::RGBA16FLOAT;
+    };
+
+    /**
      * @brief Screen-space GTAO + 1-bounce indirect GI pass with temporal accumulation and bilateral filtering.
      */
     struct SSGIPass
@@ -84,13 +93,7 @@ namespace lyra
         /**
          * @brief Initializes compute pipelines, samplers, and fallback textures.
          */
-        bool init(
-            GPUDevice              device,
-            Compiler               compiler,
-            const SystemResources& system_resources,
-            GPUTextureFormat       color_format = GPUTextureFormat::RGBA16FLOAT,
-            ShaderCache*           shader_cache = nullptr,
-            FileLoader*            file_loader  = nullptr);
+        bool init(const RenderInitContext& ctx, const SSGIPassDesc& desc = {});
 
         /**
          * @brief Releases all owned GPU pipelines and history textures.

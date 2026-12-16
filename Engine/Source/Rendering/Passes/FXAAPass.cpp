@@ -6,27 +6,21 @@
 using namespace lyra;
 using namespace lyra;
 
-bool FXAAPass::init(
-    GPUDevice              dev,
-    Compiler               compiler,
-    const SystemResources& system_resources,
-    GPUTextureFormat       output_format,
-    ShaderCache*           shader_cache,
-    FileLoader*            file_loader)
+bool FXAAPass::init(const RenderInitContext& ctx, const FXAAPassDesc& desc)
 {
-    if (!system_resources.valid()) {
+    if (!ctx.system_resources || !ctx.system_resources->valid()) {
         return false;
     }
 
     if (valid()) {
-        if (cached_output_format == output_format) {
+        if (cached_output_format == desc.output_format) {
             return true;
         }
         destroy();
     }
 
-    device               = dev;
-    cached_output_format = output_format;
+    device               = ctx.device;
+    cached_output_format = desc.output_format;
 
     // 1. reflect render layout from slang shader
     PipelineShaderDescriptor shader_desc{};
@@ -35,11 +29,11 @@ bool FXAAPass::init(
     shader_desc.fragment_entry = "fsmain";
 
     // 2. reuse canonical bilinear clamp sampler
-    linear_sampler = system_resources.samplers->get_linear_clamp();
+    linear_sampler = ctx.system_resources->samplers->get_linear_clamp();
 
     // 3. construct render pipeline via fluent builder
-    auto pipeline_res = RenderPipelineBuilder(device, compiler, file_loader)
-                            .with_shader_cache(shader_cache)
+    auto pipeline_res = RenderPipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                            .with_shader_cache(ctx.shader_cache)
                             .with_shader(shader_desc)
                             .with_cull_mode(GPUCullMode::NONE)
                             .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)

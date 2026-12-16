@@ -172,26 +172,21 @@ static void render_shadow_pass_for_view(
     command.end_render_pass();
 }
 
-bool ShadowMapPass::init(
-    GPUDevice                   dev,
-    Compiler                    compiler,
-    GPUTextureFormat            depth_format,
-    const Path&                 shaders_root,
-    Ref<GeometryBindGroupCache> cache)
+bool ShadowMapPass::init(const RenderInitContext& ctx, const ShadowMapPassDesc& desc)
 {
     if (valid()) {
-        if (cached_depth_format == depth_format) {
+        if (cached_depth_format == desc.depth_format) {
             return true;
         }
         destroy();
     }
 
-    device              = dev;
-    cached_depth_format = depth_format;
+    device              = ctx.device;
+    cached_depth_format = desc.depth_format;
 
     // 1. compile and reflect directional/spot depth pipeline from sys://Shaders/Forward/ShadowDepth.slang
     PipelineShaderDescriptor shader_desc{};
-    shader_desc.module         = (shaders_root / "Forward/ShadowDepth.slang").string();
+    shader_desc.module         = (desc.shaders_root / "Forward/ShadowDepth.slang").string();
     shader_desc.vertex_entry   = "vsmain";
     shader_desc.fragment_entry = "fsmain";
 
@@ -202,7 +197,8 @@ bool ShadowMapPass::init(
     ds.depth_bias             = 2;
     ds.depth_bias_slope_scale = 1.75f;
 
-    auto pipeline_res = RenderPipelineBuilder(device, compiler)
+    auto pipeline_res = RenderPipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                            .with_shader_cache(ctx.shader_cache)
                             .with_shader(shader_desc)
                             .with_cull_mode(GPUCullMode::BACK)
                             .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
@@ -218,7 +214,7 @@ bool ShadowMapPass::init(
 
     // 2. compile point light cubemap linear radial depth pipeline (front face CW due to Y-flipped projection)
     PipelineShaderDescriptor point_shader_desc{};
-    point_shader_desc.module         = (shaders_root / "Forward/ShadowDepth.slang").string();
+    point_shader_desc.module         = (desc.shaders_root / "Forward/ShadowDepth.slang").string();
     point_shader_desc.vertex_entry   = "vs_point";
     point_shader_desc.fragment_entry = "fs_point";
 
@@ -227,7 +223,8 @@ bool ShadowMapPass::init(
     point_ds.depth_write_enabled = true;
     point_ds.format              = cached_depth_format;
 
-    auto point_res = RenderPipelineBuilder(device, compiler)
+    auto point_res = RenderPipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                         .with_shader_cache(ctx.shader_cache)
                          .with_shader(point_shader_desc)
                          .with_target(GPUTextureFormat::R32FLOAT)
                          .with_cull_mode(GPUCullMode::BACK)
@@ -244,8 +241,8 @@ bool ShadowMapPass::init(
     point_pipeline = std::move(*point_res);
 
     const auto& blayouts = pipeline.layout.bind_group_layouts;
-    if (cache) {
-        geometry_cache = cache;
+    if (desc.cache) {
+        geometry_cache = desc.cache;
         if (blayouts.size() > 1 && (!geometry_cache->get_layout().valid() || !geometry_cache->valid())) {
             geometry_cache->init(device, blayouts[1]);
         }

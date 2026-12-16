@@ -9,6 +9,7 @@
 #include <Lyra/Utilities/Memory.h>
 #include <Lyra/Utilities/Plugin.h>
 #include <Lyra/Utilities/String.h>
+#include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Rendering/SceneCull.h>
 #include <Lyra/Rendering/FrameGraph.h>
@@ -21,6 +22,10 @@
 
 namespace lyra
 {
+    struct FileLoader;
+    struct ShaderCache;
+    struct SystemResources;
+
     /**
      * @brief common auxiliary render targets published by renderers for engine passes and editor tools.
      */
@@ -31,6 +36,18 @@ namespace lyra
         FrameGraph::TextureHandle normal;
         FrameGraph::TextureHandle velocity;
         FrameGraph::TextureHandle picking;
+    };
+
+    /**
+     * @brief initialization context shared across modular rendering passes and renderers.
+     */
+    struct RenderInitContext
+    {
+        GPUDevice              device           = {};
+        Compiler               compiler         = {};
+        const SystemResources* system_resources = nullptr;
+        ShaderCache*           shader_cache     = nullptr;
+        FileLoader*            file_loader      = nullptr;
     };
 
     /**

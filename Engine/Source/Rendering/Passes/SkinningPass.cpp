@@ -58,20 +58,20 @@ static GPUBuffer create_deformed_vertex_buffer(GPUDevice& device, GPUSize64 size
     return device.create_buffer(desc);
 }
 
-bool SkinningPass::init(GPUDevice dev, Compiler compiler, ResourceRetire* in_retire, ShaderCache* shader_cache, FileLoader* file_loader)
+bool SkinningPass::init(const RenderInitContext& ctx, const SkinningPassDesc& desc)
 {
     if (is_initialized()) return true;
 
-    device = dev;
-    retire = in_retire;
+    device = ctx.device;
+    retire = desc.retire;
 
     PipelineShaderDescriptor lbs_desc{};
     lbs_desc.module        = "sys://Shaders/Skinning/SkinningPass.slang";
     lbs_desc.compute_entry = "csmain_lbs";
 
-    auto lbs_res = ComputePipelineBuilder(device, compiler, file_loader)
+    auto lbs_res = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
                        .with_shader(lbs_desc)
-                       .with_shader_cache(shader_cache)
+                       .with_shader_cache(ctx.shader_cache)
                        .with_label("compute_skinning_lbs_pipeline")
                        .build();
     if (!lbs_res) {
@@ -87,9 +87,9 @@ bool SkinningPass::init(GPUDevice dev, Compiler compiler, ResourceRetire* in_ret
     dqs_desc.module        = "sys://Shaders/Skinning/SkinningPass.slang";
     dqs_desc.compute_entry = "csmain_dqs";
 
-    auto dqs_res = ComputePipelineBuilder(device, compiler, file_loader)
+    auto dqs_res = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
                        .with_shader(dqs_desc)
-                       .with_shader_cache(shader_cache)
+                       .with_shader_cache(ctx.shader_cache)
                        .with_label("compute_skinning_dqs_pipeline")
                        .build();
     if (!dqs_res) {

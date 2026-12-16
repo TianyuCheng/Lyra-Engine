@@ -10,6 +10,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Compiler/ShaderCache.h>
 #include <Lyra/Rendering/FrameArena.h>
+#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Components/SkinnedMesh.h>
 #include <Lyra/Rendering/ResourceRetire.h>
@@ -31,6 +32,14 @@ namespace lyra
     };
 
     /**
+     * @brief initialization descriptor for SkinningPass.
+     */
+    struct SkinningPassDesc
+    {
+        ResourceRetire* retire = nullptr;
+    };
+
+    /**
      * @brief Compute pass that pre-skins skeletal meshes into per-instance deformed vertex buffers.
      *
      * Downstream renderers (Forward, Deferred, GPUDriven, PathTracer) consume the deformed
@@ -39,12 +48,7 @@ namespace lyra
     struct SkinningPass
     {
     public:
-        bool init(
-            GPUDevice       device,
-            Compiler        compiler,
-            ResourceRetire* in_retire    = nullptr,
-            ShaderCache*    shader_cache = nullptr,
-            FileLoader*     file_loader  = nullptr);
+        bool init(const RenderInitContext& ctx, const SkinningPassDesc& desc = {});
         void destroy();
 
         /**

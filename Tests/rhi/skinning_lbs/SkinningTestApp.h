@@ -204,7 +204,7 @@ namespace lyra::skinning_test
             MeshAsset cyl_mesh = build_skinned_cylinder(12, 16, 0.45f, 4.0f);
             geo_cache->acquire(skinned_mesh_handle, cyl_mesh, GeometryForm::INDEXED);
 
-            REQUIRE(skinning_pass.init(device, *compiler, &retire, cache.get(), loader));
+            REQUIRE(skinning_pass.init({.device = device, .compiler = *compiler, .shader_cache = cache.get(), .file_loader = loader}, {.retire = &retire}));
 
             render_world = make_own<RenderWorld>(*geo_cache);
             render_world->set_skinning_pass(&skinning_pass);

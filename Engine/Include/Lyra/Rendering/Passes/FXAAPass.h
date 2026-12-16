@@ -8,6 +8,7 @@
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
+#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/SystemResources.h>
 
@@ -34,6 +35,14 @@ namespace lyra
     };
 
     /**
+     * @brief initialization descriptor for FXAAPass.
+     */
+    struct FXAAPassDesc
+    {
+        GPUTextureFormat output_format = GPUTextureFormat::RGBA8UNORM;
+    };
+
+    /**
      * @brief Fast Approximate Anti-Aliasing (FXAA) fullscreen raster pass.
      */
     struct FXAAPass
@@ -48,13 +57,7 @@ namespace lyra
         FXAAPass(FXAAPass&&) noexcept            = default;
         FXAAPass& operator=(FXAAPass&&) noexcept = default;
 
-        bool init(
-            GPUDevice              device,
-            Compiler               compiler,
-            const SystemResources& system_resources,
-            GPUTextureFormat       output_format = GPUTextureFormat::RGBA8UNORM,
-            ShaderCache*           shader_cache  = nullptr,
-            FileLoader*            file_loader   = nullptr);
+        bool init(const RenderInitContext& ctx, const FXAAPassDesc& desc = {});
 
         void destroy();
 

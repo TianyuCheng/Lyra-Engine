@@ -10,6 +10,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/SceneLighting.h>
 
@@ -43,7 +44,7 @@ namespace lyra
         LightCullingPass(LightCullingPass&&) noexcept            = default;
         LightCullingPass& operator=(LightCullingPass&&) noexcept = default;
 
-        bool init(GPUDevice device, Compiler compiler);
+        bool init(const RenderInitContext& ctx);
         void destroy();
 
         bool valid() const { return pipeline.valid(); }

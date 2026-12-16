@@ -5,25 +5,19 @@
 using namespace lyra;
 using namespace lyra;
 
-bool EditorGridPass::init(
-    GPUDevice        device,
-    Compiler         compiler,
-    GPUTextureFormat color_format,
-    GPUTextureFormat depth_format,
-    ShaderCache*     shader_cache,
-    FileLoader*      file_loader)
+bool EditorGridPass::init(const RenderInitContext& ctx, const EditorGridPassDesc& desc)
 {
     // check idempotency and handle format updates
     if (valid()) {
-        if (cached_color_format == color_format && cached_depth_format == depth_format) {
+        if (cached_color_format == desc.color_format && cached_depth_format == desc.depth_format) {
             return true;
         }
         destroy();
     }
 
-    this->device              = device;
-    this->cached_color_format = color_format;
-    this->cached_depth_format = depth_format;
+    this->device              = ctx.device;
+    this->cached_color_format = desc.color_format;
+    this->cached_depth_format = desc.depth_format;
 
     // compile shader program from engine shader asset
     PipelineShaderDescriptor shader_desc{};
@@ -31,8 +25,8 @@ bool EditorGridPass::init(
     shader_desc.vertex_entry   = "vsmain";
     shader_desc.fragment_entry = "fsmain";
 
-    auto pipeline_res = RenderPipelineBuilder(device, compiler, file_loader)
-                            .with_shader_cache(shader_cache)
+    auto pipeline_res = RenderPipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                            .with_shader_cache(ctx.shader_cache)
                             .with_shader(shader_desc)
                             .with_cull_mode(GPUCullMode::NONE)
                             .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)

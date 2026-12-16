@@ -42,27 +42,21 @@ struct alignas(16) CloudShadowUniform
 
 static_assert(sizeof(CloudShadowUniform) == 144, "CloudShadowUniform must be 144 bytes");
 
-bool CloudPass::init(
-    GPUDevice              device,
-    Compiler               compiler,
-    const SystemResources& system_resources,
-    GPUTextureFormat       color_format,
-    ShaderCache*           shader_cache,
-    FileLoader*            file_loader)
+bool CloudPass::init(const RenderInitContext& ctx, const CloudPassDesc& desc)
 {
-    if (!system_resources.valid()) {
+    if (!ctx.system_resources || !ctx.system_resources->valid()) {
         return false;
     }
 
     if (valid()) {
-        if (cached_color_format == color_format) {
+        if (cached_color_format == desc.color_format) {
             return true;
         }
         destroy();
     }
 
-    this->device              = device;
-    this->cached_color_format = color_format;
+    this->device              = ctx.device;
+    this->cached_color_format = desc.color_format;
 
     // 1. compile and reflect volumetric cloud pass shaders
     PipelineShaderDescriptor shader_desc{};
@@ -71,7 +65,7 @@ bool CloudPass::init(
     shader_desc.fragment_entry = "fsmain";
 
     // 2. reuse canonical linear clamp sampler
-    linear_sampler = system_resources.samplers->get_linear_clamp();
+    linear_sampler = ctx.system_resources->samplers->get_linear_clamp();
 
     // 3. default 1x1 depth texture fallback
     default_depth_tex  = execute([&]() {
@@ -102,7 +96,7 @@ bool CloudPass::init(
     // 4. render pipeline with hardware alpha blending
     Vector<GPUColorTargetState> rstates;
     auto                        color_state = GPUColorTargetState{};
-    color_state.format                      = color_format;
+    color_state.format                      = desc.color_format;
     color_state.write_mask                  = GPUColorWrite::ALL;
     color_state.blend_enable                = true;
     color_state.blend.color.operation       = GPUBlendOperation::ADD;
@@ -113,8 +107,8 @@ bool CloudPass::init(
     color_state.blend.alpha.dst_factor      = GPUBlendFactor::ONE_MINUS_SRC_ALPHA;
     rstates.push_back(color_state);
 
-    auto pipeline_res = RenderPipelineBuilder(device, compiler, file_loader)
-                            .with_shader_cache(shader_cache)
+    auto pipeline_res = RenderPipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                            .with_shader_cache(ctx.shader_cache)
                             .with_shader(shader_desc)
                             .with_cull_mode(GPUCullMode::NONE)
                             .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
@@ -135,8 +129,8 @@ bool CloudPass::init(
         shadow_desc.module        = "sys://Shaders/Sky/CloudShadowMap.slang";
         shadow_desc.compute_entry = "csmain";
 
-        auto shadow_res = ComputePipelineBuilder(device, compiler, file_loader)
-                              .with_shader_cache(shader_cache)
+        auto shadow_res = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                              .with_shader_cache(ctx.shader_cache)
                               .with_shader(shadow_desc)
                               .with_label("cloud_shadow_map_pipeline")
                               .build();

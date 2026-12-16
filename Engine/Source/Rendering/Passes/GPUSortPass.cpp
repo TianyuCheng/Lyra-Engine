@@ -91,25 +91,21 @@ static uint next_pow2_u32(uint v)
 }
 
 #pragma region PrefixSumPass
-bool PrefixSumPass::init(
-    GPUDevice    dev,
-    Compiler     compiler,
-    ShaderCache* shader_cache,
-    FileLoader*  file_loader)
+bool PrefixSumPass::init(const RenderInitContext& ctx)
 {
     if (valid()) {
         return true;
     }
 
-    device = dev;
+    device = ctx.device;
 
     PipelineShaderDescriptor local_desc{};
     local_desc.module        = "sys://Shaders/Sort/PrefixSum.slang";
     local_desc.compute_entry = "cs_scan_local";
 
-    auto scan_local_res = ComputePipelineBuilder(device, compiler, file_loader)
+    auto scan_local_res = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
                               .with_shader(local_desc)
-                              .with_shader_cache(shader_cache)
+                              .with_shader_cache(ctx.shader_cache)
                               .with_label("prefix_sum_scan_local")
                               .build();
     if (!scan_local_res) {
@@ -122,9 +118,9 @@ bool PrefixSumPass::init(
     add_desc.module        = "sys://Shaders/Sort/PrefixSum.slang";
     add_desc.compute_entry = "cs_scan_add";
 
-    auto scan_add_res = ComputePipelineBuilder(device, compiler, file_loader)
+    auto scan_add_res = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
                             .with_shader(add_desc)
-                            .with_shader_cache(shader_cache)
+                            .with_shader_cache(ctx.shader_cache)
                             .with_label("prefix_sum_scan_add")
                             .build();
     if (!scan_add_res) {
@@ -294,25 +290,21 @@ void PrefixSumPass::scan_recursive(
 #pragma endregion PrefixSumPass
 
 #pragma region BitonicSortPass
-bool BitonicSortPass::init(
-    GPUDevice    dev,
-    Compiler     compiler,
-    ShaderCache* shader_cache,
-    FileLoader*  file_loader)
+bool BitonicSortPass::init(const RenderInitContext& ctx)
 {
     if (valid()) {
         return true;
     }
 
-    device = dev;
+    device = ctx.device;
 
     PipelineShaderDescriptor local_desc{};
     local_desc.module        = "sys://Shaders/Sort/BitonicSort.slang";
     local_desc.compute_entry = "cs_bitonic_local";
 
-    auto local_res = ComputePipelineBuilder(device, compiler, file_loader)
+    auto local_res = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
                          .with_shader(local_desc)
-                         .with_shader_cache(shader_cache)
+                         .with_shader_cache(ctx.shader_cache)
                          .with_label("bitonic_sort_local")
                          .build();
     if (!local_res) {
@@ -325,9 +317,9 @@ bool BitonicSortPass::init(
     global_desc.module        = "sys://Shaders/Sort/BitonicSort.slang";
     global_desc.compute_entry = "cs_bitonic_global";
 
-    auto global_res = ComputePipelineBuilder(device, compiler, file_loader)
+    auto global_res = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
                           .with_shader(global_desc)
-                          .with_shader_cache(shader_cache)
+                          .with_shader_cache(ctx.shader_cache)
                           .with_label("bitonic_sort_global")
                           .build();
     if (!global_res) {
@@ -413,19 +405,15 @@ void BitonicSortPass::execute(
 #pragma endregion BitonicSortPass
 
 #pragma region RadixSortPass
-bool RadixSortPass::init(
-    GPUDevice    dev,
-    Compiler     compiler,
-    ShaderCache* shader_cache,
-    FileLoader*  file_loader)
+bool RadixSortPass::init(const RenderInitContext& ctx)
 {
     if (valid()) {
         return true;
     }
 
-    device = dev;
+    device = ctx.device;
 
-    if (!prefix_sum.init(device, compiler, shader_cache, file_loader)) {
+    if (!prefix_sum.init(ctx)) {
         return false;
     }
 
@@ -433,9 +421,9 @@ bool RadixSortPass::init(
     hist_desc.module        = "sys://Shaders/Sort/RadixSort.slang";
     hist_desc.compute_entry = "cs_histogram";
 
-    auto hist_res = ComputePipelineBuilder(device, compiler, file_loader)
+    auto hist_res = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
                         .with_shader(hist_desc)
-                        .with_shader_cache(shader_cache)
+                        .with_shader_cache(ctx.shader_cache)
                         .with_label("radix_sort_histogram")
                         .build();
     if (!hist_res) {
@@ -449,9 +437,9 @@ bool RadixSortPass::init(
     scatter_desc.module        = "sys://Shaders/Sort/RadixSort.slang";
     scatter_desc.compute_entry = "cs_scatter";
 
-    auto scatter_res = ComputePipelineBuilder(device, compiler, file_loader)
+    auto scatter_res = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
                            .with_shader(scatter_desc)
-                           .with_shader_cache(shader_cache)
+                           .with_shader_cache(ctx.shader_cache)
                            .with_label("radix_sort_scatter")
                            .build();
     if (!scatter_res) {
@@ -466,9 +454,9 @@ bool RadixSortPass::init(
         PipelineShaderDescriptor shader_desc{};
         shader_desc.module        = "sys://Shaders/Sort/RadixSortIndirect.slang";
         shader_desc.compute_entry = entry;
-        auto res                  = ComputePipelineBuilder(device, compiler, file_loader)
+        auto res                  = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
                                         .with_shader(shader_desc)
-                                        .with_shader_cache(shader_cache)
+                                        .with_shader_cache(ctx.shader_cache)
                                         .with_label(label)
                                         .build();
         if (!res) {

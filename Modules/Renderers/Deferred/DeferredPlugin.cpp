@@ -53,23 +53,32 @@ struct DeferredRendererInstance
             return false;
         }
 
-        deferred_feature.set_system_resources(descriptor.get_system_resources());
+        const auto&       sys_res = descriptor.get_system_resources();
+        RenderInitContext init_ctx{
+            .device           = device,
+            .compiler         = compiler,
+            .system_resources = &sys_res,
+            .shader_cache     = descriptor.shader_cache,
+            .file_loader      = descriptor.file_loader,
+        };
+
+        deferred_feature.set_system_resources(sys_res);
         deferred_feature.set_depth_format(depth_format);
-        if (!deferred_feature.init(device, compiler, descriptor.shader_cache, descriptor.file_loader)) {
+        if (!deferred_feature.init(init_ctx)) {
             return false;
         }
 
         geometry_bind_group_cache = make_ref<GeometryBindGroupCache>();
-        shadow_pass.init(device, compiler, cached_depth_format, "sys://Shaders", geometry_bind_group_cache);
-        skybox_pass.init(device, compiler, descriptor.get_system_resources(), GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
-        motion_vector_pass.init(device, compiler, cached_depth_format, descriptor.shader_cache, descriptor.file_loader);
-        taa_pass.init(device, compiler, descriptor.get_system_resources(), descriptor.shader_cache, descriptor.file_loader);
-        if (descriptor.get_system_resources().valid()) {
-            tonemap_pass.init(device, compiler, descriptor.get_system_resources(), cached_color_format);
+        shadow_pass.init(init_ctx, {.depth_format = cached_depth_format, .cache = geometry_bind_group_cache});
+        skybox_pass.init(init_ctx, {.color_format = GPUTextureFormat::RGBA16FLOAT, .depth_format = cached_depth_format});
+        motion_vector_pass.init(init_ctx, {.depth_format = cached_depth_format});
+        taa_pass.init(init_ctx);
+        if (sys_res.valid()) {
+            tonemap_pass.init(init_ctx, {.output_format = cached_color_format});
         }
-        light_culling_pass.init(device, compiler);
+        light_culling_pass.init(init_ctx);
 
-        features.init(device, compiler, descriptor.shader_cache, descriptor.file_loader, descriptor.get_system_resources());
+        features.init(init_ctx);
 
         return deferred_feature.valid();
     }

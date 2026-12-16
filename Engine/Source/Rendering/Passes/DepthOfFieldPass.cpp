@@ -6,9 +6,9 @@
 using namespace lyra;
 using namespace lyra;
 
-bool DepthOfFieldPass::init(GPUDevice dev, Compiler compiler, const SystemResources& system_resources, ShaderCache* shader_cache, FileLoader* file_loader)
+bool DepthOfFieldPass::init(const RenderInitContext& ctx)
 {
-    if (!system_resources.valid()) {
+    if (!ctx.system_resources || !ctx.system_resources->valid()) {
         return false;
     }
 
@@ -16,15 +16,15 @@ bool DepthOfFieldPass::init(GPUDevice dev, Compiler compiler, const SystemResour
         return true;
     }
 
-    device = dev;
+    device = ctx.device;
 
     // 1. reflect and create compute pipeline
     PipelineShaderDescriptor shader_desc{};
     shader_desc.module        = "sys://Shaders/PostProcess/DepthOfField.slang";
     shader_desc.compute_entry = "cs_dof_bokeh";
 
-    auto pipeline_res = ComputePipelineBuilder(device, compiler, file_loader)
-                            .with_shader_cache(shader_cache)
+    auto pipeline_res = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                            .with_shader_cache(ctx.shader_cache)
                             .with_shader(shader_desc)
                             .with_label("dof_pipeline")
                             .build();
@@ -35,7 +35,7 @@ bool DepthOfFieldPass::init(GPUDevice dev, Compiler compiler, const SystemResour
     pipeline = std::move(*pipeline_res);
 
     // 2. reuse canonical linear clamp sampler
-    linear_sampler = system_resources.samplers->get_linear_clamp();
+    linear_sampler = ctx.system_resources->samplers->get_linear_clamp();
 
     return valid();
 }

@@ -12,6 +12,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/GeometryBindGroupCache.h>
@@ -24,6 +25,16 @@ namespace lyra
     struct DepthPrepassData
     {
         FrameGraphHandle<FrameGraphTexture> depth_texture;
+    };
+
+    /**
+     * @brief initialization descriptor for DepthPrepass.
+     */
+    struct DepthPrepassDesc
+    {
+        GPUTextureFormat            depth_format = GPUTextureFormat::DEPTH32FLOAT;
+        Path                        shaders_root = "sys://Shaders";
+        Ref<GeometryBindGroupCache> cache        = nullptr;
     };
 
     /**
@@ -45,12 +56,7 @@ namespace lyra
         /**
          * @brief initializes depth-only rasterization pipeline and layouts.
          */
-        bool init(
-            GPUDevice                   device,
-            Compiler                    compiler,
-            GPUTextureFormat            depth_format = GPUTextureFormat::DEPTH32FLOAT,
-            const Path&                 shaders_root = "sys://Shaders",
-            Ref<GeometryBindGroupCache> cache        = nullptr);
+        bool init(const RenderInitContext& ctx, const DepthPrepassDesc& desc = {});
 
         /**
          * @brief safely destroys GPU pipeline and buffers.

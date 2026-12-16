@@ -28,20 +28,20 @@ void DeferredFeature::bind(RenderFeatureSet& features)
     features.bind<RenderEvent::OPAQUE, &DeferredFeature::execute>(*this);
 }
 
-bool DeferredFeature::init(GPUDevice in_device, Compiler in_compiler, ShaderCache*, FileLoader*)
+bool DeferredFeature::init(const RenderInitContext& ctx)
 {
-    device   = in_device;
-    compiler = in_compiler;
+    device   = ctx.device;
+    compiler = ctx.compiler;
 
     if (!RHI::api() || !compiler.handle.valid()) {
         return false;
     }
 
-    if (!gbuffer_pass.init(device, compiler, cached_depth_format)) {
+    if (!gbuffer_pass.init(ctx, {.depth_format = cached_depth_format})) {
         return false;
     }
 
-    fallback_culling_pass.init(device, compiler);
+    fallback_culling_pass.init(ctx);
 
     auto module = lyra::execute([&]() {
         auto desc   = CompileDescriptor{};

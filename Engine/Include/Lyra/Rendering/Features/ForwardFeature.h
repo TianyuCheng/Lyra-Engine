@@ -24,7 +24,7 @@ namespace lyra
         int priority(RenderEvent event) const override { return 0; }
 
         auto bind(RenderFeatureSet& features) -> void override;
-        auto init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr, FileLoader* file_loader = nullptr) -> bool override;
+        auto init(const RenderInitContext& ctx) -> bool override;
         auto shutdown() -> void override;
 
         auto execute_depth_prepass(const RenderFrameContext& ctx) -> void;

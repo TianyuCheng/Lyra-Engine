@@ -7,13 +7,13 @@ void PathTracerFeature::bind(RenderFeatureSet& features)
     features.bind<RenderEvent::OPAQUE, &PathTracerFeature::execute>(*this);
 }
 
-bool PathTracerFeature::init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache, FileLoader* file_loader)
+bool PathTracerFeature::init(const RenderInitContext& ctx)
 {
-    renderer.descriptor.device       = device;
-    renderer.descriptor.compiler     = compiler;
-    renderer.descriptor.shader_cache = shader_cache;
-    renderer.descriptor.file_loader  = file_loader;
-    return renderer.init(device, compiler);
+    renderer.descriptor.device       = ctx.device;
+    renderer.descriptor.compiler     = ctx.compiler;
+    renderer.descriptor.shader_cache = ctx.shader_cache;
+    renderer.descriptor.file_loader  = ctx.file_loader;
+    return renderer.init(ctx);
 }
 
 void PathTracerFeature::shutdown()

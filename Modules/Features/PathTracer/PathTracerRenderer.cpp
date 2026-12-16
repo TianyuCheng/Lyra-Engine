@@ -183,11 +183,11 @@ bool PathTracerRenderer::init_radiance_cache_pipeline()
     return radiance_cache_pipeline.valid();
 }
 
-bool PathTracerRenderer::init(GPUDevice dev, Compiler comp)
+bool PathTracerRenderer::init(const RenderInitContext& ctx)
 {
-    if (!dev.valid() || !comp.handle.valid()) return false;
-    device   = dev;
-    compiler = comp;
+    if (!ctx.device.valid() || !ctx.compiler.handle.valid()) return false;
+    device   = ctx.device;
+    compiler = ctx.compiler;
 
     if (!init_path_tracer_pipelines()) return false;
     init_atrous_pipeline();
@@ -195,12 +195,18 @@ bool PathTracerRenderer::init(GPUDevice dev, Compiler comp)
     init_restir_gi_pipelines();
     init_restir_pt_pipelines();
     init_radiance_cache_pipeline();
-    skybox_pass.init(device, compiler, descriptor.get_system_resources(), GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT);
-    if (!descriptor.get_system_resources().valid()) {
+    const auto&      sys_res  = descriptor.get_system_resources();
+    RenderInitContext pass_ctx = ctx;
+    if (!pass_ctx.system_resources && sys_res.valid()) {
+        pass_ctx.system_resources = &sys_res;
+    }
+
+    skybox_pass.init(pass_ctx, {.color_format = GPUTextureFormat::RGBA16FLOAT, .depth_format = GPUTextureFormat::DEPTH32FLOAT});
+    if (!sys_res.valid()) {
         return false;
     }
 
-    tonemap_pass.init(device, compiler, descriptor.get_system_resources(), cached_color_format);
+    tonemap_pass.init(pass_ctx, {.output_format = cached_color_format});
     fallback_env_view = descriptor.system_textures->get_environment_cubemap_view();
     env_sampler       = descriptor.system_samplers->get_linear_clamp();
     return true;

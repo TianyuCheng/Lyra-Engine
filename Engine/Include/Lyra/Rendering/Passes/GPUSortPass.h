@@ -8,6 +8,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Compiler/ShaderCache.h>
 #include <Lyra/Rendering/FrameArena.h>
+#include <Lyra/Rendering/RendererAPI.h>
 
 namespace lyra
 {
@@ -29,11 +30,7 @@ namespace lyra
         PrefixSumPass(PrefixSumPass&&) noexcept            = default;
         PrefixSumPass& operator=(PrefixSumPass&&) noexcept = default;
 
-        bool init(
-            GPUDevice    device,
-            Compiler     compiler,
-            ShaderCache* shader_cache = nullptr,
-            FileLoader*  file_loader  = nullptr);
+        bool init(const RenderInitContext& ctx);
         void destroy();
 
         bool valid() const { return scan_local_pipeline.valid() && scan_add_pipeline.valid(); }
@@ -94,11 +91,7 @@ namespace lyra
         BitonicSortPass(BitonicSortPass&&) noexcept            = default;
         BitonicSortPass& operator=(BitonicSortPass&&) noexcept = default;
 
-        bool init(
-            GPUDevice    device,
-            Compiler     compiler,
-            ShaderCache* shader_cache = nullptr,
-            FileLoader*  file_loader  = nullptr);
+        bool init(const RenderInitContext& ctx);
         void destroy();
 
         bool valid() const { return local_pipeline.valid() && global_pipeline.valid(); }
@@ -138,11 +131,7 @@ namespace lyra
         RadixSortPass(RadixSortPass&&) noexcept            = default;
         RadixSortPass& operator=(RadixSortPass&&) noexcept = default;
 
-        bool init(
-            GPUDevice    device,
-            Compiler     compiler,
-            ShaderCache* shader_cache = nullptr,
-            FileLoader*  file_loader  = nullptr);
+        bool init(const RenderInitContext& ctx);
         void destroy();
 
         bool valid() const

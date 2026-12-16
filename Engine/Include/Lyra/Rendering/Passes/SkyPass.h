@@ -9,6 +9,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/SystemResources.h>
 
@@ -49,6 +50,15 @@ namespace lyra
     };
 
     /**
+     * @brief initialization descriptor for SkyPass.
+     */
+    struct SkyPassDesc
+    {
+        GPUTextureFormat color_format = GPUTextureFormat::RGBA8UNORM;
+        GPUTextureFormat depth_format = GPUTextureFormat::DEPTH32FLOAT;
+    };
+
+    /**
      * @brief Composable sky background pass supporting both procedural 3-LUT atmospheric scattering
      * (Hillaire 2020 / Bruneton 2008) and user-specified cubemap environment skyboxes.
      */
@@ -67,12 +77,7 @@ namespace lyra
         /**
          * @brief Initializes atmospheric LUT pipelines, cubemap skybox pipeline, textures, and samplers.
          */
-        bool init(
-            GPUDevice              device,
-            Compiler               compiler,
-            const SystemResources& system_resources,
-            GPUTextureFormat       color_format = GPUTextureFormat::RGBA8UNORM,
-            GPUTextureFormat       depth_format = GPUTextureFormat::DEPTH32FLOAT);
+        bool init(const RenderInitContext& ctx, const SkyPassDesc& desc = {});
 
         /**
          * @brief Safely releases GPU pipelines, LUT textures, buffers, and shader modules.

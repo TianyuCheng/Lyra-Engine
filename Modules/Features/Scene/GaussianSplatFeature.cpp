@@ -8,22 +8,15 @@ void GaussianSplatFeature::bind(RenderFeatureSet& features)
     features.bind<RenderEvent::TRANSPARENT, &GaussianSplatFeature::execute>(*this);
 }
 
-bool GaussianSplatFeature::init(
-    GPUDevice    in_device,
-    Compiler     in_compiler,
-    ShaderCache* in_shader_cache,
-    FileLoader*  in_file_loader)
+bool GaussianSplatFeature::init(const RenderInitContext& ctx)
 {
-    device       = in_device;
-    compiler     = in_compiler;
-    shader_cache = in_shader_cache;
-    file_loader  = in_file_loader;
+    init_ctx = ctx;
 
-    if (!device.valid()) {
+    if (!init_ctx.device.valid()) {
         return false;
     }
 
-    if (!pass.init(device, compiler, cached_color_format, cached_depth_format, shader_cache, file_loader)) {
+    if (!pass.init(init_ctx, {.color_format = cached_color_format, .depth_format = cached_depth_format})) {
         return false;
     }
     return true;
@@ -50,7 +43,7 @@ void GaussianSplatFeature::execute(const RenderFrameContext& ctx)
     if (target_color != cached_color_format || target_depth != cached_depth_format) {
         cached_color_format = target_color;
         cached_depth_format = target_depth;
-        if (!pass.init(device, compiler, cached_color_format, cached_depth_format, shader_cache, file_loader)) {
+        if (!pass.init(init_ctx, {.color_format = cached_color_format, .depth_format = cached_depth_format})) {
             return;
         }
     }

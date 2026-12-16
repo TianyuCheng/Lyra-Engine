@@ -10,6 +10,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/SystemResources.h>
 
@@ -59,6 +60,14 @@ namespace lyra
     };
 
     /**
+     * @brief initialization descriptor for DDGIPass.
+     */
+    struct DDGIPassDesc
+    {
+        GPUTextureFormat color_format = GPUTextureFormat::RGBA16FLOAT;
+    };
+
+    /**
      * @brief Hardware RayQuery DDGI volume pass (raytrace, relocate/classify, irradiance/distance update, evaluate).
      */
     struct DDGIPass
@@ -76,13 +85,7 @@ namespace lyra
         DDGIPass(DDGIPass&&) noexcept            = default;
         DDGIPass& operator=(DDGIPass&&) noexcept = default;
 
-        bool init(
-            GPUDevice              device,
-            Compiler               compiler,
-            const SystemResources& system_resources,
-            GPUTextureFormat       color_format,
-            ShaderCache*           shader_cache = nullptr,
-            FileLoader*            file_loader  = nullptr);
+        bool init(const RenderInitContext& ctx, const DDGIPassDesc& desc = {});
         void destroy();
         void reset_history();
 

@@ -73,27 +73,22 @@ static CubemapSkyboxUniform make_cubemap_uniform(const RenderView& view, float e
     return u;
 }
 
-bool SkyPass::init(
-    GPUDevice              device,
-    Compiler               compiler,
-    const SystemResources& system_resources,
-    GPUTextureFormat       color_format,
-    GPUTextureFormat       depth_format)
+bool SkyPass::init(const RenderInitContext& ctx, const SkyPassDesc& desc)
 {
-    if (!system_resources.valid()) {
+    if (!ctx.system_resources || !ctx.system_resources->valid()) {
         return false;
     }
 
     if (valid()) {
-        if (cached_color_format == color_format && cached_depth_format == depth_format) {
+        if (cached_color_format == desc.color_format && cached_depth_format == desc.depth_format) {
             return true;
         }
         destroy();
     }
 
-    this->device              = device;
-    this->cached_color_format = color_format;
-    this->cached_depth_format = depth_format;
+    this->device              = ctx.device;
+    this->cached_color_format = desc.color_format;
+    this->cached_depth_format = desc.depth_format;
 
     auto make_bundle = [&](CString module_path, CString label,
                            GPUTextureFormat color_fmt,
@@ -103,7 +98,8 @@ bool SkyPass::init(
         shader_desc.vertex_entry   = "vsmain";
         shader_desc.fragment_entry = "fsmain";
 
-        auto builder = RenderPipelineBuilder(device, compiler)
+        auto builder = RenderPipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                           .with_shader_cache(ctx.shader_cache)
                            .with_shader(shader_desc)
                            .with_cull_mode(GPUCullMode::NONE)
                            .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
@@ -179,7 +175,7 @@ bool SkyPass::init(
     multiscatter_lut_view = multiscatter_lut_tex.create_view();
 
     // 4. reuse canonical linear clamp sampler
-    linear_sampler = system_resources.samplers->get_linear_clamp();
+    linear_sampler = ctx.system_resources->samplers->get_linear_clamp();
 
     // 5. bind group heap
     auto h_desc      = GPUBindGroupHeapDescriptor{};

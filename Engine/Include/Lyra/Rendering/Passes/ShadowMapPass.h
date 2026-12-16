@@ -10,6 +10,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/SceneLighting.h>
 #include <Lyra/Rendering/ShadingBuffers.h>
@@ -47,6 +48,16 @@ namespace lyra
     };
 
     /**
+     * @brief initialization descriptor for ShadowMapPass.
+     */
+    struct ShadowMapPassDesc
+    {
+        GPUTextureFormat            depth_format = GPUTextureFormat::DEPTH32FLOAT;
+        Path                        shaders_root = "sys://Shaders";
+        Ref<GeometryBindGroupCache> cache        = nullptr;
+    };
+
+    /**
      * @brief Cascaded shadow mapping pass renders scene geometry from the directional light's perspective
      * into layered shadow map cascades.
      */
@@ -62,12 +73,7 @@ namespace lyra
         ShadowMapPass(ShadowMapPass&&) noexcept            = default;
         ShadowMapPass& operator=(ShadowMapPass&&) noexcept = default;
 
-        bool init(
-            GPUDevice                   device,
-            Compiler                    compiler,
-            GPUTextureFormat            depth_format = GPUTextureFormat::DEPTH32FLOAT,
-            const Path&                 shaders_root = "sys://Shaders",
-            Ref<GeometryBindGroupCache> cache        = nullptr);
+        bool init(const RenderInitContext& ctx, const ShadowMapPassDesc& desc = {});
 
         void destroy();
 

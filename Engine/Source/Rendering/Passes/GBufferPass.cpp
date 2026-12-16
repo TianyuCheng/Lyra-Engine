@@ -43,20 +43,17 @@ static uint to_g_buffer_shading_model(ShadingModelID model_id)
     return 4u + static_cast<uint>(ShadingModelRegistry::get_slot(model_id));
 }
 
-bool GBufferPass::init(
-    GPUDevice        device,
-    Compiler         compiler,
-    GPUTextureFormat depth_format)
+bool GBufferPass::init(const RenderInitContext& ctx, const GBufferPassDesc& desc)
 {
     if (valid()) {
-        if (cached_depth_format == depth_format) {
+        if (cached_depth_format == desc.depth_format) {
             return true;
         }
         destroy();
     }
 
-    this->device              = device;
-    this->cached_depth_format = depth_format;
+    this->device              = ctx.device;
+    this->cached_depth_format = desc.depth_format;
 
     // compile and reflect G-Buffer shader asset
     PipelineShaderDescriptor shader_desc{};
@@ -123,7 +120,8 @@ bool GBufferPass::init(
     rstates[3].format       = GPUTextureFormat::RG8UINT;
     rstates[3].blend_enable = false;
 
-    auto pipeline_res = RenderPipelineBuilder(device, compiler)
+    auto pipeline_res = RenderPipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                            .with_shader_cache(ctx.shader_cache)
                             .with_shader(shader_desc)
                             .with_vertex_layouts(vlayouts)
                             .with_cull_mode(GPUCullMode::BACK)

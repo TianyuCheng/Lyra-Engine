@@ -90,27 +90,21 @@ static DDGIUniform build_ddgi_uniform(
     return u;
 }
 
-bool DDGIPass::init(
-    GPUDevice              in_device,
-    Compiler               compiler,
-    const SystemResources& system_resources,
-    GPUTextureFormat       color_format,
-    ShaderCache*           shader_cache,
-    FileLoader*            file_loader)
+bool DDGIPass::init(const RenderInitContext& ctx, const DDGIPassDesc& desc)
 {
-    if (!system_resources.valid()) {
+    if (!ctx.system_resources || !ctx.system_resources->valid()) {
         return false;
     }
 
     if (valid()) {
-        if (cached_color_format == color_format) {
+        if (cached_color_format == desc.color_format) {
             return true;
         }
         destroy();
     }
 
-    device              = in_device;
-    cached_color_format = color_format;
+    device              = ctx.device;
+    cached_color_format = desc.color_format;
 
     if (!device.valid()) {
         return false;
@@ -125,8 +119,8 @@ bool DDGIPass::init(
         PipelineShaderDescriptor desc{};
         desc.module        = module_path;
         desc.compute_entry = "csmain";
-        auto res           = ComputePipelineBuilder(device, compiler, file_loader)
-                                 .with_shader_cache(shader_cache)
+        auto res           = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                                 .with_shader_cache(ctx.shader_cache)
                                  .with_shader(desc)
                                  .with_label(label)
                                  .build();
@@ -144,7 +138,7 @@ bool DDGIPass::init(
     evaluate_pipeline          = build_cs("sys://Shaders/GI/DDGIEvaluate.slang", "ddgi_evaluate");
     composite_pipeline         = build_cs("sys://Shaders/GI/DDGIComposite.slang", "ddgi_composite");
 
-    linear_sampler = system_resources.samplers->get_linear_clamp();
+    linear_sampler = ctx.system_resources->samplers->get_linear_clamp();
 
     return valid();
 }

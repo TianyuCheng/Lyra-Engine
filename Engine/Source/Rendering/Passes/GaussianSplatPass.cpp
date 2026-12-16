@@ -44,15 +44,9 @@ static void destroy_gsplat_buffer(GPUBuffer& buf)
     buf = {};
 }
 
-bool GaussianSplatPass::init(
-    GPUDevice                  in_device,
-    Compiler                   compiler,
-    GPUTextureFormat           color_format,
-    Optional<GPUTextureFormat> depth_format,
-    ShaderCache*               shader_cache,
-    FileLoader*                file_loader)
+bool GaussianSplatPass::init(const RenderInitContext& ctx, const GaussianSplatPassDesc& desc)
 {
-    if (valid() && cached_color_format == color_format && cached_depth_format == depth_format) {
+    if (valid() && cached_color_format == desc.color_format && cached_depth_format == desc.depth_format) {
         return true;
     }
 
@@ -60,11 +54,11 @@ bool GaussianSplatPass::init(
         destroy();
     }
 
-    device              = in_device;
-    cached_color_format = color_format;
-    cached_depth_format = depth_format;
+    device              = ctx.device;
+    cached_color_format = desc.color_format;
+    cached_depth_format = desc.depth_format;
 
-    if (!radix_sort.init(device, compiler, shader_cache, file_loader)) {
+    if (!radix_sort.init(ctx)) {
         return false;
     }
 
@@ -72,9 +66,9 @@ bool GaussianSplatPass::init(
     cull_desc.module        = "sys://Shaders/GaussianSplat/GaussianSplatCull.slang";
     cull_desc.compute_entry = "cs_cull_and_key";
 
-    auto cull_res = ComputePipelineBuilder(device, compiler, file_loader)
+    auto cull_res = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
                         .with_shader(cull_desc)
-                        .with_shader_cache(shader_cache)
+                        .with_shader_cache(ctx.shader_cache)
                         .with_label("gsplat_cull")
                         .build();
     if (!cull_res) {
@@ -90,14 +84,14 @@ bool GaussianSplatPass::init(
     render_desc.fragment_entry = "fs_splat";
 
     GPUColorTargetState color_state{};
-    color_state.format       = color_format;
+    color_state.format       = cached_color_format;
     color_state.write_mask   = GPUColorWrite::ALL;
     color_state.blend_enable = true;
     color_state.blend.color  = {GPUBlendOperation::ADD, GPUBlendFactor::ONE, GPUBlendFactor::ONE_MINUS_SRC_ALPHA};
     color_state.blend.alpha  = {GPUBlendOperation::ADD, GPUBlendFactor::ONE, GPUBlendFactor::ONE_MINUS_SRC_ALPHA};
 
-    RenderPipelineBuilder builder(device, compiler, file_loader);
-    builder.with_shader_cache(shader_cache)
+    RenderPipelineBuilder builder(device, ctx.compiler, ctx.file_loader);
+    builder.with_shader_cache(ctx.shader_cache)
         .with_shader(render_desc)
         .with_cull_mode(GPUCullMode::NONE)
         .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
@@ -105,8 +99,8 @@ bool GaussianSplatPass::init(
         .with_target(color_state)
         .with_label("gsplat_render");
 
-    if (depth_format.has_value()) {
-        builder.with_depth_stencil(*depth_format, false, GPUCompareFunction::LESS_EQUAL);
+    if (cached_depth_format.has_value()) {
+        builder.with_depth_stencil(*cached_depth_format, false, GPUCompareFunction::LESS_EQUAL);
     }
 
     auto render_res = builder.build();

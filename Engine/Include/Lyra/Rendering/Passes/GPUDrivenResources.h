@@ -7,11 +7,20 @@
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/SystemResources.h>
 #include <Lyra/Rendering/Passes/GPUDrivenSettings.h>
 
 namespace lyra
 {
+
+    /**
+     * @brief initialization descriptor for GPUDrivenResources.
+     */
+    struct GPUDrivenResourcesDesc
+    {
+        GPUDrivenSettings settings = {};
+    };
 
     /**
      * @brief Manages persistent GPU buffers, Hi-Z history textures, and samplers
@@ -63,7 +72,7 @@ namespace lyra
         /**
          * @brief Allocate initial samplers, fallback Hi-Z texture, and capacity-sized buffers.
          */
-        bool init(GPUDevice device, const SystemResources& system_resources, const GPUDrivenSettings& settings);
+        bool init(const RenderInitContext& ctx, const GPUDrivenResourcesDesc& desc = {});
 
         /**
          * @brief Destroy all persistent GPU buffers, textures, views, and samplers.

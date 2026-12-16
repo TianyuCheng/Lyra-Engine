@@ -11,6 +11,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/SystemResources.h>
 #include <Lyra/Rendering/MaterialTextureTable.h>
@@ -71,6 +72,17 @@ namespace lyra
     };
 
     /**
+     * @brief initialization descriptor for ForwardPass.
+     */
+    struct ForwardPassDesc
+    {
+        GPUTextureFormat            color_format = GPUTextureFormat::RGBA8UNORM;
+        GPUTextureFormat            depth_format = GPUTextureFormat::DEPTH32FLOAT;
+        Path                        shaders_root = "sys://Shaders";
+        Ref<GeometryBindGroupCache> cache        = nullptr;
+    };
+
+    /**
      * @brief Forward decoupled scene rasterization pass.
      * Evaluates specialized shading models through MeshPass and MaterialPipelineManager.
      */
@@ -89,14 +101,7 @@ namespace lyra
         /**
          * @brief initializes forward rasterization pipeline layouts and uniform buffers.
          */
-        bool init(
-            GPUDevice                   device,
-            Compiler                    compiler,
-            GPUTextureFormat            color_format  = GPUTextureFormat::RGBA8UNORM,
-            GPUTextureFormat            depth_format  = GPUTextureFormat::DEPTH32FLOAT,
-            const Path&                 shaders_root  = "sys://Shaders",
-            Ref<GeometryBindGroupCache> cache         = nullptr,
-            const SystemResources&      sys_resources = {});
+        bool init(const RenderInitContext& ctx, const ForwardPassDesc& desc = {});
 
         /**
          * @brief safely destroys GPU pipeline, layouts, and buffers.

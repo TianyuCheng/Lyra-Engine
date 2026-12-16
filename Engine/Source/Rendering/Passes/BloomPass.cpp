@@ -1,4 +1,3 @@
-#include <algorithm>
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Rendering/SystemSamplers.h>
@@ -7,9 +6,9 @@
 using namespace lyra;
 using namespace lyra;
 
-bool BloomPass::init(GPUDevice dev, Compiler compiler, const SystemResources& system_resources, ShaderCache* shader_cache, FileLoader* file_loader)
+bool BloomPass::init(const RenderInitContext& ctx)
 {
-    if (!system_resources.valid()) {
+    if (!ctx.system_resources || !ctx.system_resources->valid()) {
         return false;
     }
 
@@ -17,15 +16,15 @@ bool BloomPass::init(GPUDevice dev, Compiler compiler, const SystemResources& sy
         return true;
     }
 
-    device = dev;
+    device = ctx.device;
 
     // 1. downsample compute pipeline (cs_downsample)
     PipelineShaderDescriptor down_desc{};
     down_desc.module        = "sys://Shaders/PostProcess/Bloom.slang";
     down_desc.compute_entry = "cs_downsample";
 
-    auto down_res = ComputePipelineBuilder(device, compiler, file_loader)
-                        .with_shader_cache(shader_cache)
+    auto down_res = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                        .with_shader_cache(ctx.shader_cache)
                         .with_shader(down_desc)
                         .with_label("bloom_downsample_pipeline")
                         .build();
@@ -40,8 +39,8 @@ bool BloomPass::init(GPUDevice dev, Compiler compiler, const SystemResources& sy
     up_desc.module        = "sys://Shaders/PostProcess/Bloom.slang";
     up_desc.compute_entry = "cs_upsample";
 
-    auto up_res = ComputePipelineBuilder(device, compiler, file_loader)
-                      .with_shader_cache(shader_cache)
+    auto up_res = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                      .with_shader_cache(ctx.shader_cache)
                       .with_shader(up_desc)
                       .with_label("bloom_upsample_pipeline")
                       .build();
@@ -52,7 +51,7 @@ bool BloomPass::init(GPUDevice dev, Compiler compiler, const SystemResources& sy
     upsample_pipeline = std::move(*up_res);
 
     // 3. reuse canonical bilinear clamp-to-edge sampler
-    linear_sampler = system_resources.samplers->get_linear_clamp();
+    linear_sampler = ctx.system_resources->samplers->get_linear_clamp();
 
     return valid();
 }

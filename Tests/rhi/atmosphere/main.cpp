@@ -38,11 +38,13 @@ struct AtmosphereApp : public TestApp
         auto& device = RHI::get_current_device();
 
         geometry_bind_group_cache = make_ref<GeometryBindGroupCache>();
-        REQUIRE(forward_pass.init(device, *compiler, GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT, "sys://Shaders", geometry_bind_group_cache, get_system_resources()));
-        REQUIRE(shadow_pass.init(device, *compiler, GPUTextureFormat::DEPTH32FLOAT, "sys://Shaders", geometry_bind_group_cache));
-        REQUIRE(light_culling_pass.init(device, *compiler));
-        REQUIRE(skybox_pass.init(device, *compiler, get_system_resources(), GPUTextureFormat::RGBA16FLOAT, GPUTextureFormat::DEPTH32FLOAT));
-        REQUIRE(tonemap_pass.init(device, *compiler, get_system_resources(), get_backbuffer_format()));
+        auto              sys_res = get_system_resources();
+        RenderInitContext init_ctx{.device = device, .compiler = *compiler, .system_resources = &sys_res};
+        REQUIRE(forward_pass.init(init_ctx, {.color_format = GPUTextureFormat::RGBA16FLOAT, .depth_format = GPUTextureFormat::DEPTH32FLOAT, .cache = geometry_bind_group_cache}));
+        REQUIRE(shadow_pass.init(init_ctx, {.depth_format = GPUTextureFormat::DEPTH32FLOAT, .cache = geometry_bind_group_cache}));
+        REQUIRE(light_culling_pass.init(init_ctx));
+        REQUIRE(skybox_pass.init(init_ctx, {.color_format = GPUTextureFormat::RGBA16FLOAT, .depth_format = GPUTextureFormat::DEPTH32FLOAT}));
+        REQUIRE(tonemap_pass.init(init_ctx, {.output_format = get_backbuffer_format()}));
 
         geo_cache = make_own<GeometryCache>(retire);
         init_procedural_meshes(*geo_cache);

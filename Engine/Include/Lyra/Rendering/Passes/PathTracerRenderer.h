@@ -216,7 +216,7 @@ namespace lyra
         bool      accumulation_initialized = false;
         Matrix4x4 prev_view_proj{0.0f};
 
-        auto init(GPUDevice dev, Compiler comp) -> bool;
+        auto init(const RenderInitContext& ctx) -> bool;
         auto init_path_tracer_pipelines() -> bool;
         auto init_atrous_pipeline() -> bool;
         auto init_restir_pipelines() -> bool;

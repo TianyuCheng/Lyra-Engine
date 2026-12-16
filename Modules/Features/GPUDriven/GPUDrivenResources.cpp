@@ -69,13 +69,15 @@ void GPUDrivenResources::create_default_hiz_texture(GPUDevice device)
     staging_buf.destroy();
 }
 
-bool GPUDrivenResources::init(GPUDevice device, const SystemResources& system_resources, const GPUDrivenSettings& settings)
+bool GPUDrivenResources::init(const RenderInitContext& ctx, const GPUDrivenResourcesDesc& desc)
 {
-    if (!system_resources.valid()) {
+    if (!ctx.system_resources || !ctx.system_resources->valid()) {
         return false;
     }
 
-    point_sampler = system_resources.samplers->get_nearest_clamp();
+    GPUDevice device = ctx.device;
+
+    point_sampler = ctx.system_resources->samplers->get_nearest_clamp();
     create_default_hiz_texture(device);
 
     camera_buffer            = make_storage_buffer(device, sizeof(GPUCameraData), "gpudriven_camera_uniforms");
@@ -83,8 +85,8 @@ bool GPUDrivenResources::init(GPUDevice device, const SystemResources& system_re
     vis_dispatch_args_buffer = make_storage_buffer(device, sizeof(GPUDispatchIndirectCommand) * 32, "gpudriven_vis_dispatch_args");
 
     {
-        linear_sampler     = system_resources.samplers->get_linear_repeat();
-        default_white_view = system_resources.textures->get_white_view();
+        linear_sampler     = ctx.system_resources->samplers->get_linear_repeat();
+        default_white_view = ctx.system_resources->textures->get_white_view();
 
         GPUResourceTableDescriptor table_desc{};
         table_desc.label       = "gpudriven_material_texture_table";
@@ -102,7 +104,7 @@ bool GPUDrivenResources::init(GPUDevice device, const SystemResources& system_re
         }
     }
 
-    ensure_capacities(device, settings, settings.max_instances, settings.max_meshlets, settings.max_mesh_task_batches);
+    ensure_capacities(device, desc.settings, desc.settings.max_instances, desc.settings.max_meshlets, desc.settings.max_mesh_task_batches);
     return true;
 }
 

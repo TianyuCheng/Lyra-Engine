@@ -422,7 +422,7 @@ void GPUDrivenRenderer::init_visibility_pipelines()
     }
 
     // 3. Compute Material Classification & Deterministic Tile Compaction (cs_classify_tiles + PrefixSum + cs_compact_tiles)
-    prefix_sum_pass.init(device, compiler, descriptor.shader_cache, descriptor.file_loader);
+    prefix_sum_pass.init({.device = device, .compiler = compiler, .shader_cache = descriptor.shader_cache, .file_loader = descriptor.file_loader});
     {
         PipelineShaderDescriptor cls_desc{};
         cls_desc.module        = "sys://Shaders/GPUDriven/MaterialClassify.slang";
@@ -748,25 +748,19 @@ GPUComputePipeline GPUDrivenRenderer::get_or_create_vis_shading_compute_pipeline
     return fallback_pipeline();
 }
 
-bool GPUDrivenRenderer::init(
-    GPUDevice        in_device,
-    Compiler         in_compiler,
-    GPUTextureFormat color_fmt,
-    GPUTextureFormat depth_fmt,
-    ShaderCache*     shader_cache,
-    FileLoader*      file_loader)
+bool GPUDrivenRenderer::init(const RenderInitContext& ctx, const GPUDrivenRendererDesc& desc)
 {
     if (initialized) {
-        if (cached_color_format == color_fmt && cached_depth_format == depth_fmt) {
+        if (cached_color_format == desc.color_format && cached_depth_format == desc.depth_format) {
             return true;
         }
         shutdown();
     }
 
-    device              = in_device;
-    compiler            = in_compiler;
-    cached_color_format = color_fmt;
-    cached_depth_format = depth_fmt;
+    device              = ctx.device;
+    compiler            = ctx.compiler;
+    cached_color_format = desc.color_format;
+    cached_depth_format = desc.depth_format;
 
     if (!RHI::api() || !compiler.handle.valid()) {
         return false;
@@ -774,20 +768,26 @@ bool GPUDrivenRenderer::init(
 
     init_pipelines();
 
-    geometry_bind_group_cache = make_ref<GeometryBindGroupCache>();
-    forward_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format, "sys://Shaders", geometry_bind_group_cache, descriptor.get_system_resources());
-    shadow_pass.init(device, compiler, cached_depth_format, "sys://Shaders", geometry_bind_group_cache);
-    light_culling_pass.init(device, compiler);
-    hiz_pass.init(device, compiler);
-    skybox_pass.init(device, compiler, descriptor.get_system_resources(), GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
-    taa_pass.init(device, compiler, descriptor.get_system_resources(), shader_cache, file_loader);
-    if (descriptor.get_system_resources().valid()) {
-        tonemap_pass.init(device, compiler, descriptor.get_system_resources(), cached_color_format);
+    const auto&      sys_res  = descriptor.get_system_resources();
+    RenderInitContext pass_ctx = ctx;
+    if (!pass_ctx.system_resources && sys_res.valid()) {
+        pass_ctx.system_resources = &sys_res;
     }
 
-    resources.init(device, descriptor.get_system_resources(), settings);
+    geometry_bind_group_cache = make_ref<GeometryBindGroupCache>();
+    forward_pass.init(pass_ctx, {.color_format = GPUTextureFormat::RGBA16FLOAT, .depth_format = cached_depth_format, .cache = geometry_bind_group_cache});
+    shadow_pass.init(pass_ctx, {.depth_format = cached_depth_format, .cache = geometry_bind_group_cache});
+    light_culling_pass.init(pass_ctx);
+    hiz_pass.init(pass_ctx);
+    skybox_pass.init(pass_ctx, {.color_format = GPUTextureFormat::RGBA16FLOAT, .depth_format = cached_depth_format});
+    taa_pass.init(pass_ctx);
+    if (pass_ctx.system_resources && pass_ctx.system_resources->valid()) {
+        tonemap_pass.init(pass_ctx, {.output_format = cached_color_format});
+    }
 
-    features.init(device, compiler, shader_cache, file_loader);
+    resources.init(pass_ctx, {.settings = settings});
+
+    features.init(pass_ctx);
 
     initialized = true;
     return true;
@@ -934,7 +934,7 @@ bool GPUDrivenRenderer::ensure_initialized(const RenderFrameContext& ctx)
                         ? compiler
                         : (ctx.services ? *ctx.services->try_get<Compiler*>() : Compiler{});
         if (comp.handle.valid()) {
-            init(dev, comp, ctx.color_format, ctx.depth_format);
+            init({.device = dev, .compiler = comp}, {.color_format = ctx.color_format, .depth_format = ctx.depth_format});
         }
     }
     return initialized;

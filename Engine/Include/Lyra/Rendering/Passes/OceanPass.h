@@ -10,6 +10,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Utilities/Collections.h>
 
@@ -67,6 +68,19 @@ namespace lyra
     };
 
     /**
+     * @brief initialization descriptor for OceanPass.
+     */
+    struct OceanPassDesc
+    {
+        GPUTextureFormat color_format   = GPUTextureFormat::RGBA8UNORM;
+        GPUTextureFormat depth_format   = GPUTextureFormat::DEPTH32FLOAT;
+        uint             grid_subdivs_x = 128;
+        uint             grid_subdivs_z = 128;
+        float            grid_width     = 80.0f;
+        float            grid_depth     = 80.0f;
+    };
+
+    /**
      * @brief Composable Gerstner ocean surface pass with physical optics,
      * sun specular glint, wave crest foam accumulation, and depth extinction.
      */
@@ -82,17 +96,7 @@ namespace lyra
         OceanPass(OceanPass&&) noexcept            = default;
         OceanPass& operator=(OceanPass&&) noexcept = default;
 
-        bool init(
-            GPUDevice        device,
-            Compiler         compiler,
-            GPUTextureFormat color_format   = GPUTextureFormat::RGBA8UNORM,
-            GPUTextureFormat depth_format   = GPUTextureFormat::DEPTH32FLOAT,
-            uint             grid_subdivs_x = 128,
-            uint             grid_subdivs_z = 128,
-            float            grid_width     = 80.0f,
-            float            grid_depth     = 80.0f,
-            ShaderCache*     shader_cache   = nullptr,
-            FileLoader*      file_loader    = nullptr);
+        bool init(const RenderInitContext& ctx, const OceanPassDesc& desc = {});
 
         void destroy();
 

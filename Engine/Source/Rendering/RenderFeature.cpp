@@ -11,20 +11,22 @@ static void invoke_feature_set_event(void* user_data, RenderEvent event, const R
     }
 }
 
-void RenderFeatureSet::init(GPUDevice in_device, Compiler in_compiler, ShaderCache* in_shader_cache, FileLoader* in_file_loader, const SystemResources& in_sys_resources)
+void RenderFeatureSet::init(const RenderInitContext& ctx)
 {
-    device           = in_device;
-    compiler         = in_compiler;
-    shader_cache     = in_shader_cache;
-    file_loader      = in_file_loader;
-    system_resources = in_sys_resources;
-    initialized      = true;
+    init_ctx = ctx;
+    if (ctx.system_resources) {
+        system_resources          = *ctx.system_resources;
+        init_ctx.system_resources = &system_resources;
+    } else {
+        system_resources = {};
+    }
+    initialized = true;
 
     for (auto& feature : features) {
         if (feature) {
             feature->set_system_resources(system_resources);
             if (feature->enabled && !feature->initialized) {
-                feature->initialized = feature->init(device, compiler, shader_cache, file_loader);
+                feature->initialized = feature->init(init_ctx);
             }
         }
     }
@@ -67,7 +69,7 @@ RenderFeature* RenderFeatureSet::register_feature(Own<RenderFeature> feature)
     RenderFeature* ptr = feature.get();
     ptr->set_system_resources(system_resources);
     if (initialized && ptr->enabled) {
-        ptr->initialized = ptr->init(device, compiler, shader_cache, file_loader);
+        ptr->initialized = ptr->init(init_ctx);
     }
     ptr->bind(*this);
     features.push_back(std::move(feature));
@@ -168,7 +170,7 @@ void RenderFeatureSet::inspect()
             });
             if (feature->enabled) {
                 if (initialized && !feature->initialized) {
-                    feature->initialized = feature->init(device, compiler, shader_cache, file_loader);
+                    feature->initialized = feature->init(init_ctx);
                 }
                 if (feature->initialized) {
                     feature->inspect();
@@ -197,7 +199,7 @@ Result<void> RenderFeatureSet::configure(const TOML& config)
                 return make_unexpected("failed to configure feature '{}'", key.str());
             }
             if (initialized && feature->enabled && !feature->initialized) {
-                feature->initialized = feature->init(device, compiler, shader_cache, file_loader);
+                feature->initialized = feature->init(init_ctx);
                 if (!feature->initialized) {
                     return make_unexpected("failed to initialize feature '{}' after configuration", key.str());
                 }

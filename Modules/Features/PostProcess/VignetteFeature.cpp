@@ -8,22 +8,15 @@ void VignetteFeature::bind(RenderFeatureSet& features)
     features.bind<RenderEvent::POST_PROCESS, &VignetteFeature::execute>(*this);
 }
 
-bool VignetteFeature::init(
-    GPUDevice    in_device,
-    Compiler     in_compiler,
-    ShaderCache* in_shader_cache,
-    FileLoader*  in_file_loader)
+bool VignetteFeature::init(const RenderInitContext& ctx)
 {
-    device       = in_device;
-    compiler     = in_compiler;
-    shader_cache = in_shader_cache;
-    file_loader  = in_file_loader;
+    device = ctx.device;
 
     if (!device.valid()) {
         return false;
     }
 
-    if (!pass.init(device, compiler, system_resources, cached_format, shader_cache, file_loader)) {
+    if (!pass.init(ctx, {.output_format = cached_format})) {
         return false;
     }
     return true;

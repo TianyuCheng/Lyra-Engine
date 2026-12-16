@@ -42,7 +42,7 @@ struct GaussianSplatApp : public TestApp
         }
 
         auto& device = RHI::get_current_device();
-        REQUIRE(splat_pass.init(device, *compiler, get_backbuffer_format(), std::nullopt));
+        REQUIRE(splat_pass.init({.device = device, .compiler = *compiler}, {.color_format = get_backbuffer_format(), .depth_format = std::nullopt}));
 
         // Build a deterministic procedural 3DGS cloud:
         // - 36 spiraled anisotropic ellipsoids with varying depths, rotations, and opacities

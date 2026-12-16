@@ -9,6 +9,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Rendering/RendererAPI.h>
 
 namespace lyra
 {
@@ -37,6 +38,15 @@ namespace lyra
     };
 
     /**
+     * @brief initialization descriptor for EditorGridPass.
+     */
+    struct EditorGridPassDesc
+    {
+        GPUTextureFormat color_format = GPUTextureFormat::RGBA8UNORM;
+        GPUTextureFormat depth_format = GPUTextureFormat::DEPTH32FLOAT;
+    };
+
+    /**
      * @brief Composable editor infinite grid pass.
      *
      * Renders a multi-level distance-faded infinite grid plane at Y = plane_height,
@@ -59,13 +69,7 @@ namespace lyra
          * @brief initializes pipeline states, layouts, and uniform buffers.
          * Safe to call multiple times (idempotent; rebuilds only on format changes).
          */
-        bool init(
-            GPUDevice        device,
-            Compiler         compiler,
-            GPUTextureFormat color_format,
-            GPUTextureFormat depth_format = GPUTextureFormat::DEPTH32FLOAT,
-            ShaderCache*     shader_cache = nullptr,
-            FileLoader*      file_loader  = nullptr);
+        bool init(const RenderInitContext& ctx, const EditorGridPassDesc& desc = {});
 
         /**
          * @brief safely destroys pipeline, layout, shader modules, and GPU buffers.

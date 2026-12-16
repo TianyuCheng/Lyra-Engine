@@ -50,11 +50,7 @@ namespace lyra
         /**
          * @brief Initialize GPU resources and pipelines for this feature.
          */
-        virtual bool init(
-            GPUDevice    device,
-            Compiler     compiler,
-            ShaderCache* shader_cache = nullptr,
-            FileLoader*  file_loader  = nullptr)
+        virtual bool init(const RenderInitContext& ctx)
         {
             return true;
         }
@@ -119,9 +115,9 @@ namespace lyra
         RenderFeatureSet& operator=(RenderFeatureSet&&) noexcept = default;
 
         /**
-         * @brief Initialize all registered features with the given device, compiler, and optional shader cache.
+         * @brief Initialize all registered features with the given render init context.
          */
-        void init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache = nullptr, FileLoader* file_loader = nullptr, const SystemResources& sys_resources = {});
+        void init(const RenderInitContext& ctx);
 
         /**
          * @brief Shut down and release all registered features and hooks.
@@ -172,7 +168,7 @@ namespace lyra
                 }
                 existing->set_system_resources(system_resources);
                 if (initialized && existing->enabled && !existing->initialized) {
-                    existing->initialized = existing->init(device, compiler, shader_cache, file_loader);
+                    existing->initialized = existing->init(init_ctx);
                 }
                 return typed;
             }
@@ -266,10 +262,7 @@ namespace lyra
     private:
         void add_hook(RenderEvent event, RenderEventCallback callback, int priority, const bool* enabled, const bool* initialized = nullptr);
 
-        GPUDevice                                   device;
-        Compiler                                    compiler;
-        ShaderCache*                                shader_cache = nullptr;
-        FileLoader*                                 file_loader  = nullptr;
+        RenderInitContext                           init_ctx{};
         SystemResources                             system_resources{};
         MemoryArena                                 frame_cpu_arena{4096};
         Vector<Own<RenderFeature>>                  features;

@@ -31,29 +31,24 @@ static bool has_dynamic_meshes(const RenderScene& scene, View<uint> visible_mesh
     return false;
 }
 
-bool MotionVectorPass::init(
-    GPUDevice        dev,
-    Compiler         compiler,
-    GPUTextureFormat depth_format,
-    ShaderCache*     shader_cache,
-    FileLoader*      file_loader)
+bool MotionVectorPass::init(const RenderInitContext& ctx, const MotionVectorPassDesc& desc)
 {
     if (valid()) {
-        if (cached_depth_format == depth_format) {
+        if (cached_depth_format == desc.depth_format) {
             return true;
         }
         destroy();
     }
 
-    device              = dev;
-    cached_depth_format = depth_format;
+    device              = ctx.device;
+    cached_depth_format = desc.depth_format;
 
     PipelineShaderDescriptor cam_desc{};
     cam_desc.module        = "sys://Shaders/PostProcess/MotionVectors.slang";
     cam_desc.compute_entry = "cs_camera_motion";
 
-    auto cam_res = ComputePipelineBuilder(device, compiler, file_loader)
-                       .with_shader_cache(shader_cache)
+    auto cam_res = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                       .with_shader_cache(ctx.shader_cache)
                        .with_shader(cam_desc)
                        .with_label("camera_motion_vectors_pipeline")
                        .build();
@@ -85,8 +80,8 @@ bool MotionVectorPass::init(
     rstates[0].format       = GPUTextureFormat::RG16FLOAT;
     rstates[0].blend_enable = false;
 
-    auto obj_res = RenderPipelineBuilder(device, compiler, file_loader)
-                       .with_shader_cache(shader_cache)
+    auto obj_res = RenderPipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                       .with_shader_cache(ctx.shader_cache)
                        .with_shader(obj_desc)
                        .with_vertex_layouts(vlayouts)
                        .with_targets(rstates)

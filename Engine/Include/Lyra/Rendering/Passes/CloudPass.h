@@ -10,6 +10,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/SystemResources.h>
 
@@ -87,6 +88,14 @@ namespace lyra
     };
 
     /**
+     * @brief initialization descriptor for CloudPass.
+     */
+    struct CloudPassDesc
+    {
+        GPUTextureFormat color_format = GPUTextureFormat::RGBA8UNORM;
+    };
+
+    /**
      * @brief Composable Real-Time Volumetric Cloudscape pass (Milestone 3, Task 3.4).
      * Implements multi-octave Perlin-Worley density modeling, Schneider dual-lobe
      * forward silver-lining phase function, Beer-Powder dark border crevasse shading,
@@ -104,13 +113,7 @@ namespace lyra
         CloudPass(CloudPass&&) noexcept            = default;
         CloudPass& operator=(CloudPass&&) noexcept = default;
 
-        bool init(
-            GPUDevice              device,
-            Compiler               compiler,
-            const SystemResources& system_resources,
-            GPUTextureFormat       color_format = GPUTextureFormat::RGBA8UNORM,
-            ShaderCache*           shader_cache = nullptr,
-            FileLoader*            file_loader  = nullptr);
+        bool init(const RenderInitContext& ctx, const CloudPassDesc& desc = {});
 
         void destroy();
 

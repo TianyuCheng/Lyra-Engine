@@ -8,6 +8,7 @@
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
+#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/SystemResources.h>
 #include <Lyra/Rendering/RendererSettings.h>
@@ -25,6 +26,15 @@ namespace lyra
         FrameGraphHandle<FrameGraphTexture> hdr_input;
         FrameGraphHandle<FrameGraphTexture> exposure_input;
         FrameGraphHandle<FrameGraphTexture> ldr_output;
+    };
+
+    /**
+     * @brief initialization descriptor for TonemappingPass.
+     */
+    struct TonemappingPassDesc
+    {
+        GPUTextureFormat output_format = GPUTextureFormat::RGBA8UNORM;
+        TonemapOperator  op            = TonemapOperator::ACES;
     };
 
     /**
@@ -47,12 +57,7 @@ namespace lyra
         /**
          * @brief initializes tonemapping pipeline and sampler.
          */
-        bool init(
-            GPUDevice        device,
-            Compiler         compiler,
-            SystemResources  system_resources,
-            GPUTextureFormat output_format = GPUTextureFormat::RGBA8UNORM,
-            TonemapOperator  op            = TonemapOperator::ACES);
+        bool init(const RenderInitContext& ctx, const TonemappingPassDesc& desc = {});
 
         /**
          * @brief safely destroys GPU pipeline and sampler states.

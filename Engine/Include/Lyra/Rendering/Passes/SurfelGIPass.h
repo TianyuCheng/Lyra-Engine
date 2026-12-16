@@ -10,6 +10,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/SystemResources.h>
 
@@ -56,6 +57,14 @@ namespace lyra
     };
 
     /**
+     * @brief initialization descriptor for SurfelGIPass.
+     */
+    struct SurfelGIPassDesc
+    {
+        GPUTextureFormat color_format = GPUTextureFormat::RGBA16FLOAT;
+    };
+
+    /**
      * @brief World-space Surfel GI surface cache pass (placement, spatial hash, radiance update, evaluate).
      */
     struct SurfelGIPass
@@ -75,13 +84,7 @@ namespace lyra
         SurfelGIPass(SurfelGIPass&&) noexcept            = default;
         SurfelGIPass& operator=(SurfelGIPass&&) noexcept = default;
 
-        bool init(
-            GPUDevice              device,
-            Compiler               compiler,
-            const SystemResources& system_resources,
-            GPUTextureFormat       color_format,
-            ShaderCache*           shader_cache = nullptr,
-            FileLoader*            file_loader  = nullptr);
+        bool init(const RenderInitContext& ctx, const SurfelGIPassDesc& desc = {});
         void destroy();
         void reset_history();
 

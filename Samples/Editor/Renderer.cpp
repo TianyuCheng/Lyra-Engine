@@ -28,7 +28,7 @@ void EditorRenderer::init(AppContext& context)
     auto file_loader  = context.services.try_get<FileLoader*>();
 
     features.add_feature<EditorGridFeature>();
-    features.init(*device, *compiler, shader_cache, file_loader);
+    features.init({.device = *device, .compiler = *compiler, .shader_cache = shader_cache, .file_loader = file_loader});
 
     // load forward renderer if none active
     if (auto rm = context.services.try_get<RendererManager*>()) {

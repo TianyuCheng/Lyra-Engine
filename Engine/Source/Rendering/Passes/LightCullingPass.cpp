@@ -4,20 +4,21 @@
 using namespace lyra;
 using namespace lyra;
 
-bool LightCullingPass::init(GPUDevice dev, Compiler compiler)
+bool LightCullingPass::init(const RenderInitContext& ctx)
 {
     if (valid()) {
         return true;
     }
 
-    device = dev;
+    device = ctx.device;
 
     // 1. reflect compute layout from sys://Shaders/Forward/LightCulling.slang
     PipelineShaderDescriptor shader_desc{};
     shader_desc.module        = "sys://Shaders/Forward/LightCulling.slang";
     shader_desc.compute_entry = "csmain";
 
-    auto pipeline_res = ComputePipelineBuilder(device, compiler)
+    auto pipeline_res = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                            .with_shader_cache(ctx.shader_cache)
                             .with_shader(shader_desc)
                             .with_label("light_culling_pipeline")
                             .build();

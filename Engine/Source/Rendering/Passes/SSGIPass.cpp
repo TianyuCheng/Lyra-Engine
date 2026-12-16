@@ -1,4 +1,3 @@
-#include <algorithm>
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Rendering/SystemSamplers.h>
 #include <Lyra/Rendering/Passes/SSGIPass.h>
@@ -82,34 +81,28 @@ static SSGIUniform build_ssgi_uniform(
     return u;
 }
 
-bool SSGIPass::init(
-    GPUDevice              in_device,
-    Compiler               compiler,
-    const SystemResources& system_resources,
-    GPUTextureFormat       color_format,
-    ShaderCache*           shader_cache,
-    FileLoader*            file_loader)
+bool SSGIPass::init(const RenderInitContext& ctx, const SSGIPassDesc& desc)
 {
-    if (!system_resources.valid()) {
+    if (!ctx.system_resources || !ctx.system_resources->valid()) {
         return false;
     }
 
     if (valid()) {
-        if (cached_color_format == color_format) {
+        if (cached_color_format == desc.color_format) {
             return true;
         }
         destroy();
     }
 
-    device              = in_device;
-    cached_color_format = color_format;
+    device              = ctx.device;
+    cached_color_format = desc.color_format;
 
     if (!device.valid()) {
         return false;
     }
 
-    linear_sampler = system_resources.samplers->get_linear_clamp();
-    point_sampler  = system_resources.samplers->get_nearest_clamp();
+    linear_sampler = ctx.system_resources->samplers->get_linear_clamp();
+    point_sampler  = ctx.system_resources->samplers->get_nearest_clamp();
 
     {
         GPUTextureDescriptor tdesc{};
@@ -138,8 +131,8 @@ bool SSGIPass::init(
         PipelineShaderDescriptor desc{};
         desc.module        = module_path;
         desc.compute_entry = "csmain";
-        auto res           = ComputePipelineBuilder(device, compiler, file_loader)
-                                 .with_shader_cache(shader_cache)
+        auto res           = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                                 .with_shader_cache(ctx.shader_cache)
                                  .with_shader(desc)
                                  .with_label(label)
                                  .build();

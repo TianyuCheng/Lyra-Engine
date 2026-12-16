@@ -136,9 +136,10 @@ void csmain(uint3 tid : SV_DispatchThreadID)
             auto& device = RHI::get_current_device();
             arena.init(device);
 
-            REQUIRE(prefix_sum.init(device, *compiler, cache.get(), loader));
-            REQUIRE(bitonic_sort.init(device, *compiler, cache.get(), loader));
-            REQUIRE(radix_sort.init(device, *compiler, cache.get(), loader));
+            RenderInitContext init_ctx{.device = device, .compiler = *compiler, .shader_cache = cache.get(), .file_loader = loader};
+            REQUIRE(prefix_sum.init(init_ctx));
+            REQUIRE(bitonic_sort.init(init_ctx));
+            REQUIRE(radix_sort.init(init_ctx));
 
             verify_numeric_correctness();
             prepare_visual_buffers();

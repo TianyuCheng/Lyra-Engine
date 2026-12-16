@@ -9,6 +9,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RenderScene.h>
 
 namespace lyra
@@ -35,6 +36,14 @@ namespace lyra
     };
 
     /**
+     * @brief initialization descriptor for MotionVectorPass.
+     */
+    struct MotionVectorPassDesc
+    {
+        GPUTextureFormat depth_format = GPUTextureFormat::DEPTH32FLOAT;
+    };
+
+    /**
      * @brief Generates a screen-space RG16FLOAT velocity buffer (curr_uv - prev_uv)
      *        using camera reprojection and per-object previous transforms.
      */
@@ -50,12 +59,7 @@ namespace lyra
         MotionVectorPass(MotionVectorPass&&) noexcept            = default;
         MotionVectorPass& operator=(MotionVectorPass&&) noexcept = default;
 
-        bool init(
-            GPUDevice        device,
-            Compiler         compiler,
-            GPUTextureFormat depth_format = GPUTextureFormat::DEPTH32FLOAT,
-            ShaderCache*     shader_cache = nullptr,
-            FileLoader*      file_loader  = nullptr);
+        bool init(const RenderInitContext& ctx, const MotionVectorPassDesc& desc = {});
 
         void destroy();
 

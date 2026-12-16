@@ -8,6 +8,7 @@
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
+#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/SystemResources.h>
 
@@ -50,7 +51,7 @@ namespace lyra
         TAAPass(TAAPass&&) noexcept            = default;
         TAAPass& operator=(TAAPass&&) noexcept = default;
 
-        bool init(GPUDevice device, Compiler compiler, const SystemResources& system_resources, ShaderCache* shader_cache = nullptr, FileLoader* file_loader = nullptr);
+        bool init(const RenderInitContext& ctx);
         void destroy();
         void reset_history();
 

@@ -9,26 +9,19 @@
 
 using namespace lyra;
 
-bool ForwardPass::init(
-    GPUDevice                   dev,
-    Compiler                    in_compiler,
-    GPUTextureFormat            color_format,
-    GPUTextureFormat            depth_format,
-    const Path&                 shaders_root,
-    Ref<GeometryBindGroupCache> cache,
-    const SystemResources&      sys_resources)
+bool ForwardPass::init(const RenderInitContext& ctx, const ForwardPassDesc& desc)
 {
     if (valid()) {
-        if (cached_color_format == color_format && cached_depth_format == depth_format) {
+        if (cached_color_format == desc.color_format && cached_depth_format == desc.depth_format) {
             return true;
         }
         destroy();
     }
 
-    device              = dev;
-    compiler            = in_compiler;
-    cached_color_format = color_format;
-    cached_depth_format = depth_format;
+    device              = ctx.device;
+    compiler            = ctx.compiler;
+    cached_color_format = desc.color_format;
+    cached_depth_format = desc.depth_format;
 
     // reflect canonical pass layout from a specialized MaterialShader pass
     auto standard_info = ShadingModelRegistry::get_model(BuiltinShadingModels::STANDARD);
@@ -47,11 +40,11 @@ bool ForwardPass::init(
         return false;
     }
 
-    if (!sys_resources.valid()) {
+    if (!ctx.system_resources || !ctx.system_resources->valid()) {
         return false;
     }
 
-    material_textures = sys_resources.material_textures;
+    material_textures = ctx.system_resources->material_textures;
     GPUBindGroupLayoutHandle mat_tex_bgl{};
     if (material_textures && material_textures->valid()) {
         mat_tex_bgl = material_textures->get_layout();
@@ -89,10 +82,10 @@ bool ForwardPass::init(
 
     // initialize MeshPass with vertex bind group layout (Bind Group 1)
     if (pipeline_layout.bind_group_layouts.size() > 1) {
-        mesh_pass.init(device, pipeline_layout.bind_group_layouts[1], cache);
+        mesh_pass.init(device, pipeline_layout.bind_group_layouts[1], desc.cache);
     }
 
-    shadow_sampler = sys_resources.samplers->get_nearest_clamp();
+    shadow_sampler = ctx.system_resources->samplers->get_nearest_clamp();
 
     default_shadow_map  = execute([&]() {
         auto desc   = GPUTextureDescriptor{};
@@ -180,9 +173,9 @@ bool ForwardPass::init(
         return device.create_buffer(desc);
     });
 
-    environment_sampler   = sys_resources.samplers->get_linear_clamp();
-    default_env_view      = sys_resources.textures->get_environment_cubemap_view();
-    default_brdf_lut_view = sys_resources.textures->get_brdf_lut_view();
+    environment_sampler   = ctx.system_resources->samplers->get_linear_clamp();
+    default_env_view      = ctx.system_resources->textures->get_environment_cubemap_view();
+    default_brdf_lut_view = ctx.system_resources->textures->get_brdf_lut_view();
 
     execute([&]() {
         auto cmd_desc  = GPUCommandBufferDescriptor{};

@@ -5,26 +5,21 @@
 using namespace lyra;
 using namespace lyra;
 
-bool DepthPrepass::init(
-    GPUDevice                   device,
-    Compiler                    compiler,
-    GPUTextureFormat            depth_format,
-    const Path&                 shaders_root,
-    Ref<GeometryBindGroupCache> cache)
+bool DepthPrepass::init(const RenderInitContext& ctx, const DepthPrepassDesc& desc)
 {
     if (valid()) {
-        if (cached_depth_format == depth_format) {
+        if (cached_depth_format == desc.depth_format) {
             return true;
         }
         destroy();
     }
 
-    this->device              = device;
-    this->cached_depth_format = depth_format;
+    this->device              = ctx.device;
+    this->cached_depth_format = desc.depth_format;
 
     // compile and reflect depth-only shader asset
     PipelineShaderDescriptor shader_desc{};
-    shader_desc.module         = (shaders_root / "Forward/DepthPrepass.slang").string();
+    shader_desc.module         = (desc.shaders_root / "Forward/DepthPrepass.slang").string();
     shader_desc.vertex_entry   = "vsmain";
     shader_desc.fragment_entry = "fsmain";
 
@@ -33,7 +28,8 @@ bool DepthPrepass::init(
     ds.depth_write_enabled = true;
     ds.format              = cached_depth_format;
 
-    auto pipeline_res = RenderPipelineBuilder(device, compiler)
+    auto pipeline_res = RenderPipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                            .with_shader_cache(ctx.shader_cache)
                             .with_shader(shader_desc)
                             .with_cull_mode(GPUCullMode::BACK)
                             .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
@@ -48,8 +44,8 @@ bool DepthPrepass::init(
     pipeline = std::move(*pipeline_res);
 
     const auto& blayouts = pipeline.layout.bind_group_layouts;
-    if (cache) {
-        geometry_cache = cache;
+    if (desc.cache) {
+        geometry_cache = desc.cache;
         if (blayouts.size() > 1 && (!geometry_cache->get_layout().valid() || !geometry_cache->valid())) {
             geometry_cache->init(device, blayouts[1]);
         }

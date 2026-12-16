@@ -5,9 +5,9 @@
 using namespace lyra;
 using namespace lyra;
 
-bool TAAPass::init(GPUDevice dev, Compiler compiler, const SystemResources& system_resources, ShaderCache* shader_cache, FileLoader* file_loader)
+bool TAAPass::init(const RenderInitContext& ctx)
 {
-    if (!system_resources.valid()) {
+    if (!ctx.system_resources || !ctx.system_resources->valid()) {
         return false;
     }
 
@@ -15,14 +15,14 @@ bool TAAPass::init(GPUDevice dev, Compiler compiler, const SystemResources& syst
         return true;
     }
 
-    device = dev;
+    device = ctx.device;
 
     PipelineShaderDescriptor desc{};
     desc.module        = "sys://Shaders/PostProcess/TAA.slang";
     desc.compute_entry = "csmain";
 
-    auto pipeline_res = ComputePipelineBuilder(device, compiler, file_loader)
-                            .with_shader_cache(shader_cache)
+    auto pipeline_res = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                            .with_shader_cache(ctx.shader_cache)
                             .with_shader(desc)
                             .with_label("taa_compute_pipeline")
                             .build();
@@ -32,7 +32,7 @@ bool TAAPass::init(GPUDevice dev, Compiler compiler, const SystemResources& syst
     }
     pipeline = std::move(*pipeline_res);
 
-    linear_sampler = system_resources.samplers->get_linear_clamp();
+    linear_sampler = ctx.system_resources->samplers->get_linear_clamp();
 
     return valid() && linear_sampler.valid();
 }

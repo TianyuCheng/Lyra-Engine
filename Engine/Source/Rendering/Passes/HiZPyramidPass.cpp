@@ -3,20 +3,21 @@
 using namespace lyra;
 using namespace lyra;
 
-bool HiZPyramidPass::init(GPUDevice dev, Compiler compiler)
+bool HiZPyramidPass::init(const RenderInitContext& ctx)
 {
     if (valid()) {
         return true;
     }
 
-    device = dev;
+    device = ctx.device;
 
     // compile and reflect compute shader from sys://Shaders/GPUDriven/HiZ.slang
     PipelineShaderDescriptor shader_desc{};
     shader_desc.module        = "sys://Shaders/GPUDriven/HiZ.slang";
     shader_desc.compute_entry = "csmain";
 
-    auto pipeline_res = ComputePipelineBuilder(device, compiler)
+    auto pipeline_res = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                            .with_shader_cache(ctx.shader_cache)
                             .with_shader(shader_desc)
                             .with_label("hiz_pyramid_pipeline")
                             .build();

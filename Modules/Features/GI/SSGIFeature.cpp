@@ -8,22 +8,15 @@ void SSGIFeature::bind(RenderFeatureSet& features)
     features.bind<RenderEvent::OPAQUE_POST, &SSGIFeature::execute>(*this);
 }
 
-bool SSGIFeature::init(
-    GPUDevice    in_device,
-    Compiler     in_compiler,
-    ShaderCache* in_shader_cache,
-    FileLoader*  in_file_loader)
+bool SSGIFeature::init(const RenderInitContext& ctx)
 {
-    device       = in_device;
-    compiler     = in_compiler;
-    shader_cache = in_shader_cache;
-    file_loader  = in_file_loader;
+    device = ctx.device;
 
     if (!device.valid()) {
         return false;
     }
 
-    if (!pass.init(device, compiler, system_resources, cached_color_format, shader_cache, file_loader)) {
+    if (!pass.init(ctx, {.color_format = cached_color_format})) {
         return false;
     }
     return true;

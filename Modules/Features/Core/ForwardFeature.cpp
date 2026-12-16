@@ -8,9 +8,9 @@ void ForwardFeature::bind(RenderFeatureSet& features)
     features.bind<RenderEvent::OPAQUE, &ForwardFeature::execute_opaque>(*this);
 }
 
-bool ForwardFeature::init(GPUDevice device, Compiler compiler, ShaderCache*, FileLoader*)
+bool ForwardFeature::init(const RenderInitContext& ctx)
 {
-    if (!RHI::api() || !compiler.handle.valid()) {
+    if (!RHI::api() || !ctx.compiler.handle.valid()) {
         return false;
     }
 
@@ -18,11 +18,11 @@ bool ForwardFeature::init(GPUDevice device, Compiler compiler, ShaderCache*, Fil
         geometry_bind_group_cache = make_ref<GeometryBindGroupCache>();
     }
 
-    if (!forward_pass.init(device, compiler, GPUTextureFormat::RGBA16FLOAT, cached_depth_format, "sys://Shaders", geometry_bind_group_cache, system_resources)) {
+    if (!forward_pass.init(ctx, {.color_format = GPUTextureFormat::RGBA16FLOAT, .depth_format = cached_depth_format, .cache = geometry_bind_group_cache})) {
         return false;
     }
 
-    depth_prepass.init(device, compiler, cached_depth_format, "sys://Shaders", geometry_bind_group_cache);
+    depth_prepass.init(ctx, {.depth_format = cached_depth_format, .cache = geometry_bind_group_cache});
     return forward_pass.valid();
 }
 

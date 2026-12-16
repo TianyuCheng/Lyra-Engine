@@ -10,6 +10,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/Passes/GPUSortPass.h>
 
@@ -42,6 +43,15 @@ namespace lyra
     };
 
     /**
+     * @brief initialization descriptor for GaussianSplatPass.
+     */
+    struct GaussianSplatPassDesc
+    {
+        GPUTextureFormat           color_format = GPUTextureFormat::RGBA16FLOAT;
+        Optional<GPUTextureFormat> depth_format = GPUTextureFormat::DEPTH32FLOAT;
+    };
+
+    /**
      * @brief GPU-driven 3D Gaussian Splatting pass (frustum cull + radix depth sort + EWA splat rasterization).
      */
     struct GaussianSplatPass
@@ -56,13 +66,7 @@ namespace lyra
         GaussianSplatPass(GaussianSplatPass&&) noexcept            = default;
         GaussianSplatPass& operator=(GaussianSplatPass&&) noexcept = default;
 
-        bool init(
-            GPUDevice                  device,
-            Compiler                   compiler,
-            GPUTextureFormat           color_format = GPUTextureFormat::RGBA16FLOAT,
-            Optional<GPUTextureFormat> depth_format = GPUTextureFormat::DEPTH32FLOAT,
-            ShaderCache*               shader_cache = nullptr,
-            FileLoader*                file_loader  = nullptr);
+        bool init(const RenderInitContext& ctx, const GaussianSplatPassDesc& desc = {});
         void destroy();
 
         bool valid() const

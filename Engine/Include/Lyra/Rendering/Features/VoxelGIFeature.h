@@ -23,11 +23,7 @@ namespace lyra
         int priority(RenderEvent event) const override { return -30; }
 
         void bind(RenderFeatureSet& features) override;
-        bool init(
-            GPUDevice    device,
-            Compiler     compiler,
-            ShaderCache* shader_cache = nullptr,
-            FileLoader*  file_loader  = nullptr) override;
+        bool init(const RenderInitContext& ctx) override;
         void shutdown() override;
         void resize(uint width, uint height) override;
 

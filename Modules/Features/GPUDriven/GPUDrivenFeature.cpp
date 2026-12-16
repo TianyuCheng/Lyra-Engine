@@ -7,9 +7,9 @@ void GPUDrivenFeature::bind(RenderFeatureSet& features)
     features.bind<RenderEvent::OPAQUE, &GPUDrivenFeature::execute>(*this);
 }
 
-bool GPUDrivenFeature::init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache, FileLoader* file_loader)
+bool GPUDrivenFeature::init(const RenderInitContext& ctx)
 {
-    return renderer.init(device, compiler, color_format, depth_format, shader_cache, file_loader);
+    return renderer.init(ctx, {.color_format = color_format, .depth_format = depth_format});
 }
 
 void GPUDrivenFeature::shutdown()

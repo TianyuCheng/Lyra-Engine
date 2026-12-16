@@ -140,27 +140,21 @@ static VoxelGIUniform build_uniform(
     return u;
 }
 
-bool VoxelGIPass::init(
-    GPUDevice              in_device,
-    Compiler               compiler,
-    const SystemResources& system_resources,
-    GPUTextureFormat       color_format,
-    ShaderCache*           shader_cache,
-    FileLoader*            file_loader)
+bool VoxelGIPass::init(const RenderInitContext& ctx, const VoxelGIPassDesc& desc)
 {
-    if (!system_resources.valid()) {
+    if (!ctx.system_resources || !ctx.system_resources->valid()) {
         return false;
     }
 
     if (valid()) {
-        if (cached_color_format == color_format) {
+        if (cached_color_format == desc.color_format) {
             return true;
         }
         destroy();
     }
 
-    device              = in_device;
-    cached_color_format = color_format;
+    device              = ctx.device;
+    cached_color_format = desc.color_format;
 
     if (!device.valid()) {
         return false;
@@ -170,8 +164,8 @@ bool VoxelGIPass::init(
         PipelineShaderDescriptor desc{};
         desc.module        = module_path;
         desc.compute_entry = "csmain";
-        auto res           = ComputePipelineBuilder(device, compiler, file_loader)
-                                 .with_shader_cache(shader_cache)
+        auto res           = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                                 .with_shader_cache(ctx.shader_cache)
                                  .with_shader(desc)
                                  .with_label(label)
                                  .build();
@@ -189,7 +183,7 @@ bool VoxelGIPass::init(
     cone_trace_pipeline    = build_cs("sys://Shaders/GI/VoxelConeTrace.slang", "voxel_gi_cone_trace");
     composite_pipeline     = build_cs("sys://Shaders/GI/VoxelComposite.slang", "voxel_gi_composite");
 
-    linear_sampler = system_resources.samplers->get_linear_clamp();
+    linear_sampler = ctx.system_resources->samplers->get_linear_clamp();
 
     return valid();
 }

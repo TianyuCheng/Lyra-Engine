@@ -4,21 +4,21 @@
 using namespace lyra;
 using namespace lyra;
 
-bool AutoExposurePass::init(GPUDevice dev, Compiler compiler, ShaderCache* shader_cache, FileLoader* file_loader)
+bool AutoExposurePass::init(const RenderInitContext& ctx)
 {
     if (valid()) {
         return true;
     }
 
-    device = dev;
+    device = ctx.device;
 
     // 1. create compute pipeline for cs_build_histogram
     PipelineShaderDescriptor hist_desc{};
     hist_desc.module        = "sys://Shaders/PostProcess/AutoExposure.slang";
     hist_desc.compute_entry = "cs_build_histogram";
 
-    auto hist_res = ComputePipelineBuilder(device, compiler, file_loader)
-                        .with_shader_cache(shader_cache)
+    auto hist_res = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                        .with_shader_cache(ctx.shader_cache)
                         .with_shader(hist_desc)
                         .with_label("auto_exposure_histogram_pipeline")
                         .build();
@@ -33,8 +33,8 @@ bool AutoExposurePass::init(GPUDevice dev, Compiler compiler, ShaderCache* shade
     adapt_desc.module        = "sys://Shaders/PostProcess/AutoExposure.slang";
     adapt_desc.compute_entry = "cs_adapt_exposure";
 
-    auto adapt_res = ComputePipelineBuilder(device, compiler, file_loader)
-                         .with_shader_cache(shader_cache)
+    auto adapt_res = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
+                         .with_shader_cache(ctx.shader_cache)
                          .with_shader(adapt_desc)
                          .with_label("auto_exposure_adapt_pipeline")
                          .build();

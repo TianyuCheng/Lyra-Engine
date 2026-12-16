@@ -10,6 +10,7 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Rendering/SystemResources.h>
@@ -65,6 +66,14 @@ namespace lyra
     };
 
     /**
+     * @brief initialization descriptor for VoxelGIPass.
+     */
+    struct VoxelGIPassDesc
+    {
+        GPUTextureFormat color_format = GPUTextureFormat::RGBA16FLOAT;
+    };
+
+    /**
      * @brief Cascaded 3D Voxel GI pass (clipmap injection, anisotropic mipmapping, cone tracing).
      */
     struct VoxelGIPass
@@ -82,13 +91,7 @@ namespace lyra
         VoxelGIPass(VoxelGIPass&&) noexcept            = default;
         VoxelGIPass& operator=(VoxelGIPass&&) noexcept = default;
 
-        bool init(
-            GPUDevice              device,
-            Compiler               compiler,
-            const SystemResources& system_resources,
-            GPUTextureFormat       color_format,
-            ShaderCache*           shader_cache = nullptr,
-            FileLoader*            file_loader  = nullptr);
+        bool init(const RenderInitContext& ctx, const VoxelGIPassDesc& desc = {});
         void destroy();
         void reset_history();
 

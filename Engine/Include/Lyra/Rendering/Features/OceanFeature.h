@@ -22,11 +22,7 @@ namespace lyra
         int priority(RenderEvent event) const override { return 0; }
 
         auto bind(RenderFeatureSet& features) -> void override;
-        auto init(
-            GPUDevice    device,
-            Compiler     compiler,
-            ShaderCache* shader_cache = nullptr,
-            FileLoader*  file_loader  = nullptr) -> bool override;
+        auto init(const RenderInitContext& ctx) -> bool override;
         auto shutdown() -> void override;
 
         auto inspect() -> void override;
@@ -41,12 +37,9 @@ namespace lyra
         OceanPassParams settings;
 
     private:
-        OceanPass        pass;
-        GPUDevice        device;
-        Compiler         compiler;
-        ShaderCache*     shader_cache        = nullptr;
-        FileLoader*      file_loader         = nullptr;
-        GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA16FLOAT;
+        OceanPass         pass;
+        RenderInitContext init_ctx{};
+        GPUTextureFormat  cached_color_format = GPUTextureFormat::RGBA16FLOAT;
         GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
     };
 

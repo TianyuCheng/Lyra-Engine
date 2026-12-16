@@ -16,43 +16,41 @@ struct TonemapPushConstants
 
 static_assert(sizeof(TonemapPushConstants) == 16, "TonemapPushConstants must be 16 bytes");
 
-bool TonemappingPass::init(
-    GPUDevice        dev,
-    Compiler         comp,
-    SystemResources  system_resources,
-    GPUTextureFormat output_format,
-    TonemapOperator  op)
+bool TonemappingPass::init(const RenderInitContext& ctx, const TonemappingPassDesc& desc)
 {
-    if (!system_resources.valid()) {
+    if (!ctx.system_resources || !ctx.system_resources->valid()) {
         return false;
     }
 
+    const SystemResources sys_res = *ctx.system_resources;
+
     if (valid()) {
-        if (cached_output_format == output_format &&
-            cached_operator == op &&
-            cached_system_resources.textures == system_resources.textures &&
-            cached_system_resources.samplers == system_resources.samplers) {
+        if (cached_output_format == desc.output_format &&
+            cached_operator == desc.op &&
+            cached_system_resources.textures == sys_res.textures &&
+            cached_system_resources.samplers == sys_res.samplers) {
             return true;
         }
         destroy();
     }
 
-    device                  = dev;
-    compiler                = comp;
-    cached_system_resources = system_resources;
-    cached_output_format    = output_format;
-    cached_operator         = op;
+    device                  = ctx.device;
+    compiler                = ctx.compiler;
+    cached_system_resources = sys_res;
+    cached_output_format    = desc.output_format;
+    cached_operator         = desc.op;
 
     static constexpr const char* ENTRY_POINTS[5] = {"fs_aces", "fs_reinhard", "fs_agx", "fs_uncharted2", "fs_none"};
     static constexpr const char* LABELS[5]       = {"tonemap_aces_pipeline", "tonemap_reinhard_pipeline", "tonemap_agx_pipeline", "tonemap_uncharted2_pipeline", "tonemap_none_pipeline"};
-    const uint                   op_idx          = static_cast<uint>(op) < 5u ? static_cast<uint>(op) : 0u;
+    const uint                   op_idx          = static_cast<uint>(desc.op) < 5u ? static_cast<uint>(desc.op) : 0u;
 
     PipelineShaderDescriptor shader_desc{};
     shader_desc.module         = "sys://Shaders/PostProcess/Tonemap.slang";
     shader_desc.vertex_entry   = "vsmain";
     shader_desc.fragment_entry = ENTRY_POINTS[op_idx];
 
-    auto pipeline_res = RenderPipelineBuilder(device, compiler)
+    auto pipeline_res = RenderPipelineBuilder(device, compiler, ctx.file_loader)
+                            .with_shader_cache(ctx.shader_cache)
                             .with_shader(shader_desc)
                             .with_cull_mode(GPUCullMode::NONE)
                             .with_topology(GPUPrimitiveTopology::TRIANGLE_LIST)
@@ -67,8 +65,8 @@ bool TonemappingPass::init(
     }
     pipeline = std::move(*pipeline_res);
 
-    sampler               = system_resources.samplers->get_linear_clamp();
-    default_exposure_view = system_resources.textures->get_white_view();
+    sampler               = cached_system_resources.samplers->get_linear_clamp();
+    default_exposure_view = cached_system_resources.textures->get_white_view();
 
     return valid();
 }
@@ -103,7 +101,7 @@ TonemappingData TonemappingPass::add(
         if (device.valid()) {
             device.wait();
         }
-        init(device, compiler, cached_system_resources, output_format, requested_op);
+        init({.device = device, .compiler = compiler, .system_resources = &cached_system_resources}, {.output_format = output_format, .op = requested_op});
     }
 
     return builder.add_pass<TonemappingData>(

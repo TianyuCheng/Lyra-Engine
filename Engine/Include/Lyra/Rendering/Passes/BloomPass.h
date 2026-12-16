@@ -10,6 +10,7 @@
 #include <Lyra/Graphics/RHIUtils.h>
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
+#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/SystemResources.h>
 
@@ -55,7 +56,7 @@ namespace lyra
         BloomPass(BloomPass&&) noexcept            = default;
         BloomPass& operator=(BloomPass&&) noexcept = default;
 
-        bool init(GPUDevice device, Compiler compiler, const SystemResources& system_resources, ShaderCache* shader_cache = nullptr, FileLoader* file_loader = nullptr);
+        bool init(const RenderInitContext& ctx);
         void destroy();
 
         bool valid() const { return downsample_pipeline.valid() && upsample_pipeline.valid(); }

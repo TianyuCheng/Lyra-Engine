@@ -27,6 +27,15 @@ namespace lyra
 {
 
     /**
+     * @brief initialization descriptor for GPUDrivenRenderer.
+     */
+    struct GPUDrivenRendererDesc
+    {
+        GPUTextureFormat color_format = GPUTextureFormat::RGBA8UNORM;
+        GPUTextureFormat depth_format = GPUTextureFormat::DEPTH32FLOAT;
+    };
+
+    /**
      * @brief GPU-Driven two-phase culling and indirect rendering pipeline.
      */
     struct GPUDrivenRenderer
@@ -37,13 +46,7 @@ namespace lyra
         /**
          * @brief Initialize compute/render pipelines, passes, and persistent GPU resources.
          */
-        bool init(
-            GPUDevice        in_device,
-            Compiler         in_compiler,
-            GPUTextureFormat color_fmt    = GPUTextureFormat::RGBA8UNORM,
-            GPUTextureFormat depth_fmt    = GPUTextureFormat::DEPTH32FLOAT,
-            ShaderCache*     shader_cache = nullptr,
-            FileLoader*      file_loader  = nullptr);
+        bool init(const RenderInitContext& ctx, const GPUDrivenRendererDesc& desc = {});
 
         /**
          * @brief Release all owned GPU resources and pipelines.

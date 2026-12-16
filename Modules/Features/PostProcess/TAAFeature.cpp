@@ -8,24 +8,20 @@ void TAAFeature::bind(RenderFeatureSet& features)
     features.bind<RenderEvent::UPSCALE, &TAAFeature::execute>(*this);
 }
 
-bool TAAFeature::init(
-    GPUDevice    in_device,
-    Compiler     in_compiler,
-    ShaderCache* shader_cache,
-    FileLoader*  file_loader)
+bool TAAFeature::init(const RenderInitContext& ctx)
 {
-    device   = in_device;
-    compiler = in_compiler;
+    device   = ctx.device;
+    compiler = ctx.compiler;
 
     if (!device.valid()) {
         return false;
     }
 
-    if (!motion_vector_pass.init(device, compiler, GPUTextureFormat::DEPTH32FLOAT, shader_cache, file_loader)) {
+    if (!motion_vector_pass.init(ctx, {.depth_format = GPUTextureFormat::DEPTH32FLOAT})) {
         return false;
     }
 
-    if (!taa_pass.init(device, compiler, system_resources, shader_cache, file_loader)) {
+    if (!taa_pass.init(ctx)) {
         motion_vector_pass.destroy();
         return false;
     }

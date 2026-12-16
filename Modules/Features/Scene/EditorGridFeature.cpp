@@ -8,22 +8,15 @@ void EditorGridFeature::bind(RenderFeatureSet& features)
     features.bind<RenderEvent::OVERLAY, &EditorGridFeature::execute>(*this);
 }
 
-bool EditorGridFeature::init(
-    GPUDevice    in_device,
-    Compiler     in_compiler,
-    ShaderCache* in_shader_cache,
-    FileLoader*  in_file_loader)
+bool EditorGridFeature::init(const RenderInitContext& ctx)
 {
-    device       = in_device;
-    compiler     = in_compiler;
-    shader_cache = in_shader_cache;
-    file_loader  = in_file_loader;
+    init_ctx = ctx;
 
-    if (!device.valid()) {
+    if (!init_ctx.device.valid()) {
         return false;
     }
 
-    if (!pass.init(device, compiler, cached_color_format, cached_depth_format, shader_cache, file_loader)) {
+    if (!pass.init(init_ctx, {.color_format = cached_color_format, .depth_format = cached_depth_format})) {
         return false;
     }
     return true;
@@ -48,7 +41,7 @@ void EditorGridFeature::execute(const RenderFrameContext& ctx)
     if (ctx.color_format != cached_color_format || ctx.depth_format != cached_depth_format) {
         cached_color_format = ctx.color_format;
         cached_depth_format = ctx.depth_format;
-        pass.init(device, compiler, cached_color_format, cached_depth_format, shader_cache, file_loader);
+        pass.init(init_ctx, {.color_format = cached_color_format, .depth_format = cached_depth_format});
     }
 
     if (!pass.valid()) {

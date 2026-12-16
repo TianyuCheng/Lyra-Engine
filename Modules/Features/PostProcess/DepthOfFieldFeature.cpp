@@ -8,13 +8,13 @@ void DepthOfFieldFeature::bind(RenderFeatureSet& features)
     features.bind<RenderEvent::POST_PROCESS, &DepthOfFieldFeature::execute>(*this);
 }
 
-bool DepthOfFieldFeature::init(GPUDevice device, Compiler compiler, ShaderCache* shader_cache, FileLoader* file_loader)
+bool DepthOfFieldFeature::init(const RenderInitContext& ctx)
 {
-    if (!device.valid()) {
+    if (!ctx.device.valid()) {
         return false;
     }
 
-    if (!pass.init(device, compiler, system_resources, shader_cache, file_loader)) {
+    if (!pass.init(ctx)) {
         return false;
     }
     return true;
