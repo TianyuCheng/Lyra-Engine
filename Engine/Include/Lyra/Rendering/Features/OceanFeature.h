@@ -40,7 +40,7 @@ namespace lyra
         OceanPass         pass;
         RenderInitContext init_ctx{};
         GPUTextureFormat  cached_color_format = GPUTextureFormat::RGBA16FLOAT;
-        GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
+        GPUTextureFormat  cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
     };
 
 } // namespace lyra

@@ -123,21 +123,18 @@ struct ShadingModelsApp : public TestApp
                 if (row == 0) {
                     // Standard Dielectric
                     mat.shader_id         = "lyra:Standard";
-                    mat.shading_model_id  = BuiltinShadingModels::STANDARD;
                     mat.base_color_factor = Vector4(0.12f, 0.38f, 0.85f, 1.0f);
                     mat.metallic_factor   = 0.0f;
                     mat.roughness_factor  = roughness;
                 } else if (row == 1) {
                     // Standard Metal
                     mat.shader_id         = "lyra:Standard";
-                    mat.shading_model_id  = BuiltinShadingModels::STANDARD;
                     mat.base_color_factor = Vector4(1.0f, 0.78f, 0.34f, 1.0f);
                     mat.metallic_factor   = 1.0f;
                     mat.roughness_factor  = roughness;
                 } else if (row == 2) {
                     // Clearcoat
                     mat.shader_id            = "lyra:Clearcoat";
-                    mat.shading_model_id     = BuiltinShadingModels::CLEARCOAT;
                     mat.base_color_factor    = Vector4(0.85f, 0.12f, 0.15f, 1.0f);
                     mat.metallic_factor      = 0.0f;
                     mat.roughness_factor     = roughness;
@@ -146,7 +143,6 @@ struct ShadingModelsApp : public TestApp
                 } else {
                     // Subsurface
                     mat.shader_id         = "lyra:Subsurface";
-                    mat.shading_model_id  = BuiltinShadingModels::SUBSURFACE;
                     mat.base_color_factor = Vector4(0.72f, 0.88f, 0.78f, 1.0f);
                     mat.metallic_factor   = 0.0f;
                     mat.roughness_factor  = roughness;

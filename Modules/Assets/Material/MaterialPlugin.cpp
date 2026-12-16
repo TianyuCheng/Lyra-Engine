@@ -131,8 +131,7 @@ static void* load_material_asset(FileLoader* loader, FSPath path)
                     asset->shader_id = shader->info_id;
                 }
                 if (auto resolved = ShadingModelRegistry::resolve_id(asset->shader_id)) {
-                    asset->shading_model_id = *resolved;
-                    asset->matshader        = MaterialShaderAssetHandle(*resolved);
+                    asset->matshader = MaterialShaderAssetHandle(*resolved);
                 }
             }
 
@@ -147,8 +146,7 @@ static void* load_material_asset(FileLoader* loader, FSPath path)
                         if (attr.get_value(&s) || (attr.get_value(&tok) && (s = tok.str(), true))) {
                             asset->shader_id = (s == "UsdPreviewSurface") ? String("lyra:Standard") : s;
                             if (auto resolved = ShadingModelRegistry::resolve_id(asset->shader_id)) {
-                                asset->shading_model_id = *resolved;
-                                asset->matshader        = MaterialShaderAssetHandle(*resolved);
+                                asset->matshader = MaterialShaderAssetHandle(*resolved);
                             }
                         }
                         continue;

@@ -23,12 +23,12 @@ bool ForwardPass::init(const RenderInitContext& ctx, const ForwardPassDesc& desc
     cached_color_format = desc.color_format;
     cached_depth_format = desc.depth_format;
 
-    // reflect canonical pass layout from a specialized MaterialShader pass
-    auto standard_info = ShadingModelRegistry::get_model(BuiltinShadingModels::STANDARD);
-    if (!standard_info) {
+    // reflect canonical pass layout from any registered MaterialShader pass
+    auto all_models = ShadingModelRegistry::all_models();
+    if (all_models.empty()) {
         return false;
     }
-    auto canonical_mod = MaterialShaderCompiler::specialize_pass(compiler, MaterialPassKind::FORWARD, *standard_info);
+    auto canonical_mod = MaterialShaderCompiler::specialize_pass(compiler, MaterialPassKind::FORWARD, all_models.front());
     if (!canonical_mod) {
         return false;
     }
@@ -312,10 +312,10 @@ GPURenderPipeline ForwardPass::get_or_create_pipeline(ShadingModelID shading_mod
         return it->second;
     }
 
-    auto model_info = ShadingModelRegistry::get_model(shading_model_id);
-    if (!model_info) {
-        model_info = ShadingModelRegistry::get_model(BuiltinShadingModels::STANDARD);
+    if (shading_model_id == 0) {
+        return {};
     }
+    auto model_info = ShadingModelRegistry::get_model(shading_model_id);
     if (!model_info) {
         return {};
     }
@@ -425,10 +425,7 @@ ForwardPassData ForwardPass::add(
         params.scene,
         params.view,
         [this](const MeshPrimitive& mesh) -> GPURenderPipeline {
-            ShadingModelID model_id = mesh.shading_model_id != 0
-                                          ? mesh.shading_model_id
-                                          : BuiltinShadingModels::STANDARD;
-            return get_or_create_pipeline(model_id);
+            return get_or_create_pipeline(mesh.shading_model_id);
         },
         params.visible_mesh_indices,
         params.has_visibility);
@@ -447,11 +444,8 @@ ForwardPassData ForwardPass::add(
             params_offsets.push_back(
                 MaterialShaderCompiler::append_packed_params(mesh.packed_params, material_params_bytes));
         } else {
-            ShadingModelID model_id = mesh.shading_model_id != 0
-                                          ? mesh.shading_model_id
-                                          : BuiltinShadingModels::STANDARD;
             params_offsets.push_back(
-                MaterialShaderCompiler::pack_material_params(model_id, mesh.material_params, material_params_bytes));
+                MaterialShaderCompiler::pack_material_params(mesh.shading_model_id, mesh.material_params, material_params_bytes));
         }
     }
     pass_meshes->set_params_offsets(params_offsets);

@@ -36,10 +36,11 @@ static_assert(offsetof(InstanceData, material_id) == 116);
 
 static uint to_g_buffer_shading_model(ShadingModelID model_id)
 {
-    if (model_id == BuiltinShadingModels::UNLIT) return 0;
-    if (model_id == BuiltinShadingModels::STANDARD || model_id == 0) return 1;
-    if (model_id == BuiltinShadingModels::CLEARCOAT) return 2;
-    if (model_id == BuiltinShadingModels::SUBSURFACE) return 3;
+    if (model_id == 0) return 0;
+    if (auto unlit = ShadingModelRegistry::resolve_id("lyra:Unlit"); unlit && model_id == *unlit) return 0;
+    if (auto std_id = ShadingModelRegistry::resolve_id("lyra:Standard"); std_id && model_id == *std_id) return 1;
+    if (auto cc = ShadingModelRegistry::resolve_id("lyra:Clearcoat"); cc && model_id == *cc) return 2;
+    if (auto sss = ShadingModelRegistry::resolve_id("lyra:Subsurface"); sss && model_id == *sss) return 3;
     return 4u + static_cast<uint>(ShadingModelRegistry::get_slot(model_id));
 }
 

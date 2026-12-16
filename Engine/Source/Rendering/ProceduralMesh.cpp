@@ -106,6 +106,7 @@ const MaterialAsset* lyra::find_procedural_material(AssetID guid)
 {
     static const MaterialAsset cube_mat = []() {
         MaterialAsset m{};
+        m.shader_id         = "lyra:Standard";
         m.base_color_factor = Vector4(0.85f, 0.25f, 0.20f, 1.0f);
         m.roughness_factor  = 0.35f;
         m.metallic_factor   = 0.0f;
@@ -114,6 +115,7 @@ const MaterialAsset* lyra::find_procedural_material(AssetID guid)
 
     static const MaterialAsset sphere_mat = []() {
         MaterialAsset m{};
+        m.shader_id         = "lyra:Standard";
         m.base_color_factor = Vector4(0.95f, 0.85f, 0.45f, 1.0f);
         m.roughness_factor  = 0.15f;
         m.metallic_factor   = 0.95f;
@@ -122,6 +124,7 @@ const MaterialAsset* lyra::find_procedural_material(AssetID guid)
 
     static const MaterialAsset ground_mat = []() {
         MaterialAsset m{};
+        m.shader_id         = "lyra:Standard";
         m.base_color_factor = Vector4(0.45f, 0.45f, 0.48f, 1.0f);
         m.roughness_factor  = 0.75f;
         m.metallic_factor   = 0.0f;

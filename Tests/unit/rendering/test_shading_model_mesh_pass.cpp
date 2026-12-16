@@ -12,35 +12,52 @@ TEST_CASE("rendering::shading_model_registry" * doctest::description("Verify equ
 
     ShadingModelRegistry::init();
 
-    SUBCASE("Builtin models are queryable as first-class citizens")
+    SUBCASE("Data-driven models from Engine/Assets/Shading are queryable by shader_id")
     {
-        auto standard_opt = ShadingModelRegistry::get_model(BuiltinShadingModels::STANDARD);
+        auto standard_id = ShadingModelRegistry::resolve_id("lyra:Standard");
+        REQUIRE(standard_id.has_value());
+        auto standard_opt = ShadingModelRegistry::get_model(*standard_id);
         REQUIRE(standard_opt.has_value());
         CHECK_EQ(standard_opt->name, "Standard");
         CHECK_EQ(standard_opt->shader_id, "lyra:Standard");
         CHECK_EQ(standard_opt->shader_module_path, "sys://Shaders/Shading/Standard.slang");
         CHECK_EQ(standard_opt->struct_name, "StandardMaterial");
 
-        auto clearcoat_opt = ShadingModelRegistry::get_model(BuiltinShadingModels::CLEARCOAT);
+        auto clearcoat_id = ShadingModelRegistry::resolve_id("lyra:Clearcoat");
+        REQUIRE(clearcoat_id.has_value());
+        auto clearcoat_opt = ShadingModelRegistry::get_model(*clearcoat_id);
         REQUIRE(clearcoat_opt.has_value());
         CHECK_EQ(clearcoat_opt->name, "Clearcoat");
         CHECK_EQ(clearcoat_opt->shader_id, "lyra:Clearcoat");
         CHECK_EQ(clearcoat_opt->shader_module_path, "sys://Shaders/Shading/Clearcoat.slang");
         CHECK_EQ(clearcoat_opt->struct_name, "ClearcoatMaterial");
 
-        auto subsurface_opt = ShadingModelRegistry::get_model(BuiltinShadingModels::SUBSURFACE);
+        auto subsurface_id = ShadingModelRegistry::resolve_id("lyra:Subsurface");
+        REQUIRE(subsurface_id.has_value());
+        auto subsurface_opt = ShadingModelRegistry::get_model(*subsurface_id);
         REQUIRE(subsurface_opt.has_value());
         CHECK_EQ(subsurface_opt->name, "Subsurface");
         CHECK_EQ(subsurface_opt->shader_id, "lyra:Subsurface");
         CHECK_EQ(subsurface_opt->shader_module_path, "sys://Shaders/Shading/Subsurface.slang");
         CHECK_EQ(subsurface_opt->struct_name, "SubsurfaceMaterial");
 
-        auto unlit_opt = ShadingModelRegistry::get_model(BuiltinShadingModels::UNLIT);
+        auto unlit_id = ShadingModelRegistry::resolve_id("lyra:Unlit");
+        REQUIRE(unlit_id.has_value());
+        auto unlit_opt = ShadingModelRegistry::get_model(*unlit_id);
         REQUIRE(unlit_opt.has_value());
         CHECK_EQ(unlit_opt->name, "Unlit");
         CHECK_EQ(unlit_opt->shader_id, "lyra:Unlit");
         CHECK_EQ(unlit_opt->shader_module_path, "sys://Shaders/Shading/Unlit.slang");
         CHECK_EQ(unlit_opt->struct_name, "UnlitMaterial");
+
+        auto toon_id = ShadingModelRegistry::resolve_id("lyra:Toon");
+        REQUIRE(toon_id.has_value());
+        auto toon_opt = ShadingModelRegistry::get_model(*toon_id);
+        REQUIRE(toon_opt.has_value());
+        CHECK_EQ(toon_opt->name, "Toon");
+        CHECK_EQ(toon_opt->shader_id, "lyra:Toon");
+        CHECK_EQ(toon_opt->shader_module_path, "sys://Shaders/Shading/Toon.slang");
+        CHECK_EQ(toon_opt->struct_name, "ToonMaterial");
     }
 
     SUBCASE("Custom user shading models register identically without distinction")
@@ -66,12 +83,13 @@ TEST_CASE("rendering::shading_model_registry" * doctest::description("Verify equ
         CHECK(all.size() >= 4);
     }
 
-    SUBCASE("resolve_id maps namespaced info:id to unified ShadingModelID")
+    SUBCASE("resolve_id maps namespaced info:id to deterministic ShadingModelID")
     {
-        CHECK_EQ(ShadingModelRegistry::resolve_id("lyra:Standard"), BuiltinShadingModels::STANDARD);
-        CHECK_EQ(ShadingModelRegistry::resolve_id("lyra:Clearcoat"), BuiltinShadingModels::CLEARCOAT);
-        CHECK_EQ(ShadingModelRegistry::resolve_id("lyra:Subsurface"), BuiltinShadingModels::SUBSURFACE);
-        CHECK_EQ(ShadingModelRegistry::resolve_id("lyra:Unlit"), BuiltinShadingModels::UNLIT);
+        CHECK_EQ(ShadingModelRegistry::resolve_id("lyra:Standard"), ShadingModelRegistry::id_from_shader_id("lyra:Standard"));
+        CHECK_EQ(ShadingModelRegistry::resolve_id("lyra:Clearcoat"), ShadingModelRegistry::id_from_shader_id("lyra:Clearcoat"));
+        CHECK_EQ(ShadingModelRegistry::resolve_id("lyra:Subsurface"), ShadingModelRegistry::id_from_shader_id("lyra:Subsurface"));
+        CHECK_EQ(ShadingModelRegistry::resolve_id("lyra:Unlit"), ShadingModelRegistry::id_from_shader_id("lyra:Unlit"));
+        CHECK_EQ(ShadingModelRegistry::resolve_id("lyra:Toon"), ShadingModelRegistry::id_from_shader_id("lyra:Toon"));
     }
 }
 
@@ -115,7 +133,8 @@ TEST_CASE("rendering::mesh_pass_pipeline_resolver" * doctest::description("Verif
     prim.geometry.index_slice.buffer  = GPUBufferHandle{2};
     prim.geometry.index_slice.size    = 24;
     prim.index_count                  = 6;
-    prim.shading_model_id             = BuiltinShadingModels::STANDARD;
+    auto standard_id                  = ShadingModelRegistry::id_from_shader_id("lyra:Standard");
+    prim.shading_model_id             = standard_id;
     scene.meshes.push_back(prim);
 
     RenderView view{};
@@ -124,7 +143,7 @@ TEST_CASE("rendering::mesh_pass_pipeline_resolver" * doctest::description("Verif
     uint resolve_called = 0;
     pass.prepare(GPUDevice{}, scene, view, [&](const MeshPrimitive& mesh) -> GPURenderPipeline {
         resolve_called++;
-        CHECK_EQ(mesh.shading_model_id, BuiltinShadingModels::STANDARD);
+        CHECK_EQ(mesh.shading_model_id, standard_id);
         GPURenderPipeline pipe{};
         pipe.handle = GPURenderPipelineHandle{42};
         return pipe;
@@ -148,13 +167,16 @@ TEST_CASE("rendering::shading_model_variant_compilation" * doctest::description(
     auto compiler   = Compiler::init(cdesc);
     REQUIRE(compiler != nullptr);
 
-    // 1. Specialize & reflect Forward+ pass for all built-in shading models via MaterialShaderCompiler
-    for (ShadingModelID model_id : {
-             BuiltinShadingModels::STANDARD,
-             BuiltinShadingModels::CLEARCOAT,
-             BuiltinShadingModels::SUBSURFACE,
-             BuiltinShadingModels::UNLIT}) {
-        auto info = ShadingModelRegistry::get_model(model_id);
+    // 1. Specialize & reflect Forward+ pass for all data-driven shading models via MaterialShaderCompiler
+    for (CString shader_id : {
+             "lyra:Standard",
+             "lyra:Clearcoat",
+             "lyra:Subsurface",
+             "lyra:Unlit",
+             "lyra:Toon"}) {
+        auto model_id = ShadingModelRegistry::resolve_id(shader_id);
+        REQUIRE(model_id.has_value());
+        auto info = ShadingModelRegistry::get_model(*model_id);
         REQUIRE(info.has_value());
         auto spec_mod = MaterialShaderCompiler::specialize_pass(*compiler, MaterialPassKind::FORWARD, *info);
         REQUIRE(spec_mod.has_value());
@@ -163,7 +185,7 @@ TEST_CASE("rendering::shading_model_variant_compilation" * doctest::description(
             {*spec_mod, "fsmain"},
         });
         REQUIRE(spec_refl.has_value());
-        if (model_id == BuiltinShadingModels::STANDARD) {
+        if (StringView(shader_id) == "lyra:Standard") {
             CHECK_EQ(*(*spec_refl)->get_immediate_size(), sizeof(MeshDrawInstance));
             CHECK_EQ(sizeof(MeshDrawInstance), 112);
             auto layouts = (*spec_refl)->get_bind_group_layouts();

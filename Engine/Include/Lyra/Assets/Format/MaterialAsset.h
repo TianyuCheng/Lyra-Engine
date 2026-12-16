@@ -10,7 +10,6 @@
 #include <Lyra/Graphics/RHIEnums.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Assets/Format/TextureAsset.h>
-#include <Lyra/Rendering/ShadingModelRegistry.h>
 #include <Lyra/Assets/Format/MaterialShaderAsset.h>
 
 // macro collision with Windows GDI
@@ -41,16 +40,14 @@ namespace lyra
         static auto loader() -> AssetLoaderAPI;
 
         // Material shader reference (human-readable info:id + resolved AMS handle)
-        String                    shader_id = "lyra:Standard";
+        String                    shader_id = "";
         MaterialShaderAssetHandle matshader = {};
 
         // Generic shader-agnostic parameter & texture overrides (PBR, NPR, Displacement, etc.)
         HashMap<String, MaterialParamValue> params   = {};
         HashMap<String, TextureAssetHandle> textures = {};
 
-        // Resolved shading model ID (mirrors matshader.guid / ShadingModelRegistry::resolve_id(shader_id))
-        ShadingModelID shading_model_id   = BuiltinShadingModels::STANDARD;
-        String         custom_shader_path = ""; // optional VFS path (e.g. sys:// or app://) for custom shaders
+        String custom_shader_path = ""; // optional VFS path (e.g. sys:// or app://) for custom shaders
 
         // Transitional PBR parameters (mirrored to/from params during renderer migration)
         Vector4 base_color_factor    = Vector4(1.0f);

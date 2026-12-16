@@ -541,7 +541,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
     }
 
     auto resolve_material = [&](MaterialAssetHandle handle) -> std::tuple<ShadingModelID, MaterialParams, CustomPipelineID> {
-        ShadingModelID   model_id = BuiltinShadingModels::STANDARD;
+        ShadingModelID   model_id = 0;
         MaterialParams   params   = {};
         CustomPipelineID pipe     = CustomPipelineID::standard();
 
@@ -562,12 +562,10 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             }
 
             if (mat_ptr) {
-                if (mat_ptr->shading_model_id != 0) {
-                    model_id = mat_ptr->shading_model_id;
+                if (mat_ptr->matshader.valid()) {
+                    model_id = mat_ptr->matshader.guid;
                 } else if (auto resolved = ShadingModelRegistry::resolve_id(mat_ptr->shader_id)) {
                     model_id = *resolved;
-                } else {
-                    model_id = BuiltinShadingModels::STANDARD;
                 }
                 params.base_color           = mat_ptr->base_color_factor;
                 params.roughness            = mat_ptr->roughness_factor;
@@ -951,7 +949,7 @@ void RenderWorld::Impl::extract_sdfs(const World& ecs_world)
         prim.world_bounds       = Bounds3D(Vector3(-sdf_comp.parameters.x), Vector3(sdf_comp.parameters.x)).transformed(world_xform);
         prim.instance_id        = static_cast<uint>(entt::to_integral(entity));
         prim.material_id        = static_cast<uint>(prim.material.guid & 0xFFFFFFFF);
-        prim.shading_model_id   = BuiltinShadingModels::STANDARD;
+        prim.shading_model_id   = 0;
         prim.custom_pipeline_id = CustomPipelineID::standard();
         prim.material_params    = MaterialParams{};
 
@@ -962,12 +960,10 @@ void RenderWorld::Impl::extract_sdfs(const World& ecs_world)
                 mat_ptr = asset_server->get_asset(sdf_comp.material);
             }
             if (mat_ptr) {
-                if (mat_ptr->shading_model_id != 0) {
-                    prim.shading_model_id = mat_ptr->shading_model_id;
+                if (mat_ptr->matshader.valid()) {
+                    prim.shading_model_id = mat_ptr->matshader.guid;
                 } else if (auto resolved = ShadingModelRegistry::resolve_id(mat_ptr->shader_id)) {
                     prim.shading_model_id = *resolved;
-                } else {
-                    prim.shading_model_id = BuiltinShadingModels::STANDARD;
                 }
                 prim.material_params.base_color   = mat_ptr->base_color_factor;
                 prim.material_params.roughness    = mat_ptr->roughness_factor;

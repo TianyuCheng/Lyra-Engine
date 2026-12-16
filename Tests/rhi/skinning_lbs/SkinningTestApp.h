@@ -210,12 +210,14 @@ namespace lyra::skinning_test
             render_world->set_skinning_pass(&skinning_pass);
 
             MaterialAsset bar_mat{};
+            bar_mat.shader_id         = "lyra:Standard";
             bar_mat.base_color_factor = Vector4(0.85f, 0.35f, 0.22f, 1.0f);
             bar_mat.roughness_factor  = 0.35f;
             bar_mat.metallic_factor   = 0.15f;
             render_world->register_material(bar_mat_handle, bar_mat);
 
             MaterialAsset floor_mat{};
+            floor_mat.shader_id         = "lyra:Standard";
             floor_mat.base_color_factor = Vector4(0.45f, 0.48f, 0.52f, 1.0f);
             floor_mat.roughness_factor  = 0.8f;
             render_world->register_material(floor_mat_handle, floor_mat);

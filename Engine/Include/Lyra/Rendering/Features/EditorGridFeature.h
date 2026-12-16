@@ -40,7 +40,7 @@ namespace lyra
         EditorGridPass    pass;
         RenderInitContext init_ctx{};
         GPUTextureFormat  cached_color_format = GPUTextureFormat::RGBA8UNORM;
-        GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
+        GPUTextureFormat  cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
     };
 
 } // namespace lyra

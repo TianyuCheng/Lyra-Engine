@@ -82,7 +82,7 @@ namespace lyra
         Bounds3D            world_bounds       = {};
         uint                instance_id        = 0;
         uint                material_id        = 0;
-        ShadingModelID      shading_model_id   = BuiltinShadingModels::STANDARD;
+        ShadingModelID      shading_model_id   = 0;
         CustomPipelineID    custom_pipeline_id = {};
         MaterialParams      material_params    = {};
         Vector<uint8_t>     packed_params      = {};
@@ -103,7 +103,7 @@ namespace lyra
         Bounds3D            world_bounds       = {};
         uint                instance_id        = 0;
         uint                material_id        = 0;
-        ShadingModelID      shading_model_id   = BuiltinShadingModels::STANDARD;
+        ShadingModelID      shading_model_id   = 0;
         CustomPipelineID    custom_pipeline_id = {};
         MaterialParams      material_params    = {};
         Vector<uint8_t>     packed_params      = {};
@@ -124,7 +124,7 @@ namespace lyra
         Bounds3D            world_bounds       = {};
         uint                instance_id        = 0;
         uint                material_id        = 0;
-        ShadingModelID      shading_model_id   = BuiltinShadingModels::STANDARD;
+        ShadingModelID      shading_model_id   = 0;
         CustomPipelineID    custom_pipeline_id = {};
         MaterialParams      material_params    = {};
         Vector<uint8_t>     packed_params      = {};

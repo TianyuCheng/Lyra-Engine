@@ -17,14 +17,6 @@ namespace lyra
 
     using ShadingModelID = GUID;
 
-    namespace BuiltinShadingModels
-    {
-        inline constexpr ShadingModelID STANDARD   = 0x1001ull;
-        inline constexpr ShadingModelID CLEARCOAT  = 0x1002ull;
-        inline constexpr ShadingModelID SUBSURFACE = 0x1003ull;
-        inline constexpr ShadingModelID UNLIT      = 0x1004ull;
-    } // namespace BuiltinShadingModels
-
     /**
      * @brief description of a registered shading model archetype.
      */
@@ -41,11 +33,13 @@ namespace lyra
     };
 
     /**
-     * @brief centralized registry treating built-in and user custom shading models equally.
+     * @brief centralized data-driven registry for all shading models (.matshader).
      */
     struct ShadingModelRegistry
     {
     public:
+        static auto id_from_shader_id(StringView shader_id) -> ShadingModelID;
+        static void register_directory(const Path& shading_dir);
         static void register_model(const ShadingModelInfo& info);
         static auto register_matshader(ShadingModelID id, const MaterialShaderAsset& asset) -> ShadingModelInfo;
         static auto get_model(ShadingModelID id) -> Optional<ShadingModelInfo>;

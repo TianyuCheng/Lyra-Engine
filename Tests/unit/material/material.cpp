@@ -810,13 +810,32 @@ def MaterialShader "Bad"
         CHECK_EQ(meta["params"].size(), 6u);
         CHECK(fs::exists(caches_dir / "shading" / "36865.matshader"));
 
-        // 5. Specialize all 5 render passes for both built-in Clearcoat and custom NPR ToonMaterial
-        auto clearcoat_info = ShadingModelRegistry::get_model(BuiltinShadingModels::CLEARCOAT);
+        // 5. Specialize all 5 render passes for Standard, Clearcoat, Toon, and custom NPR ToonMaterial
+        auto clearcoat_id = ShadingModelRegistry::resolve_id("lyra:Clearcoat");
+        REQUIRE(clearcoat_id.has_value());
+        auto clearcoat_info = ShadingModelRegistry::get_model(*clearcoat_id);
         REQUIRE(clearcoat_info.has_value());
+
+        auto builtin_toon_id = ShadingModelRegistry::resolve_id("lyra:Toon");
+        REQUIRE(builtin_toon_id.has_value());
+        auto builtin_toon_info = ShadingModelRegistry::get_model(*builtin_toon_id);
+        REQUIRE(builtin_toon_info.has_value());
+
         auto toon_info = ShadingModelRegistry::get_model(AssetID{0x9001ull});
         REQUIRE(toon_info.has_value());
 
-        for (const auto& model_info : {*clearcoat_info, *toon_info}) {
+        MaterialShaderAsset builtin_toon_shader{};
+        auto                builtin_toon_res = MaterialShaderAsset::validate_file(
+            engine_assets / "Shading" / "Toon.matshader", opts, &builtin_toon_shader);
+        CHECK(builtin_toon_res.ok());
+        CHECK_EQ(builtin_toon_shader.shader_id, "lyra:Toon");
+        CHECK_EQ(builtin_toon_shader.shader_type, "ToonMaterial");
+
+        auto standard_id = ShadingModelRegistry::resolve_id("lyra:Standard");
+        REQUIRE(standard_id.has_value());
+        auto standard_info = ShadingModelRegistry::get_model(*standard_id);
+        REQUIRE(standard_info.has_value());
+        for (const auto& model_info : {*standard_info, *clearcoat_info, *builtin_toon_info, *toon_info}) {
             for (MaterialPassKind pass : {
                      MaterialPassKind::FORWARD,
                      MaterialPassKind::VIS_TILE,

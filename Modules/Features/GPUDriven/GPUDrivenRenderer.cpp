@@ -225,15 +225,17 @@ GPURenderPipeline GPUDrivenRenderer::get_or_create_meshlet_pipeline(ShadingModel
         return {};
     }
 
-    auto model_info = ShadingModelRegistry::get_model(shading_model_id);
-    if (!model_info) {
-        model_info = ShadingModelRegistry::get_model(BuiltinShadingModels::STANDARD);
-    }
-    if (!model_info || model_info->struct_name.empty()) {
-        return meshlet_pipeline.pipeline;
+    if (shading_model_id == 0) {
+        return {};
     }
 
-    if (shading_model_id == BuiltinShadingModels::STANDARD && meshlet_pipeline.pipeline.valid()) {
+    auto model_info = ShadingModelRegistry::get_model(shading_model_id);
+    if (!model_info || model_info->struct_name.empty()) {
+        return {};
+    }
+
+    if (auto std_id = ShadingModelRegistry::resolve_id("lyra:Standard");
+        std_id && shading_model_id == *std_id && meshlet_pipeline.pipeline.valid()) {
         return meshlet_pipeline.pipeline;
     }
 
@@ -694,10 +696,6 @@ GPUComputePipeline GPUDrivenRenderer::get_or_create_vis_shading_compute_pipeline
     }
 
     auto fallback_pipeline = [&]() -> GPUComputePipeline {
-        auto std_it = vis_shading_cs_pipelines.find(BuiltinShadingModels::STANDARD);
-        if (std_it != vis_shading_cs_pipelines.end() && std_it->second.pipeline.valid()) {
-            return std_it->second.pipeline;
-        }
         return {};
     };
 
@@ -768,7 +766,7 @@ bool GPUDrivenRenderer::init(const RenderInitContext& ctx, const GPUDrivenRender
 
     init_pipelines();
 
-    const auto&      sys_res  = descriptor.get_system_resources();
+    const auto&       sys_res  = descriptor.get_system_resources();
     RenderInitContext pass_ctx = ctx;
     if (!pass_ctx.system_resources && sys_res.valid()) {
         pass_ctx.system_resources = &sys_res;
@@ -1004,11 +1002,10 @@ void GPUDrivenRenderer::collect_scene_data(
         const auto& mesh = scene.meshes[i];
 
         ShadingModelID model_id = mesh.shading_model_id;
-        if (model_id == 0) {
-            model_id = BuiltinShadingModels::STANDARD;
-        }
         if (mesh.material_params.flags.contains(MaterialFlag::UNLIT)) {
-            model_id = BuiltinShadingModels::UNLIT;
+            if (auto unlit = ShadingModelRegistry::resolve_id("lyra:Unlit")) {
+                model_id = *unlit;
+            }
         }
 
         const uint material_id = scene.scene_materials.valid() ? mesh.material_id : i;
@@ -1961,11 +1958,10 @@ void GPUDrivenRenderer::add_meshlet_draw_pass(
                 }
 
                 ShadingModelID model_id = prim.shading_model_id;
-                if (model_id == 0) {
-                    model_id = BuiltinShadingModels::STANDARD;
-                }
                 if (prim.material_params.flags.contains(MaterialFlag::UNLIT)) {
-                    model_id = BuiltinShadingModels::UNLIT;
+                    if (auto unlit = ShadingModelRegistry::resolve_id("lyra:Unlit")) {
+                        model_id = *unlit;
+                    }
                 }
 
                 GPURenderPipeline prim_pipe = get_or_create_meshlet_pipeline(model_id);

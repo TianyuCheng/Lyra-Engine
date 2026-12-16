@@ -3,6 +3,7 @@
 // library headers
 #include <Lyra/Assets.hpp>
 #include <Lyra/Compiler.hpp>
+#include <Lyra/Rendering.hpp>
 #include <Lyra/Utilities.hpp>
 #include <Lyra/FileSystem.hpp>
 
@@ -468,6 +469,12 @@ static void* load_matshader_asset(FileLoader* loader, FSPath path)
 
     if (!validation.ok()) {
         return nullptr;
+    }
+
+    if (!parsed.shader_id.empty() && !ShadingModelRegistry::resolve_id(parsed.shader_id)) {
+        ShadingModelRegistry::register_matshader(
+            ShadingModelRegistry::id_from_shader_id(parsed.shader_id),
+            parsed);
     }
 
     return new MaterialShaderAsset(std::move(parsed));

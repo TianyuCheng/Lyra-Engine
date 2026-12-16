@@ -249,8 +249,7 @@ struct TexturedMaterialsApp : public TestApp
         for (uint i = 0; i < 4; ++i) {
             AssetID       mat_guid = 0x7E57000000000000ULL + i;
             MaterialAsset mat{};
-            mat.shader_id        = "lyra:Standard";
-            mat.shading_model_id = BuiltinShadingModels::STANDARD;
+            mat.shader_id = "lyra:Standard";
 
             if (i == 0) {
                 mat.set("base_color", Vector4(1.0f, 1.0f, 1.0f, 1.0f));

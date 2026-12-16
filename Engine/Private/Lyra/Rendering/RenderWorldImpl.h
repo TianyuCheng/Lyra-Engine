@@ -29,7 +29,7 @@ namespace lyra
             uint                     selected_lod       = 0;
             const MeshGeometryEntry* geometry_entry     = nullptr;
             MaterialAssetHandle      default_material   = {};
-            ShadingModelID           default_model_id   = BuiltinShadingModels::STANDARD;
+            ShadingModelID           default_model_id   = 0;
             MaterialParams           default_params     = {};
             CustomPipelineID         default_pipe       = {};
             uint                     mesh_first         = 0;
