@@ -2,7 +2,6 @@
 // reference: https://www.gdcvault.com/play/1024045/FrameGraph-Extensible-Rendering-Architecture-in
 
 #include <limits>
-#include <algorithm>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/FrameGraphMemory.h>
@@ -15,6 +14,11 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
 {
     assert(allocator && "FrameGraph::execute requires a valid FrameGraphAllocator");
 
+    ResourceRetire* retire = allocator->get_retire();
+    if (context && context->device.valid()) {
+        assert(retire != nullptr && "FrameGraph::execute with a valid GPUDevice requires FrameGraphAllocator to have a ResourceRetire");
+    }
+
     registry.reset(resources.size());
     for (auto& resource : resources) {
         registry.put(resource.rsid, resource.entry);
@@ -23,13 +27,15 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
     if (!has_multi_queue || !context || !context->device.valid()) {
         FrameGraphBarrierBatch barriers;
 
+        ulong frame_timeline = allocator->get_timeline().submitted(GPUQueueType::DEFAULT) + 1;
+
         for (uint psid : execution_order) {
             auto& pass = passes.at(psid);
             if (!pass.active()) continue;
 
             // create physical resources that become active in this pass
             for (uint pid : pass.creates) {
-                physical_resources.at(pid)->create(allocator);
+                physical_resources.at(pid)->create(allocator, GPUQueueType::DEFAULT);
             }
 
             // pre-read
@@ -64,8 +70,12 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
 
             // delete physical resources whose lifetime ends in this pass
             for (uint pid : pass.deletes) {
-                physical_resources.at(pid)->destroy(allocator);
+                physical_resources.at(pid)->destroy(allocator, GPUQueueType::DEFAULT, frame_timeline);
             }
+        }
+
+        if (context && context->device.valid() && context->cmdlist.handle.valid()) {
+            allocator->get_timeline().signal(context->device, context->cmdlist, GPUQueueType::DEFAULT);
         }
         return;
     }
@@ -82,30 +92,29 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
     struct MultiQueueGuard
     {
         FrameGraphContext* ctx;
+        ResourceRetire*    retire;
         GPUCommandBuffer   saved_cmdlist;
         Vector<GPUFence>&  fences;
 
         ~MultiQueueGuard()
         {
             ctx->cmdlist = saved_cmdlist;
-            if (ctx->retire != nullptr) {
-                for (auto& fence : fences) {
-                    if (fence.valid()) {
-                        ctx->retire->retire(fence);
-                    }
-                }
-            } else if (!fences.empty()) {
-                ctx->device.wait();
-                for (auto& fence : fences) {
-                    fence.destroy();
+            for (auto& fence : fences) {
+                if (fence.valid()) {
+                    retire->retire(fence);
                 }
             }
         }
-    } guard{context, original_cmdlist, sync_fences};
+    } guard{context, retire, original_cmdlist, sync_fences};
+
+    Vector<GPUQueueType> last_queue(physical_resources.size(), GPUQueueType::DEFAULT);
+    Vector<ulong>        last_timeline(physical_resources.size(), 0);
 
     for (auto& batch : batches) {
         GPUCommandBuffer batch_cmd = context->device.create_command_buffer({.queue = batch.queue_type});
         context->cmdlist           = batch_cmd;
+
+        ulong batch_timeline = allocator->get_timeline().submitted(batch.queue_type) + 1;
 
         // wait on cross-queue sync points before executing batch
         for (uint s_id : batch.wait_syncs) {
@@ -120,19 +129,29 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
 
             // create physical resources that become active in this pass
             for (uint pid : pass.creates) {
-                physical_resources.at(pid)->create(allocator);
+                physical_resources.at(pid)->create(allocator, batch.queue_type);
+                last_queue[pid]    = batch.queue_type;
+                last_timeline[pid] = batch_timeline;
             }
 
             // pre-read
             for (auto& read : pass.reads) {
                 auto& resource = resources.at(read.resource.id);
                 resource.entry->pre_read(context, pass.entry.get(), read.read_op, &barriers);
+                if (resource.physical_id < physical_resources.size()) {
+                    last_queue[resource.physical_id]    = batch.queue_type;
+                    last_timeline[resource.physical_id] = batch_timeline;
+                }
             }
 
             // pre-write
             for (auto& write : pass.writes) {
                 auto& resource = resources.at(write.resource.id);
                 resource.entry->pre_write(context, pass.entry.get(), write.write_op, &barriers);
+                if (resource.physical_id < physical_resources.size()) {
+                    last_queue[resource.physical_id]    = batch.queue_type;
+                    last_timeline[resource.physical_id] = batch_timeline;
+                }
             }
 
             // flush batched barriers before executing the pass
@@ -155,7 +174,7 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
 
             // delete physical resources whose lifetime ends in this pass
             for (uint pid : pass.deletes) {
-                physical_resources.at(pid)->destroy(allocator);
+                physical_resources.at(pid)->destroy(allocator, batch.queue_type, batch_timeline);
             }
         }
 
@@ -164,13 +183,16 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
             batch_cmd.signal(sync_fences.at(s_id), GPUBarrierSync::ALL);
         }
 
+        // signal per-queue GPU timeline for deferred retirement & cross-queue allocator safety
+        allocator->get_timeline().signal(context->device, batch_cmd, batch.queue_type);
+
         // submit completed batch command buffer
         batch_cmd.submit();
     }
 
     // destroy transient physical resources whose lifetimes could overlap unsynchronized batches
     for (uint pid : deferred_deletes) {
-        physical_resources.at(pid)->destroy(allocator);
+        physical_resources.at(pid)->destroy(allocator, last_queue[pid], last_timeline[pid]);
     }
 }
 

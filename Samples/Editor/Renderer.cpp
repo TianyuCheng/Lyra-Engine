@@ -64,8 +64,6 @@ void EditorRenderer::destroy(AppContext& context)
     if (depth_view.handle.valid()) {
         depth_view.destroy();
     }
-
-    fg_allocator.clear();
 }
 
 void EditorRenderer::update(AppContext& context)
@@ -285,12 +283,12 @@ void EditorRenderer::render(const GPUSurfaceTexture& swapchain, AppContext& cont
             // transition to PRESENT_SRC handled automatically by FrameGraph pre_read
         });
 
-    auto graph = builder.build();
-    if (graph) {
+    auto graph     = builder.build();
+    auto allocator = context.services.try_get<FrameGraphAllocator*>();
+    if (graph && allocator) {
         FrameGraphContext fg_context{};
         fg_context.device  = *device;
         fg_context.cmdlist = command;
-        graph->execute(&fg_context, &fg_allocator);
+        graph->execute(&fg_context, allocator);
     }
-    fg_allocator.tick();
 }

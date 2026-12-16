@@ -133,7 +133,7 @@ namespace lyra
         }
 
         usize size() const { return entries.size(); }
-        bool  empty() const { return entries.empty(); }
+        bool empty() const { return entries.empty(); }
 
         void advance_frame() { ++current_frame; }
 

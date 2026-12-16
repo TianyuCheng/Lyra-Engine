@@ -147,52 +147,17 @@ namespace lyra
         void retire(T resource)
         {
             static_assert(is_gpu_object_v<T>, "T must be a GPU object type");
-            using DecayedT = std::decay_t<T>;
-
-            if constexpr (std::is_same_v<DecayedT, GPUBuffer>)
-                buffers.retire(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUTexture>)
-                textures.retire(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUTextureView>)
-                texture_views.retire(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUSampler>)
-                samplers.retire(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUShaderModule>)
-                shaders.retire(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUQuerySet>)
-                query_sets.retire(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUFence>)
-                fences.retire(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUTlas>)
-                tlases.retire(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUBlas>)
-                blases.retire(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUBindGroupHeap>)
-                bind_group_heaps.retire(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUBindGroupLayout>)
-                bind_group_layouts.retire(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUResourceTable>)
-                resource_tables.retire(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUPipelineLayout>)
-                pipeline_layouts.retire(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPURenderPipeline>)
-                render_pipelines.retire(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUComputePipeline>)
-                compute_pipelines.retire(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPURayTracingPipeline>)
-                raytracing_pipelines.retire(resource);
-            else
-                static_assert(!sizeof(T), "Unsupported GPU object type for deferred retirement");
+            get_queue<std::decay_t<T>>().retire(std::move(resource));
         }
 
         /**
          * @brief Enqueue multiple GPU resources for deferred retirement.
          */
         template <typename T, typename... Rest>
+        requires(sizeof...(Rest) > 0 && (is_gpu_object_v<Rest> && ...))
         void retire(T first, Rest... rest)
         {
             static_assert(is_gpu_object_v<T>, "T must be a GPU object type");
-            static_assert((is_gpu_object_v<Rest> && ...), "All rest arguments must be GPU object types");
             retire(first);
             (retire(rest), ...);
         }
@@ -243,6 +208,48 @@ namespace lyra
         }
 
     private:
+        template <typename Fn>
+        void for_each_queue(Fn&& fn)
+        {
+            fn(buffers);
+            fn(textures);
+            fn(texture_views);
+            fn(samplers);
+            fn(shaders);
+            fn(query_sets);
+            fn(fences);
+            fn(tlases);
+            fn(blases);
+            fn(bind_group_heaps);
+            fn(bind_group_layouts);
+            fn(resource_tables);
+            fn(pipeline_layouts);
+            fn(render_pipelines);
+            fn(compute_pipelines);
+            fn(raytracing_pipelines);
+        }
+
+        template <typename Fn>
+        void for_each_queue(Fn&& fn) const
+        {
+            fn(buffers);
+            fn(textures);
+            fn(texture_views);
+            fn(samplers);
+            fn(shaders);
+            fn(query_sets);
+            fn(fences);
+            fn(tlases);
+            fn(blases);
+            fn(bind_group_heaps);
+            fn(bind_group_layouts);
+            fn(resource_tables);
+            fn(pipeline_layouts);
+            fn(render_pipelines);
+            fn(compute_pipelines);
+            fn(raytracing_pipelines);
+        }
+
         ResourceRetireQueue<GPUBuffer>             buffers;
         ResourceRetireQueue<GPUTexture>            textures;
         ResourceRetireQueue<GPUTextureView>        texture_views;

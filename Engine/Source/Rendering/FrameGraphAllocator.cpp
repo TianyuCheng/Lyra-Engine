@@ -1,19 +1,77 @@
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Rendering/FrameGraph.h>
+#include <Lyra/Rendering/ResourceRetire.h>
 
 using namespace lyra;
 
-FrameGraphAllocator::FrameGraphAllocator() = default;
+FrameGraphAllocator::FrameGraphAllocator(ResourceRetire* in_retire)
+    : retire(in_retire)
+{
+}
 
-FGBufferObject FrameGraphAllocator::allocate(const GPUBufferDescriptor& descriptor)
+bool FrameGraphAllocator::is_entry_reusable(const ulong (&queue_targets)[3], GPUQueueType queue) const
+{
+    const usize target_idx = queue_index(queue);
+    for (usize i = 0; i < GPU_QUEUE_COUNT; ++i) {
+        if (i == target_idx) continue;
+        if (queue_targets[i] > 0 && !timeline.is_completed(static_cast<GPUQueueType>(i), queue_targets[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void FrameGraphAllocator::release_texture_entry(FGTextureEntry& entry, bool immediate)
+{
+    if (!immediate && retire != nullptr) {
+        if (entry.data.view.valid()) {
+            retire->retire(GPUTextureView(entry.data.view));
+        }
+        if (entry.data.texture.valid()) {
+            GPUTexture tex{};
+            tex.handle = entry.data.texture;
+            retire->retire(tex);
+        }
+        return;
+    }
+
+    auto api = RHI::api();
+    if (!api) return;
+
+    if (entry.data.view.valid()) {
+        api->delete_texture_view(entry.data.view);
+    }
+    if (entry.data.texture.valid()) {
+        api->delete_texture(entry.data.texture);
+    }
+}
+
+void FrameGraphAllocator::release_buffer_entry(FGBufferEntry& entry, bool immediate)
+{
+    if (!immediate && retire != nullptr) {
+        if (entry.data.valid()) {
+            GPUBuffer buf{};
+            buf.handle = entry.data;
+            retire->retire(buf);
+        }
+        return;
+    }
+
+    auto api = RHI::api();
+    if (api && entry.data.valid()) {
+        api->delete_buffer(entry.data);
+    }
+}
+
+FGBufferObject FrameGraphAllocator::allocate(const GPUBufferDescriptor& descriptor, GPUQueueType queue)
 {
     buffers.try_emplace(descriptor, FGBufferVector{});
     auto it = buffers.find(descriptor);
 
-    // allocate from existing objects
+    // allocate from existing reusable objects
     auto& objects = it->second;
     for (auto& object : objects) {
-        if (!object.used) {
+        if (!object.used && is_entry_reusable(object.queue_targets, queue)) {
             object.used          = true;
             object.unused_frames = 0;
             return object.data;
@@ -23,11 +81,11 @@ FGBufferObject FrameGraphAllocator::allocate(const GPUBufferDescriptor& descript
     // allocate new object
     auto device = RHI::get_current_device();
     auto buffer = device.create_buffer(descriptor);
-    objects.push_back({buffer.handle, true, 0});
+    objects.push_back({buffer.handle, true, 0, {0, 0, 0}});
     return buffer.handle;
 }
 
-void FrameGraphAllocator::recycle(const GPUBufferDescriptor& descriptor, FGBufferObject buffer)
+void FrameGraphAllocator::recycle(const GPUBufferDescriptor& descriptor, FGBufferObject buffer, GPUQueueType queue, ulong timeline_value)
 {
     buffers.try_emplace(descriptor, FGBufferVector{});
     auto it = buffers.find(descriptor);
@@ -38,20 +96,24 @@ void FrameGraphAllocator::recycle(const GPUBufferDescriptor& descriptor, FGBuffe
         if (object.data == buffer) {
             object.used          = false;
             object.unused_frames = 0;
+            const usize idx      = queue_index(queue);
+            if (timeline_value > object.queue_targets[idx]) {
+                object.queue_targets[idx] = timeline_value;
+            }
             break;
         }
     }
 }
 
-FGTextureObject FrameGraphAllocator::allocate(const GPUTextureDescriptor& descriptor)
+FGTextureObject FrameGraphAllocator::allocate(const GPUTextureDescriptor& descriptor, GPUQueueType queue)
 {
     textures.try_emplace(descriptor, FGTextureVector{});
     auto it = textures.find(descriptor);
 
-    // allocate from existing objects
+    // allocate from existing reusable objects
     auto& objects = it->second;
     for (auto& object : objects) {
-        if (!object.used) {
+        if (!object.used && is_entry_reusable(object.queue_targets, queue)) {
             object.used          = true;
             object.unused_frames = 0;
             return object.data;
@@ -63,11 +125,11 @@ FGTextureObject FrameGraphAllocator::allocate(const GPUTextureDescriptor& descri
     auto texture = device.create_texture(descriptor);
     auto view    = texture.create_view();
     auto handle  = FGTextureObject{texture.handle, view.handle};
-    objects.push_back({handle, true, 0});
+    objects.push_back({handle, true, 0, {0, 0, 0}});
     return handle;
 }
 
-void FrameGraphAllocator::recycle(const GPUTextureDescriptor& descriptor, FGTextureObject texture)
+void FrameGraphAllocator::recycle(const GPUTextureDescriptor& descriptor, FGTextureObject texture, GPUQueueType queue, ulong timeline_value)
 {
     textures.try_emplace(descriptor, FGTextureVector{});
     auto it = textures.find(descriptor);
@@ -78,6 +140,10 @@ void FrameGraphAllocator::recycle(const GPUTextureDescriptor& descriptor, FGText
         if (object.data == texture) {
             object.used          = false;
             object.unused_frames = 0;
+            const usize idx      = queue_index(queue);
+            if (timeline_value > object.queue_targets[idx]) {
+                object.queue_targets[idx] = timeline_value;
+            }
             break;
         }
     }
@@ -85,19 +151,10 @@ void FrameGraphAllocator::recycle(const GPUTextureDescriptor& descriptor, FGText
 
 void FrameGraphAllocator::reclaim_unused()
 {
-    auto api = RHI::api();
-
     for (auto& [desc, vec] : textures) {
-        std::erase_if(vec, [api](FGTextureEntry& entry) {
+        std::erase_if(vec, [this](FGTextureEntry& entry) {
             if (!entry.used) {
-                if (api) {
-                    if (entry.data.view.valid()) {
-                        api->delete_texture_view(entry.data.view);
-                    }
-                    if (entry.data.texture.valid()) {
-                        api->delete_texture(entry.data.texture);
-                    }
-                }
+                release_texture_entry(entry, false);
                 return true;
             }
             return false;
@@ -108,11 +165,9 @@ void FrameGraphAllocator::reclaim_unused()
     });
 
     for (auto& [desc, vec] : buffers) {
-        std::erase_if(vec, [api](FGBufferEntry& entry) {
+        std::erase_if(vec, [this](FGBufferEntry& entry) {
             if (!entry.used) {
-                if (api && entry.data.valid()) {
-                    api->delete_buffer(entry.data);
-                }
+                release_buffer_entry(entry, false);
                 return true;
             }
             return false;
@@ -125,20 +180,11 @@ void FrameGraphAllocator::reclaim_unused()
 
 void FrameGraphAllocator::reclaim_unused_if(FunctionRef<bool(const GPUTextureDescriptor&)> texture_pred)
 {
-    auto api = RHI::api();
-
     for (auto& [desc, vec] : textures) {
         if (texture_pred(desc)) {
-            std::erase_if(vec, [api](FGTextureEntry& entry) {
+            std::erase_if(vec, [this](FGTextureEntry& entry) {
                 if (!entry.used) {
-                    if (api) {
-                        if (entry.data.view.valid()) {
-                            api->delete_texture_view(entry.data.view);
-                        }
-                        if (entry.data.texture.valid()) {
-                            api->delete_texture(entry.data.texture);
-                        }
-                    }
+                    release_texture_entry(entry, false);
                     return true;
                 }
                 return false;
@@ -152,15 +198,11 @@ void FrameGraphAllocator::reclaim_unused_if(FunctionRef<bool(const GPUTextureDes
 
 void FrameGraphAllocator::reclaim_unused_if(FunctionRef<bool(const GPUBufferDescriptor&)> buffer_pred)
 {
-    auto api = RHI::api();
-
     for (auto& [desc, vec] : buffers) {
         if (buffer_pred(desc)) {
-            std::erase_if(vec, [api](FGBufferEntry& entry) {
+            std::erase_if(vec, [this](FGBufferEntry& entry) {
                 if (!entry.used) {
-                    if (api && entry.data.valid()) {
-                        api->delete_buffer(entry.data);
-                    }
+                    release_buffer_entry(entry, false);
                     return true;
                 }
                 return false;
@@ -181,21 +223,14 @@ void FrameGraphAllocator::reclaim_unused_if(FunctionRef<bool(const GPUTextureDes
 
 void FrameGraphAllocator::tick(uint max_unused_frames)
 {
-    auto api = RHI::api();
+    timeline.poll();
 
     for (auto& [desc, vec] : textures) {
-        std::erase_if(vec, [api, max_unused_frames](FGTextureEntry& entry) {
+        std::erase_if(vec, [this, max_unused_frames](FGTextureEntry& entry) {
             if (!entry.used) {
                 entry.unused_frames++;
                 if (entry.unused_frames >= max_unused_frames) {
-                    if (api) {
-                        if (entry.data.view.valid()) {
-                            api->delete_texture_view(entry.data.view);
-                        }
-                        if (entry.data.texture.valid()) {
-                            api->delete_texture(entry.data.texture);
-                        }
-                    }
+                    release_texture_entry(entry, false);
                     return true;
                 }
             }
@@ -207,13 +242,11 @@ void FrameGraphAllocator::tick(uint max_unused_frames)
     });
 
     for (auto& [desc, vec] : buffers) {
-        std::erase_if(vec, [api, max_unused_frames](FGBufferEntry& entry) {
+        std::erase_if(vec, [this, max_unused_frames](FGBufferEntry& entry) {
             if (!entry.used) {
                 entry.unused_frames++;
                 if (entry.unused_frames >= max_unused_frames) {
-                    if (api && entry.data.valid()) {
-                        api->delete_buffer(entry.data);
-                    }
+                    release_buffer_entry(entry, false);
                     return true;
                 }
             }
@@ -250,31 +283,18 @@ FrameGraphAllocator::~FrameGraphAllocator()
 
 void FrameGraphAllocator::clear()
 {
-    auto api = RHI::api();
-
-    if (!api) {
-        buffers.clear();
-        textures.clear();
-        return;
-    }
+    timeline.wait_all();
 
     for (auto& [desc, vec] : buffers) {
         for (auto& entry : vec) {
-            if (entry.data.valid()) {
-                api->delete_buffer(entry.data);
-            }
+            release_buffer_entry(entry, true);
         }
     }
     buffers.clear();
 
     for (auto& [desc, vec] : textures) {
         for (auto& entry : vec) {
-            if (entry.data.view.valid()) {
-                api->delete_texture_view(entry.data.view);
-            }
-            if (entry.data.texture.valid()) {
-                api->delete_texture(entry.data.texture);
-            }
+            release_texture_entry(entry, true);
         }
     }
     textures.clear();

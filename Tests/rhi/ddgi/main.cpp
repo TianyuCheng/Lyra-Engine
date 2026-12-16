@@ -25,7 +25,7 @@ struct DDGIApp : public TestApp
     Ref<GeometryBindGroupCache> geometry_bind_group_cache;
     Own<RenderWorld>            render_world;
     World                       ecs_world;
-    FrameGraph::Allocator       fg_allocator;
+    FrameGraph::Allocator       fg_allocator{&resource_retire};
     FrameArena                  arena;
 
     ShadowMapPass    shadow_pass;

@@ -160,7 +160,7 @@ namespace lyra::skinning_test
         SkinningPass          skinning_pass;
         Own<RenderWorld>      render_world;
         World                 ecs_world;
-        FrameGraph::Allocator fg_allocator;
+        FrameGraph::Allocator fg_allocator{&resource_retire};
         FrameArena            arena;
         SkinningMode          mode;
 

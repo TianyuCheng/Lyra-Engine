@@ -17,6 +17,7 @@
 #include <Lyra/Graphics/RHIInits.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Rendering/FrameArena.h>
+#include <Lyra/Rendering/GPUTimeline.h>
 
 namespace lyra
 {
@@ -221,9 +222,9 @@ namespace lyra
 
         virtual ResourceTypeID get_type_id() const = 0;
 
-        virtual void create(FrameGraphAllocator* allocator) = 0;
+        virtual void create(FrameGraphAllocator* allocator, GPUQueueType queue = GPUQueueType::DEFAULT) = 0;
 
-        virtual void destroy(FrameGraphAllocator* allocator) = 0;
+        virtual void destroy(FrameGraphAllocator* allocator, GPUQueueType queue = GPUQueueType::DEFAULT, ulong timeline_value = 0) = 0;
 
         virtual void pre_read(FrameGraphContext* context, FrameGraphPass* pass, FrameGraphReadOp op, FrameGraphBarrierBatch* barriers) = 0;
 
@@ -245,20 +246,24 @@ namespace lyra
             return get_resource_type_id<T>();
         }
 
-        void create(FrameGraphAllocator* allocator) override
+        void create(FrameGraphAllocator* allocator, GPUQueueType queue = GPUQueueType::DEFAULT) override
         {
             assert(allocator && "FrameGraphResourceEntry::create requires a valid allocator");
             if (type == FrameGraphResourceType::TRANSIENT) {
-                if constexpr (requires { value.create(allocator, desc); })
+                if constexpr (requires { value.create(allocator, desc, queue); })
+                    value.create(allocator, desc, queue);
+                else if constexpr (requires { value.create(allocator, desc); })
                     value.create(allocator, desc);
             }
         }
 
-        void destroy(FrameGraphAllocator* allocator) override
+        void destroy(FrameGraphAllocator* allocator, GPUQueueType queue = GPUQueueType::DEFAULT, ulong timeline_value = 0) override
         {
             assert(allocator && "FrameGraphResourceEntry::destroy requires a valid allocator");
             if (type == FrameGraphResourceType::TRANSIENT) {
-                if constexpr (requires { value.destroy(allocator, desc); })
+                if constexpr (requires { value.destroy(allocator, desc, queue, timeline_value); })
+                    value.destroy(allocator, desc, queue, timeline_value);
+                else if constexpr (requires { value.destroy(allocator, desc); })
                     value.destroy(allocator, desc);
             }
         }
@@ -463,7 +468,6 @@ namespace lyra
         FrameArena*      arena          = nullptr;
         ViewUniforms*    view_uniforms  = nullptr;
         SceneLighting*   scene_lighting = nullptr;
-        ResourceRetire*  retire         = nullptr;
 
         auto allocate(const GPUBindGroupDescriptor& descriptor) const -> GPUBindGroup;
         auto allocate_uniform(usize size, usize alignment = 256) const -> GPUBufferSlice;
@@ -489,9 +493,10 @@ namespace lyra
     template <typename T>
     struct FrameGraphAllocatorEntry
     {
-        T    data;
-        bool used          = false;
-        uint unused_frames = 0;
+        T     data;
+        bool  used             = false;
+        uint  unused_frames    = 0;
+        ulong queue_targets[3] = {0, 0, 0};
     };
 
     using FGBufferObject = GPUBufferHandle;
@@ -520,14 +525,20 @@ namespace lyra
     struct FrameGraphAllocator
     {
     public:
-        explicit FrameGraphAllocator();
+        explicit FrameGraphAllocator(ResourceRetire* retire = nullptr);
         virtual ~FrameGraphAllocator();
 
-        auto allocate(const GPUBufferDescriptor& descriptor) -> FGBufferObject;
-        void recycle(const GPUBufferDescriptor& descriptor, FGBufferObject buffer);
+        void set_retire(ResourceRetire* in_retire) { retire = in_retire; }
+        ResourceRetire* get_retire() const { return retire; }
 
-        auto allocate(const GPUTextureDescriptor& descriptor) -> FGTextureObject;
-        void recycle(const GPUTextureDescriptor& descriptor, FGTextureObject texture);
+        GPUTimeline& get_timeline() { return timeline; }
+        const GPUTimeline& get_timeline() const { return timeline; }
+
+        auto allocate(const GPUBufferDescriptor& descriptor, GPUQueueType queue = GPUQueueType::DEFAULT) -> FGBufferObject;
+        void recycle(const GPUBufferDescriptor& descriptor, FGBufferObject buffer, GPUQueueType queue = GPUQueueType::DEFAULT, ulong timeline_value = 0);
+
+        auto allocate(const GPUTextureDescriptor& descriptor, GPUQueueType queue = GPUQueueType::DEFAULT) -> FGTextureObject;
+        void recycle(const GPUTextureDescriptor& descriptor, FGTextureObject texture, GPUQueueType queue = GPUQueueType::DEFAULT, ulong timeline_value = 0);
 
         void reclaim_unused();
         void reclaim_unused_if(FunctionRef<bool(const GPUTextureDescriptor&)> texture_pred);
@@ -541,6 +552,12 @@ namespace lyra
         uint allocated_buffer_count() const;
 
     private:
+        bool is_entry_reusable(const ulong (&queue_targets)[3], GPUQueueType queue) const;
+        void release_texture_entry(FGTextureEntry& entry, bool immediate);
+        void release_buffer_entry(FGBufferEntry& entry, bool immediate);
+
+        ResourceRetire*                                retire = nullptr;
+        GPUTimeline                                    timeline;
         HashMap<GPUBufferDescriptor, FGBufferVector>   buffers;
         HashMap<GPUTextureDescriptor, FGTextureVector> textures;
     };
@@ -582,10 +599,10 @@ namespace lyra
         using Self       = FrameGraphTexture;
         using Descriptor = GPUTextureDescriptor;
 
-        void create(FrameGraphAllocator* allocator, const Descriptor& descriptor)
+        void create(FrameGraphAllocator* allocator, const Descriptor& descriptor, GPUQueueType queue = GPUQueueType::DEFAULT)
         {
             assert(allocator && "FrameGraphTexture::create requires a valid allocator");
-            auto handle = allocator->allocate(descriptor);
+            auto handle = allocator->allocate(descriptor, queue);
             texture     = handle.texture;
             view        = handle.view;
             state       = descriptor.memory_hint.is_aliased() ? aliased_undefined_texture_state() : undefined_texture_state();
@@ -594,11 +611,11 @@ namespace lyra
             levels      = descriptor.mip_level_count;
         }
 
-        void destroy(FrameGraphAllocator* allocator, const Descriptor& descriptor)
+        void destroy(FrameGraphAllocator* allocator, const Descriptor& descriptor, GPUQueueType queue = GPUQueueType::DEFAULT, ulong timeline_value = 0)
         {
             assert(allocator && "FrameGraphTexture::destroy requires a valid allocator");
             auto handle = FGTextureObject{texture, view};
-            allocator->recycle(descriptor, handle);
+            allocator->recycle(descriptor, handle, queue, timeline_value);
             texture.reset();
             view.reset();
         }
@@ -619,18 +636,18 @@ namespace lyra
         using Self       = FrameGraphBuffer;
         using Descriptor = GPUBufferDescriptor;
 
-        void create(FrameGraphAllocator* allocator, const Descriptor& descriptor)
+        void create(FrameGraphAllocator* allocator, const Descriptor& descriptor, GPUQueueType queue = GPUQueueType::DEFAULT)
         {
             assert(allocator && "FrameGraphBuffer::create requires a valid allocator");
-            buffer = allocator->allocate(descriptor);
+            buffer = allocator->allocate(descriptor, queue);
             size   = descriptor.size;
             state  = descriptor.memory_hint.is_aliased() ? aliased_undefined_buffer_state() : undefined_buffer_state();
         }
 
-        void destroy(FrameGraphAllocator* allocator, const Descriptor& descriptor)
+        void destroy(FrameGraphAllocator* allocator, const Descriptor& descriptor, GPUQueueType queue = GPUQueueType::DEFAULT, ulong timeline_value = 0)
         {
             assert(allocator && "FrameGraphBuffer::destroy requires a valid allocator");
-            allocator->recycle(descriptor, buffer);
+            allocator->recycle(descriptor, buffer, queue, timeline_value);
             buffer.reset();
             size  = 0;
             state = undefined_buffer_state();

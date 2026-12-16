@@ -71,6 +71,7 @@ void RenderLayer::bind(Application& app)
         desc.initial_extent = surface->get_current_extent();
 
         renderer_manager.init(app.get_context(), desc);
+        renderer_manager.get_allocator().set_retire(&resource_retire);
         skinning_pass.init({.device = device, .compiler = compiler, .shader_cache = desc.shader_cache, .file_loader = desc.file_loader}, {.retire = &resource_retire});
         render_world.set_skinning_pass(&skinning_pass);
         init_procedural_meshes(geometry_cache);

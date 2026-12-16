@@ -16,7 +16,7 @@ struct OceanApp : public TestApp
     SkyPass               skybox_pass;
     OceanPass             ocean_pass;
     TonemappingPass       tonemap_pass;
-    FrameGraph::Allocator fg_allocator;
+    FrameGraph::Allocator fg_allocator{&resource_retire};
     FrameArena            arena;
 
     explicit OceanApp(const TestAppDescriptor& desc) : TestApp(desc)

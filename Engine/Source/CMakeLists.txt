@@ -143,6 +143,7 @@ target_sources(lyra-engine PRIVATE
   Rendering/GeometryBufferPoolImpl.cpp
   Rendering/GeometryCache.cpp
   Rendering/GeometryCacheImpl.cpp
+  Rendering/GPUTimeline.cpp
   Rendering/ResourceRetire.cpp
   Rendering/RendererManager.cpp
   Rendering/RendererSettings.cpp

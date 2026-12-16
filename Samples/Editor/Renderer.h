@@ -21,8 +21,7 @@ namespace lyra
         void destroy(AppContext& context);
 
     private:
-        RenderFeatureSet    features;
-        FrameGraphAllocator fg_allocator;
+        RenderFeatureSet features;
 
         GPUTexture     depth_texture;
         GPUTextureView depth_view;

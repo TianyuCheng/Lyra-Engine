@@ -84,7 +84,7 @@ struct PostprocessBloomApp : public TestApp
     BloomPass            bloom_pass;
     TonemappingPass      tonemap_pass;
     SimpleRenderPipeline scene_pipeline;
-    FrameGraphAllocator  allocator;
+    FrameGraphAllocator  allocator{&resource_retire};
     FrameArena           arena;
 
     explicit PostprocessBloomApp(const TestAppDescriptor& desc) : TestApp(desc)

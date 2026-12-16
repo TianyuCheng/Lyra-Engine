@@ -1,0 +1,59 @@
+#include <algorithm>
+#include <Lyra/Rendering/GPUTimeline.h>
+
+using namespace lyra;
+
+ulong GPUTimeline::signal(GPUDevice device, GPUCommandBuffer cmd, GPUQueueType queue)
+{
+    const usize idx   = queue_index(queue);
+    const ulong value = ++submitted_values[idx];
+
+    if (device.valid() && cmd.handle.valid()) {
+        GPUFence fence = device.create_fence();
+        if (fence.valid()) {
+            cmd.signal(fence, GPUBarrierSync::ALL);
+            checkpoints.push_back(GPUTimelineCheckpoint{fence, queue, value});
+            return value;
+        }
+    }
+
+    // Fallback when no GPU device/command buffer is active
+    completed_values[idx] = std::max(completed_values[idx], value);
+    return value;
+}
+
+void GPUTimeline::poll()
+{
+    if (checkpoints.empty()) return;
+
+    bool blocked[GPU_QUEUE_COUNT] = {false, false, false};
+
+    std::erase_if(checkpoints, [&](GPUTimelineCheckpoint& cp) {
+        const usize idx = queue_index(cp.queue);
+        if (blocked[idx]) return false;
+
+        if (!cp.fence.valid() || cp.fence.poll()) {
+            completed_values[idx] = std::max(completed_values[idx], cp.value);
+            if (cp.fence.valid()) {
+                cp.fence.destroy();
+            }
+            return true;
+        }
+
+        blocked[idx] = true;
+        return false;
+    });
+}
+
+void GPUTimeline::wait_all()
+{
+    for (auto& cp : checkpoints) {
+        const usize idx = queue_index(cp.queue);
+        if (cp.fence.valid()) {
+            cp.fence.wait();
+            cp.fence.destroy();
+        }
+        completed_values[idx] = std::max(completed_values[idx], cp.value);
+    }
+    checkpoints.clear();
+}

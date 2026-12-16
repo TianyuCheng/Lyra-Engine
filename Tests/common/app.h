@@ -2,6 +2,7 @@
 #define LYRA_TESTLIB_HELPER_APP_H
 
 #include "./render.h"
+#include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/SystemSamplers.h>
 #include <Lyra/Rendering/SystemResources.h>
 
@@ -53,6 +54,7 @@ struct TestApp
     Own<FileLoader>         owned_loader;
     SystemTextures          system_textures;
     SystemSamplers          system_samplers;
+    ResourceRetire          resource_retire;
 
     SystemResources get_system_resources() const { return {&system_textures, &system_samplers}; }
     bool   skipped     = false;

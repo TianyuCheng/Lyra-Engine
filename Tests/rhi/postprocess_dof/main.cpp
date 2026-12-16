@@ -92,7 +92,7 @@ struct PostprocessDoFApp : public TestApp
     DepthOfFieldPass     dof_pass;
     TonemappingPass      tonemap_pass;
     SimpleRenderPipeline scene_pipeline;
-    FrameGraphAllocator  allocator;
+    FrameGraphAllocator  allocator{&resource_retire};
     FrameArena           arena;
 
     explicit PostprocessDoFApp(const TestAppDescriptor& desc) : TestApp(desc)

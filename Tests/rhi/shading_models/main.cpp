@@ -28,7 +28,7 @@ struct ShadingModelsApp : public TestApp
     Own<GeometryCache>          geo_cache;
     Own<RenderWorld>            render_world;
     World                       ecs_world;
-    FrameGraph::Allocator       fg_allocator;
+    FrameGraph::Allocator       fg_allocator{&resource_retire};
     FrameArena                  arena;
 
     explicit ShadingModelsApp(const TestAppDescriptor& desc) : TestApp(desc)

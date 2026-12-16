@@ -876,8 +876,11 @@ TEST_CASE("fg::async_compute_pass_declaration" * doctest::description("Async Com
 
 TEST_CASE("fg::async_compute_single_queue_batch" * doctest::description("Single-Queue Fast Path Batch Generation"))
 {
+    ResourceRetire retire;
+    retire.init(2u);
+
     FrameGraphBuilder   builder;
-    FrameGraphAllocator allocator;
+    FrameGraphAllocator allocator(&retire);
 
     GPUTextureDescriptor desc{};
     desc.label  = "tex";
@@ -1022,8 +1025,11 @@ TEST_CASE("fg::async_compute_cross_queue_sync" * doctest::description("Async Com
 
 TEST_CASE("fg::multi_queue_concurrent_aliasing_prevented" * doctest::description("Unsynchronized Multi-Queue Passes Must Not Share Alias Slots"))
 {
+    ResourceRetire retire;
+    retire.init(2u);
+
     FrameGraphBuilder   builder;
-    FrameGraphAllocator allocator;
+    FrameGraphAllocator allocator(&retire);
 
     GPUTextureDescriptor desc{};
     desc.label  = "concurrent_tex";
@@ -1076,8 +1082,11 @@ TEST_CASE("fg::multi_queue_concurrent_aliasing_prevented" * doctest::description
 
 TEST_CASE("fg::multi_queue_synced_aliasing_allowed" * doctest::description("Synchronized Cross-Queue Passes May Share Alias Slots"))
 {
+    ResourceRetire retire;
+    retire.init(2u);
+
     FrameGraphBuilder   builder;
-    FrameGraphAllocator allocator;
+    FrameGraphAllocator allocator(&retire);
 
     GPUTextureDescriptor desc{};
     desc.label  = "synced_tex";
@@ -1139,8 +1148,11 @@ TEST_CASE("fg::multi_queue_synced_aliasing_allowed" * doctest::description("Sync
 
 TEST_CASE("fg::multi_queue_transitive_aliasing_allowed" * doctest::description("Transitive Cross-Queue Dependencies Allow Safe Aliasing"))
 {
+    ResourceRetire retire;
+    retire.init(2u);
+
     FrameGraphBuilder   builder;
-    FrameGraphAllocator allocator;
+    FrameGraphAllocator allocator(&retire);
 
     GPUTextureDescriptor desc{};
     desc.label  = "transitive_tex";
@@ -1220,8 +1232,11 @@ TEST_CASE("fg::multi_queue_transitive_aliasing_allowed" * doctest::description("
 
 TEST_CASE("fg::multi_queue_fanout_consumer_aliasing" * doctest::description("Resource Read by Multiple Queues Must Not Alias While Any Consumer Is Unsynchronized"))
 {
+    ResourceRetire retire;
+    retire.init(2u);
+
     FrameGraphBuilder   builder;
-    FrameGraphAllocator allocator;
+    FrameGraphAllocator allocator(&retire);
 
     GPUTextureDescriptor desc{};
     desc.label  = "fanout_tex";
@@ -1295,8 +1310,11 @@ TEST_CASE("fg::multi_queue_sync_fence_retirement" * doctest::description("Multi-
 {
     auto device = RHI::get_current_device();
 
+    ResourceRetire retire;
+    retire.init(2u);
+
     FrameGraphBuilder   builder;
-    FrameGraphAllocator allocator;
+    FrameGraphAllocator allocator(&retire);
 
     GPUTextureDescriptor desc{};
     desc.label  = "fence_retire_tex";
@@ -1337,12 +1355,8 @@ TEST_CASE("fg::multi_queue_sync_fence_retirement" * doctest::description("Multi-
     REQUIRE(graph != nullptr);
     REQUIRE_EQ(graph->get_sync_points().size(), 1u);
 
-    ResourceRetire retire;
-    retire.init(2u);
-
     FrameGraphContext ctx{};
     ctx.device = device;
-    ctx.retire = &retire;
 
     graph->execute(&ctx, &allocator);
     CHECK_EQ(retire.get_queue<GPUFence>().size(), 1u);
@@ -1352,4 +1366,75 @@ TEST_CASE("fg::multi_queue_sync_fence_retirement" * doctest::description("Multi-
 
     retire.tick();
     CHECK_EQ(retire.get_queue<GPUFence>().size(), 0u);
+}
+
+TEST_CASE("fg::allocator_retire_and_cross_queue_timeline" * doctest::description("FrameGraphAllocator defers reclamation via ResourceRetire and prevents unsafe cross-queue aliasing"))
+{
+    auto device = RHI::get_current_device();
+
+    ResourceRetire retire;
+    retire.init(2u);
+
+    FrameGraphAllocator allocator(&retire);
+
+    SUBCASE("Reclamation routes through ResourceRetire instead of immediate delete")
+    {
+        GPUBufferDescriptor buf_desc{};
+        buf_desc.label = "fg_retire_buf";
+        buf_desc.size  = 128;
+        buf_desc.usage = GPUBufferUsage::STORAGE;
+        auto buf       = allocator.allocate(buf_desc);
+        allocator.recycle(buf_desc, buf);
+
+        GPUTextureDescriptor tex_desc{};
+        tex_desc.label  = "fg_retire_tex";
+        tex_desc.size   = GPUExtent3D{32, 32, 1};
+        tex_desc.format = GPUTextureFormat::RGBA8UNORM;
+        tex_desc.usage  = GPUTextureUsage::TEXTURE_BINDING;
+        auto tex        = allocator.allocate(tex_desc);
+        allocator.recycle(tex_desc, tex);
+
+        allocator.reclaim_unused();
+        CHECK_EQ(allocator.allocated_buffer_count(), 0u);
+        CHECK_EQ(allocator.allocated_texture_count(), 0u);
+        CHECK_EQ(retire.get_queue<GPUBuffer>().size(), 1u);
+        CHECK_EQ(retire.get_queue<GPUTexture>().size(), 1u);
+        CHECK_EQ(retire.get_queue<GPUTextureView>().size(), 1u);
+
+        retire.tick();
+        CHECK_EQ(retire.size(), 3u);
+        retire.tick();
+        CHECK(retire.empty());
+    }
+
+    SUBCASE("Cross-queue reuse waits for producer queue timeline completion")
+    {
+        GPUTextureDescriptor tex_desc{};
+        tex_desc.label  = "fg_cross_queue_tex";
+        tex_desc.size   = GPUExtent3D{16, 16, 1};
+        tex_desc.format = GPUTextureFormat::RGBA8UNORM;
+        tex_desc.usage  = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
+
+        auto        cmd_cmp  = device.create_command_buffer({.queue = GPUQueueType::COMPUTE});
+        const ulong cmp_tick = allocator.get_timeline().signal(device, cmd_cmp, GPUQueueType::COMPUTE);
+
+        auto tex1 = allocator.allocate(tex_desc, GPUQueueType::COMPUTE);
+        allocator.recycle(tex_desc, tex1, GPUQueueType::COMPUTE, cmp_tick);
+
+        // Compute timeline has not been polled yet -> DEFAULT queue must NOT alias tex1
+        auto tex2 = allocator.allocate(tex_desc, GPUQueueType::DEFAULT);
+        CHECK_NE(tex1.texture, tex2.texture);
+        CHECK_EQ(allocator.allocated_texture_count(), 2u);
+
+        allocator.recycle(tex_desc, tex2, GPUQueueType::DEFAULT, 0);
+
+        // Advance allocator timeline (polls COMPUTE fence -> completes cmp_tick)
+        allocator.tick();
+        CHECK(allocator.get_timeline().is_completed(GPUQueueType::COMPUTE, cmp_tick));
+
+        // Now DEFAULT queue can safely reuse tex1
+        auto tex3 = allocator.allocate(tex_desc, GPUQueueType::DEFAULT);
+        CHECK_EQ(tex3.texture, tex1.texture);
+        CHECK_EQ(allocator.allocated_texture_count(), 2u);
+    }
 }

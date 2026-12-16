@@ -136,13 +136,15 @@ TestApp::TestApp(const TestAppDescriptor& app_desc) : desc(app_desc)
     // initialize render target
     render_target = RenderTarget::create(get_backbuffer_format(), desc.width, desc.height);
 
-    // initialize system fallback textures
+    // initialize system fallback textures and resource retirement
     system_textures.init(device);
     system_samplers.init(device);
+    resource_retire.init(desc.window && swp.valid() ? swp.get_image_count() : 3u);
 }
 
 TestApp::~TestApp()
 {
+    resource_retire.drain();
     system_samplers.shutdown();
     system_textures.shutdown();
     if (render_target.texture.valid() || render_target.buffer.valid()) {
@@ -182,6 +184,7 @@ void TestApp::on_render(const Window&)
 {
     auto texture = this->swp.get_current_texture();
     if (!texture.suboptimal) {
+        resource_retire.tick();
         render(texture);
         texture.present();
     }
@@ -190,6 +193,7 @@ void TestApp::on_render(const Window&)
 void TestApp::on_close(const Window&)
 {
     RHI::get_current_device().wait();
+    resource_retire.drain();
 }
 
 void TestApp::run_with_window()
@@ -209,12 +213,14 @@ void TestApp::run_without_window()
     WindowInput input{}; // dummy window input (since we have no window)
 
     RHI::new_frame();
+    resource_retire.tick();
     update(input);
     render(backbuffer);
     RHI::end_frame();
 
     auto& current_device = RHI::get_current_device();
     current_device.wait();
+    resource_retire.drain();
 
     String name     = String(desc.name) + ".png";
     Path   out_path = resolve_output_path(name);

@@ -16,7 +16,7 @@ struct VolumetricCloudsApp : public TestApp
     SkyPass               skybox_pass;
     CloudPass             cloud_pass;
     TonemappingPass       tonemap_pass;
-    FrameGraph::Allocator fg_allocator;
+    FrameGraph::Allocator fg_allocator{&resource_retire};
     FrameArena            arena;
 
     explicit VolumetricCloudsApp(const TestAppDescriptor& desc) : TestApp(desc)

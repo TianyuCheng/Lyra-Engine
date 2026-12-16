@@ -254,7 +254,6 @@ void RendererManager::render(
         fg_context.arena          = &arena;
         fg_context.view_uniforms  = ctx.view_uniforms;
         fg_context.scene_lighting = ctx.scene_lighting;
-        fg_context.retire         = context.services.try_get<ResourceRetire*>();
         graph->execute(&fg_context, &allocator);
     }
 

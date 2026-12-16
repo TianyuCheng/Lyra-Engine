@@ -30,7 +30,7 @@ static Vector4 make_quat(const Vector3& axis, float angle_rad)
 struct GaussianSplatApp : public TestApp
 {
     GaussianSplatPass     splat_pass;
-    FrameGraph::Allocator fg_allocator;
+    FrameGraph::Allocator fg_allocator{&resource_retire};
     FrameArena            arena;
     GPUBuffer             splat_buffer;
     uint                  splat_count = 0;

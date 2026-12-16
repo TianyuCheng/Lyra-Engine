@@ -108,7 +108,7 @@ namespace lyra
          */
         RenderView* get_view(RenderViewID id)
         {
-            auto* state = get_state(id);
+            auto state = get_state(id);
             return state ? &state->view : nullptr;
         }
 
@@ -117,7 +117,7 @@ namespace lyra
          */
         const RenderView* get_view(RenderViewID id) const
         {
-            const auto* state = get_state(id);
+            auto state = get_state(id);
             return state ? &state->view : nullptr;
         }
 
@@ -126,7 +126,7 @@ namespace lyra
          */
         void reset_temporal_history(RenderViewID id)
         {
-            if (auto* state = get_state(id)) {
+            if (auto state = get_state(id)) {
                 state->history.has_prev_view                   = false;
                 state->history.frame_index                     = 0;
                 state->history.prev_unjittered_view_projection = Matrix4x4(1.0f);

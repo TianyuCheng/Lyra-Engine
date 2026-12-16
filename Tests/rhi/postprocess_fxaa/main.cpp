@@ -106,7 +106,7 @@ struct PostprocessFXAAApp : public TestApp
 {
     FXAAPass             fxaa_pass;
     SimpleRenderPipeline scene_pipeline;
-    FrameGraphAllocator  allocator;
+    FrameGraphAllocator  allocator{&resource_retire};
     FrameArena           arena;
 
     explicit PostprocessFXAAApp(const TestAppDescriptor& desc) : TestApp(desc)

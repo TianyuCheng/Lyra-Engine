@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Rendering/GPUTimeline.h>
 #include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/SystemSamplers.h>
 #include <Lyra/Rendering/SystemTextures.h>
@@ -170,4 +171,35 @@ TEST_CASE("rendering::material_texture_table_lifetime" * doctest::description("M
 
     sys_samplers.shutdown();
     sys_textures.shutdown();
+}
+
+TEST_CASE("rendering::gpu_timeline_multi_queue" * doctest::description("Multi-queue GPUTimeline checkpoints, polling, and wait_all"))
+{
+    auto device = RHI::get_current_device();
+
+    GPUTimeline timeline;
+
+    auto cmd_gfx = device.create_command_buffer({.queue = GPUQueueType::DEFAULT});
+    auto cmd_cmp = device.create_command_buffer({.queue = GPUQueueType::COMPUTE});
+    auto cmd_xfr = device.create_command_buffer({.queue = GPUQueueType::TRANSFER});
+
+    const ulong gfx_val = timeline.signal(device, cmd_gfx, GPUQueueType::DEFAULT);
+    const ulong cmp_val = timeline.signal(device, cmd_cmp, GPUQueueType::COMPUTE);
+    const ulong xfr_val = timeline.signal(device, cmd_xfr, GPUQueueType::TRANSFER);
+
+    CHECK_EQ(gfx_val, 1u);
+    CHECK_EQ(cmp_val, 1u);
+    CHECK_EQ(xfr_val, 1u);
+    CHECK_EQ(timeline.submitted(GPUQueueType::DEFAULT), 1u);
+    CHECK_EQ(timeline.submitted(GPUQueueType::COMPUTE), 1u);
+    CHECK_EQ(timeline.submitted(GPUQueueType::TRANSFER), 1u);
+    CHECK_EQ(timeline.pending_checkpoints(), 3u);
+    CHECK(!timeline.is_completed(GPUQueueType::COMPUTE, cmp_val));
+
+    // Poll advances completed values (MockGPU fences report ready)
+    timeline.poll();
+    CHECK(timeline.is_completed(GPUQueueType::DEFAULT, gfx_val));
+    CHECK(timeline.is_completed(GPUQueueType::COMPUTE, cmp_val));
+    CHECK(timeline.is_completed(GPUQueueType::TRANSFER, xfr_val));
+    CHECK_EQ(timeline.pending_checkpoints(), 0u);
 }

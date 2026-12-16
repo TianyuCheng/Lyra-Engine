@@ -95,7 +95,7 @@ struct PostprocessTonemapApp : public TestApp
 {
     TonemappingPass      tonemap_pass;
     SimpleRenderPipeline scene_pipeline;
-    FrameGraphAllocator  allocator;
+    FrameGraphAllocator  allocator{&resource_retire};
     FrameArena           arena;
 
     explicit PostprocessTonemapApp(const TestAppDescriptor& desc) : TestApp(desc)

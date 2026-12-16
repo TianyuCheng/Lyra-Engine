@@ -68,7 +68,7 @@ struct PostprocessVignetteApp : public TestApp
 {
     VignettePass         vignette_pass;
     SimpleRenderPipeline scene_pipeline;
-    FrameGraphAllocator  allocator;
+    FrameGraphAllocator  allocator{&resource_retire};
     FrameArena           arena;
 
     explicit PostprocessVignetteApp(const TestAppDescriptor& desc) : TestApp(desc)

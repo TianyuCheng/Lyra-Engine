@@ -80,7 +80,7 @@ struct FrameGraphApp : public TestApp
     GPUSampler            sampler;
     SimpleRenderPipeline  pipeline1;
     SimpleRenderPipeline  pipeline2;
-    FrameGraph::Allocator allocator;
+    FrameGraph::Allocator allocator{&resource_retire};
 
     struct DrawPassData
     {
