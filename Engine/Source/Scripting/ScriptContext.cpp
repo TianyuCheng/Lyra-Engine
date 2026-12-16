@@ -1,8 +1,8 @@
 #include <Lyra/Windowing.hpp>
+#include <Lyra/Utilities/Time.h>
 #include <Lyra/Runtime/AppTypes.h>
 #include <Lyra/Runtime/InputLayer.h>
 #include <Lyra/Runtime/ScriptLayer.h>
-#include <Lyra/Runtime/TimingLayer.h>
 #include <Lyra/Scripting/ScriptContext.h>
 
 using namespace lyra;
@@ -13,9 +13,9 @@ ScriptContext::ScriptContext(AppContext& context, ScriptLayer& layer)
     cmd_queue     = &layer.get_command_queue();
     scratch_arena = &layer.get_scratch_arena();
 
-    if (Clock* clock = context.try_service<Clock>()) {
-        delta_time = clock->delta_time;
-        total_time = clock->total_time;
+    if (FrameTimeContext* time = context.try_service<FrameTimeContext>()) {
+        delta_time = time->delta_time;
+        total_time = time->total_time;
     }
 
     if (Window* window = context.try_service<Window>()) {

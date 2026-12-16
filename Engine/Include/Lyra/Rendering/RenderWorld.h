@@ -4,6 +4,7 @@
 #define LYRA_ENGINE_RENDERING_RENDER_WORLD_H
 
 #include <Lyra/Utilities/ECS.h>
+#include <Lyra/Utilities/Time.h>
 #include <Lyra/Assets/AMSUtils.h>
 #include <Lyra/Utilities/Memory.h>
 #include <Lyra/Components/Camera.h>
@@ -48,7 +49,7 @@ namespace lyra
         void extract(
             const World&                ecs_world,
             const RendererCapabilities& capabilities,
-            float                       delta_time = 0.0f);
+            const FrameTimeContext&     time = {});
 
         /**
          * @brief Extract only scene-level data (lights, meshes, acceleration structures, skinning)
@@ -57,7 +58,7 @@ namespace lyra
         void extract_scene(
             const World&                ecs_world,
             const RendererCapabilities& capabilities,
-            float                       delta_time             = 0.0f,
+            const FrameTimeContext&     time                   = {},
             Optional<Vector3>           lod_reference_position = {});
 
         /**

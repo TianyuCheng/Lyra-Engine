@@ -1,5 +1,6 @@
 #include <fstream>
 
+#include <Lyra/Utilities/Time.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/FileSystem/VFSTypes.h>
 #include <Lyra/Runtime/Application.h>
@@ -228,6 +229,13 @@ void RendererManager::render(
     SceneLighting scene_lighting{};
     scene_lighting.init(scene, arena, context.services.get<GPUDevice>());
 
+    FrameTimeContext frame_time = scene.time;
+    if (frame_time.frame_index == 0 && frame_time.delta_time == 0.0f && frame_time.total_time == 0.0f) {
+        if (auto time = context.try_service<FrameTimeContext>()) {
+            frame_time = *time;
+        }
+    }
+
     RenderFrameContext ctx{
         .builder        = builder,
         .view           = view,
@@ -240,6 +248,7 @@ void RendererManager::render(
         .depth_format   = descriptor.depth_format,
         .render_extent  = target.extent,
         .display_extent = target.extent,
+        .time           = frame_time,
         .services       = &context.services,
         .render_world   = context.services.try_get<RenderWorld*>(),
     };

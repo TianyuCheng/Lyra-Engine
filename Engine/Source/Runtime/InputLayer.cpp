@@ -1,7 +1,7 @@
 #include <Lyra/Windowing.hpp>
+#include <Lyra/Utilities/Time.h>
 #include <Lyra/Runtime/AppTypes.h>
 #include <Lyra/Runtime/InputLayer.h>
-#include <Lyra/Runtime/TimingLayer.h>
 #include <Lyra/UISystem/Widgets/UI.h>
 
 using namespace lyra;
@@ -62,8 +62,8 @@ void InputLayer::update(AppContext& context)
     }
 
     float dt = 0.0f;
-    if (Clock* clock = context.try_service<Clock>()) {
-        dt = clock->delta_time;
+    if (FrameTimeContext* time = context.try_service<FrameTimeContext>()) {
+        dt = time->delta_time;
     }
 
     InputFilter filter = filter_pipeline.evaluate();

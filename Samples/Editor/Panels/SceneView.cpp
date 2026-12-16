@@ -63,7 +63,7 @@ void SceneView::bind(Application& app)
 
 void SceneView::render_toolbar(AppContext& context, bool playing)
 {
-    auto clock     = context.services.get<Clock*>();
+    auto clock     = context.services.get<FrameTimeContext*>();
     auto scene_mgr = context.services.try_get<SceneManager*>();
 
     ui::row([&]() {
@@ -371,7 +371,7 @@ void SceneView::update(AppContext& context)
 {
     ui::workspace::dock_default(LYRA_SCENE_WINDOW_NAME, ui::Area::Main);
 
-    auto clock = context.services.get<Clock*>();
+    auto clock = context.services.get<FrameTimeContext*>();
 
     ui::panel(LYRA_SCENE_WINDOW_NAME, [&]() {
         bool playing   = !clock->paused;

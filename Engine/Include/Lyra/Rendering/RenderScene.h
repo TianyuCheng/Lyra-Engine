@@ -4,11 +4,13 @@
 #define LYRA_ENGINE_RENDERING_RENDER_SCENE_H
 
 #include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Time.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Rendering/RenderLight.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Rendering/RenderVolume.h>
+#include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/RenderPrimitive.h>
 
 namespace lyra
@@ -18,6 +20,9 @@ namespace lyra
      */
     struct RenderScene
     {
+        // frame timing snapshot
+        FrameTimeContext time{};
+
         // instanced primitive collections
         Vector<MeshPrimitive>          meshes;
         Vector<MeshletPrimitive>       meshlets;
@@ -69,6 +74,7 @@ namespace lyra
             environment_map         = {};
             env_sh.fill(Vector4(0.0f));
             clear_color = Vector4(0.18f, 0.18f, 0.20f, 1.0f);
+            time        = {};
         }
 
         bool empty() const

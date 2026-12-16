@@ -4,6 +4,7 @@
 #define LYRA_ENGINE_RENDERING_RENDERER_API_H
 
 #include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Time.h>
 #include <Lyra/Runtime/AppTypes.h>
 #include <Lyra/Utilities/Config.h>
 #include <Lyra/Utilities/Memory.h>
@@ -81,8 +82,8 @@ namespace lyra
         GPUExtent2D display_extent = {0, 0};
 
         // temporal & reconstruction state
-        RenderFrameTime time          = {};
-        Vector2         camera_jitter = {0.0f, 0.0f};
+        FrameTimeContext time          = {};
+        Vector2          camera_jitter = {0.0f, 0.0f};
 
         // optional output channel bundle (replaces fragile one-off pointers)
         RenderFrameOutputs* outputs = nullptr;

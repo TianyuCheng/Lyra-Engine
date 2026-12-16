@@ -1,5 +1,6 @@
 #include <Lyra/Scene/World.h>
 #include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Time.h>
 #include <Lyra/Assets/AMSServer.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Components/Camera.h>
@@ -88,8 +89,8 @@ void RenderLayer::bind(Application& app)
     app.get_services().add<MaterialTextureTable*>(&material_texture_table);
     app.get_services().add<FrameGraphAllocator*>(&renderer_manager.get_allocator());
 
-    // camera projection: runs before rendering
-    app.bind<AppEvent::UPDATE_PRE, &RenderLayer::update>(*this);
+    // camera projection and animation: run after TimingLayer and gameplay updates
+    app.bind<AppEvent::UPDATE_POST, &RenderLayer::update>(*this);
 
     // retirement tick: advance retirement queues once per frame before rendering
     app.bind<AppEvent::RENDER_PRE, &RenderLayer::pre_render>(*this);
@@ -102,8 +103,10 @@ void RenderLayer::update(AppContext& context)
 {
     if (auto world = context.services.try_get<World>()) {
         update_camera_projection(*world);
-        auto ams = context.services.try_get<AssetServer*>();
-        update_skinned_animations(*world, ams, 1.0f / 60.0f);
+        auto  ams  = context.services.try_get<AssetServer*>();
+        auto  time = context.try_service<FrameTimeContext>();
+        float dt   = time ? time->delta_time : 0.0f;
+        update_skinned_animations(*world, ams, dt);
     }
 }
 
@@ -124,7 +127,12 @@ void RenderLayer::pre_render(AppContext& context)
             caps.supported_primitives = PrimitiveSupport::MESH;
         }
 
-        render_world.extract(*world, caps);
+        FrameTimeContext frame_time{};
+        if (auto time = context.try_service<FrameTimeContext>()) {
+            frame_time = *time;
+        }
+
+        render_world.extract(*world, caps, frame_time);
 
         if (skinning_pass.is_initialized() && !render_world.get_skinning_jobs().empty()) {
             if (auto device = context.services.try_get<GPUDevice*>()) {

@@ -31,14 +31,14 @@ RenderWorld::RenderWorld(GeometryCache& geometry_cache, AssetServer* ams)
 
 RenderWorld::~RenderWorld() = default;
 
-void RenderWorld::extract(const World& ecs_world, const RendererCapabilities& capabilities, float delta_time)
+void RenderWorld::extract(const World& ecs_world, const RendererCapabilities& capabilities, const FrameTimeContext& time)
 {
-    impl->extract(ecs_world, capabilities, delta_time);
+    impl->extract(ecs_world, capabilities, time);
 }
 
-void RenderWorld::extract_scene(const World& ecs_world, const RendererCapabilities& capabilities, float delta_time, Optional<Vector3> lod_reference_position)
+void RenderWorld::extract_scene(const World& ecs_world, const RendererCapabilities& capabilities, const FrameTimeContext& time, Optional<Vector3> lod_reference_position)
 {
-    impl->extract_scene(ecs_world, capabilities, delta_time, lod_reference_position);
+    impl->extract_scene(ecs_world, capabilities, time, lod_reference_position);
 }
 
 void RenderWorld::extract_view(RenderViewID id, const World& ecs_world, Entity camera_entity, GPUExtent2D extent)

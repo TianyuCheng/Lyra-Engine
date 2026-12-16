@@ -151,16 +151,6 @@ namespace lyra
         SystemResources get_system_resources() const { return {system_textures, system_samplers, material_textures}; }
     };
 
-    /**
-     * @brief temporal state for procedural animations, stochastic sampling, and TAA/FSR.
-     */
-    struct RenderFrameTime
-    {
-        float delta_time  = 0.0f;
-        float total_time  = 0.0f;
-        ulong frame_index = 0;
-    };
-
     struct RendererInstance;
     using RendererHandle = TypedPointerHandle<RendererInstance>;
 

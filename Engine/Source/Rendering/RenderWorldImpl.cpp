@@ -179,7 +179,7 @@ void RenderWorld::Impl::reset_temporal_history(RenderViewID id)
     view_registry.reset_temporal_history(id);
 }
 
-void RenderWorld::Impl::extract(const World& ecs_world, const RendererCapabilities& capabilities, float delta_time)
+void RenderWorld::Impl::extract(const World& ecs_world, const RendererCapabilities& capabilities, const FrameTimeContext& time)
 {
     GPUExtent2D default_extent = {1280, 720};
     if (const auto default_view = view_registry.get_view(default_view_id)) {
@@ -192,10 +192,10 @@ void RenderWorld::Impl::extract(const World& ecs_world, const RendererCapabiliti
     if (const auto default_view = view_registry.get_view(default_view_id); default_view && default_view->is_valid()) {
         lod_ref = default_view->camera_position;
     }
-    extract_scene(ecs_world, capabilities, delta_time, lod_ref);
+    extract_scene(ecs_world, capabilities, time, lod_ref);
 }
 
-void RenderWorld::Impl::extract_scene(const World& ecs_world, const RendererCapabilities& capabilities, float /*delta_time*/, Optional<Vector3> lod_reference_position)
+void RenderWorld::Impl::extract_scene(const World& ecs_world, const RendererCapabilities& capabilities, const FrameTimeContext& time, Optional<Vector3> lod_reference_position)
 {
     // Clear only per-frame non-retained collections; meshes/meshlets/bvh_instances are updated incrementally.
     skinning_jobs.clear();
@@ -214,6 +214,7 @@ void RenderWorld::Impl::extract_scene(const World& ecs_world, const RendererCapa
     scene.environment_map         = {};
     scene.env_sh.fill(Vector4(0.0f));
     scene.clear_color = Vector4(0.18f, 0.18f, 0.20f, 1.0f);
+    scene.time        = time;
 
     if (!lod_reference_position.has_value()) {
         if (const auto default_view = view_registry.get_view(default_view_id); default_view && default_view->is_valid()) {

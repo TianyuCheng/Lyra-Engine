@@ -61,8 +61,8 @@ namespace lyra
         void on_mesh_dirty(Registry& reg, Entity entity);
         void on_mesh_destroyed(Registry& reg, Entity entity);
         void on_transform_dirty(Registry& reg, Entity entity);
-        void extract(const World& ecs_world, const RendererCapabilities& capabilities, float delta_time);
-        void extract_scene(const World& ecs_world, const RendererCapabilities& capabilities, float delta_time, Optional<Vector3> lod_reference_position);
+        void extract(const World& ecs_world, const RendererCapabilities& capabilities, const FrameTimeContext& time);
+        void extract_scene(const World& ecs_world, const RendererCapabilities& capabilities, const FrameTimeContext& time, Optional<Vector3> lod_reference_position);
         void extract_view(RenderViewID id, const World& ecs_world, Entity camera_entity, GPUExtent2D extent);
         void extract_view(RenderViewID id, const Camera& cam, const Matrix4x4& world_xform, GPUExtent2D extent, const CameraExposure* exposure);
         void extract_primary_view(RenderViewID id, const World& ecs_world, GPUExtent2D extent);
