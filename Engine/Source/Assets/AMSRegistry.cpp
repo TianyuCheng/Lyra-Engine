@@ -14,16 +14,17 @@ using namespace lyra;
 /**
  * binary file structure:
  * <char[4]> magic "LYRA"
- * <uint> version (default 0)
+ * <uint> version (current: 1)
  * <uint> entry count
- * <AssetEntry_v0[]> array of entries:
+ * <AssetEntry[]> array of entries:
  *   <AssetID> guid
  *   <AssetTypeID> type
- *   <uint32_t> path_index
+ *   <uint> path_index
+ *   <uint> cooked_path_index
  *   <uint> dependency_count
  *   <AssetID[]> dependencies
  * <uint> string table count
- * <uint8_t:length> <string content> (repeated for each string)
+ * <uint:length> <string content> (repeated for each string)
  */
 
 static constexpr uint    REGISTRY_VERSION = 1;
@@ -91,9 +92,9 @@ Result<void> AssetRegistry::flush(const OSPath& path)
     return {};
 }
 
-bool AssetRegistry::read_binary_entry(const char*& ptr, const char* end, uint version)
+bool AssetRegistry::read_binary_entry(const char*& ptr, const char* end)
 {
-    if (ptr + sizeof(AssetID) + sizeof(AssetTypeID) + sizeof(uint) > end) return false;
+    if (ptr + sizeof(AssetID) + sizeof(AssetTypeID) + sizeof(uint) + sizeof(uint) > end) return false;
 
     AssetEntry entry;
     entry.guid = *reinterpret_cast<const AssetID*>(ptr);
@@ -102,14 +103,8 @@ bool AssetRegistry::read_binary_entry(const char*& ptr, const char* end, uint ve
     ptr += sizeof(AssetTypeID);
     entry.path = *reinterpret_cast<const uint*>(ptr);
     ptr += sizeof(uint);
-
-    if (version >= 1) {
-        if (ptr + sizeof(uint) > end) return false;
-        entry.cooked_path = *reinterpret_cast<const uint*>(ptr);
-        ptr += sizeof(uint);
-    } else {
-        entry.cooked_path = 0xFFFFFFFF;
-    }
+    entry.cooked_path = *reinterpret_cast<const uint*>(ptr);
+    ptr += sizeof(uint);
 
     if (ptr + sizeof(uint) > end) return false;
     uint dep_count = *reinterpret_cast<const uint*>(ptr);
@@ -149,6 +144,7 @@ bool AssetRegistry::load_binary(const OSPath& bin_path)
     if (ptr + sizeof(uint) > end) return false;
     uint version = *reinterpret_cast<const uint*>(ptr);
     ptr += sizeof(uint);
+    if (version != REGISTRY_VERSION) return false;
 
     // entries count
     if (ptr + sizeof(uint) > end) return false;
@@ -158,7 +154,7 @@ bool AssetRegistry::load_binary(const OSPath& bin_path)
     entries.clear();
     entries.reserve(entry_count);
     for (uint i = 0; i < entry_count; ++i) {
-        if (!read_binary_entry(ptr, end, version)) return false;
+        if (!read_binary_entry(ptr, end)) return false;
     }
 
     // string table count
@@ -169,11 +165,11 @@ bool AssetRegistry::load_binary(const OSPath& bin_path)
     string_table.clear();
     string_table.resize(string_count);
     for (uint i = 0; i < string_count; ++i) {
-        if (ptr + sizeof(uint8_t) > end) return false;
-        uint8_t length = *reinterpret_cast<const uint8_t*>(ptr);
-        ptr += sizeof(uint8_t);
+        if (ptr + sizeof(uint) > end) return false;
+        uint length = *reinterpret_cast<const uint*>(ptr);
+        ptr += sizeof(uint);
 
-        if (ptr + length > end) return false;
+        if (static_cast<usize>(end - ptr) < length) return false;
         string_table[i].assign(ptr, length);
         ptr += length;
     }
@@ -210,8 +206,8 @@ bool AssetRegistry::save_binary(const OSPath& bin_path)
     uint string_count = static_cast<uint>(string_table.size());
     f.write(reinterpret_cast<const char*>(&string_count), sizeof(uint));
     for (const auto& str : string_table) {
-        uint8_t length = static_cast<uint8_t>(str.length());
-        f.write(reinterpret_cast<const char*>(&length), sizeof(uint8_t));
+        uint length = static_cast<uint>(str.length());
+        f.write(reinterpret_cast<const char*>(&length), sizeof(uint));
         f.write(str.data(), length);
     }
 

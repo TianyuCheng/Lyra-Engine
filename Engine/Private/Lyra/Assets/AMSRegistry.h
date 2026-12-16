@@ -158,7 +158,7 @@ namespace lyra
         bool load_toml(const OSPath& path);
         bool save_toml(const OSPath& path);
 
-        bool read_binary_entry(const char*& ptr, const char* end, uint version);
+        bool read_binary_entry(const char*& ptr, const char* end);
         void parse_toml_entry(const toml::array& entry_arr);
         auto serialize_toml_entry(const AssetEntry& entry) const -> toml::array;
 

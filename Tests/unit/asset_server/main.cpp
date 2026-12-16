@@ -831,3 +831,79 @@ TEST_CASE("ams::asset_registry_update")
         CHECK_EQ(reg.get_guid("app://textures/albedo.png"), guid);
     }
 }
+
+TEST_CASE("ams::asset_registry_binary")
+{
+    auto temp_dir = fs::temp_directory_path() / "lyra_ams_registry_bin_test";
+    fs::create_directories(temp_dir);
+    auto bin_path = temp_dir / "Assets.bin";
+
+    SUBCASE("Long paths (>255 bytes) round-trip")
+    {
+        const String path_255  = "app://" + String(249, 'a');
+        const String path_256  = "app://" + String(250, 'b');
+        const String path_512  = "app://" + String(506, 'c');
+        const String cook_313  = "app://Caches/" + String(300, 'd');
+        const String path_1024 = "app://" + String(1018, 'e');
+
+        REQUIRE_EQ(path_255.size(), 255);
+        REQUIRE_EQ(path_256.size(), 256);
+        REQUIRE_EQ(path_512.size(), 512);
+        REQUIRE_EQ(cook_313.size(), 313);
+        REQUIRE_EQ(path_1024.size(), 1024);
+
+        AssetRegistry saved;
+        saved.update(101, path_255, DummyAsset::type);
+        saved.update(102, path_256, DummyAsset::type, {101});
+        saved.update(103, path_512, DummyAsset::type, {101, 102}, cook_313);
+        saved.update(104, path_1024, DummyAsset::type);
+
+        auto save_res = saved.save(bin_path.c_str());
+        REQUIRE(save_res.has_value());
+
+        AssetRegistry loaded;
+        auto          load_res = loaded.load(bin_path.c_str());
+        REQUIRE(load_res.has_value());
+
+        CHECK_EQ(loaded.get_path(101), path_255);
+        CHECK_EQ(loaded.get_guid(path_255), 101);
+
+        CHECK_EQ(loaded.get_path(102), path_256);
+        CHECK_EQ(loaded.get_guid(path_256), 102);
+        CHECK_EQ(loaded.get_dependencies(102).size(), 1);
+        CHECK_EQ(loaded.get_dependencies(102)[0], 101);
+
+        CHECK_EQ(loaded.get_path(103), path_512);
+        CHECK_EQ(loaded.get_cooked_path(103), cook_313);
+        CHECK_EQ(loaded.get_guid(path_512), 103);
+        CHECK_EQ(loaded.get_guid(cook_313), 103);
+
+        CHECK_EQ(loaded.get_path(104), path_1024);
+        CHECK_EQ(loaded.get_guid(path_1024), 104);
+    }
+
+    SUBCASE("Rejects mismatched registry version")
+    {
+        AssetRegistry saved;
+        saved.update(201, "app://textures/test.png", DummyAsset::type);
+        REQUIRE(saved.save(bin_path.c_str()).has_value());
+
+        auto overwrite_version = [&](uint version_value) {
+            std::fstream f(bin_path, std::ios::binary | std::ios::in | std::ios::out);
+            REQUIRE(f.good());
+            f.seekp(4, std::ios::beg); // immediately after 4-byte "LYRA" magic
+            f.write(reinterpret_cast<const char*>(&version_value), sizeof(uint));
+            f.close();
+        };
+
+        overwrite_version(0);
+        AssetRegistry loaded_old;
+        CHECK_FALSE(loaded_old.load(bin_path.c_str()).has_value());
+
+        overwrite_version(99);
+        AssetRegistry loaded_future;
+        CHECK_FALSE(loaded_future.load(bin_path.c_str()).has_value());
+    }
+
+    fs::remove_all(temp_dir);
+}
