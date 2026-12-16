@@ -4,8 +4,8 @@
 #include <limits>
 #include <algorithm>
 #include <Lyra/Rendering/FrameGraph.h>
-#include <Lyra/Rendering/FrameGraphMemory.h>
 #include <Lyra/Rendering/ResourceRetire.h>
+#include <Lyra/Rendering/FrameGraphMemory.h>
 
 using namespace lyra;
 

@@ -13,8 +13,8 @@
 #include <Lyra/Rendering/SystemTextures.h>
 #include <Lyra/Rendering/RendererManager.h>
 #include <Lyra/Rendering/SystemResources.h>
-#include <Lyra/Rendering/MaterialTextureTable.h>
 #include <Lyra/Rendering/Passes/SkinningPass.h>
+#include <Lyra/Rendering/MaterialTextureTable.h>
 
 // local import
 #include <Lyra/Runtime/Application.h>
