@@ -78,6 +78,8 @@ target_sources(lyra-headers INTERFACE
     Lyra/Rendering/RendererAPI.h
     Lyra/Rendering/RenderPrimitive.h
     Lyra/Rendering/RenderView.h
+    Lyra/Rendering/RenderViewRegistry.h
+    Lyra/Rendering/PerViewResourceMap.h
     Lyra/Rendering/RenderLight.h
     Lyra/Rendering/RenderScene.h
     Lyra/Rendering/RendererManager.h

@@ -86,7 +86,9 @@ void TAAFeature::execute(const RenderFrameContext& ctx)
         return;
     }
 
-    auto taa_data  = taa_pass.add(ctx.builder, targets->color, targets->depth, motion_vectors, extent, settings);
+    auto retire   = ctx.services ? ctx.services->try_get<ResourceRetire*>() : nullptr;
+    auto taa_data = taa_pass.add(ctx.builder, targets->color, targets->depth, motion_vectors, extent, settings, ctx.view.view_id, retire);
+    taa_pass.gc_histories(120, retire);
     targets->color = taa_data.color_output;
 }
 

@@ -6,6 +6,7 @@
 #include <Lyra/Runtime/AppTypes.h>
 #include <Lyra/Rendering/ProceduralMesh.h>
 #include <Lyra/Rendering/RenderWorld.h>
+#include <Lyra/Rendering/PerViewResourceMap.h>
 #include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Scene/World.h>
 #include <Lyra/Components/Transform.h>
@@ -520,6 +521,145 @@ TEST_CASE("rendering::render_world" * doctest::description("Verify RenderWorld m
         REQUIRE_EQ(render_world.get_scene().meshes.size(), 1);
         CHECK_EQ(render_world.get_scene().meshes[0].prev_transform[3][0], doctest::Approx(0.0f));
         CHECK_EQ(render_world.get_scene().meshes[0].transform[3][0], doctest::Approx(2.0f));
+    }
+
+    SUBCASE("Multi-view independent temporal history and camera priority")
+    {
+        auto  cam_low_ent  = ecs_world.create("LowPrioCam");
+        auto& cam_low      = ecs_world.add_component<Camera>(cam_low_ent);
+        cam_low.fov        = 45.0f;
+        cam_low.priority   = 1;
+        auto& low_xform    = ecs_world.add_component<TransformLocal>(cam_low_ent);
+        low_xform.position = Vector3(0.0f, 0.0f, 5.0f);
+
+        auto  cam_high_ent  = ecs_world.create("HighPrioCam");
+        auto& cam_high      = ecs_world.add_component<Camera>(cam_high_ent);
+        cam_high.fov        = 75.0f;
+        cam_high.priority   = 10;
+        auto& high_xform    = ecs_world.add_component<TransformLocal>(cam_high_ent);
+        high_xform.position = Vector3(0.0f, 2.0f, 8.0f);
+
+        RendererCapabilities caps{};
+        caps.supported_primitives = PrimitiveSupport::MESH;
+
+        // Primary view picks highest-priority active camera
+        render_world.extract(ecs_world, caps);
+        CHECK_EQ(render_world.get_view().status, RenderViewStatus::VALID);
+        CHECK_EQ(render_world.get_view().fov, doctest::Approx(75.0f));
+
+        // Deactivating high-priority camera falls back to low-priority camera
+        cam_high.active = false;
+        render_world.extract(ecs_world, caps);
+        CHECK_EQ(render_world.get_view().fov, doctest::Approx(45.0f));
+        cam_high.active = true;
+
+        // Create two independent views with TAA jitter enabled
+        const RenderViewID view_a = render_world.create_view({.taa_jitter_enabled = true});
+        const RenderViewID view_b = render_world.create_view({.taa_jitter_enabled = true});
+        REQUIRE(view_a.valid());
+        REQUIRE(view_b.valid());
+        CHECK_NE(view_a, view_b);
+
+        // Extract view_a at 1280x720 and view_b at 640x480
+        render_world.extract_scene(ecs_world, caps);
+        render_world.extract_view(view_a, ecs_world, cam_low_ent, {1280, 720});
+        render_world.extract_view(view_b, ecs_world, cam_high_ent, {640, 480});
+
+        const RenderView* va0 = render_world.get_view(view_a);
+        const RenderView* vb0 = render_world.get_view(view_b);
+        REQUIRE(va0 != nullptr);
+        REQUIRE(vb0 != nullptr);
+        CHECK_EQ(va0->view_id, view_a);
+        CHECK_EQ(vb0->view_id, view_b);
+        CHECK_EQ(va0->fov, doctest::Approx(45.0f));
+        CHECK_EQ(vb0->fov, doctest::Approx(75.0f));
+        CHECK_EQ(va0->frame_index, 0u);
+        CHECK_EQ(vb0->frame_index, 0u);
+
+        const Matrix4x4 va_vp0 = va0->unjittered_view_projection;
+        const Matrix4x4 vb_vp0 = vb0->unjittered_view_projection;
+
+        // Move only cam_low; advance both views
+        low_xform.position = Vector3(3.0f, 0.0f, 5.0f);
+        render_world.extract_view(view_a, ecs_world, cam_low_ent, {1280, 720});
+        render_world.extract_view(view_b, ecs_world, cam_high_ent, {640, 480});
+
+        const RenderView* va1 = render_world.get_view(view_a);
+        const RenderView* vb1 = render_world.get_view(view_b);
+        CHECK_EQ(va1->prev_view_projection, va_vp0);
+        CHECK_EQ(vb1->prev_view_projection, vb_vp0);
+        CHECK_EQ(va1->frame_index, 1u);
+        CHECK_EQ(vb1->frame_index, 1u);
+
+        // Suspended (0x0) invalidates temporal history
+        render_world.extract_view(view_a, ecs_world, cam_low_ent, {0, 0});
+        CHECK_EQ(render_world.get_view(view_a)->status, RenderViewStatus::SUSPENDED);
+        CHECK_FALSE(render_world.get_view(view_a)->is_valid());
+
+        // Missing camera sets NO_CAMERA status
+        render_world.extract_view(view_a, ecs_world, entt::null, {1280, 720});
+        CHECK_EQ(render_world.get_view(view_a)->status, RenderViewStatus::NO_CAMERA);
+        CHECK_FALSE(render_world.get_view(view_a)->is_valid());
+
+        // Default view cannot be destroyed; custom views can
+        CHECK_FALSE(render_world.destroy_view(render_world.get_default_view_id()));
+        CHECK(render_world.destroy_view(view_a));
+        CHECK(render_world.destroy_view(view_b));
+        CHECK_EQ(render_world.get_view(view_a), nullptr);
+    }
+
+    SUBCASE("PerViewResourceMap extent recreation and GC")
+    {
+        struct DummyRes
+        {
+            int  id      = 0;
+            bool retired = false;
+        };
+
+        PerViewResourceMap<DummyRes> map;
+        int                          next_id     = 1;
+        int                          retired_cnt = 0;
+
+        auto create_fn = [&](GPUExtent2D) {
+            return DummyRes{next_id++, false};
+        };
+        auto retire_fn = [&](DummyRes& r) {
+            r.retired = true;
+            ++retired_cnt;
+        };
+
+        const RenderViewID v1{1};
+        const RenderViewID v2{2};
+
+        auto& e1 = map.get_or_create(v1, {800, 600}, create_fn, retire_fn);
+        CHECK_EQ(e1.resource.id, 1);
+        auto& e2 = map.get_or_create(v2, {1024, 768}, create_fn, retire_fn);
+        CHECK_EQ(e2.resource.id, 2);
+        CHECK_EQ(retired_cnt, 0);
+
+        // Same extent reuses existing entry
+        auto& e1_same = map.get_or_create(v1, {800, 600}, create_fn, retire_fn);
+        CHECK_EQ(e1_same.resource.id, 1);
+        CHECK_EQ(retired_cnt, 0);
+
+        // Changed extent retires old and creates new
+        auto& e1_resized = map.get_or_create(v1, {1280, 720}, create_fn, retire_fn);
+        CHECK_EQ(e1_resized.resource.id, 3);
+        CHECK_EQ(retired_cnt, 1);
+
+        // Advance frames while touching v1; GC should retire only v2 after max_unused_frames
+        map.gc(1, retire_fn);
+        CHECK_EQ(map.size(), 2);
+        (void)map.get_or_create(v1, {1280, 720}, create_fn, retire_fn);
+        map.gc(1, retire_fn);
+        CHECK_EQ(map.size(), 1);
+        CHECK_EQ(retired_cnt, 2);
+        CHECK_EQ(map.find(v2), nullptr);
+        CHECK(map.find(v1) != nullptr);
+
+        map.clear(retire_fn);
+        CHECK_EQ(retired_cnt, 3);
+        CHECK(map.empty());
     }
 }
 

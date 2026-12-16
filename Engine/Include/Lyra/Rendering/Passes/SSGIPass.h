@@ -11,7 +11,9 @@
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/RendererAPI.h>
+#include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/SystemResources.h>
+#include <Lyra/Rendering/PerViewResourceMap.h>
 
 namespace lyra
 {
@@ -104,6 +106,8 @@ namespace lyra
          * @brief Invalidates temporal history (e.g. on camera cut or resize).
          */
         void reset_history();
+        void reset_history(RenderViewID view_id);
+        void gc_histories(ulong max_unused_frames = 120, ResourceRetire* retire = nullptr);
 
         bool valid() const
         {
@@ -118,11 +122,22 @@ namespace lyra
         /**
          * @brief Records GTAO, temporal, spatial, and composite passes into the FrameGraph.
          */
-        auto add(FrameGraphBuilder& builder, const SSGIPassParams& params) -> SSGIPassData;
+        auto add(FrameGraphBuilder& builder, const SSGIPassParams& params, ResourceRetire* retire = nullptr) -> SSGIPassData;
 
     private:
-        void ensure_history(GPUExtent2D extent);
-        void destroy_history();
+        struct SSGIHistory
+        {
+            GPUTexture     history_textures[2];
+            GPUTextureView history_views[2];
+            GPUTexture     prev_depth_textures[2];
+            GPUTextureView prev_depth_views[2];
+            uint           index       = 0u;
+            bool           valid       = false;
+            uint           frame_index = 0u;
+        };
+
+        SSGIHistory create_history(GPUExtent2D extent);
+        void retire_history(SSGIHistory& history, ResourceRetire* retire);
 
         GPUDevice        device;
         GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA16FLOAT;
@@ -137,14 +152,7 @@ namespace lyra
         GPUTexture       fallback_motion_tex;
         GPUTextureView   fallback_motion_view;
 
-        GPUTexture     history_textures[2];
-        GPUTextureView history_views[2];
-        GPUTexture     prev_depth_textures[2];
-        GPUTextureView prev_depth_views[2];
-        GPUExtent2D    history_extent = {0, 0};
-        uint           history_index  = 0u;
-        bool           history_valid  = false;
-        uint           frame_index    = 0u;
+        PerViewResourceMap<SSGIHistory> view_histories;
     };
 
 } // namespace lyra

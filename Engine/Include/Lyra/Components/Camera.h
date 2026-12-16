@@ -52,6 +52,12 @@ namespace lyra
         [[lyra::speed(1.0f), lyra::range(1.0f, 10000.0f), lyra::label("Far")]]
         float far_plane = 1000.0f;
 
+        [[lyra::label("Priority")]]
+        int priority = 0;
+
+        [[lyra::label("Active")]]
+        bool active = true;
+
         [[lyra::hidden]]
         Matrix4x4 projection = Matrix4x4(1.0f);
     };

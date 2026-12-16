@@ -8,6 +8,8 @@
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RendererAPI.h>
+#include <Lyra/Rendering/ResourceRetire.h>
+#include <Lyra/Rendering/PerViewResourceMap.h>
 
 namespace lyra
 {
@@ -67,12 +69,24 @@ namespace lyra
             FrameGraphHandle<FrameGraphTexture> hdr_input,
             GPUExtent2D                         extent,
             float                               delta_time,
-            const AutoExposureSettings&         settings = {});
+            const AutoExposureSettings&         settings = {},
+            RenderViewID                        view_id  = {},
+            ResourceRetire*                     retire   = nullptr);
 
-        [[nodiscard]] GPUTexture get_exposure_texture() const { return exposure_texture; }
-        [[nodiscard]] GPUTextureView get_exposure_view() const { return exposure_view; }
+        void gc_exposures(ulong max_unused_frames = 120, ResourceRetire* retire = nullptr);
+
+        [[nodiscard]] GPUTexture get_exposure_texture(RenderViewID view_id = {}) const;
+        [[nodiscard]] GPUTextureView get_exposure_view(RenderViewID view_id = {}) const;
 
     private:
+        struct ExposureState
+        {
+            GPUTexture     texture;
+            GPUTextureView view;
+        };
+
+        ExposureState create_exposure_state();
+        void retire_exposure_state(ExposureState& state, ResourceRetire* retire);
         struct alignas(16) AutoExposurePushConstants
         {
             float min_ev        = -4.0f;
@@ -95,9 +109,8 @@ namespace lyra
         ComputePipelineBundle adapt_pipeline;
 
         // persistent state across frames
-        GPUBuffer      histogram_buffer; // 64 uints (256 bytes)
-        GPUTexture     exposure_texture; // 1x1 RGBA16FLOAT
-        GPUTextureView exposure_view;
+        GPUBuffer                         histogram_buffer; // 64 uints (256 bytes)
+        PerViewResourceMap<ExposureState> view_exposures;
     };
 
 } // namespace lyra

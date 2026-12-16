@@ -3,8 +3,10 @@
 #ifndef LYRA_ENGINE_RENDERING_RENDER_WORLD_H
 #define LYRA_ENGINE_RENDERING_RENDER_WORLD_H
 
+#include <Lyra/Utilities/ECS.h>
 #include <Lyra/Assets/AMSUtils.h>
 #include <Lyra/Utilities/Memory.h>
+#include <Lyra/Components/Camera.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Rendering/SceneCull.h>
 #include <Lyra/Rendering/RenderView.h>
@@ -12,6 +14,7 @@
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
+#include <Lyra/Rendering/RenderViewRegistry.h>
 
 namespace lyra
 {
@@ -40,19 +43,65 @@ namespace lyra
         RenderWorld& operator=(RenderWorld&&)      = delete;
 
         /**
-         * @brief Synchronize and extract the ECS world into the GPU render scene
-         *        according to the active renderer's supported primitive features.
-         *        todo: evolve to persistent gpu scene with spatial culling and dirty transform tracking.
+         * @brief Synchronize and extract both the primary view and the ECS scene.
          */
         void extract(
             const World&                ecs_world,
             const RendererCapabilities& capabilities,
             float                       delta_time = 0.0f);
 
+        /**
+         * @brief Extract only scene-level data (lights, meshes, acceleration structures, skinning)
+         *        once per frame, shared across all views of the same World.
+         */
+        void extract_scene(
+            const World&                ecs_world,
+            const RendererCapabilities& capabilities,
+            float                       delta_time             = 0.0f,
+            Optional<Vector3>           lod_reference_position = {});
+
+        /**
+         * @brief Extract a specific camera entity into a registered RenderViewID.
+         */
+        void extract_view(
+            RenderViewID id,
+            const World& ecs_world,
+            Entity       camera_entity,
+            GPUExtent2D  extent);
+
+        /**
+         * @brief Extract explicit camera parameters into a registered RenderViewID.
+         */
+        void extract_view(
+            RenderViewID             id,
+            const Camera&            cam,
+            const Matrix4x4&         world_xform,
+            GPUExtent2D              extent,
+            Optional<CameraExposure> exposure = {});
+
+        /**
+         * @brief Resolve and extract the highest-priority active camera in ecs_world into a RenderViewID.
+         */
+        void extract_primary_view(
+            RenderViewID id,
+            const World& ecs_world,
+            GPUExtent2D  extent);
+
+        RenderViewID create_view(const RenderViewSettings& settings = {});
+        bool destroy_view(RenderViewID id);
+        RenderViewID get_default_view_id() const;
+
+        const RenderViewRegistry& get_view_registry() const;
+        RenderViewRegistry& get_view_registry();
+
         const RenderScene& get_scene() const { return scene; }
         RenderScene& get_scene() { return scene; }
-        const RenderView& get_view() const { return view; }
-        RenderView& get_view() { return view; }
+
+        const RenderView* get_view(RenderViewID id) const;
+        RenderView* get_view(RenderViewID id);
+
+        const RenderView& get_view() const;
+        RenderView& get_view();
 
         /**
          * @brief Execute a composable spatial/attribute culling query against the current RenderScene.
@@ -65,9 +114,12 @@ namespace lyra
         auto get_skinning_jobs() const -> const Vector<SkinningJob>&;
 
         void set_taa_jitter(bool enabled);
+        void set_taa_jitter(RenderViewID id, bool enabled);
         bool is_taa_jitter_enabled() const;
+        bool is_taa_jitter_enabled(RenderViewID id) const;
 
         void reset_temporal_history();
+        void reset_temporal_history(RenderViewID id);
         void invalidate_cache();
         uint get_last_extracted_entity_count() const;
 
@@ -88,7 +140,6 @@ namespace lyra
     private:
         struct Impl;
         RenderScene scene;
-        RenderView  view;
         Own<Impl>   impl;
     };
 } // namespace lyra

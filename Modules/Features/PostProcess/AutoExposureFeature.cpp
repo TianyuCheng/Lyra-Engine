@@ -43,8 +43,10 @@ void AutoExposureFeature::execute(const RenderFrameContext& ctx)
         return;
     }
 
-    float dt   = ctx.time.delta_time > 0.0f ? ctx.time.delta_time : 0.016f;
-    auto  data = pass.add(ctx.builder, targets->color, extent, dt, settings);
+    auto  retire = ctx.services ? ctx.services->try_get<ResourceRetire*>() : nullptr;
+    float dt     = ctx.time.delta_time > 0.0f ? ctx.time.delta_time : 0.016f;
+    auto  data   = pass.add(ctx.builder, targets->color, extent, dt, settings, ctx.view.view_id, retire);
+    pass.gc_exposures(120, retire);
     ctx.publish<AutoExposureTarget>(data.exposure_data);
 }
 

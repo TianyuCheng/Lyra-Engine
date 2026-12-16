@@ -165,9 +165,7 @@ void RenderWorld::Impl::bind_world_observers(const World& ecs_world)
 
 void RenderWorld::Impl::reset_temporal_history()
 {
-    has_prev_view                   = false;
-    frame_index                     = 0;
-    prev_unjittered_view_projection = Matrix4x4(1.0f);
+    view_registry.reset_all_temporal_history();
     prev_entity_transforms.clear();
     scratch_entity_transforms.clear();
     for (auto& rec : retained_meshes) {
@@ -176,7 +174,28 @@ void RenderWorld::Impl::reset_temporal_history()
     moved_last_frame_entities.clear();
 }
 
-void RenderWorld::Impl::extract(const World& ecs_world, const RendererCapabilities& capabilities, float /*delta_time*/)
+void RenderWorld::Impl::reset_temporal_history(RenderViewID id)
+{
+    view_registry.reset_temporal_history(id);
+}
+
+void RenderWorld::Impl::extract(const World& ecs_world, const RendererCapabilities& capabilities, float delta_time)
+{
+    GPUExtent2D default_extent = {1280, 720};
+    if (const auto default_view = view_registry.get_view(default_view_id)) {
+        default_extent = default_view->render_extent;
+    }
+
+    extract_primary_view(default_view_id, ecs_world, default_extent);
+
+    Optional<Vector3> lod_ref;
+    if (const auto default_view = view_registry.get_view(default_view_id); default_view && default_view->is_valid()) {
+        lod_ref = default_view->camera_position;
+    }
+    extract_scene(ecs_world, capabilities, delta_time, lod_ref);
+}
+
+void RenderWorld::Impl::extract_scene(const World& ecs_world, const RendererCapabilities& capabilities, float /*delta_time*/, Optional<Vector3> lod_reference_position)
 {
     // Clear only per-frame non-retained collections; meshes/meshlets/bvh_instances are updated incrementally.
     skinning_jobs.clear();
@@ -196,81 +215,169 @@ void RenderWorld::Impl::extract(const World& ecs_world, const RendererCapabiliti
     scene.env_sh.fill(Vector4(0.0f));
     scene.clear_color = Vector4(0.18f, 0.18f, 0.20f, 1.0f);
 
-    extract_view(ecs_world);
+    if (!lod_reference_position.has_value()) {
+        if (const auto default_view = view_registry.get_view(default_view_id); default_view && default_view->is_valid()) {
+            lod_reference_position = default_view->camera_position;
+        }
+    }
+
     extract_lights(ecs_world);
-    extract_meshes(ecs_world, capabilities);
+    extract_meshes(ecs_world, capabilities, lod_reference_position);
     extract_sdfs(ecs_world);
     extract_volumes(ecs_world);
     extract_gaussian_splats(ecs_world, capabilities);
     build_acceleration_structures(capabilities);
 }
 
-void RenderWorld::Impl::extract_view(const World& ecs_world)
+void RenderWorld::Impl::set_view_invalid(RenderViewState& state, GPUExtent2D extent, RenderViewStatus status)
 {
+    state.view                  = RenderView{};
+    state.view.view_id          = state.id;
+    state.view.render_extent    = extent;
+    state.view.status           = (extent.width == 0 || extent.height == 0) ? RenderViewStatus::SUSPENDED : status;
+    state.history.has_prev_view = false;
+    state.history.last_extent   = extent;
+}
+
+void RenderWorld::Impl::extract_view_into_state(RenderViewState& state, const Camera& cam, const Matrix4x4& world_xform, GPUExtent2D extent, const CameraExposure* exposure)
+{
+    if (extent.width == 0 || extent.height == 0) {
+        set_view_invalid(state, extent, RenderViewStatus::SUSPENDED);
+        return;
+    }
+
+    if (state.history.last_extent.width > 0 && state.history.last_extent.height > 0 &&
+        (state.history.last_extent.width != extent.width || state.history.last_extent.height != extent.height)) {
+        state.history.has_prev_view = false;
+    }
+    state.history.last_extent = extent;
+
+    Matrix4x4 proj = cam.projection;
+    if (cam.aspect > 0.0f) {
+        if (cam.type == ProjectionType::PERSPECTIVE) {
+            proj = glm::perspective(glm::radians(cam.fov), cam.aspect, cam.near_plane, cam.far_plane);
+        } else {
+            float half_size = cam.size * 0.5f;
+            proj            = glm::ortho(-half_size * cam.aspect, half_size * cam.aspect, -half_size, half_size, cam.near_plane, cam.far_plane);
+        }
+    }
+
+    const Matrix4x4 inv_world_xform = glm::inverse(world_xform);
+    const Matrix4x4 unjittered_vp   = proj * inv_world_xform;
+
+    auto& out_view                                = state.view;
+    out_view.view_id                              = state.id;
+    out_view.status                               = RenderViewStatus::VALID;
+    out_view.render_extent                        = extent;
+    out_view.unjittered_view_projection           = unjittered_vp;
+    out_view.prev_view_projection                 = state.history.has_prev_view ? state.history.prev_unjittered_view_projection : unjittered_vp;
+    state.history.prev_unjittered_view_projection = unjittered_vp;
+    state.history.has_prev_view                   = true;
+
+    const Frustum frustum = Frustum::from_view_projection(unjittered_vp);
+    for (uint i = 0; i < 6; ++i) {
+        out_view.frustum_planes[i] = Vector4(frustum.planes[i].normal, frustum.planes[i].distance);
+    }
+
+    Matrix4x4 jittered_proj = proj;
+    if (state.settings.taa_jitter_enabled) {
+        const Vector2 jitter_px  = compute_taa_jitter_pixels(state.history.frame_index);
+        const Vector2 jitter_ndc = Vector2(
+            jitter_px.x * 2.0f / static_cast<float>(extent.width),
+            jitter_px.y * 2.0f / static_cast<float>(extent.height));
+        jittered_proj[2][0] += jitter_ndc.x;
+        jittered_proj[2][1] += jitter_ndc.y;
+        out_view.jitter_offset = jitter_px;
+    } else {
+        out_view.jitter_offset = Vector2(0.0f);
+    }
+
+    out_view.projection          = jittered_proj;
+    out_view.view                = inv_world_xform;
+    out_view.view_projection     = out_view.projection * out_view.view;
+    out_view.inv_view            = world_xform;
+    out_view.inv_projection      = glm::inverse(jittered_proj);
+    out_view.inv_view_projection = glm::inverse(out_view.view_projection);
+    out_view.camera_position     = Vector3(world_xform[3]);
+    out_view.near_plane          = cam.near_plane;
+    out_view.far_plane           = cam.far_plane;
+    out_view.fov                 = cam.fov;
+    out_view.frame_index         = state.history.frame_index++;
+
+    if (exposure != nullptr) {
+        out_view.exposure_scale = get_camera_exposure_scale(*exposure);
+        out_view.ev100          = get_camera_ev100(*exposure);
+    } else {
+        out_view.exposure_scale = 1.0f / (1.2f * std::pow(2.0f, 13.0f));
+        out_view.ev100          = 13.0f;
+    }
+}
+
+void RenderWorld::Impl::extract_view(RenderViewID id, const World& ecs_world, Entity camera_entity, GPUExtent2D extent)
+{
+    auto state = view_registry.get_state(id);
+    if (!state) {
+        return;
+    }
+
+    if (camera_entity == entt::null || !ecs_world.registry.valid(camera_entity)) {
+        set_view_invalid(*state, extent, RenderViewStatus::NO_CAMERA);
+        return;
+    }
+
+    const auto cam = ecs_world.registry.try_get<Camera>(camera_entity);
+    if (!cam) {
+        set_view_invalid(*state, extent, RenderViewStatus::NO_CAMERA);
+        return;
+    }
+
+    const Matrix4x4 world_xform = get_entity_world_transform(ecs_world, camera_entity);
+    const auto      exposure    = ecs_world.registry.try_get<CameraExposure>(camera_entity);
+    extract_view_into_state(*state, *cam, world_xform, extent, exposure);
+}
+
+void RenderWorld::Impl::extract_view(RenderViewID id, const Camera& cam, const Matrix4x4& world_xform, GPUExtent2D extent, const CameraExposure* exposure)
+{
+    auto state = view_registry.get_state(id);
+    if (!state) {
+        return;
+    }
+    extract_view_into_state(*state, cam, world_xform, extent, exposure);
+}
+
+void RenderWorld::Impl::extract_primary_view(RenderViewID id, const World& ecs_world, GPUExtent2D extent)
+{
+    auto state = view_registry.get_state(id);
+    if (!state) {
+        return;
+    }
+
+    Entity best_entity   = entt::null;
+    int    best_priority = std::numeric_limits<int>::min();
+
     auto cam_view = ecs_world.registry.view<Camera>();
     for (auto entity : cam_view) {
-        auto& cam = cam_view.get<Camera>(entity);
-
-        Matrix4x4 world_xform = get_entity_world_transform(ecs_world, entity);
-
-        Matrix4x4 proj = cam.projection;
-        if (cam.aspect > 0.0f) {
-            if (cam.type == ProjectionType::PERSPECTIVE) {
-                proj = glm::perspective(glm::radians(cam.fov), cam.aspect, cam.near_plane, cam.far_plane);
-            } else {
-                float half_size = cam.size * 0.5f;
-                proj            = glm::ortho(-half_size * cam.aspect, half_size * cam.aspect, -half_size, half_size, cam.near_plane, cam.far_plane);
-            }
+        const auto& cam = cam_view.get<Camera>(entity);
+        if (!cam.active) {
+            continue;
         }
-
-        const Matrix4x4 inv_world_xform = glm::inverse(world_xform);
-        const Matrix4x4 unjittered_vp   = proj * inv_world_xform;
-
-        view.unjittered_view_projection = unjittered_vp;
-        view.prev_view_projection       = has_prev_view ? prev_unjittered_view_projection : unjittered_vp;
-        prev_unjittered_view_projection = unjittered_vp;
-        has_prev_view                   = true;
-
-        const Frustum frustum = Frustum::from_view_projection(unjittered_vp);
-        for (uint i = 0; i < 6; ++i) {
-            view.frustum_planes[i] = Vector4(frustum.planes[i].normal, frustum.planes[i].distance);
+        if (best_entity == entt::null ||
+            cam.priority > best_priority ||
+            (cam.priority == best_priority && entt::to_integral(entity) < entt::to_integral(best_entity))) {
+            best_entity   = entity;
+            best_priority = cam.priority;
         }
-
-        Matrix4x4 jittered_proj = proj;
-        if (taa_jitter_enabled && view.render_extent.width > 0 && view.render_extent.height > 0) {
-            const Vector2 jitter_px  = compute_taa_jitter_pixels(frame_index);
-            const Vector2 jitter_ndc = Vector2(
-                jitter_px.x * 2.0f / static_cast<float>(view.render_extent.width),
-                jitter_px.y * 2.0f / static_cast<float>(view.render_extent.height));
-            jittered_proj[2][0] += jitter_ndc.x;
-            jittered_proj[2][1] += jitter_ndc.y;
-            view.jitter_offset = jitter_px;
-        } else {
-            view.jitter_offset = Vector2(0.0f);
-        }
-
-        view.projection          = jittered_proj;
-        view.view                = inv_world_xform;
-        view.view_projection     = view.projection * view.view;
-        view.inv_view            = world_xform;
-        view.inv_projection      = glm::inverse(jittered_proj);
-        view.inv_view_projection = glm::inverse(view.view_projection);
-        view.camera_position     = Vector3(world_xform[3]);
-        view.near_plane          = cam.near_plane;
-        view.far_plane           = cam.far_plane;
-        view.fov                 = cam.fov;
-        view.frame_index         = frame_index++;
-
-        if (auto exp = ecs_world.registry.try_get<CameraExposure>(entity)) {
-            view.exposure_scale = get_camera_exposure_scale(*exp);
-            view.ev100          = get_camera_ev100(*exp);
-        } else {
-            view.exposure_scale = 1.0f / (1.2f * std::pow(2.0f, 13.0f));
-            view.ev100          = 13.0f;
-        }
-
-        break; // primary camera
     }
+
+    if (best_entity != entt::null) {
+        const auto&     cam         = cam_view.get<Camera>(best_entity);
+        const Matrix4x4 world_xform = get_entity_world_transform(ecs_world, best_entity);
+        const auto      exposure    = ecs_world.registry.try_get<CameraExposure>(best_entity);
+        extract_view_into_state(*state, cam, world_xform, extent, exposure);
+        return;
+    }
+
+    set_view_invalid(*state, extent, RenderViewStatus::NO_CAMERA);
 }
 
 void RenderWorld::Impl::extract_lights(const World& ecs_world)
@@ -370,7 +477,7 @@ void RenderWorld::Impl::extract_lights(const World& ecs_world)
     }
 }
 
-void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCapabilities& capabilities)
+void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCapabilities& capabilities, Optional<Vector3> lod_reference_position)
 {
     last_extracted_entity_count = 0;
     bind_world_observers(ecs_world);
@@ -458,7 +565,12 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         // 2. Detect transform changes (dirty flags, TransformWorld changes, or direct TransformLocal mutations)
         //    and re-evaluate LODs for multi-LOD entities if the camera moved.
         const bool camera_moved_for_lod =
-            !has_prev_lod_camera || glm::length2(view.camera_position - prev_lod_camera_pos) > 1e-4f;
+            lod_reference_position.has_value() &&
+            (!has_prev_lod_camera || glm::length2(*lod_reference_position - prev_lod_camera_pos) > 1e-4f);
+
+        const RenderView* default_v = view_registry.get_view(default_view_id);
+        const RenderView  fallback_v{};
+        const RenderView& lod_view = default_v ? *default_v : fallback_v;
 
         for (const auto& rec : retained_meshes) {
             if (!rec.alive) {
@@ -484,7 +596,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             if (xform_changed) {
                 dirty_transform_entities.insert(rec.entity);
             } else if (camera_moved_for_lod && rec.geometry_entry && rec.geometry_entry->lods.size() > 1) {
-                const uint new_lod = MeshLODSelector::select(*rec.geometry_entry, rec.world_bounds, view);
+                const uint new_lod = MeshLODSelector::select(*rec.geometry_entry, rec.world_bounds, lod_view);
                 if (new_lod != rec.selected_lod) {
                     dirty_transform_entities.insert(rec.entity);
                 }
@@ -708,9 +820,12 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
 
         rec.world_bounds = entry->local_bounds.transformed(rec.world_xform);
         sync_octree_entity(entity, rec.world_bounds);
-        rec.selected_lod    = MeshLODSelector::select(*entry, rec.world_bounds, view);
-        const auto& sel_lod = entry->lods[rec.selected_lod];
-        const uint  ent_id  = static_cast<uint>(entt::to_integral(entity));
+        const RenderView* default_v = view_registry.get_view(default_view_id);
+        const RenderView  fallback_v{};
+        const RenderView& lod_view = default_v ? *default_v : fallback_v;
+        rec.selected_lod           = MeshLODSelector::select(*entry, rec.world_bounds, lod_view);
+        const auto& sel_lod        = entry->lods[rec.selected_lod];
+        const uint  ent_id         = static_cast<uint>(entt::to_integral(entity));
 
         // 1. Indexed trimesh primitives (patch in-place if count unchanged)
         if (capabilities.supported_primitives.contains(PrimitiveSupport::MESH) && sel_lod.indexed.has_value()) {
@@ -928,8 +1043,10 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         skinning_pass->prune_unused(active_skinned_entities);
     }
 
-    prev_lod_camera_pos = view.camera_position;
-    has_prev_lod_camera = true;
+    if (lod_reference_position.has_value()) {
+        prev_lod_camera_pos = *lod_reference_position;
+        has_prev_lod_camera = true;
+    }
 }
 
 void RenderWorld::Impl::extract_sdfs(const World& ecs_world)

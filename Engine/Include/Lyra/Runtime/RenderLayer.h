@@ -117,6 +117,11 @@ namespace lyra
         const RenderScene& get_extracted_scene() const { return render_world.get_scene(); }
         RenderView& get_extracted_view() { return render_world.get_view(); }
         const RenderView& get_extracted_view() const { return render_world.get_view(); }
+        RenderView* get_extracted_view(RenderViewID id) { return render_world.get_view(id); }
+        const RenderView* get_extracted_view(RenderViewID id) const { return render_world.get_view(id); }
+
+        RenderViewID create_render_view(const RenderViewSettings& settings = {}) { return render_world.create_view(settings); }
+        bool destroy_render_view(RenderViewID id) { return render_world.destroy_view(id); }
 
         /**
          * @brief Access the GPU render world bridge.

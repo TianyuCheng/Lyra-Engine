@@ -36,12 +36,25 @@ void EditorRenderer::init(AppContext& context)
             (void)rm->load_renderer(context, RendererBackend::FORWARD);
         }
     }
+
+    if (auto rw = context.services.try_get<RenderWorld*>()) {
+        if (!scene_view_id.valid()) {
+            scene_view_id = rw->create_view();
+        }
+    }
 }
 
 void EditorRenderer::destroy(AppContext& context)
 {
     auto device = context.services.get<GPUDevice*>();
     device->wait();
+
+    if (auto rw = context.services.try_get<RenderWorld*>()) {
+        if (scene_view_id.valid()) {
+            rw->destroy_view(scene_view_id);
+            scene_view_id = {};
+        }
+    }
 
     features.shutdown();
 
@@ -172,20 +185,12 @@ void EditorRenderer::render(const GPUSurfaceTexture& swapchain, AppContext& cont
     FrameGraphHandle<FrameGraphTexture> final_scene_color{};
 
     if (can_render_scene) {
-        auto& cam_comp  = world->get_component<Camera>(camera_node);
-        auto& cam_world = world->get_component<TransformWorld>(camera_node);
-
-        RenderView view{};
-        view.projection      = cam_comp.projection;
-        view.view            = glm::inverse(cam_world.xform);
-        view.inv_projection  = glm::inverse(cam_comp.projection);
-        view.inv_view        = cam_world.xform;
-        view.view_projection = view.projection * view.view;
-        view.camera_position = Vector3(cam_world.xform[3]);
-        view.render_extent   = scene_backbuffer.extent;
-        view.near_plane      = cam_comp.near_plane;
-        view.far_plane       = cam_comp.far_plane;
-        view.fov             = cam_comp.fov;
+        if (!scene_view_id.valid()) {
+            scene_view_id = render_world->create_view();
+        }
+        render_world->extract_view(scene_view_id, *world, camera_node.entity, scene_backbuffer.extent);
+        const RenderView* extracted_view = render_world->get_view(scene_view_id);
+        const RenderView& view           = extracted_view ? *extracted_view : render_world->get_view();
 
         // extract scene representation from RenderWorld
         const auto& scene = render_world->get_scene();

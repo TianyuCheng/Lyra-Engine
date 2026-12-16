@@ -10,7 +10,9 @@
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RendererTypes.h>
+#include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/SystemResources.h>
+#include <Lyra/Rendering/PerViewResourceMap.h>
 
 namespace lyra
 {
@@ -54,6 +56,8 @@ namespace lyra
         bool init(const RenderInitContext& ctx);
         void destroy();
         void reset_history();
+        void reset_history(RenderViewID view_id);
+        void gc_histories(ulong max_unused_frames = 120, ResourceRetire* retire = nullptr);
 
         bool valid() const { return pipeline.valid(); }
 
@@ -63,10 +67,21 @@ namespace lyra
             FrameGraphHandle<FrameGraphTexture> depth_buffer,
             FrameGraphHandle<FrameGraphTexture> motion_vectors,
             GPUExtent2D                         extent,
-            const TAASettings&                  settings = {}) -> TAAData;
+            const TAASettings&                  settings = {},
+            RenderViewID                        view_id  = {},
+            ResourceRetire*                     retire   = nullptr) -> TAAData;
 
     private:
-        void ensure_history(GPUExtent2D extent);
+        struct TAAHistory
+        {
+            GPUTexture     textures[2];
+            GPUTextureView views[2];
+            uint           index = 0;
+            bool           valid = false;
+        };
+
+        TAAHistory create_history(GPUExtent2D extent);
+        void retire_history(TAAHistory& history, ResourceRetire* retire);
 
         struct alignas(16) TAAPushConstants
         {
@@ -81,15 +96,10 @@ namespace lyra
 
         static_assert(sizeof(TAAPushConstants) == 32, "TAAPushConstants must be 32 bytes");
 
-        GPUDevice             device;
-        ComputePipelineBundle pipeline;
-        GPUSamplerHandle      linear_sampler;
-
-        GPUTexture     history_textures[2];
-        GPUTextureView history_views[2];
-        GPUExtent2D    history_extent{0, 0};
-        uint           history_index = 0;
-        bool           history_valid = false;
+        GPUDevice                      device;
+        ComputePipelineBundle          pipeline;
+        GPUSamplerHandle               linear_sampler;
+        PerViewResourceMap<TAAHistory> view_histories;
     };
 
 } // namespace lyra

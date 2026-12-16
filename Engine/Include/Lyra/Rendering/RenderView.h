@@ -3,17 +3,45 @@
 #ifndef LYRA_ENGINE_RENDERING_RENDER_VIEW_H
 #define LYRA_ENGINE_RENDERING_RENDER_VIEW_H
 
+#include <compare>
 #include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {
     /**
+     * @brief Opaque handle identifying a persistent render view and its temporal state.
+     */
+    struct RenderViewID
+    {
+        ulong value = 0;
+
+        bool valid() const { return value != 0; }
+        bool operator==(const RenderViewID&) const  = default;
+        auto operator<=>(const RenderViewID&) const = default;
+    };
+
+    /**
+     * @brief Validity status of an extracted RenderView for the current frame.
+     */
+    enum struct RenderViewStatus : ubyte
+    {
+        INVALID = 0, ///< Not yet extracted or destroyed.
+        VALID,       ///< Extracted from an active camera with non-zero extent.
+        NO_CAMERA,   ///< No active/valid camera was found for this view.
+        SUSPENDED,   ///< Viewport extent is zero or rendering is suspended.
+    };
+
+    /**
      * @brief extracted view and camera parameters for a single render target or eye.
      */
     struct RenderView
     {
+        RenderViewID     view_id = {};
+        RenderViewStatus status  = RenderViewStatus::INVALID;
+
         Matrix4x4 view                       = Matrix4x4(1.0f);
         Matrix4x4 projection                 = Matrix4x4(1.0f);
         Matrix4x4 view_projection            = Matrix4x4(1.0f);
@@ -34,6 +62,8 @@ namespace lyra
         float       ev100           = 13.0f;
 
         Array<Vector4, 6> frustum_planes = {};
+
+        bool is_valid() const { return status == RenderViewStatus::VALID; }
     };
 
 } // namespace lyra

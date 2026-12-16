@@ -43,9 +43,10 @@ namespace lyra
             bool                     alive              = true;
         };
 
-        Impl(RenderScene& in_scene, RenderView& in_view, GeometryCache& in_geometry_cache, AssetServer* in_ams)
-            : scene(in_scene), view(in_view), geometry_cache(in_geometry_cache), asset_server(in_ams)
+        Impl(RenderScene& in_scene, GeometryCache& in_geometry_cache, AssetServer* in_ams)
+            : scene(in_scene), geometry_cache(in_geometry_cache), asset_server(in_ams)
         {
+            default_view_id = view_registry.create_view();
         }
 
         ~Impl()
@@ -61,28 +62,31 @@ namespace lyra
         void on_mesh_destroyed(Registry& reg, Entity entity);
         void on_transform_dirty(Registry& reg, Entity entity);
         void extract(const World& ecs_world, const RendererCapabilities& capabilities, float delta_time);
-        void extract_view(const World& ecs_world);
+        void extract_scene(const World& ecs_world, const RendererCapabilities& capabilities, float delta_time, Optional<Vector3> lod_reference_position);
+        void extract_view(RenderViewID id, const World& ecs_world, Entity camera_entity, GPUExtent2D extent);
+        void extract_view(RenderViewID id, const Camera& cam, const Matrix4x4& world_xform, GPUExtent2D extent, const CameraExposure* exposure);
+        void extract_primary_view(RenderViewID id, const World& ecs_world, GPUExtent2D extent);
+        void extract_view_into_state(RenderViewState& state, const Camera& cam, const Matrix4x4& world_xform, GPUExtent2D extent, const CameraExposure* exposure);
+        void set_view_invalid(RenderViewState& state, GPUExtent2D extent, RenderViewStatus status);
         void extract_lights(const World& ecs_world);
-        void extract_meshes(const World& ecs_world, const RendererCapabilities& capabilities);
+        void extract_meshes(const World& ecs_world, const RendererCapabilities& capabilities, Optional<Vector3> lod_reference_position);
         void extract_sdfs(const World& ecs_world);
         void extract_volumes(const World& ecs_world);
         void extract_gaussian_splats(const World& ecs_world, const RendererCapabilities& capabilities);
         void build_acceleration_structures(const RendererCapabilities& capabilities);
         void reset_temporal_history();
+        void reset_temporal_history(RenderViewID id);
         void invalidate_cache();
         CullResult execute_cull_query(const CullQueryDesc& desc, MemoryArena* arena) const;
 
         RenderScene&                    scene;
-        RenderView&                     view;
+        RenderViewRegistry              view_registry;
+        RenderViewID                    default_view_id = {};
         GeometryCache&                  geometry_cache;
         AssetServer*                    asset_server  = nullptr;
         SkinningPass*                   skinning_pass = nullptr;
         Vector<SkinningJob>             skinning_jobs;
         HashMap<AssetID, MaterialAsset> registered_materials;
-        bool                            taa_jitter_enabled              = false;
-        bool                            has_prev_view                   = false;
-        uint                            frame_index                     = 0;
-        Matrix4x4                       prev_unjittered_view_projection = Matrix4x4(1.0f);
         HashMap<Entity, Matrix4x4>      prev_entity_transforms;
         HashMap<Entity, Matrix4x4>      scratch_entity_transforms;
         GPUTlasHandle                   persistent_tlas          = {};

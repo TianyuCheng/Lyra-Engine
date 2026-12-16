@@ -53,30 +53,18 @@ bool AutoExposurePass::init(const RenderInitContext& ctx)
         return device.create_buffer(bdesc);
     });
 
-    // 5. allocate persistent 1x1 exposure data texture { exposure_scale, ev100, avg_luminance, 1.0 }
-    exposure_texture = execute([&]() {
-        auto tdesc            = GPUTextureDescriptor{};
-        tdesc.label           = "auto_exposure_texture";
-        tdesc.size            = {1, 1, 1};
-        tdesc.dimension       = GPUTextureDimension::x2D;
-        tdesc.format          = GPUTextureFormat::RGBA16FLOAT;
-        tdesc.usage           = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::COPY_DST;
-        tdesc.mip_level_count = 1;
-        return device.create_texture(tdesc);
-    });
-    exposure_view    = exposure_texture.create_view();
+    // 5. pre-allocate default 1x1 exposure data texture { exposure_scale, ev100, avg_luminance, 1.0 }
+    auto& default_entry = view_exposures.get_or_create(
+        RenderViewID{},
+        GPUExtent2D{1, 1},
+        [this](GPUExtent2D) {
+            return create_exposure_state();
+        },
+        [this](ExposureState& old) {
+            retire_exposure_state(old, nullptr);
+        });
 
-    execute([&]() {
-        auto cmd_desc  = GPUCommandBufferDescriptor{};
-        cmd_desc.label = "auto_exposure_tex_transition_cmd";
-        cmd_desc.queue = GPUQueueType::DEFAULT;
-        auto cmdbuf    = device.create_command_buffer(cmd_desc);
-        cmdbuf.resource_barrier(state_transition(exposure_texture, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING)));
-        cmdbuf.submit();
-        device.wait();
-    });
-
-    return valid() && histogram_buffer.valid() && exposure_texture.valid();
+    return valid() && histogram_buffer.valid() && default_entry.resource.texture.valid();
 }
 
 void AutoExposurePass::destroy()
@@ -87,12 +75,94 @@ void AutoExposurePass::destroy()
 
     device.wait();
 
-    exposure_view.destroy();
-    exposure_texture.destroy();
+    view_exposures.clear([this](ExposureState& state) {
+        retire_exposure_state(state, nullptr);
+    });
     histogram_buffer.destroy();
     histogram_pipeline.destroy();
     adapt_pipeline.destroy();
     device = {};
+}
+
+AutoExposurePass::ExposureState AutoExposurePass::create_exposure_state()
+{
+    ExposureState state{};
+    if (!device.valid()) {
+        return state;
+    }
+
+    state.texture = execute([&]() {
+        auto tdesc            = GPUTextureDescriptor{};
+        tdesc.label           = "auto_exposure_texture";
+        tdesc.size            = {1, 1, 1};
+        tdesc.dimension       = GPUTextureDimension::x2D;
+        tdesc.format          = GPUTextureFormat::RGBA16FLOAT;
+        tdesc.usage           = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::COPY_DST;
+        tdesc.mip_level_count = 1;
+        return device.create_texture(tdesc);
+    });
+    state.view    = state.texture.create_view();
+
+    execute([&]() {
+        auto cmd_desc  = GPUCommandBufferDescriptor{};
+        cmd_desc.label = "auto_exposure_tex_transition_cmd";
+        cmd_desc.queue = GPUQueueType::DEFAULT;
+        auto cmdbuf    = device.create_command_buffer(cmd_desc);
+        cmdbuf.resource_barrier(state_transition(state.texture, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING)));
+        cmdbuf.submit();
+        device.wait();
+    });
+
+    return state;
+}
+
+void AutoExposurePass::retire_exposure_state(ExposureState& state, ResourceRetire* retire)
+{
+    if (retire != nullptr) {
+        if (state.view.valid()) {
+            retire->retire(state.view);
+            state.view = {};
+        }
+        if (state.texture.valid()) {
+            retire->retire(state.texture);
+            state.texture = {};
+        }
+    } else {
+        if (device.valid()) {
+            device.wait();
+        }
+        if (state.view.valid()) {
+            state.view.destroy();
+            state.view = {};
+        }
+        if (state.texture.valid()) {
+            state.texture.destroy();
+            state.texture = {};
+        }
+    }
+}
+
+void AutoExposurePass::gc_exposures(ulong max_unused_frames, ResourceRetire* retire)
+{
+    view_exposures.gc(max_unused_frames, [this, retire](ExposureState& state) {
+        retire_exposure_state(state, retire);
+    });
+}
+
+GPUTexture AutoExposurePass::get_exposure_texture(RenderViewID view_id) const
+{
+    if (const auto state = view_exposures.find(view_id)) {
+        return state->texture;
+    }
+    return {};
+}
+
+GPUTextureView AutoExposurePass::get_exposure_view(RenderViewID view_id) const
+{
+    if (const auto state = view_exposures.find(view_id)) {
+        return state->view;
+    }
+    return {};
 }
 
 AutoExposureData AutoExposurePass::add(
@@ -100,11 +170,23 @@ AutoExposureData AutoExposurePass::add(
     FrameGraphHandle<FrameGraphTexture> hdr_input,
     GPUExtent2D                         extent,
     float                               delta_time,
-    const AutoExposureSettings&         settings)
+    const AutoExposureSettings&         settings,
+    RenderViewID                        view_id,
+    ResourceRetire*                     retire)
 {
+    auto& entry = view_exposures.get_or_create(
+        view_id,
+        GPUExtent2D{1, 1},
+        [this](GPUExtent2D) {
+            return create_exposure_state();
+        },
+        [this, retire](ExposureState& old) {
+            retire_exposure_state(old, retire);
+        });
+
     FrameGraphTexture imported_exp{};
-    imported_exp.texture = exposure_texture;
-    imported_exp.view    = exposure_view;
+    imported_exp.texture = entry.resource.texture;
+    imported_exp.view    = entry.resource.view;
     imported_exp.format  = GPUTextureFormat::RGBA16FLOAT;
     auto exp_handle      = builder.import(imported_exp);
 

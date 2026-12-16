@@ -4,6 +4,7 @@
 #define LYRA_SAMPLES_EDITOR_RENDERER_H
 
 #include <Lyra/Lyra.hpp>
+#include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/RenderFeature.h>
 
 namespace lyra
@@ -26,7 +27,8 @@ namespace lyra
         GPUTexture     depth_texture;
         GPUTextureView depth_view;
 
-        SceneNode camera_node;
+        SceneNode    camera_node;
+        RenderViewID scene_view_id = {};
     };
 } // namespace lyra
 

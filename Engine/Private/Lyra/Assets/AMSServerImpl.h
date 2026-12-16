@@ -3,10 +3,10 @@
 #ifndef LYRA_PRIVATE_ASSETS_AMSSERVER_IMPL_H
 #define LYRA_PRIVATE_ASSETS_AMSSERVER_IMPL_H
 
-#include <Lyra/Assets/AMSWatcher.h>
-#include <Lyra/Assets/AMSRegistry.h>
 #include <Lyra/Utilities/Sync.h>
 #include <Lyra/Assets/AMSServer.h>
+#include <Lyra/Assets/AMSWatcher.h>
+#include <Lyra/Assets/AMSRegistry.h>
 
 namespace lyra
 {

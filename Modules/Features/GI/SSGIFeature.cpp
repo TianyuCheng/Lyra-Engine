@@ -52,7 +52,9 @@ void SSGIFeature::execute(const RenderFrameContext& ctx)
         params.motion_target = mv->motion_vectors;
     }
 
-    auto data      = pass.add(ctx.builder, params);
+    auto retire = ctx.services ? ctx.services->try_get<ResourceRetire*>() : nullptr;
+    auto data   = pass.add(ctx.builder, params, retire);
+    pass.gc_histories(120, retire);
     targets->color = data.color_output;
 }
 

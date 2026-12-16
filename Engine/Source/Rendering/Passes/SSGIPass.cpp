@@ -158,7 +158,9 @@ void SSGIPass::destroy()
     }
 
     device.wait();
-    destroy_history();
+    view_histories.clear([this](SSGIHistory& history) {
+        retire_history(history, nullptr);
+    });
 
     fallback_motion_view.destroy();
     fallback_motion_view = {};
@@ -177,69 +179,102 @@ void SSGIPass::destroy()
 
 void SSGIPass::reset_history()
 {
-    history_valid = false;
+    view_histories.for_each([](RenderViewID, PerViewResourceMap<SSGIHistory>::Entry& entry) {
+        entry.resource.valid = false;
+    });
 }
 
-void SSGIPass::destroy_history()
+void SSGIPass::reset_history(RenderViewID view_id)
 {
-    for (uint i = 0; i < 2; ++i) {
-        if (history_views[i].valid()) {
-            history_views[i].destroy();
-            history_views[i] = {};
-        }
-        if (history_textures[i].valid()) {
-            history_textures[i].destroy();
-            history_textures[i] = {};
-        }
-        if (prev_depth_views[i].valid()) {
-            prev_depth_views[i].destroy();
-            prev_depth_views[i] = {};
-        }
-        if (prev_depth_textures[i].valid()) {
-            prev_depth_textures[i].destroy();
-            prev_depth_textures[i] = {};
-        }
+    if (auto history = view_histories.find(view_id)) {
+        history->valid = false;
     }
-    history_extent = {0, 0};
-    history_index  = 0u;
-    history_valid  = false;
 }
 
-void SSGIPass::ensure_history(GPUExtent2D extent)
+void SSGIPass::gc_histories(ulong max_unused_frames, ResourceRetire* retire)
 {
-    if (extent.width == 0 || extent.height == 0) {
-        return;
-    }
-    if (history_extent.width == extent.width && history_extent.height == extent.height &&
-        history_textures[0].valid() && history_textures[1].valid() &&
-        prev_depth_textures[0].valid() && prev_depth_textures[1].valid()) {
-        return;
-    }
+    view_histories.gc(max_unused_frames, [this, retire](SSGIHistory& history) {
+        retire_history(history, retire);
+    });
+}
 
-    destroy_history();
+void SSGIPass::retire_history(SSGIHistory& history, ResourceRetire* retire)
+{
+    if (retire != nullptr) {
+        for (uint i = 0; i < 2; ++i) {
+            if (history.history_views[i].valid()) {
+                retire->retire(history.history_views[i]);
+                history.history_views[i] = {};
+            }
+            if (history.history_textures[i].valid()) {
+                retire->retire(history.history_textures[i]);
+                history.history_textures[i] = {};
+            }
+            if (history.prev_depth_views[i].valid()) {
+                retire->retire(history.prev_depth_views[i]);
+                history.prev_depth_views[i] = {};
+            }
+            if (history.prev_depth_textures[i].valid()) {
+                retire->retire(history.prev_depth_textures[i]);
+                history.prev_depth_textures[i] = {};
+            }
+        }
+    } else {
+        if (device.valid()) {
+            device.wait();
+        }
+        for (uint i = 0; i < 2; ++i) {
+            if (history.history_views[i].valid()) {
+                history.history_views[i].destroy();
+                history.history_views[i] = {};
+            }
+            if (history.history_textures[i].valid()) {
+                history.history_textures[i].destroy();
+                history.history_textures[i] = {};
+            }
+            if (history.prev_depth_views[i].valid()) {
+                history.prev_depth_views[i].destroy();
+                history.prev_depth_views[i] = {};
+            }
+            if (history.prev_depth_textures[i].valid()) {
+                history.prev_depth_textures[i].destroy();
+                history.prev_depth_textures[i] = {};
+            }
+        }
+    }
+    history.index = 0u;
+    history.valid = false;
+}
+
+SSGIPass::SSGIHistory SSGIPass::create_history(GPUExtent2D extent)
+{
+    SSGIHistory history{};
+    if (extent.width == 0 || extent.height == 0 || !device.valid()) {
+        return history;
+    }
 
     for (uint i = 0; i < 2; ++i) {
         {
             GPUTextureDescriptor tdesc{};
-            tdesc.label           = (i == 0) ? "ssgi_history_0" : "ssgi_history_1";
-            tdesc.size            = {extent.width, extent.height, 1};
-            tdesc.dimension       = GPUTextureDimension::x2D;
-            tdesc.format          = GPUTextureFormat::RGBA16FLOAT;
-            tdesc.usage           = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
-            tdesc.mip_level_count = 1;
-            history_textures[i]   = device.create_texture(tdesc);
-            history_views[i]      = history_textures[i].create_view();
+            tdesc.label                 = (i == 0) ? "ssgi_history_0" : "ssgi_history_1";
+            tdesc.size                  = {extent.width, extent.height, 1};
+            tdesc.dimension             = GPUTextureDimension::x2D;
+            tdesc.format                = GPUTextureFormat::RGBA16FLOAT;
+            tdesc.usage                 = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
+            tdesc.mip_level_count       = 1;
+            history.history_textures[i] = device.create_texture(tdesc);
+            history.history_views[i]    = history.history_textures[i].create_view();
         }
         {
             GPUTextureDescriptor tdesc{};
-            tdesc.label            = (i == 0) ? "ssgi_prev_depth_0" : "ssgi_prev_depth_1";
-            tdesc.size             = {extent.width, extent.height, 1};
-            tdesc.dimension        = GPUTextureDimension::x2D;
-            tdesc.format           = GPUTextureFormat::R32FLOAT;
-            tdesc.usage            = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
-            tdesc.mip_level_count  = 1;
-            prev_depth_textures[i] = device.create_texture(tdesc);
-            prev_depth_views[i]    = prev_depth_textures[i].create_view();
+            tdesc.label                    = (i == 0) ? "ssgi_prev_depth_0" : "ssgi_prev_depth_1";
+            tdesc.size                     = {extent.width, extent.height, 1};
+            tdesc.dimension                = GPUTextureDimension::x2D;
+            tdesc.format                   = GPUTextureFormat::R32FLOAT;
+            tdesc.usage                    = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
+            tdesc.mip_level_count          = 1;
+            history.prev_depth_textures[i] = device.create_texture(tdesc);
+            history.prev_depth_views[i]    = history.prev_depth_textures[i].create_view();
         }
     }
 
@@ -248,15 +283,15 @@ void SSGIPass::ensure_history(GPUExtent2D extent)
     cmd_desc.queue = GPUQueueType::DEFAULT;
     auto cmdbuf    = device.create_command_buffer(cmd_desc);
     for (uint i = 0; i < 2; ++i) {
-        if (history_textures[i].valid()) {
+        if (history.history_textures[i].valid()) {
             cmdbuf.resource_barrier(state_transition(
-                history_textures[i],
+                history.history_textures[i],
                 undefined_texture_state(),
                 shader_resource_texture_state(GPUBarrierSync::COMPUTE)));
         }
-        if (prev_depth_textures[i].valid()) {
+        if (history.prev_depth_textures[i].valid()) {
             cmdbuf.resource_barrier(state_transition(
-                prev_depth_textures[i],
+                history.prev_depth_textures[i],
                 undefined_texture_state(),
                 shader_resource_texture_state(GPUBarrierSync::COMPUTE)));
         }
@@ -264,12 +299,12 @@ void SSGIPass::ensure_history(GPUExtent2D extent)
     cmdbuf.submit();
     device.wait();
 
-    history_extent = extent;
-    history_index  = 0u;
-    history_valid  = false;
+    history.index = 0u;
+    history.valid = false;
+    return history;
 }
 
-SSGIPassData SSGIPass::add(FrameGraphBuilder& builder, const SSGIPassParams& params)
+SSGIPassData SSGIPass::add(FrameGraphBuilder& builder, const SSGIPassParams& params, ResourceRetire* retire)
 {
     SSGIPassData result{};
     if (!valid() || !params.color_target.valid() || !params.depth_target.valid() ||
@@ -279,45 +314,54 @@ SSGIPassData SSGIPass::add(FrameGraphBuilder& builder, const SSGIPassParams& par
     }
 
     const GPUExtent2D extent = params.view.render_extent;
-    ensure_history(extent);
+    auto&             entry  = view_histories.get_or_create(
+        params.view.view_id,
+        extent,
+        [this](GPUExtent2D ext) {
+            return create_history(ext);
+        },
+        [this, retire](SSGIHistory& old) {
+            retire_history(old, retire);
+        });
 
-    if (!history_textures[0].valid() || !history_textures[1].valid() ||
-        !prev_depth_textures[0].valid() || !prev_depth_textures[1].valid()) {
+    auto& history = entry.resource;
+    if (!history.history_textures[0].valid() || !history.history_textures[1].valid() ||
+        !history.prev_depth_textures[0].valid() || !history.prev_depth_textures[1].valid()) {
         result.color_output = params.color_target;
         return result;
     }
 
-    const uint read_idx  = history_index;
-    const uint write_idx = 1u - history_index;
-    const bool use_hist  = history_valid;
+    const uint read_idx  = history.index;
+    const uint write_idx = 1u - history.index;
+    const bool use_hist  = history.valid;
 
-    const uint       current_frame = frame_index++;
+    const uint       current_frame = history.frame_index++;
     const auto       uniform_data  = build_ssgi_uniform(params, extent, current_frame, use_hist);
     const uint       groups_x      = (extent.width + 7u) / 8u;
     const uint       groups_y      = (extent.height + 7u) / 8u;
     GPUTextureFormat out_fmt       = cached_color_format;
 
     FrameGraphTexture imported_hist_read{};
-    imported_hist_read.texture = history_textures[read_idx];
-    imported_hist_read.view    = history_views[read_idx];
+    imported_hist_read.texture = history.history_textures[read_idx];
+    imported_hist_read.view    = history.history_views[read_idx];
     imported_hist_read.format  = GPUTextureFormat::RGBA16FLOAT;
     imported_hist_read.state   = shader_resource_texture_state(GPUBarrierSync::COMPUTE);
 
     FrameGraphTexture imported_hist_write{};
-    imported_hist_write.texture = history_textures[write_idx];
-    imported_hist_write.view    = history_views[write_idx];
+    imported_hist_write.texture = history.history_textures[write_idx];
+    imported_hist_write.view    = history.history_views[write_idx];
     imported_hist_write.format  = GPUTextureFormat::RGBA16FLOAT;
     imported_hist_write.state   = shader_resource_texture_state(GPUBarrierSync::COMPUTE);
 
     FrameGraphTexture imported_depth_read{};
-    imported_depth_read.texture = prev_depth_textures[read_idx];
-    imported_depth_read.view    = prev_depth_views[read_idx];
+    imported_depth_read.texture = history.prev_depth_textures[read_idx];
+    imported_depth_read.view    = history.prev_depth_views[read_idx];
     imported_depth_read.format  = GPUTextureFormat::R32FLOAT;
     imported_depth_read.state   = shader_resource_texture_state(GPUBarrierSync::COMPUTE);
 
     FrameGraphTexture imported_depth_write{};
-    imported_depth_write.texture = prev_depth_textures[write_idx];
-    imported_depth_write.view    = prev_depth_views[write_idx];
+    imported_depth_write.texture = history.prev_depth_textures[write_idx];
+    imported_depth_write.view    = history.prev_depth_views[write_idx];
     imported_depth_write.format  = GPUTextureFormat::R32FLOAT;
     imported_depth_write.state   = shader_resource_texture_state(GPUBarrierSync::COMPUTE);
 
@@ -602,8 +646,8 @@ SSGIPassData SSGIPass::add(FrameGraphBuilder& builder, const SSGIPassParams& par
             command.dispatch_workgroups(groups_x, groups_y, 1u);
         });
 
-    history_index = write_idx;
-    history_valid = true;
+    history.index = write_idx;
+    history.valid = true;
 
     result              = comp_data;
     result.raw_ssgi_tex = gtao_data.raw_ssgi_tex;
