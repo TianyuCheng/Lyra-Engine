@@ -131,11 +131,21 @@ namespace lyra
     // strongly-typed resource handle (supports SSA versioning)
     // -------------------------------------------------------------------------
 
+    /**
+     * @brief Strongly-typed handle referencing a specific SSA version of a logical FrameGraph resource.
+     *
+     * @tparam T Resource payload type (or void for an untyped FrameGraphResource).
+     *
+     * A handle pairs a logical resource ID (`id` / `rsid()`) with an SSA `version`
+     * incremented on each `write()` or `duplicate()`. Compile-time dependency analysis
+     * uses `(id, version)` to order passes, and runtime `FrameGraphResources::get()`
+     * resolves `(id, version)` to the backing physical resource.
+     */
     template <typename T = void>
     struct FrameGraphHandle
     {
-        uint id      = ~0u;
-        uint version = 0;
+        uint id      = ~0u; ///< Logical resource ID (`rsid`) in FrameGraph::resources.
+        uint version = 0;   ///< SSA version of the logical resource.
 
         constexpr FrameGraphHandle() = default;
         constexpr explicit FrameGraphHandle(uint id, uint version = 0) : id(id), version(version) {}
@@ -151,7 +161,8 @@ namespace lyra
             return FrameGraphHandle<U>{id, version};
         }
 
-        constexpr uint rsid() const noexcept { return id; }
+        constexpr uint rsid() const noexcept { return id; }       ///< Logical resource ID.
+        constexpr uint logical_id() const noexcept { return id; } ///< Alias for rsid().
         constexpr bool valid() const noexcept { return id != ~0u; }
 
         constexpr void reset() noexcept
@@ -300,11 +311,20 @@ namespace lyra
         }
     };
 
+    /**
+     * @brief Graph node representing a logical resource timeline.
+     *
+     * Separates logical resource identity (`rsid`) and SSA version tracking
+     * (`version_producers` / `version_consumers`) from the backing physical
+     * allocation (`physical_id` / `entry` in `FrameGraph::physical_resources`).
+     * Multiple logical nodes (via `duplicate()`) and all versions of a logical
+     * resource currently share a single physical resource.
+     */
     struct FrameGraphResourceNode
     {
-        FrameGraphResourceModel* entry        = nullptr;
-        uint                     rsid         = 0;
-        uint                     physical_id  = 0;
+        FrameGraphResourceModel* entry        = nullptr; ///< Cached pointer to physical_resources[physical_id].
+        uint                     rsid         = 0;       ///< Logical resource ID (index in FrameGraph::resources).
+        uint                     physical_id  = 0;       ///< Physical resource ID (index in FrameGraph::physical_resources).
         uint                     creator_pass = 0;
         uint                     refcnt       = 0;
         uint                     last_pass    = ~0u;
@@ -312,75 +332,145 @@ namespace lyra
         Vector<uint>             consumers    = {};
         Vector<uint>             producers    = {};
 
-        HashMap<uint, uint>         version_producers = {};
-        HashMap<uint, Vector<uint>> version_consumers = {};
+        HashMap<uint, uint>         version_producers = {}; ///< SSA version -> producer pass ID.
+        HashMap<uint, Vector<uint>> version_consumers = {}; ///< SSA version -> consumer pass IDs.
     };
 
+    /**
+     * @brief Runtime resource registry passed to FrameGraph pass callbacks.
+     *
+     * Resolves a logical resource handle `(id, version)` to its backing physical
+     * resource (`FrameGraphResourceModel`). Currently all versions of a logical
+     * resource resolve to the same physical allocation, while per-version tracking
+     * ensures runtime lookups validate SSA version semantics consistently with
+     * compile-time dependency analysis.
+     */
     struct FrameGraphResources
     {
     public:
         friend struct FrameGraph;
 
+        /**
+         * @brief Bind a physical resource to a logical resource ID.
+         */
         void put(uint rsid, FrameGraphResourceModel* resource)
         {
-            if (rsid >= data.size())
-                data.resize(rsid + 1, nullptr);
-            data[rsid] = resource;
+            if (rsid >= entries.size())
+                entries.resize(rsid + 1);
+            entries[rsid].physical = resource;
         }
 
+        /**
+         * @brief Bind a physical resource to a specific `(logical_id, version)` pair.
+         */
+        void put_version(uint rsid, uint version, FrameGraphResourceModel* resource)
+        {
+            if (rsid >= entries.size())
+                entries.resize(rsid + 1);
+            auto& versions = entries[rsid].versions;
+            if (version >= versions.size())
+                versions.resize(version + 1, nullptr);
+            versions[version] = resource;
+        }
+
+        /**
+         * @brief Resolve a typed handle `(logical_id, version)` to its physical resource.
+         */
         template <typename T>
         const T* get(FrameGraphHandle<T> handle) const
         {
-            return get<T>(handle.id);
+            return get_typed<T>(resolve(handle.id, handle.version));
         }
 
         template <typename T>
         T* get_mut(FrameGraphHandle<T> handle)
         {
-            return get_mut<T>(handle.id);
+            return get_typed_mut<T>(resolve(handle.id, handle.version));
         }
 
+        /**
+         * @brief Resolve an untyped handle `(logical_id, version)` to a typed physical resource.
+         */
         template <typename T>
         const T* get(FrameGraphResource handle) const
         {
-            return get<T>(handle.id);
+            return get_typed<T>(resolve(handle.id, handle.version));
         }
 
         template <typename T>
         T* get_mut(FrameGraphResource handle)
         {
-            return get_mut<T>(handle.id);
+            return get_typed_mut<T>(resolve(handle.id, handle.version));
         }
 
+        /**
+         * @brief Raw logical-ID lookup (bypasses SSA version resolution).
+         */
         template <typename T>
         const T* get(uint rsid) const
         {
-            if (rsid >= data.size() || !data[rsid])
+            if (rsid >= entries.size())
                 return nullptr;
-
-            assert(data[rsid]->get_type_id() == get_resource_type_id<T>() && "FrameGraphResources::get<T>: resource type mismatch!");
-            auto resource = static_cast<FrameGraphResourceEntry<T>*>(data[rsid]);
-            return resource ? &resource->value : nullptr;
+            return get_typed<T>(entries[rsid].physical);
         }
 
         template <typename T>
         T* get_mut(uint rsid)
         {
-            if (rsid >= data.size() || !data[rsid])
+            if (rsid >= entries.size())
                 return nullptr;
-
-            assert(data[rsid]->get_type_id() == get_resource_type_id<T>() && "FrameGraphResources::get_mut<T>: resource type mismatch!");
-            auto resource = static_cast<FrameGraphResourceEntry<T>*>(data[rsid]);
-            return resource ? &resource->value : nullptr;
+            return get_typed_mut<T>(entries[rsid].physical);
         }
 
         void reset(usize size)
         {
-            data.assign(size, nullptr);
+            entries.clear();
+            entries.resize(size);
         }
 
     private:
-        Vector<FrameGraphResourceModel*> data = {};
+        struct ResourceEntry
+        {
+            FrameGraphResourceModel*         physical = nullptr;
+            Vector<FrameGraphResourceModel*> versions = {};
+        };
+
+        FrameGraphResourceModel* resolve(uint rsid, uint version) const
+        {
+            if (rsid >= entries.size())
+                return nullptr;
+
+            const auto& entry = entries[rsid];
+            if (version < entry.versions.size() && entry.versions[version] != nullptr)
+                return entry.versions[version];
+
+            assert(false && "FrameGraphResources::get: requested resource version was never produced!");
+            return entry.physical;
+        }
+
+        template <typename T>
+        static const T* get_typed(const FrameGraphResourceModel* model)
+        {
+            if (!model)
+                return nullptr;
+
+            assert(model->get_type_id() == get_resource_type_id<T>() && "FrameGraphResources::get<T>: resource type mismatch!");
+            auto resource = static_cast<const FrameGraphResourceEntry<T>*>(model);
+            return resource ? &resource->value : nullptr;
+        }
+
+        template <typename T>
+        static T* get_typed_mut(FrameGraphResourceModel* model)
+        {
+            if (!model)
+                return nullptr;
+
+            assert(model->get_type_id() == get_resource_type_id<T>() && "FrameGraphResources::get_mut<T>: resource type mismatch!");
+            auto resource = static_cast<FrameGraphResourceEntry<T>*>(model);
+            return resource ? &resource->value : nullptr;
+        }
+
+        Vector<ResourceEntry> entries = {};
     };
 
     // -------------------------------------------------------------------------

@@ -22,6 +22,9 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
     registry.reset(resources.size());
     for (auto& resource : resources) {
         registry.put(resource.rsid, resource.entry);
+        for (const auto& [version, _] : resource.version_producers) {
+            registry.put_version(resource.rsid, version, resource.entry);
+        }
     }
 
     if (!has_multi_queue || !context || !context->device.valid()) {
