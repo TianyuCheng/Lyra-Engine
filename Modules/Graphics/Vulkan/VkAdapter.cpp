@@ -10,21 +10,20 @@ static bool is_device_suitable(VkPhysicalDevice device, const Vector<const char*
         return false;
     }
 
-    uint extensionCount;
-    vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, nullptr);
-    Vector<VkExtensionProperties> availableExtensions(extensionCount);
-    vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, availableExtensions.data());
+    auto supported_extensions = get_supported_device_extensions(device);
 
-    HashSet<StringView> required;
     for (auto ext : requiredExtensions) {
-        required.insert(ext);
+        if (!supported_extensions.contains(ext)) {
+            return false;
+        }
     }
 
-    for (const auto& extension : availableExtensions) {
-        required.erase(extension.extensionName);
-    }
-
-    return required.empty();
+    // Validate essential feature bits rather than relying solely on extension names.
+    auto queried = query_physical_device_features(device, supported_extensions);
+    return queried.timeline_semaphore.timelineSemaphore &&
+           queried.dynamic_rendering.dynamicRendering &&
+           queried.imageless_framebuffer.imagelessFramebuffer &&
+           queried.synchronization2.synchronization2;
 }
 
 static int calculate_device_score(VkPhysicalDevice device)
@@ -190,9 +189,9 @@ static void populate_device_features(GPUSupportedFeatures& features)
 {
     auto rhi                  = get_rhi();
     auto supported_extensions = get_supported_device_extensions(rhi->adapter);
+    auto queried              = query_physical_device_features(rhi->adapter, supported_extensions);
 
-    VkPhysicalDeviceFeatures device_features{};
-    vkGetPhysicalDeviceFeatures(rhi->adapter, &device_features);
+    const auto& device_features = queried.features2.features;
 
     features.texture_compression_bc   = device_features.textureCompressionBC;
     features.texture_compression_astc = device_features.textureCompressionASTC_LDR;
@@ -201,23 +200,28 @@ static void populate_device_features(GPUSupportedFeatures& features)
     features.clip_distances           = device_features.shaderClipDistance;
     features.indirect_first_instance  = device_features.drawIndirectFirstInstance;
 
-    features.bindless = supported_extensions.contains(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
+    features.bindless =
+        supported_extensions.contains(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME) &&
+        supports_bindless_features(queried.descriptor_indexing);
 
     features.acceleration_structure =
-        supported_extensions.contains(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME) &&
-        supported_extensions.contains(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) &&
-        supported_extensions.contains(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
+        supports_acceleration_structure_features(supported_extensions, queried);
 
     features.ray_query =
         features.acceleration_structure &&
-        supported_extensions.contains(VK_KHR_RAY_QUERY_EXTENSION_NAME);
+        supported_extensions.contains(VK_KHR_RAY_QUERY_EXTENSION_NAME) &&
+        queried.ray_query.rayQuery;
 
     features.raytracing_pipeline =
         features.acceleration_structure &&
         supported_extensions.contains(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME) &&
-        supported_extensions.contains(VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME);
+        supported_extensions.contains(VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME) &&
+        queried.raytracing_pipeline.rayTracingPipeline;
 
-    features.depth_clip_control = supported_extensions.contains("VK_EXT_depth_clip_control");
+    features.depth_clip_control =
+        supported_extensions.contains(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME) &&
+        queried.depth_clip_control.depthClipControl;
+
     features.timestamp_query    = true;
     features.bgra8unorm_storage = true;
 }

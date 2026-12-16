@@ -914,9 +914,31 @@ void reset_descriptor_pool(VkDescriptorPool pool);
 void delete_descriptor_pool(VkDescriptorPool pool);
 
 // adapter/device utils
+struct VulkanPhysicalDeviceFeatures
+{
+    VkPhysicalDeviceFeatures2                        features2{};
+    VkPhysicalDeviceVulkan11Features                 vulkan11{};
+    VkPhysicalDeviceScalarBlockLayoutFeatures        scalar_layout{};
+    VkPhysicalDeviceSynchronization2Features         synchronization2{};
+    VkPhysicalDeviceTimelineSemaphoreFeatures        timeline_semaphore{};
+    VkPhysicalDeviceImagelessFramebufferFeatures     imageless_framebuffer{};
+    VkPhysicalDeviceDynamicRenderingFeatures         dynamic_rendering{};
+    VkPhysicalDeviceDescriptorIndexingFeatures       descriptor_indexing{};
+    VkPhysicalDeviceBufferDeviceAddressFeatures      buffer_device_address{};
+    VkPhysicalDeviceHostQueryResetFeatures           host_query_reset{};
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration_structure{};
+    VkPhysicalDeviceRayTracingPipelineFeaturesKHR    raytracing_pipeline{};
+    VkPhysicalDeviceRayQueryFeaturesKHR              ray_query{};
+    VkPhysicalDeviceMaintenance5FeaturesKHR          maintenance5{};
+    VkPhysicalDeviceDepthClipControlFeaturesEXT      depth_clip_control{};
+};
+
 bool has_portability_subset(VkPhysicalDevice physicalDevice);
 auto get_supported_instance_extensions() -> HashSet<String>;
 auto get_supported_device_extensions(VkPhysicalDevice device) -> HashSet<String>;
+auto query_physical_device_features(VkPhysicalDevice device, const HashSet<String>& supported_extensions) -> VulkanPhysicalDeviceFeatures;
+bool supports_bindless_features(const VkPhysicalDeviceDescriptorIndexingFeatures& features);
+bool supports_acceleration_structure_features(const HashSet<String>& supported_extensions, const VulkanPhysicalDeviceFeatures& features);
 auto find_queue_family_indices(VkPhysicalDevice device, VkSurfaceKHR surface) -> QueueFamilyIndices;
 
 // swaphain utils

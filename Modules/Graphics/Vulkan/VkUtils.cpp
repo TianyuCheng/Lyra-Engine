@@ -122,6 +122,99 @@ HashSet<String> get_supported_device_extensions(VkPhysicalDevice device)
     return extensions;
 }
 
+VulkanPhysicalDeviceFeatures query_physical_device_features(VkPhysicalDevice device, const HashSet<String>& supported_extensions)
+{
+    VulkanPhysicalDeviceFeatures queried{};
+
+    queried.features2.sType              = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+    queried.vulkan11.sType               = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
+    queried.scalar_layout.sType          = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES;
+    queried.synchronization2.sType       = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES;
+    queried.timeline_semaphore.sType     = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES;
+    queried.imageless_framebuffer.sType  = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGELESS_FRAMEBUFFER_FEATURES;
+    queried.dynamic_rendering.sType      = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES;
+    queried.descriptor_indexing.sType    = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES;
+    queried.buffer_device_address.sType  = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES;
+    queried.host_query_reset.sType       = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES;
+    queried.acceleration_structure.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+    queried.raytracing_pipeline.sType    = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR;
+    queried.ray_query.sType              = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+    queried.maintenance5.sType           = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR;
+    queried.depth_clip_control.sType     = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_CONTROL_FEATURES_EXT;
+
+    auto append_feature = [&](void* feature) {
+        auto base               = reinterpret_cast<VulkanBase*>(feature);
+        base->pNext             = queried.features2.pNext;
+        queried.features2.pNext = base;
+    };
+
+    append_feature(&queried.vulkan11);
+    append_feature(&queried.scalar_layout);
+    append_feature(&queried.synchronization2);
+    append_feature(&queried.timeline_semaphore);
+    append_feature(&queried.imageless_framebuffer);
+    append_feature(&queried.dynamic_rendering);
+
+    if (supported_extensions.contains(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME))
+        append_feature(&queried.descriptor_indexing);
+    if (supported_extensions.contains(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME))
+        append_feature(&queried.buffer_device_address);
+    if (supported_extensions.contains(VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME))
+        append_feature(&queried.host_query_reset);
+    if (supported_extensions.contains(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME))
+        append_feature(&queried.acceleration_structure);
+    if (supported_extensions.contains(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME))
+        append_feature(&queried.raytracing_pipeline);
+    if (supported_extensions.contains(VK_KHR_RAY_QUERY_EXTENSION_NAME))
+        append_feature(&queried.ray_query);
+    if (supported_extensions.contains(VK_KHR_MAINTENANCE_5_EXTENSION_NAME))
+        append_feature(&queried.maintenance5);
+    if (supported_extensions.contains(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME))
+        append_feature(&queried.depth_clip_control);
+
+    vkGetPhysicalDeviceFeatures2(device, &queried.features2);
+
+    // Clear pNext pointers so the returned value struct has no dangling internal pointers.
+    queried.features2.pNext              = nullptr;
+    queried.vulkan11.pNext               = nullptr;
+    queried.scalar_layout.pNext          = nullptr;
+    queried.synchronization2.pNext       = nullptr;
+    queried.timeline_semaphore.pNext     = nullptr;
+    queried.imageless_framebuffer.pNext  = nullptr;
+    queried.dynamic_rendering.pNext      = nullptr;
+    queried.descriptor_indexing.pNext    = nullptr;
+    queried.buffer_device_address.pNext  = nullptr;
+    queried.host_query_reset.pNext       = nullptr;
+    queried.acceleration_structure.pNext = nullptr;
+    queried.raytracing_pipeline.pNext    = nullptr;
+    queried.ray_query.pNext              = nullptr;
+    queried.maintenance5.pNext           = nullptr;
+    queried.depth_clip_control.pNext     = nullptr;
+
+    return queried;
+}
+
+bool supports_bindless_features(const VkPhysicalDeviceDescriptorIndexingFeatures& features)
+{
+    return features.shaderSampledImageArrayNonUniformIndexing &&
+           features.runtimeDescriptorArray &&
+           features.descriptorBindingVariableDescriptorCount &&
+           features.descriptorBindingPartiallyBound &&
+           features.descriptorBindingSampledImageUpdateAfterBind &&
+           features.descriptorBindingStorageBufferUpdateAfterBind &&
+           features.descriptorBindingStorageImageUpdateAfterBind &&
+           features.descriptorBindingUniformBufferUpdateAfterBind;
+}
+
+bool supports_acceleration_structure_features(const HashSet<String>& supported_extensions, const VulkanPhysicalDeviceFeatures& features)
+{
+    return supported_extensions.contains(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME) &&
+           supported_extensions.contains(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) &&
+           supported_extensions.contains(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME) &&
+           features.buffer_device_address.bufferDeviceAddress &&
+           features.acceleration_structure.accelerationStructure;
+}
+
 QueueFamilyIndices find_queue_family_indices(VkPhysicalDevice device, VkSurfaceKHR surface)
 {
     uint queueFamilyCount = 0;
