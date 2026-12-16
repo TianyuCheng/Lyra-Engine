@@ -1438,3 +1438,114 @@ TEST_CASE("fg::allocator_retire_and_cross_queue_timeline" * doctest::description
         CHECK_EQ(allocator.allocated_texture_count(), 2u);
     }
 }
+
+TEST_CASE("fg::barrier_dependency_elision" * doctest::description("Unified Read/Write Barrier Elision & Dependency Separation"))
+{
+    SUBCASE("Texture Write-after-Write in same state is NOT elided")
+    {
+        FrameGraphTexture tex;
+        tex.format = GPUTextureFormat::RGBA8UNORM;
+        tex.state  = undefined_texture_state();
+
+        FrameGraphBarrierBatch barriers;
+        tex.pre_write(nullptr, nullptr, FrameGraphWriteOp::WRITE, &barriers);
+        REQUIRE_EQ(barriers.texture_barriers.size(), 1);
+        CHECK(tex.written);
+
+        // Consecutive WRITE in the same UNORDERED_ACCESS state must still emit memory + execution barrier
+        tex.pre_write(nullptr, nullptr, FrameGraphWriteOp::WRITE, &barriers);
+        REQUIRE_EQ(barriers.texture_barriers.size(), 2);
+        const auto& waw = barriers.texture_barriers[1];
+        CHECK_EQ(waw.src_layout, GPUBarrierLayout::UNORDERED_ACCESS);
+        CHECK_EQ(waw.dst_layout, GPUBarrierLayout::UNORDERED_ACCESS);
+        CHECK_EQ(waw.src_access, GPUBarrierAccess::UNORDERED_ACCESS);
+        CHECK_EQ(waw.dst_access, GPUBarrierAccess::UNORDERED_ACCESS);
+
+        // Consecutive RENDER in the same RENDER_TARGET state must also NOT be elided
+        tex.pre_write(nullptr, nullptr, FrameGraphWriteOp::RENDER, &barriers);
+        REQUIRE_EQ(barriers.texture_barriers.size(), 3);
+        tex.pre_write(nullptr, nullptr, FrameGraphWriteOp::RENDER, &barriers);
+        REQUIRE_EQ(barriers.texture_barriers.size(), 4);
+        const auto& render_waw = barriers.texture_barriers[3];
+        CHECK_EQ(render_waw.src_layout, GPUBarrierLayout::RENDER_TARGET);
+        CHECK_EQ(render_waw.dst_layout, GPUBarrierLayout::RENDER_TARGET);
+        CHECK_EQ(render_waw.src_access, GPUBarrierAccess::RENDER_TARGET);
+        CHECK_EQ(render_waw.dst_access, GPUBarrierAccess::RENDER_TARGET);
+    }
+
+    SUBCASE("Buffer RaR elision, WaR execution-only, WaW non-elision, and RaW memory+execution")
+    {
+        FrameGraphBuffer buf;
+        buf.size  = 1024;
+        buf.state = undefined_buffer_state();
+
+        FrameGraphBarrierBatch barriers;
+
+        // Initial SAMPLE from undefined -> 1 barrier, written=false
+        buf.pre_read(nullptr, nullptr, FrameGraphReadOp::SAMPLE, &barriers);
+        REQUIRE_EQ(barriers.buffer_barriers.size(), 1);
+        CHECK_FALSE(buf.written);
+
+        // Read-after-Read in same state -> elided
+        buf.pre_read(nullptr, nullptr, FrameGraphReadOp::SAMPLE, &barriers);
+        CHECK_EQ(barriers.buffer_barriers.size(), 1);
+
+        // Write-after-Read -> execution-only barrier (NO_ACCESS -> NO_ACCESS)
+        buf.pre_write(nullptr, nullptr, FrameGraphWriteOp::WRITE, &barriers);
+        REQUIRE_EQ(barriers.buffer_barriers.size(), 2);
+        CHECK(buf.written);
+        CHECK_EQ(barriers.buffer_barriers[1].src_access, GPUBarrierAccess::NO_ACCESS);
+        CHECK_EQ(barriers.buffer_barriers[1].dst_access, GPUBarrierAccess::NO_ACCESS);
+
+        // Write-after-Write in same state -> NOT elided, full memory + execution barrier
+        buf.pre_write(nullptr, nullptr, FrameGraphWriteOp::WRITE, &barriers);
+        REQUIRE_EQ(barriers.buffer_barriers.size(), 3);
+        CHECK_EQ(barriers.buffer_barriers[2].src_access, GPUBarrierAccess::UNORDERED_ACCESS);
+        CHECK_EQ(barriers.buffer_barriers[2].dst_access, GPUBarrierAccess::UNORDERED_ACCESS);
+
+        // Read-after-Write -> memory + execution barrier, resets written=false
+        buf.pre_read(nullptr, nullptr, FrameGraphReadOp::SAMPLE, &barriers);
+        REQUIRE_EQ(barriers.buffer_barriers.size(), 4);
+        CHECK_FALSE(buf.written);
+        CHECK_EQ(barriers.buffer_barriers[3].src_access, GPUBarrierAccess::UNORDERED_ACCESS);
+        CHECK_EQ(barriers.buffer_barriers[3].dst_access, GPUBarrierAccess::SHADER_RESOURCE);
+    }
+
+    SUBCASE("Aliased buffer initial pre_read emits execution barrier")
+    {
+        FrameGraphBuffer buf;
+        buf.size  = 512;
+        buf.state = aliased_undefined_buffer_state();
+
+        FrameGraphBarrierBatch barriers;
+        buf.pre_read(nullptr, nullptr, FrameGraphReadOp::SAMPLE, &barriers);
+        REQUIRE_EQ(barriers.buffer_barriers.size(), 1);
+        CHECK_EQ(barriers.buffer_barriers[0].src_sync, GPUBarrierSync::ALL);
+        CHECK_EQ(barriers.buffer_barriers[0].src_access, GPUBarrierAccess::NO_ACCESS);
+        CHECK_EQ(barriers.buffer_barriers[0].dst_access, GPUBarrierAccess::NO_ACCESS);
+    }
+
+    SUBCASE("Cross-queue transition clears src_sync on destination queue")
+    {
+        FrameGraphPass compute_pass("ComputeWrite");
+        compute_pass.set_queue(GPUQueueType::COMPUTE);
+
+        FrameGraphPass graphics_pass("GraphicsRead");
+        graphics_pass.set_queue(GPUQueueType::DEFAULT);
+
+        FrameGraphTexture tex;
+        tex.format = GPUTextureFormat::RGBA8UNORM;
+        tex.state  = undefined_texture_state();
+
+        FrameGraphBarrierBatch barriers;
+        tex.pre_write(nullptr, &compute_pass, FrameGraphWriteOp::WRITE, &barriers);
+        CHECK_EQ(tex.queue, GPUQueueType::COMPUTE);
+
+        tex.pre_read(nullptr, &graphics_pass, FrameGraphReadOp::SAMPLE, &barriers);
+        REQUIRE_EQ(barriers.texture_barriers.size(), 2);
+        CHECK_EQ(tex.queue, GPUQueueType::DEFAULT);
+        CHECK_EQ(barriers.texture_barriers[1].src_sync, GPUBarrierSync::NONE);
+        CHECK_EQ(barriers.texture_barriers[1].src_access, GPUBarrierAccess::UNORDERED_ACCESS);
+        CHECK_EQ(barriers.texture_barriers[1].dst_access, GPUBarrierAccess::SHADER_RESOURCE);
+    }
+}

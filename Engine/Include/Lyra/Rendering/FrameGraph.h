@@ -606,6 +606,8 @@ namespace lyra
             texture     = handle.texture;
             view        = handle.view;
             state       = descriptor.memory_hint.is_aliased() ? aliased_undefined_texture_state() : undefined_texture_state();
+            written     = false;
+            this->queue = queue;
             format      = descriptor.format;
             layers      = descriptor.array_layers;
             levels      = descriptor.mip_level_count;
@@ -618,6 +620,8 @@ namespace lyra
             allocator->recycle(descriptor, handle, queue, timeline_value);
             texture.reset();
             view.reset();
+            written     = false;
+            this->queue = GPUQueueType::DEFAULT;
         }
 
         void pre_read(FrameGraphContext* context, FrameGraphPass* pass, FrameGraphReadOp op, FrameGraphBarrierBatch* barriers = nullptr);
@@ -626,9 +630,11 @@ namespace lyra
         GPUTextureHandle       texture;
         GPUTextureViewHandle   view;
         GPUTextureFormat       format{};
-        uint                   layers = 1;
-        uint                   levels = 1;
-        TextureTransitionState state  = undefined_texture_state();
+        uint                   layers  = 1;
+        uint                   levels  = 1;
+        TextureTransitionState state   = undefined_texture_state();
+        bool                   written = false;
+        GPUQueueType           queue   = GPUQueueType::DEFAULT;
     };
 
     struct FrameGraphBuffer
@@ -639,9 +645,11 @@ namespace lyra
         void create(FrameGraphAllocator* allocator, const Descriptor& descriptor, GPUQueueType queue = GPUQueueType::DEFAULT)
         {
             assert(allocator && "FrameGraphBuffer::create requires a valid allocator");
-            buffer = allocator->allocate(descriptor, queue);
-            size   = descriptor.size;
-            state  = descriptor.memory_hint.is_aliased() ? aliased_undefined_buffer_state() : undefined_buffer_state();
+            buffer      = allocator->allocate(descriptor, queue);
+            size        = descriptor.size;
+            state       = descriptor.memory_hint.is_aliased() ? aliased_undefined_buffer_state() : undefined_buffer_state();
+            written     = false;
+            this->queue = queue;
         }
 
         void destroy(FrameGraphAllocator* allocator, const Descriptor& descriptor, GPUQueueType queue = GPUQueueType::DEFAULT, ulong timeline_value = 0)
@@ -649,16 +657,20 @@ namespace lyra
             assert(allocator && "FrameGraphBuffer::destroy requires a valid allocator");
             allocator->recycle(descriptor, buffer, queue, timeline_value);
             buffer.reset();
-            size  = 0;
-            state = undefined_buffer_state();
+            size        = 0;
+            state       = undefined_buffer_state();
+            written     = false;
+            this->queue = GPUQueueType::DEFAULT;
         }
 
         void pre_read(FrameGraphContext* context, FrameGraphPass* pass, FrameGraphReadOp op, FrameGraphBarrierBatch* barriers = nullptr);
         void pre_write(FrameGraphContext* context, FrameGraphPass* pass, FrameGraphWriteOp op, FrameGraphBarrierBatch* barriers = nullptr);
 
         GPUBufferHandle       buffer;
-        GPUSize64             size  = 0;
-        BufferTransitionState state = undefined_buffer_state();
+        GPUSize64             size    = 0;
+        BufferTransitionState state   = undefined_buffer_state();
+        bool                  written = false;
+        GPUQueueType          queue   = GPUQueueType::DEFAULT;
     };
 
     struct FrameGraphTlas
