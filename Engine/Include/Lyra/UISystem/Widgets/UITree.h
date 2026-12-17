@@ -19,12 +19,9 @@ namespace lyra::ui
         Framed            = 1 << 4,
         SpanFullWidth     = 1 << 5,
     };
-} // namespace lyra::ui
 
-ENABLE_BIT_FLAGS(lyra::ui::TreeNodeFlag);
+    ENABLE_BIT_FLAGS(TreeNodeFlag);
 
-namespace lyra::ui
-{
     using TreeNodeFlags = BitFlags<TreeNodeFlag>;
 
     struct TreeItemDescriptor

@@ -23,12 +23,9 @@ namespace lyra
         NONE          = 0x0,
         RUN_IN_EDITOR = 0x1, ///< Allow system to run while in edit mode
     };
-} // namespace lyra
 
-ENABLE_BIT_FLAGS(lyra::ScriptFlag);
+    ENABLE_BIT_FLAGS(ScriptFlag);
 
-namespace lyra
-{
     using ScriptFlags = BitFlags<ScriptFlag>;
 
     /**

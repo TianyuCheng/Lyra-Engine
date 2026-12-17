@@ -30,12 +30,9 @@ namespace lyra
         GAUSSIAN_SPLAT = 1u << 4,
         ALL            = MESH | MESHLET | SDF | VOLUME | GAUSSIAN_SPLAT,
     };
-} // namespace lyra
 
-ENABLE_BIT_FLAGS(lyra::CullPrimitiveType);
+    ENABLE_BIT_FLAGS(CullPrimitiveType);
 
-namespace lyra
-{
     using CullPrimitiveFlags = BitFlags<CullPrimitiveType>;
 
     /**

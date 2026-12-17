@@ -12,10 +12,10 @@
 #include <Lyra/Utilities/BitFlags.h>
 #include <Lyra/Utilities/Collections.h>
 
-ENABLE_BIT_FLAGS(lyra::CompileFlag);
-
 namespace lyra
 {
+    ENABLE_BIT_FLAGS(CompileFlag);
+
     struct Compiler;
     struct ShaderModule;
     struct ShaderReflection;

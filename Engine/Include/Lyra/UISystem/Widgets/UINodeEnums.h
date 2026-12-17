@@ -106,8 +106,8 @@ namespace lyra::ui::node
         EnableNodeOutline  = 1 << 2,
     };
 
-} // namespace lyra::ui::node
+    ENABLE_BIT_FLAGS(NodeEditorFlag);
 
-ENABLE_BIT_FLAGS(lyra::ui::node::NodeEditorFlag);
+} // namespace lyra::ui::node
 
 #endif // LYRA_ENGINE_UISYSTEM_WIDGETS_UINODEENUMS_H

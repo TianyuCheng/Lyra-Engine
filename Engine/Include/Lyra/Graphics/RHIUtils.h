@@ -11,19 +11,19 @@
 #include <Lyra/Utilities/BitFlags.h>
 #include <Lyra/Utilities/Collections.h>
 
-ENABLE_BIT_FLAGS(lyra::RHIFlag);
-ENABLE_BIT_FLAGS(lyra::GPUShaderStage);
-ENABLE_BIT_FLAGS(lyra::GPUBufferUsage);
-ENABLE_BIT_FLAGS(lyra::GPUTextureUsage);
-ENABLE_BIT_FLAGS(lyra::GPUColorWrite);
-ENABLE_BIT_FLAGS(lyra::GPUBarrierSync);
-ENABLE_BIT_FLAGS(lyra::GPUBarrierAccess);
-ENABLE_BIT_FLAGS(lyra::GPUTextureAspect);
-ENABLE_BIT_FLAGS(lyra::GPUBVHFlag);
-ENABLE_BIT_FLAGS(lyra::GPUBVHGeometryFlag);
-
 namespace lyra
 {
+    ENABLE_BIT_FLAGS(RHIFlag);
+    ENABLE_BIT_FLAGS(GPUShaderStage);
+    ENABLE_BIT_FLAGS(GPUBufferUsage);
+    ENABLE_BIT_FLAGS(GPUTextureUsage);
+    ENABLE_BIT_FLAGS(GPUColorWrite);
+    ENABLE_BIT_FLAGS(GPUBarrierSync);
+    ENABLE_BIT_FLAGS(GPUBarrierAccess);
+    ENABLE_BIT_FLAGS(GPUTextureAspect);
+    ENABLE_BIT_FLAGS(GPUBVHFlag);
+    ENABLE_BIT_FLAGS(GPUBVHGeometryFlag);
+
     // NOTE: D3D12 uses root constants to implement immediates,
     // but root constant is similar to other descriptor table based
     // bind group layouts that requires both a register space, and

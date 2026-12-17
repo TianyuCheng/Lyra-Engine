@@ -18,9 +18,9 @@ namespace lyra::ui
         NoResize               = 1 << 3,
         AutoHideTabBar         = 1 << 4,
     };
-} // namespace lyra::ui
 
-ENABLE_BIT_FLAGS(lyra::ui::DockSpaceFlag);
+    ENABLE_BIT_FLAGS(DockSpaceFlag);
+} // namespace lyra::ui
 
 namespace lyra::ui::workspace
 {

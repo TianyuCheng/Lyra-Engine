@@ -23,12 +23,9 @@ namespace lyra
         ALT   = 0x4,
         SUPER = 0x8,
     };
-} // namespace lyra
 
-ENABLE_BIT_FLAGS(lyra::ModifierKey);
+    ENABLE_BIT_FLAGS(ModifierKey);
 
-namespace lyra
-{
     using ModifierKeys = BitFlags<ModifierKey>;
 
     /**

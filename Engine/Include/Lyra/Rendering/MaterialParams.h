@@ -22,12 +22,9 @@ namespace lyra
         HAS_EMISSIVE_MAP = 1u << 4,
         TRANSMISSIVE     = 1u << 5,
     };
-} // namespace lyra
 
-ENABLE_BIT_FLAGS(lyra::MaterialFlag)
+    ENABLE_BIT_FLAGS(MaterialFlag);
 
-namespace lyra
-{
     using MaterialFlags = BitFlags<MaterialFlag>;
 
     /**

@@ -97,13 +97,10 @@ namespace lyra
         BVH            = 1 << 3, ///< bottom/top level acceleration structures
         GAUSSIAN_SPLAT = 1 << 4, ///< 3d gaussian splatting point clouds
     };
-} // namespace lyra
 
-ENABLE_BIT_FLAGS(lyra::RendererFeature)
-ENABLE_BIT_FLAGS(lyra::PrimitiveSupport)
+    ENABLE_BIT_FLAGS(RendererFeature);
+    ENABLE_BIT_FLAGS(PrimitiveSupport);
 
-namespace lyra
-{
     using RendererFeatures  = BitFlags<RendererFeature>;
     using PrimitiveSupports = BitFlags<PrimitiveSupport>;
 

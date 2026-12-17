@@ -29,9 +29,9 @@ namespace lyra::ui
         Scale     = ScaleX | ScaleY | ScaleZ,
         Universal = Translate | Rotate | Scale,
     };
-} // namespace lyra::ui
 
-ENABLE_BIT_FLAGS(lyra::ui::GizmoOperation);
+    ENABLE_BIT_FLAGS(GizmoOperation);
+} // namespace lyra::ui
 
 namespace lyra::ui::gizmo
 {

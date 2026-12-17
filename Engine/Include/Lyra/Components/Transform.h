@@ -16,12 +16,8 @@ namespace lyra
         LOCAL_DIRTY = 0x1,
         WORLD_DIRTY = 0x2,
     };
-} // namespace lyra
 
-ENABLE_BIT_FLAGS(lyra::TransformFlag);
-
-namespace lyra
-{
+    ENABLE_BIT_FLAGS(TransformFlag);
 
     using TransformFlags = BitFlags<TransformFlag>;
 

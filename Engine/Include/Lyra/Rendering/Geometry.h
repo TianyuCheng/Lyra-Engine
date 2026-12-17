@@ -35,12 +35,9 @@ namespace lyra
         BINDLESS    = 1 << 2, ///< Byte-addressable storage buffer representation.
         RAY_TRACING = 1 << 3, ///< Bottom-Level Acceleration Structure (BLAS).
     };
-} // namespace lyra
 
-ENABLE_BIT_FLAGS(lyra::GeometryForm)
+    ENABLE_BIT_FLAGS(GeometryForm);
 
-namespace lyra
-{
     using GeometryForms = BitFlags<GeometryForm>;
 
     /**

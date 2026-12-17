@@ -17,12 +17,9 @@ namespace lyra::ui
         NoScroll          = NoScrollbar | NoScrollWithMouse,
         MenuBar           = 1 << 2,
     };
-} // namespace lyra::ui
 
-ENABLE_BIT_FLAGS(lyra::ui::PanelFlag);
+    ENABLE_BIT_FLAGS(PanelFlag);
 
-namespace lyra::ui
-{
     using PanelFlags = BitFlags<PanelFlag>;
 
     // semantic button roles (dictates uniform styling across the engine)
