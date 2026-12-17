@@ -28,6 +28,35 @@ using namespace lyra;
  */
 
 static constexpr uint    REGISTRY_VERSION = 1;
+
+static AssetTypeID parse_toml_type_id(const toml::node* node)
+{
+    if (!node) {
+        return {};
+    }
+    if (auto str = node->as_string()) {
+        return parse_uuid(str->get());
+    }
+    if (auto num = node->as_integer()) {
+        return AssetTypeID(static_cast<ulong>(num->get()));
+    }
+    return {};
+}
+
+static Vector<AssetID> parse_toml_deps(const toml::node* node)
+{
+    Vector<AssetID> deps;
+    auto            deps_arr = node ? node->as_array() : nullptr;
+    if (!deps_arr) {
+        return deps;
+    }
+    for (auto& dep : *deps_arr) {
+        if (auto dep_int = dep.as_integer()) {
+            deps.push_back(static_cast<AssetID>(dep_int->get()));
+        }
+    }
+    return deps;
+}
 static constexpr CString REGISTRY_MAGIC   = "LYRA";
 
 Result<void> AssetRegistry::load(const OSPath& path)
@@ -223,29 +252,17 @@ void AssetRegistry::parse_toml_entry(const toml::array& e)
     auto path_node = e.get(2) ? e.get(2)->as_string() : nullptr;
     if (!guid_node || !path_node) return;
 
-    AssetTypeID     type{};
-    Vector<AssetID> deps;
+    const AssetID     guid = static_cast<AssetID>(guid_node->get());
+    const AssetTypeID type = parse_toml_type_id(e.get(1));
+    String            path = path_node->get();
+    Vector<AssetID>   deps;
+    String            cooked_path;
 
-    AssetID guid = static_cast<AssetID>(guid_node->get());
-    if (auto type_node = e.get(1)) {
-        if (auto str = type_node->as_string()) {
-            type = parse_uuid(str->get());
-        } else if (auto num = type_node->as_integer()) {
-            type = AssetTypeID(static_cast<ulong>(num->get()));
-        }
-    }
-    String path = path_node->get();
-
-    String cooked_path;
     if (e.size() > 3) {
-        if (auto deps_arr = e.get(3)->as_array()) {
-            for (auto& dep : *deps_arr) {
-                if (auto dep_int = dep.as_integer()) {
-                    deps.push_back(static_cast<AssetID>(dep_int->get()));
-                }
-            }
-        } else if (auto cp = e.get(3)->as_string()) {
+        if (auto cp = e.get(3)->as_string()) {
             cooked_path = cp->get();
+        } else {
+            deps = parse_toml_deps(e.get(3));
         }
     }
 
