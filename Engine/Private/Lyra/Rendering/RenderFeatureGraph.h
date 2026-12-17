@@ -36,7 +36,7 @@ namespace lyra
             }
         }
 
-        auto collect_active_features(const Vector<Own<RenderFeature>>& features, const RendererCapabilities* caps) -> Result<void>
+        Result<void> collect_active_features(const Vector<Own<RenderFeature>>& features, const RendererCapabilities* caps)
         {
             for (usize i = 0; i < features.size(); ++i) {
                 const auto& f = features[i];
@@ -70,7 +70,7 @@ namespace lyra
             return {};
         }
 
-        auto build_dependency_edges(const Vector<Own<RenderFeature>>& features) -> Result<void>
+        Result<void> build_dependency_edges(const Vector<Own<RenderFeature>>& features)
         {
             for (usize i = 0; i < features.size(); ++i) {
                 const auto& f = features[i];
@@ -116,7 +116,7 @@ namespace lyra
             return {};
         }
 
-        auto topological_sort(const Vector<Own<RenderFeature>>& features, Vector<usize>& resolved_order) -> Result<void>
+        Result<void> topological_sort(const Vector<Own<RenderFeature>>& features, Vector<usize>& resolved_order)
         {
             // kahn's topological sort over active features (registration index breaks ties)
             std::priority_queue<usize, Vector<usize>, std::greater<usize>> ready;
@@ -144,7 +144,7 @@ namespace lyra
             return {};
         }
 
-        auto compute_reachability(const Vector<usize>& resolved_order) const -> Vector<Vector<bool>>
+        Vector<Vector<bool>> compute_reachability(const Vector<usize>& resolved_order) const
         {
             const usize          count = adj.size();
             Vector<Vector<bool>> reach(count, Vector<bool>(count, false));
@@ -161,7 +161,7 @@ namespace lyra
             return reach;
         }
 
-        auto sort_event_hooks(Vector<RenderFeatureSet::RenderEventHook>& hooks, const Vector<Vector<bool>>& reach) const -> void
+        void sort_event_hooks(Vector<RenderFeatureSet::RenderEventHook>& hooks, const Vector<Vector<bool>>& reach) const
         {
             const usize hcount = hooks.size();
             if (hcount <= 1) {
