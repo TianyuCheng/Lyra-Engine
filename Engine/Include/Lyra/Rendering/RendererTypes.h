@@ -118,6 +118,28 @@ namespace lyra
     };
 
     /**
+     * @brief Constrain a renderer's declared capabilities against actual GPU hardware support.
+     *        Hardware-dependent flags (e.g. MESH_SHADERS, HARDWARE_RAYTRACING, BVH) are cleared
+     *        when the active GPU device does not support the underlying hardware features.
+     */
+    inline RendererCapabilities resolve_renderer_capabilities(
+        const RendererCapabilities& declared,
+        const GPUSupportedFeatures& hardware)
+    {
+        RendererCapabilities resolved = declared;
+        if (!hardware.mesh_shader) {
+            resolved.features.unset(RendererCapabilityFlag::MESH_SHADERS);
+        }
+        if (!hardware.acceleration_structure || (!hardware.ray_query && !hardware.raytracing_pipeline)) {
+            resolved.features.unset(RendererCapabilityFlag::HARDWARE_RAYTRACING);
+        }
+        if (!hardware.acceleration_structure) {
+            resolved.supported_primitives.unset(PrimitiveSupport::BVH);
+        }
+        return resolved;
+    }
+
+    /**
      * @brief runtime universal rendering telemetry and profiling statistics.
      */
     struct RendererStats
@@ -134,16 +156,16 @@ namespace lyra
      */
     struct RendererDescriptor
     {
-        GPUDevice                   device;
-        Compiler                    compiler;
-        ShaderCache*                shader_cache      = nullptr;
-        FileLoader*                 file_loader       = nullptr;
-        SystemTextures*             system_textures   = nullptr;
-        SystemSamplers*             system_samplers   = nullptr;
-        const MaterialTextureTable* material_textures = nullptr;
-        GPUTextureFormat            color_format      = GPUTextureFormat::BGRA8UNORM;
-        GPUTextureFormat            depth_format      = GPUTextureFormat::DEPTH32FLOAT;
-        GPUExtent2D                 initial_extent{1280, 720};
+        GPUDevice             device;
+        Compiler              compiler;
+        ShaderCache*          shader_cache      = nullptr;
+        FileLoader*           file_loader       = nullptr;
+        SystemTextures*       system_textures   = nullptr;
+        SystemSamplers*       system_samplers   = nullptr;
+        MaterialTextureTable* material_textures = nullptr;
+        GPUTextureFormat      color_format      = GPUTextureFormat::BGRA8UNORM;
+        GPUTextureFormat      depth_format      = GPUTextureFormat::DEPTH32FLOAT;
+        GPUExtent2D           initial_extent{1280, 720};
 
         SystemResources get_system_resources() const { return {system_textures, system_samplers, material_textures}; }
     };

@@ -928,4 +928,31 @@ TEST_CASE("RenderFeatureSet: dependency DAG resolution, capability gating, and s
         p2->enabled = false;
         CHECK(fs.resolve().has_value());
     }
+
+    // 6. Hardware capability resolution & feature availability vs enabled state
+    {
+        RendererCapabilities declared;
+        declared.features             = RendererCapabilityFlag::RASTERIZATION | RendererCapabilityFlag::MESH_SHADERS | RendererCapabilityFlag::HARDWARE_RAYTRACING;
+        declared.supported_primitives = PrimitiveSupport::MESH | PrimitiveSupport::BVH;
+
+        GPUSupportedFeatures no_rt_hw{};
+        no_rt_hw.mesh_shader = true;
+
+        const RendererCapabilities resolved_no_rt = resolve_renderer_capabilities(declared, no_rt_hw);
+        CHECK(resolved_no_rt.features.contains(RendererCapabilityFlag::RASTERIZATION));
+        CHECK(resolved_no_rt.features.contains(RendererCapabilityFlag::MESH_SHADERS));
+        CHECK(!resolved_no_rt.features.contains(RendererCapabilityFlag::HARDWARE_RAYTRACING));
+        CHECK(!resolved_no_rt.supported_primitives.contains(PrimitiveSupport::BVH));
+
+        RenderFeatureSet fs;
+        Vector<String>   log;
+        auto*            rt_feat = fs.add_feature<ContractFeature>("rt_gi", log);
+        rt_feat->req_caps        = RendererCapabilityFlag::HARDWARE_RAYTRACING;
+        rt_feat->req_prims       = PrimitiveSupport::BVH;
+        rt_feat->enabled         = false;
+
+        CHECK(!fs.is_feature_available("rt_gi", &resolved_no_rt));
+        CHECK(fs.is_feature_available("rt_gi", &declared));
+        CHECK(!rt_feat->enabled);
+    }
 }

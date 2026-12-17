@@ -311,6 +311,13 @@ namespace lyra
         auto resolve(const RendererCapabilities* capabilities = nullptr) -> Result<void>;
 
         /**
+         * @brief Check whether a registered feature is eligible to run under the given
+         *        (or last resolved) renderer capabilities and current feature registrations,
+         *        independent of its runtime enabled toggle.
+         */
+        auto is_feature_available(StringView name, const RendererCapabilities* capabilities = nullptr) const -> bool;
+
+        /**
          * @brief Enable or disable a feature by name with dependency validation.
          *        When disabling, rejects if another enabled feature requires it unless cascade is true.
          *        When enabling, rejects if required features are missing/disabled unless cascade is true.

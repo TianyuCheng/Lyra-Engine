@@ -1549,3 +1549,81 @@ TEST_CASE("fg::barrier_dependency_elision" * doctest::description("Unified Read/
         CHECK_EQ(barriers.texture_barriers[1].dst_access, GPUBarrierAccess::SHADER_RESOURCE);
     }
 }
+
+TEST_CASE("fg::multi_queue_execute_and_allocator_reuse" * doctest::description("Multi-queue execute signals timeline and gates cross-queue allocator reuse"))
+{
+    auto device = RHI::get_current_device();
+    REQUIRE(device.valid());
+
+    ResourceRetire      retire;
+    FrameGraphAllocator allocator(&retire);
+    FrameGraphBuilder   builder;
+
+    GPUBufferDescriptor buf_desc{};
+    buf_desc.size  = 256;
+    buf_desc.usage = GPUBufferUsage::STORAGE;
+
+    struct ComputeData
+    {
+        FrameGraph::BufferHandle shared_buf;
+    };
+    struct GraphicsData
+    {
+        FrameGraph::BufferHandle read_buf;
+    };
+
+    auto cmp_data = builder.add_pass<ComputeData>(
+        "ComputeProduce",
+        [&](ComputeData& data, FrameGraphPassBuilder& pb) {
+            pb.set_queue(GPUQueueType::COMPUTE);
+            data.shared_buf = pb.create<FrameGraphBuffer>(buf_desc);
+            data.shared_buf = pb.write(data.shared_buf);
+        },
+        [](const ComputeData&, FrameGraphResources&, FrameGraphContext*) {
+        });
+
+    builder.add_pass<GraphicsData>(
+        "GraphicsConsume",
+        [&](GraphicsData& data, FrameGraphPassBuilder& pb) {
+            data.read_buf = pb.read(cmp_data.shared_buf);
+            pb.preserve();
+        },
+        [](const GraphicsData&, FrameGraphResources&, FrameGraphContext*) {
+        });
+
+    auto graph = builder.build();
+    REQUIRE(graph != nullptr);
+    CHECK(graph->has_async_compute());
+
+    FrameGraphContext ctx{};
+    ctx.device = device;
+    graph->execute(&ctx, &allocator);
+
+    // Both COMPUTE and DEFAULT queues should have recorded pending timeline checkpoints
+    const ulong cmp_submitted = allocator.get_timeline().submitted(GPUQueueType::COMPUTE);
+    const ulong gfx_submitted = allocator.get_timeline().submitted(GPUQueueType::DEFAULT);
+    CHECK_GE(cmp_submitted, 1u);
+    CHECK_GE(gfx_submitted, 1u);
+    CHECK_GE(allocator.get_timeline().pending_checkpoints(), 2u);
+
+    // Recycle a COMPUTE buffer at the pending timeline value: DEFAULT queue must NOT reuse it yet
+    GPUBufferDescriptor pool_desc{};
+    pool_desc.size  = 512;
+    pool_desc.usage = GPUBufferUsage::STORAGE;
+
+    auto obj_cmp = allocator.allocate(pool_desc, GPUQueueType::COMPUTE);
+    REQUIRE(obj_cmp.valid());
+    allocator.recycle(pool_desc, obj_cmp, GPUQueueType::COMPUTE, cmp_submitted);
+
+    auto obj_gfx_while_pending = allocator.allocate(pool_desc, GPUQueueType::DEFAULT);
+    REQUIRE(obj_gfx_while_pending.valid());
+    CHECK_NE(obj_gfx_while_pending.value, obj_cmp.value);
+    allocator.recycle(pool_desc, obj_gfx_while_pending, GPUQueueType::DEFAULT, gfx_submitted);
+
+    // Polling completes MockGPU fences and unblocks cross-queue reuse of obj_cmp on DEFAULT
+    allocator.get_timeline().poll();
+    auto obj_gfx_after_poll = allocator.allocate(pool_desc, GPUQueueType::DEFAULT);
+    CHECK_EQ(obj_gfx_after_poll.value, obj_cmp.value);
+
+    retire.drain();
+}

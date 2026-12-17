@@ -415,6 +415,51 @@ Result<void> RenderFeatureSet::disable_feature(usize target_idx, bool cascade)
     return resolve();
 }
 
+bool RenderFeatureSet::is_feature_available(StringView name, const RendererCapabilities* capabilities) const
+{
+    const usize idx = find_feature_index(name);
+    if (idx >= features.size() || !features[idx]) {
+        return false;
+    }
+
+    const RenderFeature&        feature = *features[idx];
+    const RendererCapabilities* caps    = capabilities ? capabilities : (has_capabilities ? &last_capabilities : nullptr);
+    if (caps) {
+        const auto req_caps = feature.required_capabilities();
+        if ((caps->features.value & req_caps.value) != req_caps.value) {
+            return false;
+        }
+        const auto req_prims = feature.required_primitives();
+        if ((caps->supported_primitives.value & req_prims.value) != req_prims.value) {
+            return false;
+        }
+    }
+
+    for (StringView req : feature.required_features()) {
+        if (find_feature_index(req) >= features.size()) {
+            return false;
+        }
+    }
+
+    for (StringView req_res : feature.required_resources()) {
+        if (!has_other_enabled_producer(features, idx, req_res)) {
+            // Check if any registered feature (even if currently disabled) can produce it.
+            bool any_producer = false;
+            for (usize j = 0; j < features.size(); ++j) {
+                if (j != idx && features[j] && contains_name(features[j]->produced_resources(), req_res)) {
+                    any_producer = true;
+                    break;
+                }
+            }
+            if (!any_producer) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
 Result<void> RenderFeatureSet::set_feature_enabled(StringView name, bool enabled, bool cascade)
 {
     const usize target_idx = find_feature_index(name);
