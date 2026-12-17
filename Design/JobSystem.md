@@ -18,10 +18,10 @@ Engine/Include/Lyra/JobSystem/
 
 | Header | Role | Primary Types & Functions |
 | :--- | :--- | :--- |
-| [`JobScheduler.h`](file:///C:/Users/tcheng/source/repos/Lyra-Engine/Engine/Include/Lyra/JobSystem/JobScheduler.h) | **Scheduling Engine** | `JobPriority`, `Job`, `JobSystemDescriptor`, `JobScheduler`, `assist_work` |
-| [`Task.h`](file:///C:/Users/tcheng/source/repos/Lyra-Engine/Engine/Include/Lyra/JobSystem/Task.h) | **Coroutine Model** | `Task<T>`, `JobPromise<T>`, `MainThreadAwaiter`, `WorkerAwaiter`, `BatchAwaiter`, `when_all`, `sync_wait`, `parallel_for` |
-| [`Dispatch.h`](file:///C:/Users/tcheng/source/repos/Lyra-Engine/Engine/Include/Lyra/JobSystem/Dispatch.h) | **Unified Dispatch** | `dispatch(CPU)`, `dispatch(GPU)`, `operator co_await(GPUFence)`, `GPUCompletionMonitor` |
-| [`JobSystem.h`](file:///C:/Users/tcheng/source/repos/Lyra-Engine/Engine/Include/Lyra/JobSystem/JobSystem.h) | **Umbrella Header** | Includes `JobScheduler.h`, `Task.h`, and `Dispatch.h` |
+| [`JobScheduler.h`](../Engine/Include/Lyra/JobSystem/JobScheduler.h) | **Scheduling Engine** | `JobPriority`, `Job`, `JobSystemDescriptor`, `JobScheduler`, `assist_work` |
+| [`Task.h`](../Engine/Include/Lyra/JobSystem/Task.h) | **Coroutine Model** | `Task<T>`, `JobPromise<T>`, `MainThreadAwaiter`, `WorkerAwaiter`, `BatchAwaiter`, `when_all`, `sync_wait`, `parallel_for` |
+| [`Dispatch.h`](../Engine/Include/Lyra/JobSystem/Dispatch.h) | **Unified Dispatch** | `dispatch(CPU)`, `dispatch(GPU)`, `operator co_await(GPUFence)`, `GPUCompletionMonitor` |
+| [`JobSystem.h`](../Engine/Include/Lyra/JobSystem/JobSystem.h) | **Umbrella Header** | Includes `JobScheduler.h`, `Task.h`, and `Dispatch.h` |
 
 ---
 
@@ -86,6 +86,15 @@ Task<RenderData> prepare_render_data(AssetID id)
 ## Unified Dispatch (`Dispatch.h`)
 
 The `dispatch(...)` function is overloaded in `namespace lyra` to provide a single, unified developer entry point for both CPU and GPU execution.
+
+```mermaid
+flowchart LR
+    Caller["Coroutine (Task)"] -->|"dispatch(fn)"| Pool["JobScheduler (HIGH / NORMAL / BACKGROUND)"]
+    Caller -->|"dispatch(GPUQueueType, fn)"| GPU["GPU Queue Submission + GPUFence"]
+    Pool -->|"assist_work() / symmetric transfer"| Join["when_all() / co_await"]
+    GPU -->|"GPUCompletionMonitor (External Pump)"| Join
+    Join -->|"co_await JobScheduler::main_thread()"| Main["Main Thread Queue (drain_main_thread)"]
+```
 
 ### CPU Dispatch
 Dispatches an invocable to the worker pool and returns a `Task<ReturnType>`:

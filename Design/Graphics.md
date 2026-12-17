@@ -2,16 +2,26 @@
 
 ## API Design
 
-For a rendering engine, the RHI (Render Hardware Interface) serves as the foundation. **Lyra-Engine** supports multiple graphics APIs across platforms (Vulkan, D3D12, Metal), which requires a unified abstraction layer.
+For a rendering engine, the RHI (Render Hardware Interface) serves as the foundation. **Lyra-Engine** supports multiple graphics APIs across platforms—Vulkan, D3D12, Metal, plus headless/reference test backends (`MockGPU`, `SoftGPU`)—which requires a unified abstraction layer.
 
 In earlier projects, I designed abstraction layers exclusively for Vulkan. While they functioned well, they were tightly coupled to Vulkan idioms and did not translate cleanly to other APIs. To design a more portable abstraction, I chose [WebGPU](https://www.w3.org/TR/webgpu/) as a structural baseline. WebGPU offers a well-defined common denominator across modern graphics APIs, standardizing pipelines, render passes, and group-based binding models.
 
-However, standard WebGPU lacks several capabilities necessary for modern desktop rendering:
-- Bindless descriptor arrays
-- Hardware ray tracing (acceleration structures)
-- Explicit bind group heap allocation
+However, standard WebGPU is a browser-oriented specification and lacks several capabilities necessary for a native desktop rendering engine. Lyra's RHI extends the WebGPU baseline with explicit **non-WebGPU standard** APIs drawn from **wgpu**, **Google Dawn**, and native **Vulkan / D3D12 / Metal** models.
 
-Lyra's RHI extends the baseline to support these features natively while maintaining a consistent programming model across Vulkan, D3D12, and Metal.
+### Non-WebGPU Standard Extensions & Origins
+
+| Extension Area | Lyra RHI Types / APIs | Design Origin | Why It Diverges from Standard WebGPU |
+| :--- | :--- | :--- | :--- |
+| **Native Surface & Swapchain** | `GPUSurfaceDescriptor`, `acquire_next_frame()`, `present_curr_frame()` | **wgpu** (`wgpu::Surface`) | Browser WebGPU delegates swapchain acquisition and presentation to the browser canvas; native engines manage swapchain frames and fences explicitly. |
+| **Explicit Resource Barriers** | `GPUMemoryBarrier`, `GPUBufferBarrier`, `GPUTextureBarrier`, `GPUBarrierSync`, `GPUBarrierAccess`, `GPUBarrierLayout` | **Vulkan Synchronization2** / **D3D12 Enhanced Barriers** | Standard WebGPU tracks resource states and inserts barriers implicitly inside the driver/implementation. |
+| **Bind Group Heaps** | `GPUBindGroupHeap`, `GPUBindGroupHeapDescriptor`, `reset_bind_group_heap()` | **Vulkan `VkDescriptorPool`** / **D3D12 Descriptor Heaps** | WebGPU uses implicit lifetime tracking for bind groups rather than explicit pool/heap allocation and per-frame resets. |
+| **Bindless Resource Tables** | `GPUResourceTable`, `GPUResourceTableDescriptor`, `GPUResourceTableEntry`, `cmd_set_resource_table()` | **W3C WebGPU Issue #380** / **Dawn `ResourceTable`** | Standard WebGPU only supports 1:1 bindings (`count = 1`). Lyra also supports `count > 1` arrays, unbounded `count = ~size_t(0)` layouts, and `GPUBindGroupEntry::index`. |
+| **Mesh Shaders** | `create_mesh_pipeline()`, `GPUMeshPipelineDescriptor`, `GPUTaskState`, `GPUMeshState`, `cmd_draw_mesh_tasks()`, `GPUDrawMeshTasksIndirectCommand` | **wgpu** (`EXPERIMENTAL_MESH_SHADER`, **W3C WebGPU Issue #3015**) | Mesh/task shader pipelines are not part of core WebGPU. |
+| **Hardware Ray Tracing** | `GPUBlas`, `GPUTlas`, `GPURayTracingPipeline`, `GPUBVHBindingLayout`, `cmd_build_blases()`, `cmd_build_tlases()`, `cmd_trace_rays()` | **Vulkan `VK_KHR_ray_tracing_pipeline`** / **D3D12 DXR** / **Metal Ray Tracing** (aligned with **wgpu** proposals) | WebGPU does not expose hardware acceleration structures or ray tracing pipelines. |
+| **Immediates (Push / Root Constants)** | `cmd_set_immediates()`, `GPUPipelineLayoutDescriptor::immediate_size` | **wgpu `push_constant_ranges`** / **Vulkan Push Constants** / **D3D12 Root Constants** | WebGPU has no push-constant mechanism. |
+| **Multi-Backend Binding & Semantics** | `GPUBindingIndex`, `GPUVertexAttribute::shader_semantic` | **D3D12** (register spaces, HLSL semantics) & **Metal** (argument buffers) | WebGPU assumes flat binding indices and WGSL `@location(N)` attributes without register spaces or HLSL semantics. |
+| **Multi-Queue & Explicit Fences** | `GPUQueueType`, `GPUFence`, `cmd_wait_fence()`, `cmd_signal_fence()` | **Vulkan / D3D12** multi-queue fences | WebGPU exposes a single default queue and async promises (`onSubmittedWorkDone`) rather than explicit cross-queue fences. |
+| **Native Interop & GPU Diagnostics** | `RHIInterop`, `RHIDiagnostics`, `RHIDiagnosticOverlay`, `RHIError` | **Native Engine / DRED-style breadcrumbs** | Exposes `VkDevice` / `ID3D12Device*` for third-party interop and records a 4096-entry `RHIBreadcrumbEntry` ring buffer for device-loss crash dumps. |
 
 ### Resource Management & Synchronization
 
@@ -35,6 +45,15 @@ For consistent descriptor layouts, shaders organize arguments using `ParameterBl
 - `[[lyra::dynamic]]`: Marks buffers with dynamic offsets.
 
 The Slang compiler backend lowers these attributes into target-specific annotations (`[[vk::binding]]`, `: register(..., space...)`, Metal buffer slots) while emitting accurate reflection data for the pipeline layout.
+
+```mermaid
+flowchart LR
+    Slang["Slang Source (import lyra + ParameterBlock)"] --> Backend["Slang Compiler Backend"]
+    Backend -->|"SPIR-V + vk::binding"| VK["Vulkan Backend"]
+    Backend -->|"DXIL + register / space999"| DX["D3D12 Backend"]
+    Backend -->|"MSL + Argument Buffers / slot 30"| MTL["Metal Backend"]
+    Backend -->|"ShaderAPI Reflection"| Layout["GPUPipelineLayoutDescriptor & immediate_size"]
+```
 
 ### Layout Example
 
@@ -93,11 +112,13 @@ D3D12 manages descriptors through descriptor tables and direct root descriptors,
 Metal supports direct resource binding per shader stage (`setVertexBuffer`, `setFragmentBuffer`) and indirect binding via **argument buffers**. When compiling with Slang, `ParameterBlock` translates directly into Metal argument buffers, which are also necessary for bindless support on Apple Silicon.
 
 To represent bindings across backends, `GPUBindGroupLayoutEntry` includes an explicit count:
-- `count = 1`: Standard single resource binding.
-- `count > 1`: Fixed-size array of resources.
-- `count = ~size_t(0)`: Unbounded bindless descriptor array.
+- `count = 1`: Standard WebGPU single resource binding.
+- `count > 1`: Fixed-size array of resources (non-WebGPU extension).
+- `count = ~size_t(0)`: Unbounded bindless descriptor array (non-WebGPU extension).
 
-To distinguish between direct and indirect binding modes on Metal, the layout uses `GPUBindingIndex`:
+For dynamic, layout-driven bindless textures and samplers, Lyra additionally provides `GPUResourceTable` (modeled after **W3C WebGPU Issue #380 / Dawn `ResourceTable`**), updated via `update_resource_table()` and bound via `cmd_set_resource_table()`.
+
+To distinguish between direct and indirect binding modes on Metal (and register spaces on D3D12), the layout uses `GPUBindingIndex`:
 
 ```cpp
 struct GPUBindingIndex
@@ -159,15 +180,29 @@ Lyra exposes hardware-accelerated ray tracing across Vulkan (VK_KHR_ray_tracing_
 - **Shader Binding**: Shaders access acceleration structures through `GPUBVHBindingLayout` within standard bind groups.
 - **Pipelines**: Ray tracing shaders (raygen, closest hit, miss) are linked into pipeline state objects via `create_raytracing_pipeline`.
 
+## Diagnostics, Error Handling & Test Backends
+
+- **Structured Errors (`RHIError.h`)**: Defines `GPUError` subtypes (`GPUValidationError`, `GPUOutOfMemoryError`, `GPUPipelineError`, `GPUDeviceLostInfo`, `GPUInternalError`) aligned with WebGPU's error categories.
+- **GPU Crash Diagnostics (`RHIDiagnostics.h`, `RHIDiagnosticOverlay.h`)**: Records `RHIBreadcrumbEntry` records in a ring buffer (`DEFAULT_RING_CAPACITY = 4096`) across pass boundaries, draws, dispatches, and markers. On device removal or hang, `RHIDiagnostics::on_device_loss()` isolates the last in-flight command and writes `crash_gpu_<timestamp>.log`.
+- **Headless & Reference Backends**: `Modules/Graphics/MockGPU` validates API contracts and resource lifetimes without a physical GPU, while `Modules/Graphics/SoftGPU` provides a software reference rasterizer for deterministic CI testing.
+
 ## Frame Graph
 
-To eliminate manual barrier management and simplify multi-pass rendering, Lyra uses a Frame Graph (`Lyra/Rendering/FrameGraph.h`).
+To eliminate manual barrier management and simplify multi-pass rendering, Lyra uses a Frame Graph (`Lyra/Rendering/FrameGraph.h`) backed by `FrameGraphAllocator`, `ResourceRetire`, and multi-queue `GPUTimeline` synchronization.
 
 The Frame Graph separates render pass configuration from execution:
 
 1. **Setup Phase**: Passes declare resource reads (`READ`, `SAMPLE`, `PRESENT`) and writes (`WRITE`, `RENDER`). Resources are tracked using versioned handles (`FrameGraphHandle<T>`) supporting SSA semantics.
 2. **Compilation**: The graph compiles passes into an execution DAG, culls unused passes, identifies resource lifetimes, and aliases transient buffers and textures.
 3. **Execution Phase**: The graph executes active passes, automatically injecting batched barriers via `FrameGraphBarrierBatch` (`cmdlist.resource_barrier()`) before passing command encoders to pass lambdas.
+
+```mermaid
+flowchart LR
+    Setup["1. Setup Phase (PassBuilder reads & writes)"] --> Compile["2. Compile DAG (Cull Unused & Alias Transient Memory)"]
+    Compile --> Barriers["3. Inject FrameGraphBarrierBatch"]
+    Barriers --> Exec["4. Execute Active Passes (GPUCommandEncoder)"]
+    Exec --> Retire["5. GPUTimeline & ResourceRetire"]
+```
 
 ### Frame Graph Pipeline Example
 

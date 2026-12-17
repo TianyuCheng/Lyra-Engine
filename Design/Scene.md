@@ -11,7 +11,8 @@ The `World` struct owns the central ECS `Registry` (`entt::registry`). Entities 
 
 ```cpp
 World world;
-SceneNode node = world.create_node("MainCamera");
+Entity cam_entity = world.create("MainCamera");
+SceneNode node(world, cam_entity);
 node.add<Camera>();
 ```
 
@@ -41,32 +42,50 @@ During the scene update phase, `SceneTree::update()` traverses nodes in topologi
 
 $$\mathbf{M}_{\text{world}} = \mathbf{M}_{\text{parent}} \times \mathbf{M}_{\text{local}}$$
 
-## Built-In Scene Components
+```mermaid
+flowchart LR
+    World["World (EnTT Registry)"] -->|"EnTT Signals (create/destroy/parent)"| Tree["SceneTree (Topological Depth Order)"]
+    Tree -->|"SceneTree::update()"| Xform["TransformLocal -> TransformWorld Propagation"]
+    Xform --> Render["RenderWorld::extract_scene()"]
+```
 
-### `Camera`
+## Built-In Components (`Lyra/Components/`)
+
+Scene components live under `Lyra/Components/` and are decoupled from `SceneTree` internals:
+
+### `Camera` (`Lyra/Components/Camera.h`)
 Encapsulates view and projection geometry:
 - Perspective and orthographic projection modes.
-- Field of view, near/far clipping planes, aspect ratios.
+- Field of view, near/far clipping planes, aspect ratios, and exposure settings (`CameraExposure`).
 - Generates view and projection matrices adapted to Lyra's reversed-Z $[0, 1]$ depth convention.
 
-### `Light`
+### `Light` & `Sun` (`Lyra/Components/Light.h`, `Lyra/Components/Sun.h`)
 Defines illumination sources across three categories:
-- **Directional**: Global sun/sky light with orientation and illuminance.
+- **Directional / Sun**: Global sun/sky light with orientation and illuminance.
 - **Point**: Omnidirectional light with position, range, and quadratic attenuation.
 - **Spot**: Cone-restricted light with inner and outer cutoff angles.
 
-### `Mesh`
+### `Mesh` & `SkinnedMesh` (`Lyra/Components/Mesh.h`, `Lyra/Components/SkinnedMesh.h`)
 Binds rendering assets to scene nodes:
-- References `AssetHandle<MeshAsset>`.
-- Stores submesh indices and material asset references.
+- References `AssetHandle<MeshAsset>` and material asset references.
+- `SkinnedMesh` pairs with `Animator` and `AnimationSystem` (`Lyra/Scene/AnimationSystem.h`) for skeletal pose evaluation (`evaluate_bind_pose`, `evaluate_animation_clip`, `update_skinned_animations`).
+
+### Additional Built-In Components
+- **Simulation**: `Physics` (`Lyra/Components/Physics.h`), `Audio` (`Lyra/Components/Audio.h`).
+- **Environment & Volume**: `Cloudscape.h`, `Water.h`, `SDFVolume.h`, `VolumeMedium.h`, `GaussianSplat.h`.
+
+## Spatial Partitioning (`OctTree` & `QuadTree`)
+
+`Lyra/Scene/OctTree.h` and `Lyra/Scene/QuadTree.h` provide spatial acceleration structures for broad-phase scene queries, culling, and editor picking.
 
 ## Scene Management (`SceneManager`)
 
 The `SceneManager` handles loading, instantiating, and transitioning scenes:
 
-### Loading Modes
+### Loading Modes & Templates
 - **`LoadMode::SINGLE`**: Clears all non-persistent entities in the current `World` and activates the newly loaded scene.
 - **`LoadMode::ADDITIVE`**: Spawns entities from the scene file into the existing world without clearing current entities.
+- **`SceneTemplate`**: Standard scene authoring templates (`EMPTY`, `DEFAULT_3D`).
 
 ### Instantiating Prefabs and Models
 Models imported from formats like glTF contain internal hierarchies. `SceneManager::spawn_model()` unpacks `ModelAsset` hierarchies into corresponding `SceneNode` entities, recreating node transforms, meshes, and material assignments under a specified parent node.
@@ -77,9 +96,9 @@ The following example shows creating a parent entity, attaching child nodes with
 
 ```cpp
 #include <Lyra/Scene/World.h>
-#include <Lyra/Scene/Camera.h>
-#include <Lyra/Scene/Light.h>
 #include <Lyra/Scene/SceneTree.h>
+#include <Lyra/Components/Camera.h>
+#include <Lyra/Components/Light.h>
 
 using namespace lyra;
 

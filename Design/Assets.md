@@ -17,6 +17,15 @@ The system is built around several key components:
 
 ## Asset Lifecycle
 
+```mermaid
+flowchart LR
+    Raw["Raw Source (.png, .gltf, .slang)"] -->|"AssetCookerAPI::process()"| Cooked["Cooked Cache + .import JSON"]
+    Cooked -->|"AssetRegistry"| Server["AssetServer::load_asset()"]
+    Server -->|"JobSystem"| Loader["AssetLoaderAPI::load()"]
+    Loader --> Handle["AssetHandle (Ref Counted)"]
+    Handle -->|"unload -> ref == 0"| Purge["AssetServer::purge()"]
+```
+
 ### 1. Importing & Cooking
 Before a raw file (e.g., `.png`, `.gltf`, `.obj`) can be used by the engine, it must be cooked into an engine-ready binary format:
 - Cooker plugins implement `AssetCookerAPI::process` to convert source files into cached binary blobs.
@@ -50,7 +59,11 @@ The `AssetServer` provides APIs to manage assets while keeping metadata in sync:
 The AMS supports a declarative dependency graph for external references and secondary assets extracted from container files.
 
 ### Container Files and Secondary Assets
-Container formats like glTF, OBJ, or scene packages often contain multiple logical resources (meshes, materials, textures). During cooking, these are saved as distinct secondary assets in the cache rather than being packed into an opaque monolith.
+Container formats like glTF, OBJ, or scene packages often contain multiple logical resources (meshes, materials, textures, skeletons, animation clips). During cooking, these are saved as distinct secondary assets in the cache rather than being packed into an opaque monolith.
+
+### Built-In Asset Modules (`Modules/Assets/`)
+Cookers, loaders, and savers are implemented as modular plugins under `Modules/Assets/` for:
+- `Mesh`, `Model`, `Material` (`.mat`, `.matshader`), `Texture`, `Shader` (`.shader`), `Scene`, `GaussianSplat`, and `Preview`.
 
 Dependencies are stored in the parent asset's `.import` file:
 
