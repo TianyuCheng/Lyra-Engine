@@ -425,7 +425,7 @@ struct PathTracerReSTIRPTApp : public TestApp
                 .outputs        = &outputs,
             };
 
-            auto final_color = api->render(renderer_handle, ctx);
+            auto final_color = api->build_frame(renderer_handle, ctx);
 
             if (i == accumulation_samples - 1) {
                 builder.add_pass(

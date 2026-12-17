@@ -33,13 +33,7 @@ static bool create_renderer(RendererHandle& out_handle, const RendererDescriptor
     if (descriptor.device.valid() && descriptor.compiler.handle.valid()) {
         const auto& sys_res = descriptor.get_system_resources();
         renderer->init(
-            {
-                .device           = descriptor.device,
-                .compiler         = descriptor.compiler,
-                .system_resources = &sys_res,
-                .shader_cache     = descriptor.shader_cache,
-                .file_loader      = descriptor.file_loader,
-            },
+            make_init_context(descriptor, sys_res),
             {
                 .color_format = descriptor.color_format,
                 .depth_format = descriptor.depth_format,
@@ -125,7 +119,7 @@ namespace lyra::gpudriven
         api.serialize        = serialize;
         api.inspect          = inspect;
         api.get_statistics   = get_statistics;
-        api.render           = render;
+        api.build_frame      = render;
         return api;
     }
 } // namespace lyra::gpudriven

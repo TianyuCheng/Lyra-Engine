@@ -155,9 +155,23 @@ namespace lyra
         // frame dimension
         void (*resize)(RendererHandle handle, uint width, uint height);
 
-        // frame execution
-        auto (*render)(RendererHandle handle, const RenderFrameContext& ctx) -> FrameGraph::TextureHandle;
+        // frame construction
+        auto (*build_frame)(RendererHandle handle, const RenderFrameContext& ctx) -> FrameGraph::TextureHandle;
     };
+
+    /**
+     * @brief Construct a RenderInitContext from a RendererDescriptor and resolved SystemResources.
+     */
+    inline RenderInitContext make_init_context(const RendererDescriptor& desc, const SystemResources& sys_res)
+    {
+        return {
+            .device           = desc.device,
+            .compiler         = desc.compiler,
+            .system_resources = &sys_res,
+            .shader_cache     = desc.shader_cache,
+            .file_loader      = desc.file_loader,
+        };
+    }
 
     using RendererPlugin = Plugin<RendererAPI>;
 

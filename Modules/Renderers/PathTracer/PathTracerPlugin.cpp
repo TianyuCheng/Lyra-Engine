@@ -33,14 +33,8 @@ static bool create_renderer(RendererHandle& out_handle, const RendererDescriptor
     instance->compiler   = descriptor.compiler;
 
     if (RHI::api() && descriptor.compiler.handle.valid() && descriptor.device.valid()) {
-        const auto&       sys_res = descriptor.get_system_resources();
-        RenderInitContext init_ctx{
-            .device           = descriptor.device,
-            .compiler         = descriptor.compiler,
-            .system_resources = &sys_res,
-            .shader_cache     = descriptor.shader_cache,
-            .file_loader      = descriptor.file_loader,
-        };
+        const auto&       sys_res  = descriptor.get_system_resources();
+        RenderInitContext init_ctx = make_init_context(descriptor, sys_res);
         instance->init(init_ctx);
         if (auto res = instance->features.init(init_ctx); !res) {
             spdlog::error("PathTracerRenderer: failed to initialize render features: {}", res.error());
@@ -372,7 +366,7 @@ namespace lyra::pathtracer
         api.serialize        = serialize;
         api.inspect          = inspect;
         api.get_statistics   = get_statistics;
-        api.render           = render;
+        api.build_frame      = render;
         return api;
     }
 } // namespace lyra::pathtracer

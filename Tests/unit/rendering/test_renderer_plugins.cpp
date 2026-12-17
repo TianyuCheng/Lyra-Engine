@@ -51,7 +51,7 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         CHECK(api->serialize(handle)["exposure"].value<double>() == doctest::Approx(2.5));
 
         // test render with frame graph builder and logical context
-        REQUIRE(api->render != nullptr);
+        REQUIRE(api->build_frame != nullptr);
         FrameGraphBuilder  builder;
         RenderView         view{};
         RenderScene        scene{};
@@ -66,7 +66,7 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
             .render_extent  = {1920, 1080},
             .display_extent = {1920, 1080},
         };
-        auto out_target = api->render(handle, ctx);
+        auto out_target = api->build_frame(handle, ctx);
         (void)out_target;
 
         REQUIRE(api->get_statistics != nullptr);
@@ -105,7 +105,7 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         CHECK(api->serialize(handle)["exposure"].value<double>() == doctest::Approx(2.5));
 
         // test render with frame graph builder and logical context
-        REQUIRE(api->render != nullptr);
+        REQUIRE(api->build_frame != nullptr);
         FrameGraphBuilder  builder;
         RenderView         view{};
         RenderScene        scene{};
@@ -120,7 +120,7 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
             .render_extent  = {1920, 1080},
             .display_extent = {1920, 1080},
         };
-        auto out_target = api->render(handle, ctx);
+        auto out_target = api->build_frame(handle, ctx);
         (void)out_target;
 
         REQUIRE(api->get_statistics != nullptr);
@@ -159,7 +159,7 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         CHECK(api->serialize(handle)["exposure"].value<double>() == doctest::Approx(2.5));
 
         // test render with frame graph builder and logical context
-        REQUIRE(api->render != nullptr);
+        REQUIRE(api->build_frame != nullptr);
         FrameGraphBuilder  builder;
         RenderView         view{};
         RenderScene        scene{};
@@ -174,7 +174,7 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
             .render_extent  = {1920, 1080},
             .display_extent = {1920, 1080},
         };
-        auto out_target = api->render(handle, ctx);
+        auto out_target = api->build_frame(handle, ctx);
         (void)out_target;
 
         REQUIRE(api->get_statistics != nullptr);
@@ -213,7 +213,7 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         CHECK(api->serialize(handle)["exposure"].value<double>() == doctest::Approx(2.5));
 
         // test render with frame graph builder and logical context
-        REQUIRE(api->render != nullptr);
+        REQUIRE(api->build_frame != nullptr);
         FrameGraphBuilder  builder;
         RenderView         view{};
         RenderScene        scene{};
@@ -228,7 +228,7 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
             .render_extent  = {1920, 1080},
             .display_extent = {1920, 1080},
         };
-        auto out_target = api->render(handle, ctx);
+        auto out_target = api->build_frame(handle, ctx);
         (void)out_target;
 
         REQUIRE(api->get_statistics != nullptr);

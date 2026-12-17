@@ -232,7 +232,7 @@ struct RendererGPUDrivenApp : public TestApp
             .outputs        = &outputs,
         };
 
-        auto final_color = api->render(renderer_handle, ctx);
+        auto final_color = api->build_frame(renderer_handle, ctx);
 
         // Final present / postprocessing pass
         builder.add_pass(

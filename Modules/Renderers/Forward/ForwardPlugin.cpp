@@ -117,7 +117,7 @@ namespace lyra::forward
         api.serialize        = serialize;
         api.inspect          = inspect;
         api.get_statistics   = get_statistics;
-        api.render           = render;
+        api.build_frame      = render;
         return api;
     }
 } // namespace lyra::forward

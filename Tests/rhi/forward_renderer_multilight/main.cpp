@@ -243,7 +243,7 @@ struct RendererForwardMultiLightApp : public TestApp
             .outputs        = &outputs,
         };
 
-        auto final_color = api->render(renderer_handle, ctx);
+        auto final_color = api->build_frame(renderer_handle, ctx);
 
         // 3. Final present / postprocessing pass
         builder.add_pass(

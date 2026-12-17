@@ -193,8 +193,8 @@ FrameGraph::TextureHandle RendererManager::render(const RenderFrameContext& ctx)
     }
 
     auto api = current_plugin.get_api();
-    if (api && api->render) {
-        auto out_target = api->render(active_handle, ctx);
+    if (api && api->build_frame) {
+        auto out_target = api->build_frame(active_handle, ctx);
         if (api->get_statistics) {
             api->get_statistics(active_handle, stats);
         }

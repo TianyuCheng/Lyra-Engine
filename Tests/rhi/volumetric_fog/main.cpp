@@ -241,7 +241,7 @@ struct VolumetricFogApp : public TestApp
             .outputs        = &outputs,
         };
 
-        auto final_color = api->render(renderer_handle, ctx);
+        auto final_color = api->build_frame(renderer_handle, ctx);
 
         builder.add_pass(
             "present_pass",

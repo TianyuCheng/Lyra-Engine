@@ -785,7 +785,10 @@ bool GPUDrivenRenderer::init(const RenderInitContext& ctx, const GPUDrivenRender
 
     resources.init(pass_ctx, {.settings = settings});
 
-    features.init(pass_ctx);
+    if (auto res = features.init(pass_ctx); !res) {
+        spdlog::error("GPUDrivenRenderer: failed to initialize render features: {}", res.error());
+        return false;
+    }
 
     initialized = true;
     return true;

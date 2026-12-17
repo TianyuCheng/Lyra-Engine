@@ -267,7 +267,7 @@ TEST_CASE("rendering::gpudriven_renderer_two_phase_execution" * doctest::descrip
         .display_extent = {1280, 720},
     };
 
-    auto out_target = api->render(handle, ctx);
+    auto out_target = api->build_frame(handle, ctx);
     (void)out_target;
 
     RendererStats stats{};

@@ -53,14 +53,8 @@ struct DeferredRendererInstance
             return false;
         }
 
-        const auto&       sys_res = descriptor.get_system_resources();
-        RenderInitContext init_ctx{
-            .device           = device,
-            .compiler         = compiler,
-            .system_resources = &sys_res,
-            .shader_cache     = descriptor.shader_cache,
-            .file_loader      = descriptor.file_loader,
-        };
+        const auto&       sys_res  = descriptor.get_system_resources();
+        RenderInitContext init_ctx = make_init_context(descriptor, sys_res);
 
         deferred_feature.set_system_resources(sys_res);
         deferred_feature.set_depth_format(depth_format);
@@ -413,7 +407,7 @@ namespace lyra::deferred
         api.serialize        = serialize;
         api.inspect          = inspect;
         api.get_statistics   = get_statistics;
-        api.render           = render;
+        api.build_frame      = render;
         return api;
     }
 } // namespace lyra::deferred
