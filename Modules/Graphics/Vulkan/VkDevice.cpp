@@ -6,7 +6,7 @@
         assert((HANDLE)->vtable.FUNC && "Failed to load device function " #FUNC);         \
     }
 
-bool is_supported(const Vector<CString>& extensions, CString name)
+static bool is_supported(const Vector<CString>& extensions, CString name)
 {
     for (auto& extension : extensions)
         if (strcmp(extension, name) == 0)
@@ -14,12 +14,12 @@ bool is_supported(const Vector<CString>& extensions, CString name)
     return false;
 }
 
-bool is_requested(GPUFeatureNames features, GPUFeatureName feature)
+static bool is_requested(GPUFeatureNames features, GPUFeatureName feature)
 {
     return std::find(features.begin(), features.end(), feature) != features.end();
 }
 
-void create_allocator(VulkanRHI* rhi, bool enable_buffer_device_address)
+static void create_allocator(VulkanRHI* rhi, bool enable_buffer_device_address)
 {
     VmaAllocatorCreateInfo allocator_info = {};
     allocator_info.instance               = rhi->instance;
@@ -39,21 +39,133 @@ void create_allocator(VulkanRHI* rhi, bool enable_buffer_device_address)
     vk_check(vmaCreateAllocator(&allocator_info, &rhi->alloc));
 }
 
-bool api::create_device(const GPUDeviceDescriptor& desc)
+struct VulkanDeviceFeatureChain
 {
-    auto logger = get_logger();
+    VkPhysicalDeviceFeatures2                       features{};
+    VkPhysicalDeviceVulkan11Features                vulkan11{};
+    VkPhysicalDeviceScalarBlockLayoutFeatures       scalar_layout{};
+    VkPhysicalDeviceSynchronization2Features        synchronization2{};
+    VkPhysicalDeviceTimelineSemaphoreFeatures       timeline_semaphore{};
+    VkPhysicalDeviceImagelessFramebufferFeatures    imageless_framebuffer{};
+    VkPhysicalDeviceDynamicRenderingFeatures        dynamic_rendering{};
+    VkPhysicalDeviceDescriptorIndexingFeatures      descriptor_indexing{};
+    VkPhysicalDeviceBufferDeviceAddressFeatures     buffer_device_address{};
+    VkPhysicalDeviceHostQueryResetFeatures          host_query_reset{};
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration_structure{};
+    VkPhysicalDeviceRayTracingPipelineFeaturesKHR   raytracing_pipeline{};
+    VkPhysicalDeviceRayQueryFeaturesKHR             ray_query{};
+    VkPhysicalDeviceDepthClipControlFeaturesEXT     depth_clip_control{};
+    VkPhysicalDeviceMaintenance5FeaturesKHR         maintenance5{};
 
-    auto rhi = get_rhi();
+    void append(VulkanBase* feature)
+    {
+        feature->pNext = features.pNext;
+        features.pNext = feature;
+    }
 
-    Vector<CString> device_extensions   = {};
-    Vector<CString> debugger_extensions = {};
-    Vector<CString> validation_layers   = {};
+    void build(const VulkanRHI* rhi, const VulkanPhysicalDeviceFeatures& supported, bool enable_host_query_reset, bool enable_maintenance5)
+    {
+        features.sType                               = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+        features.pNext                               = nullptr;
+        features.features.shaderInt64                = supported.features2.features.shaderInt64;
+        features.features.multiDrawIndirect          = supported.features2.features.multiDrawIndirect;
+        features.features.fillModeNonSolid           = supported.features2.features.fillModeNonSolid;
+        features.features.imageCubeArray             = supported.features2.features.imageCubeArray;
+        features.features.samplerAnisotropy          = supported.features2.features.samplerAnisotropy;
+        features.features.textureCompressionBC       = supported.features2.features.textureCompressionBC;
+        features.features.textureCompressionASTC_LDR = supported.features2.features.textureCompressionASTC_LDR;
+        features.features.textureCompressionETC2     = supported.features2.features.textureCompressionETC2;
+        features.features.dualSrcBlend               = supported.features2.features.dualSrcBlend;
+        features.features.shaderClipDistance         = supported.features2.features.shaderClipDistance;
+        features.features.drawIndirectFirstInstance  = supported.features2.features.drawIndirectFirstInstance;
 
-    // Stage 1: Query actual physical device extensions and feature bits via vkGetPhysicalDeviceFeatures2.
-    auto supported_extensions = get_supported_device_extensions(rhi->adapter);
-    auto supported            = query_physical_device_features(rhi->adapter, supported_extensions);
+        vulkan11.sType                = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
+        vulkan11.shaderDrawParameters = supported.vulkan11.shaderDrawParameters;
+        append(reinterpret_cast<VulkanBase*>(&vulkan11));
 
-    // Stage 2: Negotiate engine-requested features against device-supported features.
+        scalar_layout.sType             = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES;
+        scalar_layout.scalarBlockLayout = supported.scalar_layout.scalarBlockLayout;
+        append(reinterpret_cast<VulkanBase*>(&scalar_layout));
+
+        synchronization2.sType            = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES;
+        synchronization2.synchronization2 = VK_TRUE;
+        append(reinterpret_cast<VulkanBase*>(&synchronization2));
+
+        timeline_semaphore.sType             = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES;
+        timeline_semaphore.timelineSemaphore = VK_TRUE;
+        append(reinterpret_cast<VulkanBase*>(&timeline_semaphore));
+
+        imageless_framebuffer.sType                = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGELESS_FRAMEBUFFER_FEATURES;
+        imageless_framebuffer.imagelessFramebuffer = VK_TRUE;
+        append(reinterpret_cast<VulkanBase*>(&imageless_framebuffer));
+
+        dynamic_rendering.sType            = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES;
+        dynamic_rendering.dynamicRendering = VK_TRUE;
+        append(reinterpret_cast<VulkanBase*>(&dynamic_rendering));
+
+        if (rhi->features.bindless) {
+            descriptor_indexing.sType                                         = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES;
+            descriptor_indexing.shaderSampledImageArrayNonUniformIndexing     = supported.descriptor_indexing.shaderSampledImageArrayNonUniformIndexing;
+            descriptor_indexing.runtimeDescriptorArray                        = supported.descriptor_indexing.runtimeDescriptorArray;
+            descriptor_indexing.descriptorBindingVariableDescriptorCount      = supported.descriptor_indexing.descriptorBindingVariableDescriptorCount;
+            descriptor_indexing.descriptorBindingPartiallyBound               = supported.descriptor_indexing.descriptorBindingPartiallyBound;
+            descriptor_indexing.descriptorBindingSampledImageUpdateAfterBind  = supported.descriptor_indexing.descriptorBindingSampledImageUpdateAfterBind;
+            descriptor_indexing.descriptorBindingStorageBufferUpdateAfterBind = supported.descriptor_indexing.descriptorBindingStorageBufferUpdateAfterBind;
+            descriptor_indexing.descriptorBindingStorageImageUpdateAfterBind  = supported.descriptor_indexing.descriptorBindingStorageImageUpdateAfterBind;
+            descriptor_indexing.descriptorBindingUniformBufferUpdateAfterBind = supported.descriptor_indexing.descriptorBindingUniformBufferUpdateAfterBind;
+            append(reinterpret_cast<VulkanBase*>(&descriptor_indexing));
+        }
+
+        if (rhi->features.acceleration_structure) {
+            buffer_device_address.sType               = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES;
+            buffer_device_address.bufferDeviceAddress = VK_TRUE;
+            append(reinterpret_cast<VulkanBase*>(&buffer_device_address));
+
+            acceleration_structure.sType                 = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+            acceleration_structure.accelerationStructure = VK_TRUE;
+            append(reinterpret_cast<VulkanBase*>(&acceleration_structure));
+        }
+
+        if (enable_host_query_reset) {
+            host_query_reset.sType          = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES;
+            host_query_reset.hostQueryReset = VK_TRUE;
+            append(reinterpret_cast<VulkanBase*>(&host_query_reset));
+        }
+
+        if (rhi->features.raytracing_pipeline) {
+            raytracing_pipeline.sType                        = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR;
+            raytracing_pipeline.rayTracingPipeline           = VK_TRUE;
+            raytracing_pipeline.rayTraversalPrimitiveCulling = supported.raytracing_pipeline.rayTraversalPrimitiveCulling;
+            append(reinterpret_cast<VulkanBase*>(&raytracing_pipeline));
+        }
+
+        if (rhi->features.ray_query) {
+            ray_query.sType    = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+            ray_query.rayQuery = VK_TRUE;
+            append(reinterpret_cast<VulkanBase*>(&ray_query));
+        }
+
+        if (rhi->features.depth_clip_control) {
+            depth_clip_control.sType            = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_CONTROL_FEATURES_EXT;
+            depth_clip_control.depthClipControl = VK_TRUE;
+            append(reinterpret_cast<VulkanBase*>(&depth_clip_control));
+        }
+
+        if (enable_maintenance5) {
+            maintenance5.sType        = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR;
+            maintenance5.maintenance5 = VK_TRUE;
+            append(reinterpret_cast<VulkanBase*>(&maintenance5));
+        }
+    }
+};
+
+static bool negotiate_device_features(
+    VulkanRHI*                          rhi,
+    const GPUDeviceDescriptor&          desc,
+    const HashSet<String>&              supported_extensions,
+    const VulkanPhysicalDeviceFeatures& supported,
+    Logger                              logger)
+{
     if (!supported.synchronization2.synchronization2 ||
         !supported.timeline_semaphore.timelineSemaphore ||
         !supported.imageless_framebuffer.imagelessFramebuffer ||
@@ -72,81 +184,62 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
     const bool raytracing_pipeline_requested = is_requested(desc.features, GPUFeatureName::RAYTRACING_PIPELINE);
     const bool depth_clip_control_requested  = is_requested(desc.features, GPUFeatureName::DEPTH_CLIP_CONTROL);
 
-    const bool bindless_supported            = adapter_features.bindless;
-    const bool as_supported                  = adapter_features.acceleration_structure;
-    const bool ray_query_supported           = adapter_features.ray_query;
-    const bool raytracing_pipeline_supported = adapter_features.raytracing_pipeline;
-    const bool depth_clip_control_supported  = adapter_features.depth_clip_control;
-
-    if (bindless_requested && !bindless_supported) {
-        logger->error("Vulkan Render Backend: Requested BINDLESS feature is not supported by physical device!");
-        return false;
-    }
-    if (as_requested && !as_supported) {
-        logger->error("Vulkan Render Backend: Requested ACCELERATION_STRUCTURE feature is not supported by physical device!");
-        return false;
-    }
-    if (ray_query_requested && !ray_query_supported) {
-        logger->error("Vulkan Render Backend: Requested RAY_QUERY feature is not supported by physical device!");
-        return false;
-    }
-    if (raytracing_pipeline_requested && !raytracing_pipeline_supported) {
-        logger->error("Vulkan Render Backend: Requested RAYTRACING_PIPELINE feature is not supported by physical device!");
-        return false;
-    }
-    if (depth_clip_control_requested && !depth_clip_control_supported) {
-        logger->error("Vulkan Render Backend: Requested DEPTH_CLIP_CONTROL feature is not supported by physical device!");
-        return false;
+    struct FeatureCheck
+    {
+        bool    requested;
+        bool    supported;
+        CString name;
+    };
+    const FeatureCheck checks[] = {
+        {bindless_requested, adapter_features.bindless, "BINDLESS"},
+        {as_requested, adapter_features.acceleration_structure, "ACCELERATION_STRUCTURE"},
+        {ray_query_requested, adapter_features.ray_query, "RAY_QUERY"},
+        {raytracing_pipeline_requested, adapter_features.raytracing_pipeline, "RAYTRACING_PIPELINE"},
+        {depth_clip_control_requested, adapter_features.depth_clip_control, "DEPTH_CLIP_CONTROL"},
+    };
+    for (const auto& check : checks) {
+        if (check.requested && !check.supported) {
+            logger->error("Vulkan Render Backend: Requested {} feature is not supported by physical device!", check.name);
+            return false;
+        }
     }
 
     rhi->features                        = adapter_features;
-    rhi->features.bindless               = bindless_supported;
-    rhi->features.acceleration_structure = as_requested && as_supported;
-    rhi->features.ray_query              = ray_query_requested && ray_query_supported;
-    rhi->features.raytracing_pipeline    = raytracing_pipeline_requested && raytracing_pipeline_supported;
-    rhi->features.depth_clip_control     = depth_clip_control_requested && depth_clip_control_supported;
+    rhi->features.bindless               = adapter_features.bindless;
+    rhi->features.acceleration_structure = as_requested && adapter_features.acceleration_structure;
+    rhi->features.ray_query              = ray_query_requested && adapter_features.ray_query;
+    rhi->features.raytracing_pipeline    = raytracing_pipeline_requested && adapter_features.raytracing_pipeline;
+    rhi->features.depth_clip_control     = depth_clip_control_requested && adapter_features.depth_clip_control;
+    return true;
+}
 
-    const bool enable_host_query_reset =
-        rhi->features.acceleration_structure &&
-        supported_extensions.contains(VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME) &&
-        supported.host_query_reset.hostQueryReset;
-    const bool enable_maintenance5 =
-        supported_extensions.contains(VK_KHR_MAINTENANCE_5_EXTENSION_NAME) &&
-        supported.maintenance5.maintenance5;
-
-    // add validation layer
-    if (rhi->rhiflags.contains(RHIFlag::VALIDATION)) {
-        validation_layers.push_back(LUNARG_VALIDATION_LAYER_NAME);
-    }
-
-    // add debug utils extension
-    if (rhi->rhiflags.contains(RHIFlag::DEBUG)) {
-        debugger_extensions.push_back(VK_EXT_DEBUG_MARKER_EXTENSION_NAME);
-    }
-
-    // Stage 3: Enable only confirmed supported extensions and feature bits.
+static void collect_device_extensions(
+    const VulkanRHI*       rhi,
+    const HashSet<String>& supported_extensions,
+    bool                   enable_host_query_reset,
+    bool                   enable_maintenance5,
+    Vector<CString>&       device_extensions)
+{
     if (has_portability_subset(rhi->adapter)) {
         device_extensions.push_back(KHR_PORTABILITY_EXTENSION_NAME);
     }
 
-    // always loaded extensions
     device_extensions.push_back(VK_KHR_MAINTENANCE1_EXTENSION_NAME);
     if (supported_extensions.contains(VK_KHR_MAINTENANCE_2_EXTENSION_NAME))
         device_extensions.push_back(VK_KHR_MAINTENANCE_2_EXTENSION_NAME);
     if (supported_extensions.contains(VK_KHR_MAINTENANCE_3_EXTENSION_NAME))
         device_extensions.push_back(VK_KHR_MAINTENANCE_3_EXTENSION_NAME);
     device_extensions.push_back(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
+    device_extensions.push_back(VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME);
+    device_extensions.push_back(VK_KHR_IMAGELESS_FRAMEBUFFER_EXTENSION_NAME);
+    device_extensions.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
 
-    // load swapchain extensions
     if (rhi->surface) {
         device_extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
     }
-
-    // load bindless extensions
-    if (rhi->features.bindless)
+    if (rhi->features.bindless) {
         device_extensions.push_back(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
-
-    // load acceleration structure / raytracing extensions
+    }
     if (rhi->features.acceleration_structure) {
         device_extensions.push_back(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME);
         device_extensions.push_back(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);
@@ -164,183 +257,92 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
     if (rhi->features.depth_clip_control) {
         device_extensions.push_back(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME);
     }
-
-    // core features intersected with supported physical device features
-    VkPhysicalDeviceFeatures2 features           = {};
-    features.sType                               = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
-    features.pNext                               = nullptr;
-    features.features.shaderInt64                = supported.features2.features.shaderInt64;
-    features.features.multiDrawIndirect          = supported.features2.features.multiDrawIndirect;
-    features.features.fillModeNonSolid           = supported.features2.features.fillModeNonSolid;
-    features.features.imageCubeArray             = supported.features2.features.imageCubeArray;
-    features.features.samplerAnisotropy          = supported.features2.features.samplerAnisotropy;
-    features.features.textureCompressionBC       = supported.features2.features.textureCompressionBC;
-    features.features.textureCompressionASTC_LDR = supported.features2.features.textureCompressionASTC_LDR;
-    features.features.textureCompressionETC2     = supported.features2.features.textureCompressionETC2;
-    features.features.dualSrcBlend               = supported.features2.features.dualSrcBlend;
-    features.features.shaderClipDistance         = supported.features2.features.shaderClipDistance;
-    features.features.drawIndirectFirstInstance  = supported.features2.features.drawIndirectFirstInstance;
-
-    // append to features linked list
-    auto append_feature = [&](VulkanBase* feature) {
-        feature->pNext = features.pNext;
-        features.pNext = feature;
-    };
-
-    // vulkan 1.1 features: shader draw parameters
-    auto vulkan11_features                 = VkPhysicalDeviceVulkan11Features{};
-    vulkan11_features.sType                = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
-    vulkan11_features.shaderDrawParameters = supported.vulkan11.shaderDrawParameters;
-    append_feature((VulkanBase*)&vulkan11_features);
-
-    auto scalar_layout              = VkPhysicalDeviceScalarBlockLayoutFeatures{};
-    scalar_layout.sType             = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES;
-    scalar_layout.scalarBlockLayout = supported.scalar_layout.scalarBlockLayout;
-    append_feature((VulkanBase*)&scalar_layout);
-
-    // synchronization2: support vkQueueSubmit2
-    auto synchronization2             = VkPhysicalDeviceSynchronization2Features{};
-    synchronization2.sType            = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES;
-    synchronization2.synchronization2 = VK_TRUE;
-    append_feature((VulkanBase*)&synchronization2);
-
-    // timeline semaphores (essential: used to support unified GPU/CPU fence)
-    auto timeline_semaphore = VkPhysicalDeviceTimelineSemaphoreFeatures{};
-    device_extensions.push_back(VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME);
-    timeline_semaphore.sType             = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES;
-    timeline_semaphore.pNext             = nullptr;
-    timeline_semaphore.timelineSemaphore = VK_TRUE;
-    append_feature((VulkanBase*)&timeline_semaphore);
-
-    // imageless framebuffer (essential: used to support detached framebuffer)
-    auto imageless_framebuffer = VkPhysicalDeviceImagelessFramebufferFeatures{};
-    device_extensions.push_back(VK_KHR_IMAGELESS_FRAMEBUFFER_EXTENSION_NAME);
-    imageless_framebuffer.sType                = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGELESS_FRAMEBUFFER_FEATURES;
-    imageless_framebuffer.pNext                = nullptr;
-    imageless_framebuffer.imagelessFramebuffer = VK_TRUE;
-    append_feature((VulkanBase*)&imageless_framebuffer);
-
-    // dynamic rendering (essential: used to support rendering without render pass)
-    auto dynamic_rendering = VkPhysicalDeviceDynamicRenderingFeatures{};
-    device_extensions.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
-    dynamic_rendering.sType            = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES;
-    dynamic_rendering.pNext            = nullptr;
-    dynamic_rendering.dynamicRendering = VK_TRUE;
-    append_feature((VulkanBase*)&dynamic_rendering);
-
-    // optional: used to support bindless descriptors
-    auto descriptor_indexing = VkPhysicalDeviceDescriptorIndexingFeatures{};
-    if (rhi->features.bindless) {
-        descriptor_indexing.sType                                         = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES;
-        descriptor_indexing.pNext                                         = nullptr;
-        descriptor_indexing.shaderSampledImageArrayNonUniformIndexing     = supported.descriptor_indexing.shaderSampledImageArrayNonUniformIndexing;
-        descriptor_indexing.runtimeDescriptorArray                        = supported.descriptor_indexing.runtimeDescriptorArray;
-        descriptor_indexing.descriptorBindingVariableDescriptorCount      = supported.descriptor_indexing.descriptorBindingVariableDescriptorCount;
-        descriptor_indexing.descriptorBindingPartiallyBound               = supported.descriptor_indexing.descriptorBindingPartiallyBound;
-        descriptor_indexing.descriptorBindingSampledImageUpdateAfterBind  = supported.descriptor_indexing.descriptorBindingSampledImageUpdateAfterBind;
-        descriptor_indexing.descriptorBindingStorageBufferUpdateAfterBind = supported.descriptor_indexing.descriptorBindingStorageBufferUpdateAfterBind;
-        descriptor_indexing.descriptorBindingStorageImageUpdateAfterBind  = supported.descriptor_indexing.descriptorBindingStorageImageUpdateAfterBind;
-        descriptor_indexing.descriptorBindingUniformBufferUpdateAfterBind = supported.descriptor_indexing.descriptorBindingUniformBufferUpdateAfterBind;
-        append_feature((VulkanBase*)&descriptor_indexing);
-    }
-
-    // optional: used to get device address for acceleration structure / SBT buffers
-    auto buffer_device_address = VkPhysicalDeviceBufferDeviceAddressFeatures{};
-    if (rhi->features.acceleration_structure) {
-        buffer_device_address.sType               = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES;
-        buffer_device_address.pNext               = nullptr;
-        buffer_device_address.bufferDeviceAddress = VK_TRUE;
-        append_feature((VulkanBase*)&buffer_device_address);
-    }
-
-    // optional: used for host query reset in raytracing
-    auto host_query_reset = VkPhysicalDeviceHostQueryResetFeatures{};
     if (enable_host_query_reset) {
         device_extensions.push_back(VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME);
-        host_query_reset.sType          = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES;
-        host_query_reset.pNext          = nullptr;
-        host_query_reset.hostQueryReset = VK_TRUE;
-        append_feature((VulkanBase*)&host_query_reset);
     }
-
-    // optional: used to support bvh building
-    auto acceleration_structure = VkPhysicalDeviceAccelerationStructureFeaturesKHR{};
-    if (rhi->features.acceleration_structure) {
-        acceleration_structure.sType                 = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
-        acceleration_structure.pNext                 = nullptr;
-        acceleration_structure.accelerationStructure = VK_TRUE;
-        append_feature((VulkanBase*)&acceleration_structure);
-    }
-
-    // optional: used to raytracing pipelines
-    auto raytracing_pipeline = VkPhysicalDeviceRayTracingPipelineFeaturesKHR{};
-    if (rhi->features.raytracing_pipeline) {
-        raytracing_pipeline.sType                        = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR;
-        raytracing_pipeline.pNext                        = nullptr;
-        raytracing_pipeline.rayTracingPipeline           = VK_TRUE;
-        raytracing_pipeline.rayTraversalPrimitiveCulling = supported.raytracing_pipeline.rayTraversalPrimitiveCulling;
-        append_feature((VulkanBase*)&raytracing_pipeline);
-    }
-
-    // optional: used to ray query in other shader types.
-    auto ray_query = VkPhysicalDeviceRayQueryFeaturesKHR{};
-    if (rhi->features.ray_query) {
-        ray_query.sType    = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
-        ray_query.pNext    = nullptr;
-        ray_query.rayQuery = VK_TRUE;
-        append_feature((VulkanBase*)&ray_query);
-    }
-
-    // optional: used to support depth clip control
-    auto depth_clip_control = VkPhysicalDeviceDepthClipControlFeaturesEXT{};
-    if (rhi->features.depth_clip_control) {
-        depth_clip_control.sType            = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_CONTROL_FEATURES_EXT;
-        depth_clip_control.pNext            = nullptr;
-        depth_clip_control.depthClipControl = VK_TRUE;
-        append_feature((VulkanBase*)&depth_clip_control);
-    }
-
-    // optional: used to support sized index buffer binding (vkCmdBindIndexBuffer2KHR)
-    auto maintenance5 = VkPhysicalDeviceMaintenance5FeaturesKHR{};
     if (enable_maintenance5) {
         device_extensions.push_back(VK_KHR_MAINTENANCE_5_EXTENSION_NAME);
-        maintenance5.sType        = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR;
-        maintenance5.pNext        = nullptr;
-        maintenance5.maintenance5 = VK_TRUE;
-        append_feature((VulkanBase*)&maintenance5);
     }
+}
 
-    // logger
-    if (!device_extensions.empty()) {
-        logger->debug("Create VkDevice with extensions:");
-        for (const auto& extension : device_extensions) {
-            logger->trace("- {}", extension);
+static void log_device_items(Logger logger, CString header, const Vector<CString>& items, bool trace_items)
+{
+    if (items.empty()) {
+        return;
+    }
+    logger->debug("{}", header);
+    for (const auto& item : items) {
+        if (trace_items) {
+            logger->trace("- {}", item);
+        } else {
+            logger->debug("- {}", item);
         }
     }
-    if (!debugger_extensions.empty()) {
-        logger->debug("Create VkDevice with debug extensions:");
-        for (const auto& extension : debugger_extensions) {
-            logger->debug("- {}", extension);
-        }
-    }
-    if (!validation_layers.empty()) {
-        logger->debug("Create VkDevice with validation layers:");
-        for (const auto& layer : validation_layers) {
-            logger->debug("- {}", layer);
-        }
-    }
+}
 
-    // check availability of extensions
-    uint unsatisfied_extension_count = 0;
-    for (auto& extension : device_extensions) {
+static bool validate_device_extensions(Logger logger, const Vector<CString>& device_extensions, const HashSet<String>& supported_extensions)
+{
+    uint unsatisfied_count = 0;
+    for (const auto& extension : device_extensions) {
         auto ext = String(extension);
         if (supported_extensions.find(ext) == supported_extensions.end()) {
             logger->error("VkDevice Extension <" + ext + "> is not supported!");
-            unsatisfied_extension_count++;
+            ++unsatisfied_count;
         }
     }
-    if (unsatisfied_extension_count) {
+    if (unsatisfied_count > 0) {
         logger->error("Vulkan Render Backend: Missing required device extensions!");
+        return false;
+    }
+    return true;
+}
+
+bool api::create_device(const GPUDeviceDescriptor& desc)
+{
+    auto logger = get_logger();
+
+    auto rhi = get_rhi();
+
+    Vector<CString> device_extensions   = {};
+    Vector<CString> debugger_extensions = {};
+    Vector<CString> validation_layers   = {};
+
+    // Stage 1: Query actual physical device extensions and feature bits via vkGetPhysicalDeviceFeatures2.
+    auto supported_extensions = get_supported_device_extensions(rhi->adapter);
+    auto supported            = query_physical_device_features(rhi->adapter, supported_extensions);
+
+    // Stage 2: Negotiate engine-requested features against device-supported features.
+    if (!negotiate_device_features(rhi, desc, supported_extensions, supported, logger)) {
+        return false;
+    }
+
+    const bool enable_host_query_reset =
+        rhi->features.acceleration_structure &&
+        supported_extensions.contains(VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME) &&
+        supported.host_query_reset.hostQueryReset;
+    const bool enable_maintenance5 =
+        supported_extensions.contains(VK_KHR_MAINTENANCE_5_EXTENSION_NAME) &&
+        supported.maintenance5.maintenance5;
+
+    if (rhi->rhiflags.contains(RHIFlag::VALIDATION)) {
+        validation_layers.push_back(LUNARG_VALIDATION_LAYER_NAME);
+    }
+    if (rhi->rhiflags.contains(RHIFlag::DEBUG)) {
+        debugger_extensions.push_back(VK_EXT_DEBUG_MARKER_EXTENSION_NAME);
+    }
+
+    // Stage 3: Enable only confirmed supported extensions and feature bits.
+    collect_device_extensions(rhi, supported_extensions, enable_host_query_reset, enable_maintenance5, device_extensions);
+
+    VulkanDeviceFeatureChain feature_chain;
+    feature_chain.build(rhi, supported, enable_host_query_reset, enable_maintenance5);
+    auto& features = feature_chain.features;
+
+    log_device_items(logger, "Create VkDevice with extensions:", device_extensions, true);
+    log_device_items(logger, "Create VkDevice with debug extensions:", debugger_extensions, false);
+    log_device_items(logger, "Create VkDevice with validation layers:", validation_layers, false);
+
+    if (!validate_device_extensions(logger, device_extensions, supported_extensions)) {
         return false;
     }
 
