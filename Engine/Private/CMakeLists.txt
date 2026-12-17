@@ -17,6 +17,7 @@ target_sources(lyra-private INTERFACE
     Lyra/JobSystem/JobSystemInternal.h
 
     # rendering
+    Lyra/Rendering/RenderFeatureGraph.h
     Lyra/Rendering/RenderWorldImpl.h
     Lyra/Rendering/GeometryBufferPoolImpl.h
     Lyra/Rendering/GeometryCacheImpl.h

@@ -45,15 +45,12 @@ namespace lyra
         /**
          * @brief Bind feature callbacks to RenderEvent hook points on a RenderFeatureSet.
          */
-        virtual auto bind(RenderFeatureSet& features) -> void = 0;
+        virtual void bind(RenderFeatureSet& features) = 0;
 
         /**
          * @brief Initialize GPU resources and pipelines for this feature.
          */
-        virtual bool init(const RenderInitContext& ctx)
-        {
-            return true;
-        }
+        virtual bool init(const RenderInitContext& ctx) { return true; }
 
         /**
          * @brief Release all owned GPU resources.
@@ -80,6 +77,46 @@ namespace lyra
          */
         virtual TOML serialize() const { return TOML{}; }
 
+        /**
+         * @brief Optional TOML metadata describing configuration keys, descriptions, and valid ranges/options.
+         */
+        virtual TOML describe() const { return TOML{}; }
+
+        /**
+         * @brief Hard feature dependencies that must be registered, capability-compatible, and enabled before this feature.
+         */
+        virtual auto required_features() const -> Vector<StringView> { return {}; }
+
+        /**
+         * @brief Soft feature dependencies; if registered and enabled, they execute before this feature.
+         */
+        virtual auto optional_features() const -> Vector<StringView> { return {}; }
+
+        /**
+         * @brief Logical frame_data resource tokens produced by this feature (e.g., "scene_color", "motion_vectors").
+         */
+        virtual auto produced_resources() const -> Vector<StringView> { return {}; }
+
+        /**
+         * @brief Logical frame_data resource tokens that must be produced by an enabled feature before this feature runs.
+         */
+        virtual auto required_resources() const -> Vector<StringView> { return {}; }
+
+        /**
+         * @brief Logical frame_data resource tokens optionally consumed if an enabled producer exists.
+         */
+        virtual auto optional_resources() const -> Vector<StringView> { return {}; }
+
+        /**
+         * @brief Renderer capability flags required by this feature.
+         */
+        virtual auto required_capabilities() const -> RendererCapabilityFlags { return RendererCapabilityFlag::NONE; }
+
+        /**
+         * @brief Primitive presentation support required by this feature.
+         */
+        virtual auto required_primitives() const -> PrimitiveSupports { return PrimitiveSupport::NONE; }
+
         void set_system_resources(const SystemResources& res) { system_resources = res; }
 
         bool enabled     = true;
@@ -98,11 +135,12 @@ namespace lyra
 
         struct RenderEventHook
         {
-            RenderEventCallback callback;
-            int                 priority    = 0;
-            uint                order       = 0;
-            const bool*         enabled     = nullptr;
-            const bool*         initialized = nullptr;
+            RenderEventCallback  callback;
+            int                  priority    = 0;
+            uint                 order       = 0;
+            const bool*          enabled     = nullptr;
+            const bool*          initialized = nullptr;
+            const RenderFeature* owner       = nullptr;
         };
 
         RenderFeatureSet()  = default;
@@ -166,10 +204,7 @@ namespace lyra
                 if (!typed) {
                     return nullptr;
                 }
-                existing->set_system_resources(system_resources);
-                if (initialized && existing->enabled && !existing->initialized) {
-                    existing->initialized = existing->init(init_ctx);
-                }
+                try_init_feature(*existing);
                 return typed;
             }
             return add_feature<T>();
@@ -210,7 +245,11 @@ namespace lyra
         void bind(Class& instance, int priority, const bool* enabled = nullptr, const bool* initialized = nullptr)
         {
             auto cb = RenderEventCallback::create<Class, F>(instance);
-            add_hook(E, std::move(cb), priority, enabled, initialized);
+            if constexpr (std::is_base_of_v<RenderFeature, Class>) {
+                add_hook(E, std::move(cb), priority, enabled, initialized, &instance);
+            } else {
+                add_hook(E, std::move(cb), priority, enabled, initialized, nullptr);
+            }
         }
 
         /**
@@ -222,9 +261,9 @@ namespace lyra
         {
             auto cb = RenderEventCallback::create<Class, F>(instance);
             if constexpr (std::is_base_of_v<RenderFeature, Class>) {
-                add_hook(E, std::move(cb), instance.priority(E), &instance.enabled, &instance.initialized);
+                add_hook(E, std::move(cb), instance.priority(E), &instance.enabled, &instance.initialized, &instance);
             } else {
-                add_hook(E, std::move(cb), 0, nullptr, nullptr);
+                add_hook(E, std::move(cb), 0, nullptr, nullptr, nullptr);
             }
         }
 
@@ -259,13 +298,50 @@ namespace lyra
          */
         void serialize(TOML& out) const;
 
+        /**
+         * @brief Collect optional describe() metadata from registered features into [features.<name>].
+         */
+        void describe(TOML& out) const;
+
+        /**
+         * @brief Validate feature dependencies, resource producer/consumer contracts, and capability
+         *        requirements, then order RenderEvent hooks topologically (using priority and registration
+         *        order as tie-breakers for independent features).
+         */
+        auto resolve(const RendererCapabilities* capabilities = nullptr) -> Result<void>;
+
+        /**
+         * @brief Enable or disable a feature by name with dependency validation.
+         *        When disabling, rejects if another enabled feature requires it unless cascade is true.
+         *        When enabling, rejects if required features are missing/disabled unless cascade is true.
+         */
+        auto set_feature_enabled(StringView name, bool enabled, bool cascade = false) -> Result<void>;
+
+        /**
+         * @brief Release GPU resources for features that are currently disabled.
+         */
+        void trim_inactive();
+
+        /**
+         * @brief Return the last resolved active feature execution order (indices into get_features()).
+         */
+        const Vector<usize>& get_resolved_order() const { return resolved_order; }
+
     private:
-        void add_hook(RenderEvent event, RenderEventCallback callback, int priority, const bool* enabled, const bool* initialized = nullptr);
+        void add_hook(RenderEvent event, RenderEventCallback callback, int priority, const bool* enabled, const bool* initialized = nullptr, const RenderFeature* owner = nullptr);
+        bool try_init_feature(RenderFeature& feature);
+        auto find_feature_index(StringView name) const -> usize;
+        auto enable_feature(usize target_idx, bool cascade) -> Result<void>;
+        auto disable_feature(usize target_idx, bool cascade) -> Result<void>;
+        auto find_direct_dependents(usize disabled_idx) const -> Vector<usize>;
 
         RenderInitContext                           init_ctx{};
         SystemResources                             system_resources{};
         MemoryArena                                 frame_cpu_arena{4096};
         Vector<Own<RenderFeature>>                  features;
+        Vector<usize>                               resolved_order;
+        RendererCapabilities                        last_capabilities{};
+        bool                                        has_capabilities = false;
         Array<Vector<RenderEventHook>, EVENT_COUNT> event_hooks;
         uint                                        next_hook_order = 0;
         bool                                        initialized     = false;
