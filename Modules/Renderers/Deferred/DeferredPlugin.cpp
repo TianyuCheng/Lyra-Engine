@@ -78,7 +78,10 @@ struct DeferredRendererInstance
         }
         light_culling_pass.init(init_ctx);
 
-        features.init(init_ctx);
+        if (auto res = features.init(init_ctx); !res) {
+            spdlog::error("DeferredRenderer: failed to initialize render features: {}", res.error());
+            return false;
+        }
 
         return deferred_feature.valid();
     }

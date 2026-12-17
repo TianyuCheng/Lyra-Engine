@@ -71,7 +71,10 @@ bool ForwardRenderer::init(
 
     // 7. initialize pluggable feature set
     features.add_feature<FogFeature>()->enabled = false;
-    features.init(init_ctx);
+    if (auto res = features.init(init_ctx); !res) {
+        spdlog::error("ForwardRenderer: failed to initialize render features: {}", res.error());
+        return false;
+    }
 
     return forward_feature.valid();
 }

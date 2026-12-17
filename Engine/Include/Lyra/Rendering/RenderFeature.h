@@ -93,21 +93,6 @@ namespace lyra
         virtual auto optional_features() const -> Vector<StringView> { return {}; }
 
         /**
-         * @brief Logical frame_data resource tokens produced by this feature (e.g., "scene_color", "motion_vectors").
-         */
-        virtual auto produced_resources() const -> Vector<StringView> { return {}; }
-
-        /**
-         * @brief Logical frame_data resource tokens that must be produced by an enabled feature before this feature runs.
-         */
-        virtual auto required_resources() const -> Vector<StringView> { return {}; }
-
-        /**
-         * @brief Logical frame_data resource tokens optionally consumed if an enabled producer exists.
-         */
-        virtual auto optional_resources() const -> Vector<StringView> { return {}; }
-
-        /**
          * @brief Renderer capability flags required by this feature.
          */
         virtual auto required_capabilities() const -> RendererCapabilityFlags { return RendererCapabilityFlag::NONE; }
@@ -153,9 +138,9 @@ namespace lyra
         RenderFeatureSet& operator=(RenderFeatureSet&&) = delete;
 
         /**
-         * @brief Initialize all registered features with the given render init context.
+         * @brief Resolve feature dependencies and initialize all registered features with the given render init context.
          */
-        void init(const RenderInitContext& ctx);
+        auto init(const RenderInitContext& ctx) -> Result<void>;
 
         /**
          * @brief Shut down and release all registered features and hooks.
@@ -304,9 +289,9 @@ namespace lyra
         void describe(TOML& out) const;
 
         /**
-         * @brief Validate feature dependencies, resource producer/consumer contracts, and capability
-         *        requirements, then order RenderEvent hooks topologically (using priority and registration
-         *        order as tie-breakers for independent features).
+         * @brief Validate feature dependencies and capability requirements, then order
+         *        RenderEvent hooks topologically (using priority and registration order as
+         *        tie-breakers for independent features).
          */
         auto resolve(const RendererCapabilities* capabilities = nullptr) -> Result<void>;
 

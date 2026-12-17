@@ -749,8 +749,6 @@ TEST_CASE("RenderFeatureSet: dependency DAG resolution, capability gating, and s
         int                     prio = 0;
         Vector<StringView>      req_features;
         Vector<StringView>      opt_features;
-        Vector<StringView>      prod_res;
-        Vector<StringView>      req_res;
         RendererCapabilityFlags req_caps        = RendererCapabilityFlag::NONE;
         PrimitiveSupports       req_prims       = PrimitiveSupport::NONE;
         bool                    shutdown_called = false;
@@ -764,8 +762,6 @@ TEST_CASE("RenderFeatureSet: dependency DAG resolution, capability gating, and s
         int priority(RenderEvent) const override { return prio; }
         Vector<StringView> required_features() const override { return req_features; }
         Vector<StringView> optional_features() const override { return opt_features; }
-        Vector<StringView> produced_resources() const override { return prod_res; }
-        Vector<StringView> required_resources() const override { return req_res; }
         RendererCapabilityFlags required_capabilities() const override { return req_caps; }
         PrimitiveSupports required_primitives() const override { return req_prims; }
 
@@ -798,10 +794,8 @@ TEST_CASE("RenderFeatureSet: dependency DAG resolution, capability gating, and s
         // Consumer registered first with lower priority (-10), producer registered second with higher priority (+100)
         auto* consumer         = fs.add_feature<ContractFeature>("taa", log, -10);
         consumer->req_features = {"gbuffer"};
-        consumer->req_res      = {"motion_vectors"};
 
-        auto* producer     = fs.add_feature<ContractFeature>("gbuffer", log, 100);
-        producer->prod_res = {"motion_vectors", "scene_depth"};
+        auto* producer = fs.add_feature<ContractFeature>("gbuffer", log, 100);
 
         // Independent feature with priority 0 should still sort between/before independent hooks by priority
         auto* independent = fs.add_feature<ContractFeature>("vignette", log, 50);
@@ -826,23 +820,21 @@ TEST_CASE("RenderFeatureSet: dependency DAG resolution, capability gating, and s
         CHECK(it_gbuffer < it_taa);
     }
 
-    // 2. Missing required feature / resource producer / cycle detection
+    // 2. Missing required feature / cycle detection & init() error propagation
     {
         RenderFeatureSet fs;
         Vector<String>   log;
         auto*            a = fs.add_feature<ContractFeature>("a", log);
         a->req_features    = {"missing"};
         CHECK(!fs.resolve().has_value());
+        CHECK(!fs.init(RenderInitContext{}).has_value());
+        CHECK(!a->initialized);
 
-        a->req_features = {};
-        a->req_res      = {"missing_res"};
-        CHECK(!fs.resolve().has_value());
-
-        a->req_res      = {};
         a->req_features = {"b"};
         auto* b         = fs.add_feature<ContractFeature>("b", log);
         b->req_features = {"a"};
         CHECK(!fs.resolve().has_value());
+        CHECK(!fs.init(RenderInitContext{}).has_value());
     }
 
     // 3. Capability & primitive gating
@@ -869,12 +861,11 @@ TEST_CASE("RenderFeatureSet: dependency DAG resolution, capability gating, and s
         RenderFeatureSet fs;
         Vector<String>   log;
         auto*            gbuf = fs.add_feature<ContractFeature>("gbuffer", log);
-        gbuf->prod_res        = {"scene_depth"};
         gbuf->initialized     = true;
 
-        auto* ssao        = fs.add_feature<ContractFeature>("ssao", log);
-        ssao->req_res     = {"scene_depth"};
-        ssao->initialized = true;
+        auto* ssao         = fs.add_feature<ContractFeature>("ssao", log);
+        ssao->req_features = {"gbuffer"};
+        ssao->initialized  = true;
 
         REQUIRE(fs.resolve().has_value());
 
@@ -908,7 +899,7 @@ TEST_CASE("RenderFeatureSet: dependency DAG resolution, capability gating, and s
         CHECK(features_tbl->contains("ssao"));
     }
 
-    // 5. Duplicate feature names and ambiguous multi-producer resources are rejected
+    // 5. Duplicate feature names are rejected, and late register_feature resolves before init
     {
         RenderFeatureSet fs;
         Vector<String>   log;
@@ -919,14 +910,13 @@ TEST_CASE("RenderFeatureSet: dependency DAG resolution, capability gating, and s
     {
         RenderFeatureSet fs;
         Vector<String>   log;
-        auto*            p1 = fs.add_feature<ContractFeature>("prod_a", log);
-        p1->prod_res        = {"scene_color"};
-        auto* p2            = fs.add_feature<ContractFeature>("prod_b", log);
-        p2->prod_res        = {"scene_color"};
-        CHECK(!fs.resolve().has_value());
+        REQUIRE(fs.init(RenderInitContext{}).has_value());
 
-        p2->enabled = false;
-        CHECK(fs.resolve().has_value());
+        auto late          = make_own<ContractFeature>("late_invalid", log);
+        late->req_features = {"nonexistent"};
+        auto* late_ptr     = fs.register_feature(std::move(late));
+        REQUIRE(late_ptr != nullptr);
+        CHECK(!late_ptr->initialized);
     }
 
     // 6. Hardware capability resolution & feature availability vs enabled state

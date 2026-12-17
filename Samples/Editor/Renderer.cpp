@@ -28,7 +28,9 @@ void EditorRenderer::init(AppContext& context)
     auto file_loader  = context.services.try_get<FileLoader*>();
 
     features.add_feature<EditorGridFeature>();
-    features.init({.device = *device, .compiler = *compiler, .shader_cache = shader_cache, .file_loader = file_loader});
+    if (auto res = features.init({.device = *device, .compiler = *compiler, .shader_cache = shader_cache, .file_loader = file_loader}); !res) {
+        spdlog::error("EditorRenderer: failed to initialize render features: {}", res.error());
+    }
 
     // load forward renderer if none active
     if (auto rm = context.services.try_get<RendererManager*>()) {

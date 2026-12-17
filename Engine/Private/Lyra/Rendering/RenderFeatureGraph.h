@@ -16,7 +16,6 @@ namespace lyra
         HashMap<const RenderFeature*, usize> ptr_to_idx;
         HashMap<StringView, usize>           all_by_name;
         HashMap<StringView, usize>           active_by_name;
-        HashMap<StringView, Vector<usize>>   producers;
         Vector<Vector<usize>>                adj;
         Vector<usize>                        in_degree;
         usize                                active_count = 0;
@@ -64,18 +63,6 @@ namespace lyra
                         return make_unexpected("feature '{}' requires unsupported primitive support", f->get_name());
                     }
                 }
-
-                for (StringView res : f->produced_resources()) {
-                    auto& res_producers = producers[res];
-                    if (!res_producers.empty()) {
-                        return make_unexpected(
-                            "resource '{}' has multiple enabled producers ('{}' and '{}')",
-                            res,
-                            features[res_producers[0]]->get_name(),
-                            f->get_name());
-                    }
-                    res_producers.push_back(i);
-                }
             }
             return {};
         }
@@ -102,24 +89,6 @@ namespace lyra
                 for (StringView opt : f->optional_features()) {
                     if (auto it = active_by_name.find(opt); it != active_by_name.end()) {
                         add_edge(it->second, i);
-                    }
-                }
-
-                for (StringView res : f->required_resources()) {
-                    auto prod_it = producers.find(res);
-                    if (prod_it == producers.end() || prod_it->second.empty()) {
-                        return make_unexpected("feature '{}' requires resource '{}' which has no enabled producer", f->get_name(), res);
-                    }
-                    for (usize p : prod_it->second) {
-                        add_edge(p, i);
-                    }
-                }
-
-                for (StringView res : f->optional_resources()) {
-                    if (auto prod_it = producers.find(res); prod_it != producers.end()) {
-                        for (usize p : prod_it->second) {
-                            add_edge(p, i);
-                        }
                     }
                 }
             }

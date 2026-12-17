@@ -42,7 +42,10 @@ static bool create_renderer(RendererHandle& out_handle, const RendererDescriptor
             .file_loader      = descriptor.file_loader,
         };
         instance->init(init_ctx);
-        instance->features.init(init_ctx);
+        if (auto res = instance->features.init(init_ctx); !res) {
+            spdlog::error("PathTracerRenderer: failed to initialize render features: {}", res.error());
+            return false;
+        }
     }
 
     out_handle = RendererHandle(instance.release());

@@ -10,19 +10,6 @@ static bool contains_name(const Vector<StringView>& list, StringView target)
     return std::find(list.begin(), list.end(), target) != list.end();
 }
 
-static bool has_other_enabled_producer(const Vector<Own<RenderFeature>>& features, usize excluded_idx, StringView resource)
-{
-    for (usize j = 0; j < features.size(); ++j) {
-        if (j == excluded_idx || !features[j] || !features[j]->enabled) {
-            continue;
-        }
-        if (contains_name(features[j]->produced_resources(), resource)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 static void invoke_feature_set_event(void* user_data, RenderEvent event, const RenderFrameContext& ctx)
 {
     if (auto set = static_cast<const RenderFeatureSet*>(user_data)) {
@@ -49,7 +36,7 @@ usize RenderFeatureSet::find_feature_index(StringView name) const
     return features.size();
 }
 
-void RenderFeatureSet::init(const RenderInitContext& ctx)
+Result<void> RenderFeatureSet::init(const RenderInitContext& ctx)
 {
     init_ctx = ctx;
     if (ctx.system_resources) {
@@ -58,15 +45,19 @@ void RenderFeatureSet::init(const RenderInitContext& ctx)
     } else {
         system_resources = {};
     }
-    initialized = true;
 
-    if (resolve()) {
-        for (usize idx : resolved_order) {
-            if (features[idx]) {
-                try_init_feature(*features[idx]);
-            }
+    if (auto res = resolve(); !res) {
+        initialized = false;
+        return res;
+    }
+
+    initialized = true;
+    for (usize idx : resolved_order) {
+        if (features[idx]) {
+            try_init_feature(*features[idx]);
         }
     }
+    return {};
 }
 
 void RenderFeatureSet::shutdown()
@@ -105,7 +96,7 @@ RenderFeature* RenderFeatureSet::register_feature(Own<RenderFeature> feature)
 
     RenderFeature* ptr         = feature.get();
     const uint     start_order = next_hook_order;
-    try_init_feature(*ptr);
+    ptr->set_system_resources(system_resources);
     ptr->bind(*this);
 
     for (auto& list : event_hooks) {
@@ -116,6 +107,14 @@ RenderFeature* RenderFeatureSet::register_feature(Own<RenderFeature> feature)
         }
     }
     features.push_back(std::move(feature));
+
+    if (initialized && resolve()) {
+        for (usize idx : resolved_order) {
+            if (features[idx]) {
+                try_init_feature(*features[idx]);
+            }
+        }
+    }
     return ptr;
 }
 
@@ -327,8 +326,7 @@ Result<void> RenderFeatureSet::resolve(const RendererCapabilities* capabilities)
 Vector<usize> RenderFeatureSet::find_direct_dependents(usize disabled_idx) const
 {
     Vector<usize>    deps;
-    const StringView disabled_name     = features[disabled_idx]->get_name();
-    const auto       disabled_produced = features[disabled_idx]->produced_resources();
+    const StringView disabled_name = features[disabled_idx]->get_name();
 
     for (usize i = 0; i < features.size(); ++i) {
         if (i == disabled_idx || !features[i] || !features[i]->enabled) {
@@ -336,13 +334,6 @@ Vector<usize> RenderFeatureSet::find_direct_dependents(usize disabled_idx) const
         }
         if (contains_name(features[i]->required_features(), disabled_name)) {
             deps.push_back(i);
-            continue;
-        }
-        for (StringView req_res : features[i]->required_resources()) {
-            if (contains_name(disabled_produced, req_res) && !has_other_enabled_producer(features, disabled_idx, req_res)) {
-                deps.push_back(i);
-                break;
-            }
         }
     }
     return deps;
@@ -438,22 +429,6 @@ bool RenderFeatureSet::is_feature_available(StringView name, const RendererCapab
     for (StringView req : feature.required_features()) {
         if (find_feature_index(req) >= features.size()) {
             return false;
-        }
-    }
-
-    for (StringView req_res : feature.required_resources()) {
-        if (!has_other_enabled_producer(features, idx, req_res)) {
-            // Check if any registered feature (even if currently disabled) can produce it.
-            bool any_producer = false;
-            for (usize j = 0; j < features.size(); ++j) {
-                if (j != idx && features[j] && contains_name(features[j]->produced_resources(), req_res)) {
-                    any_producer = true;
-                    break;
-                }
-            }
-            if (!any_producer) {
-                return false;
-            }
         }
     }
 
