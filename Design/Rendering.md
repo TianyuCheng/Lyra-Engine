@@ -30,20 +30,48 @@ flowchart TD
 
 ## 2. Modular Renderers & Render Features
 
-Rather than hardcoding a single monolithic pipeline, Lyra separates **Renderers** (high-level frame orchestrators) from **RenderFeatures** (composable rendering capabilities):
+Rather than hardcoding a single monolithic pipeline, Lyra separates rendering into four distinct architectural layers:
+
+| Layer | Responsibility | Key Types / Location |
+| :--- | :--- | :--- |
+| **Renderer** | Overall rendering strategy (`Forward`, `Deferred`, `GPUDriven`, `PathTracer`), plugin lifecycle, and hardware capability reporting | `RendererAPI`, `RendererManager`, `RendererCapabilities` |
+| **Render Feature** | Independent, composable capabilities (Shadows, GI, SSAO, Bloom, TAA) bound to `RenderEvent` hook points | `RenderFeature`, `RenderFeatureSet`, `Modules/Features/` |
+| **Render Pass** | Concrete GPU work (draw, compute, or ray tracing pass implementations) composed by features | `Lyra/Rendering/Passes/` |
+| **FrameGraph** | Per-frame pass & transient resource dependency graph, automatic barriers, and command recording | `FrameGraph`, `FrameGraphBuilder` |
 
 ### `RendererManager` & `RendererAPI`
-- **`RendererManager`** (`Lyra/Rendering/RendererManager.h`) manages the lifecycle and runtime hot-swapping (`switch_renderer()`) of renderer plugins implementing `RendererAPI`.
+- **`RendererManager`** (`Lyra/Rendering/RendererManager.h`) manages the lifecycle and GPU-synchronized hot-swapping (`switch_renderer()`) of renderer plugins implementing `RendererAPI`.
+- **Capabilities (`RendererCapabilityFlag` / `RendererCapabilityFlags`)**: Renderers report supported strategy/hardware capabilities (e.g., `RASTERIZATION`, `COMPUTE_CULLING`, `MESH_SHADERS`, `HARDWARE_RAYTRACING`) and `PrimitiveSupports` via `RendererCapabilities`, distinct from composable `RenderFeature` modules.
 - **Available Renderers** (`Modules/Renderers/`):
   - `Forward`
   - `Deferred`
   - `GPUDriven`
   - `PathTracer`
 
-### `RenderFeature` & `RenderEvent`
-- **`RenderFeature`** (`Lyra/Rendering/RenderFeature.h`) encapsulates one or more low-level passes, its own TOML configuration (`configure()` / `serialize()`), and ImGui inspector controls (`inspect()`).
-- Features bind callbacks to `RenderEvent` hook points on a `RenderFeatureSet` with explicit execution priorities.
+### `RenderFeature`, `RenderEvent` & Dependency Model
+- **`RenderFeature`** (`Lyra/Rendering/RenderFeature.h`) encapsulates one or more `RenderPass`es, binds callbacks to `RenderEvent` hook points on a `RenderFeatureSet`, and owns its configuration and inspector UI.
 - **Available Feature Modules** (`Modules/Features/`): `Core`, `Environment`, `GI`, `GPUDriven`, `PathTracer`, `PostProcess`, `Scene`.
+
+#### Feature Extension Contract
+Each `RenderFeature` declares its dependencies and requirements so `RenderFeatureSet` can validate and order features automatically:
+- **Feature Dependencies**:
+  - `required_features`: Hard dependencies that must be registered, capability-compatible, and enabled (`dep -> feature`).
+  - `optional_features`: Soft dependencies; if present and enabled, `dep` runs before `feature`.
+- **Resource Contracts**:
+  - `produced_resources`: Logical `frame_data` channel tokens published by the feature (e.g., `"scene_color"`, `"scene_depth"`, `"shadow_targets"`, `"motion_vectors"`).
+  - `required_resources` / `optional_resources`: Logical channels consumed by the feature, creating implicit `producer -> consumer` edges.
+- **Capability Requirements**:
+  - `required_capabilities` (`RendererCapabilityFlags` / `PrimitiveSupports`) checked against the active renderer and negotiated GPU device features.
+
+#### Topology & Resolution (`RenderFeatureSet::resolve()`)
+- **`RenderEvent`** (`FRAME_PRE` → `SHADOW` → `DEPTH_PREPASS` → `BACKGROUND` → `OPAQUE` → `OPAQUE_POST` → `TRANSPARENT` → `UPSCALE` → `POST_PROCESS` → `TONEMAP` → `OVERLAY` → `FRAME_POST`) defines the macro phase ordering.
+- Within and across phases, `RenderFeatureSet::resolve()` constructs a **DAG** from `required_features`, `optional_features`, and `produced_resources -> required_resources` edges (using `priority(RenderEvent)` and registration order as deterministic tie-breakers).
+- Cycles, missing required features, missing resource producers, and unsupported capabilities are rejected during resolution with explicit diagnostics rather than failing silently mid-frame.
+
+#### Configuration & Runtime Lifecycle
+- **TOML Configuration & Introspection**: Features implement `configure(const TOML&)` (validated mutation) and `serialize() -> TOML`, plus raw C++ ImGui `inspect()`. An optional `describe() -> TOML` returns per-key metadata (description, `min`/`max`, options) so external tools and Agent APIs can discover and validate parameters without a separate schema DSL.
+- **Safe Runtime Toggling**: Disabling a feature required by another enabled feature is rejected by default (unless `cascade = true` is explicitly requested).
+- **Resource Residency**: Disabling a feature skips its `RenderEvent` hooks while keeping GPU resources warm for hitch-free editor toggling; explicit `trim_inactive()` or `shutdown()` releases resources safely through `ResourceRetire`.
 
 ---
 
