@@ -8,11 +8,12 @@ have limited time for this project after work, so please do expect slower respon
 
 ## Design
 
-For more details in project design and development, please refer to `Docs` directory.
+For more details in project design and development, please refer to `Design` directory.
 
-* [Overview](Docs/Overview.md)
-* [RHI Design & Implementation](Docs/RHI.md)
-* [Asset Management System](Docs/Assets.md)
+* [Overview](Design/Overview.md)
+* [Graphics & RHI](Design/Graphics.md)
+* [Rendering Architecture](Design/Rendering.md)
+* [Asset Management System](Design/Assets.md)
 
 ## Build
 

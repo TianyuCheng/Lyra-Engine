@@ -41,21 +41,21 @@ static void create_allocator(VulkanRHI* rhi, bool enable_buffer_device_address)
 
 struct VulkanDeviceFeatureChain
 {
-    VkPhysicalDeviceFeatures2                       features{};
-    VkPhysicalDeviceVulkan11Features                vulkan11{};
-    VkPhysicalDeviceScalarBlockLayoutFeatures       scalar_layout{};
-    VkPhysicalDeviceSynchronization2Features        synchronization2{};
-    VkPhysicalDeviceTimelineSemaphoreFeatures       timeline_semaphore{};
-    VkPhysicalDeviceImagelessFramebufferFeatures    imageless_framebuffer{};
-    VkPhysicalDeviceDynamicRenderingFeatures        dynamic_rendering{};
-    VkPhysicalDeviceDescriptorIndexingFeatures      descriptor_indexing{};
-    VkPhysicalDeviceBufferDeviceAddressFeatures     buffer_device_address{};
-    VkPhysicalDeviceHostQueryResetFeatures          host_query_reset{};
+    VkPhysicalDeviceFeatures2                        features{};
+    VkPhysicalDeviceVulkan11Features                 vulkan11{};
+    VkPhysicalDeviceScalarBlockLayoutFeatures        scalar_layout{};
+    VkPhysicalDeviceSynchronization2Features         synchronization2{};
+    VkPhysicalDeviceTimelineSemaphoreFeatures        timeline_semaphore{};
+    VkPhysicalDeviceImagelessFramebufferFeatures     imageless_framebuffer{};
+    VkPhysicalDeviceDynamicRenderingFeatures         dynamic_rendering{};
+    VkPhysicalDeviceDescriptorIndexingFeatures       descriptor_indexing{};
+    VkPhysicalDeviceBufferDeviceAddressFeatures      buffer_device_address{};
+    VkPhysicalDeviceHostQueryResetFeatures           host_query_reset{};
     VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration_structure{};
-    VkPhysicalDeviceRayTracingPipelineFeaturesKHR   raytracing_pipeline{};
-    VkPhysicalDeviceRayQueryFeaturesKHR             ray_query{};
-    VkPhysicalDeviceDepthClipControlFeaturesEXT     depth_clip_control{};
-    VkPhysicalDeviceMaintenance5FeaturesKHR         maintenance5{};
+    VkPhysicalDeviceRayTracingPipelineFeaturesKHR    raytracing_pipeline{};
+    VkPhysicalDeviceRayQueryFeaturesKHR              ray_query{};
+    VkPhysicalDeviceDepthClipControlFeaturesEXT      depth_clip_control{};
+    VkPhysicalDeviceMaintenance5FeaturesKHR          maintenance5{};
 
     void append(VulkanBase* feature)
     {
@@ -205,7 +205,7 @@ static bool negotiate_device_features(
     }
 
     rhi->features                        = adapter_features;
-    rhi->features.bindless               = adapter_features.bindless;
+    rhi->features.bindless               = bindless_requested && adapter_features.bindless;
     rhi->features.acceleration_structure = as_requested && adapter_features.acceleration_structure;
     rhi->features.ray_query              = ray_query_requested && adapter_features.ray_query;
     rhi->features.raytracing_pipeline    = raytracing_pipeline_requested && adapter_features.raytracing_pipeline;

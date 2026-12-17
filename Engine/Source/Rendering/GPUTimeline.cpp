@@ -15,9 +15,12 @@ ulong GPUTimeline::signal(GPUDevice device, GPUCommandBuffer cmd, GPUQueueType q
             checkpoints.push_back(GPUTimelineCheckpoint{fence, queue, value});
             return value;
         }
+        // Fail closed when fence creation fails on an active device/command buffer:
+        // do not advance completed_values so dependent resources are not retired prematurely.
+        return value;
     }
 
-    // Fallback when no GPU device/command buffer is active
+    // Fallback when no GPU device/command buffer is active (e.g. headless CPU tests)
     completed_values[idx] = std::max(completed_values[idx], value);
     return value;
 }

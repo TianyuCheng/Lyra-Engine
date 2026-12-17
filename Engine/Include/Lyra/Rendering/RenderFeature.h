@@ -345,6 +345,7 @@ namespace lyra
         Array<Vector<RenderEventHook>, EVENT_COUNT> event_hooks;
         uint                                        next_hook_order = 0;
         bool                                        initialized     = false;
+        bool                                        resolved_valid  = true;
     };
 
 } // namespace lyra

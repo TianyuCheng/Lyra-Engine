@@ -66,13 +66,6 @@ void RenderFeatureSet::init(const RenderInitContext& ctx)
                 try_init_feature(*features[idx]);
             }
         }
-        return;
-    }
-
-    for (auto& feature : features) {
-        if (feature) {
-            try_init_feature(*feature);
-        }
     }
 }
 
@@ -91,7 +84,8 @@ void RenderFeatureSet::shutdown()
     }
     next_hook_order = 0;
     frame_cpu_arena.destroy();
-    initialized = false;
+    initialized    = false;
+    resolved_valid = true;
 }
 
 void RenderFeatureSet::resize(uint width, uint height)
@@ -179,6 +173,10 @@ RenderFrameContext RenderFeatureSet::prepare_context(const RenderFrameContext& c
 
 void RenderFeatureSet::invoke(RenderEvent event, const RenderFrameContext& ctx) const
 {
+    if (!resolved_valid) {
+        return;
+    }
+
     const auto idx = static_cast<usize>(event);
     if (idx >= EVENT_COUNT) {
         return;
@@ -300,7 +298,9 @@ Result<void> RenderFeatureSet::resolve(const RendererCapabilities* capabilities)
 
     const usize count = features.size();
     resolved_order.clear();
+    resolved_valid = false;
     if (count == 0) {
+        resolved_valid = true;
         return {};
     }
 
@@ -320,6 +320,7 @@ Result<void> RenderFeatureSet::resolve(const RendererCapabilities* capabilities)
         graph.sort_event_hooks(hooks, reach);
     }
 
+    resolved_valid = true;
     return {};
 }
 
@@ -425,6 +426,7 @@ Result<void> RenderFeatureSet::set_feature_enabled(StringView name, bool enabled
         return {};
     }
 
+    const bool   prev_resolved_valid = resolved_valid;
     Vector<bool> prev_enabled(features.size(), false);
     for (usize i = 0; i < features.size(); ++i) {
         if (features[i]) {
@@ -437,6 +439,7 @@ Result<void> RenderFeatureSet::set_feature_enabled(StringView name, bool enabled
                 features[i]->enabled = prev_enabled[i];
             }
         }
+        resolved_valid = prev_resolved_valid;
     };
 
     Result<void> res = enabled ? enable_feature(target_idx, cascade) : disable_feature(target_idx, cascade);

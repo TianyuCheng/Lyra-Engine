@@ -27,7 +27,7 @@ using namespace lyra;
  * <uint:length> <string content> (repeated for each string)
  */
 
-static constexpr uint    REGISTRY_VERSION = 1;
+static constexpr uint REGISTRY_VERSION = 1;
 
 static AssetTypeID parse_toml_type_id(const toml::node* node)
 {
@@ -57,7 +57,7 @@ static Vector<AssetID> parse_toml_deps(const toml::node* node)
     }
     return deps;
 }
-static constexpr CString REGISTRY_MAGIC   = "LYRA";
+static constexpr CString REGISTRY_MAGIC = "LYRA";
 
 Result<void> AssetRegistry::load(const OSPath& path)
 {
