@@ -44,7 +44,9 @@ namespace lyra
                     continue;
                 }
                 ptr_to_idx[f.get()] = i;
-                all_by_name.emplace(f->get_name(), i);
+                if (!all_by_name.emplace(f->get_name(), i).second) {
+                    return make_unexpected("duplicate render feature name '{}'", f->get_name());
+                }
                 if (!f->enabled) {
                     continue;
                 }
@@ -64,7 +66,15 @@ namespace lyra
                 }
 
                 for (StringView res : f->produced_resources()) {
-                    producers[res].push_back(i);
+                    auto& res_producers = producers[res];
+                    if (!res_producers.empty()) {
+                        return make_unexpected(
+                            "resource '{}' has multiple enabled producers ('{}' and '{}')",
+                            res,
+                            features[res_producers[0]]->get_name(),
+                            f->get_name());
+                    }
+                    res_producers.push_back(i);
                 }
             }
             return {};

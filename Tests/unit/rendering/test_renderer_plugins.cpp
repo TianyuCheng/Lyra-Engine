@@ -907,4 +907,25 @@ TEST_CASE("RenderFeatureSet: dependency DAG resolution, capability gating, and s
         CHECK(features_tbl->contains("gbuffer"));
         CHECK(features_tbl->contains("ssao"));
     }
+
+    // 5. Duplicate feature names and ambiguous multi-producer resources are rejected
+    {
+        RenderFeatureSet fs;
+        Vector<String>   log;
+        fs.add_feature<ContractFeature>("dup", log);
+        fs.add_feature<ContractFeature>("dup", log);
+        CHECK(!fs.resolve().has_value());
+    }
+    {
+        RenderFeatureSet fs;
+        Vector<String>   log;
+        auto*            p1 = fs.add_feature<ContractFeature>("prod_a", log);
+        p1->prod_res        = {"scene_color"};
+        auto* p2            = fs.add_feature<ContractFeature>("prod_b", log);
+        p2->prod_res        = {"scene_color"};
+        CHECK(!fs.resolve().has_value());
+
+        p2->enabled = false;
+        CHECK(fs.resolve().has_value());
+    }
 }

@@ -73,11 +73,8 @@ just build vulkan       # build specific lyra component (target in `lyra-*` form
 
 ## Test
 
-To keep the development process robust, users can build the `testkit` target.
-This target is a custom target to launch the test script using Python3. This
-script will call the testkit binary in order and compose an HTML page for result.
-Currently there is no automatic checking for graphics result, so manual check is
-still required.
+To keep the development process robust, users can run the `testkit` target via `just test`.
+This runs both unit tests and RHI rendering tests across backends, automatically comparing rendered outputs against reference images (RMSE / pixel diff) and generating an HTML report.
 
 ```bash
 just test                   # run all tests and generate report
