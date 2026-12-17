@@ -114,10 +114,10 @@ static CString get_name()
 static RendererCapabilities get_capabilities()
 {
     RendererCapabilities caps{};
-    caps.features               = RendererFeature::RASTERIZATION |
-                                  RendererFeature::HARDWARE_RAYTRACING |
-                                  RendererFeature::POST_PROCESSING |
-                                  RendererFeature::DEBUG_VISUALIZATION;
+    caps.features               = RendererCapabilityFlag::RASTERIZATION |
+                                  RendererCapabilityFlag::HARDWARE_RAYTRACING |
+                                  RendererCapabilityFlag::POST_PROCESSING |
+                                  RendererCapabilityFlag::DEBUG_VISUALIZATION;
     caps.supported_primitives   = PrimitiveSupport::MESH |
                                   PrimitiveSupport::BVH;
     caps.max_directional_lights = 4;

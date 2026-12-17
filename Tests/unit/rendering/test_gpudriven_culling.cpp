@@ -230,8 +230,8 @@ TEST_CASE("rendering::gpudriven_renderer_two_phase_execution" * doctest::descrip
     REQUIRE(api != nullptr);
 
     auto caps = api->get_capabilities();
-    CHECK(caps.features.contains(RendererFeature::COMPUTE_CULLING));
-    CHECK(caps.features.contains(RendererFeature::MESH_SHADERS));
+    CHECK(caps.features.contains(RendererCapabilityFlag::COMPUTE_CULLING));
+    CHECK(caps.features.contains(RendererCapabilityFlag::MESH_SHADERS));
     CHECK(caps.supported_primitives.contains(PrimitiveSupport::MESHLET));
 
     RendererHandle     handle{};

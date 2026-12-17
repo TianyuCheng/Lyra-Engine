@@ -32,7 +32,7 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
 
         REQUIRE(api->get_capabilities != nullptr);
         auto caps = api->get_capabilities();
-        CHECK(caps.features.contains(RendererFeature::RASTERIZATION));
+        CHECK(caps.features.contains(RendererCapabilityFlag::RASTERIZATION));
         CHECK(caps.supported_primitives.contains(PrimitiveSupport::MESH));
 
         REQUIRE(api->create_renderer != nullptr);
@@ -89,7 +89,7 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
 
         REQUIRE(api->get_capabilities != nullptr);
         auto caps = api->get_capabilities();
-        CHECK(caps.features.contains(RendererFeature::COMPUTE_CULLING));
+        CHECK(caps.features.contains(RendererCapabilityFlag::COMPUTE_CULLING));
         CHECK(caps.supported_primitives.contains(PrimitiveSupport::MESHLET));
 
         RendererHandle     handle{};
@@ -143,7 +143,7 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
 
         REQUIRE(api->get_capabilities != nullptr);
         auto caps = api->get_capabilities();
-        CHECK(caps.features.contains(RendererFeature::HARDWARE_RAYTRACING));
+        CHECK(caps.features.contains(RendererCapabilityFlag::HARDWARE_RAYTRACING));
         CHECK(caps.supported_primitives.contains(PrimitiveSupport::BVH));
 
         RendererHandle     handle{};
@@ -197,7 +197,7 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
 
         REQUIRE(api->get_capabilities != nullptr);
         auto caps = api->get_capabilities();
-        CHECK(caps.features.contains(RendererFeature::ACCUMULATION));
+        CHECK(caps.features.contains(RendererCapabilityFlag::ACCUMULATION));
         CHECK(caps.supported_primitives.contains(PrimitiveSupport::BVH));
 
         RendererHandle     handle{};
@@ -738,4 +738,173 @@ TEST_CASE("rendering::render_events_and_features" * doctest::description("Render
     REQUIRE_EQ(call_log.size(), 2);
     CHECK_EQ(call_log[0], 1);
     CHECK_EQ(call_log[1], 3);
+}
+
+TEST_CASE("RenderFeatureSet: dependency DAG resolution, capability gating, and safe toggling")
+{
+    struct ContractFeature final : public RenderFeature
+    {
+        String                  name;
+        Vector<String>&         log;
+        int                     prio = 0;
+        Vector<StringView>      req_features;
+        Vector<StringView>      opt_features;
+        Vector<StringView>      prod_res;
+        Vector<StringView>      req_res;
+        RendererCapabilityFlags req_caps        = RendererCapabilityFlag::NONE;
+        PrimitiveSupports       req_prims       = PrimitiveSupport::NONE;
+        bool                    shutdown_called = false;
+
+        ContractFeature(String in_name, Vector<String>& in_log, int in_prio = 0)
+            : name(std::move(in_name)), log(in_log), prio(in_prio)
+        {
+        }
+
+        StringView get_name() const override { return name; }
+        int priority(RenderEvent) const override { return prio; }
+        Vector<StringView> required_features() const override { return req_features; }
+        Vector<StringView> optional_features() const override { return opt_features; }
+        Vector<StringView> produced_resources() const override { return prod_res; }
+        Vector<StringView> required_resources() const override { return req_res; }
+        RendererCapabilityFlags required_capabilities() const override { return req_caps; }
+        PrimitiveSupports required_primitives() const override { return req_prims; }
+
+        TOML describe() const override
+        {
+            TOML meta;
+            TOML intensity;
+            intensity.insert_or_assign("description", "Test intensity");
+            intensity.insert_or_assign("min", 0.0);
+            intensity.insert_or_assign("max", 2.0);
+            meta.insert_or_assign("intensity", std::move(intensity));
+            return meta;
+        }
+
+        void shutdown() override { shutdown_called = true; }
+
+        void bind(RenderFeatureSet& feature_set) override
+        {
+            feature_set.bind<RenderEvent::OPAQUE_POST, &ContractFeature::on_event>(*this);
+        }
+
+        void on_event(const RenderFrameContext&) { log.push_back(name); }
+    };
+
+    // 1. Topological ordering overrides priority when a dependency exists
+    {
+        RenderFeatureSet fs;
+        Vector<String>   log;
+
+        // Consumer registered first with lower priority (-10), producer registered second with higher priority (+100)
+        auto* consumer         = fs.add_feature<ContractFeature>("taa", log, -10);
+        consumer->req_features = {"gbuffer"};
+        consumer->req_res      = {"motion_vectors"};
+
+        auto* producer     = fs.add_feature<ContractFeature>("gbuffer", log, 100);
+        producer->prod_res = {"motion_vectors", "scene_depth"};
+
+        // Independent feature with priority 0 should still sort between/before independent hooks by priority
+        auto* independent = fs.add_feature<ContractFeature>("vignette", log, 50);
+
+        auto res = fs.resolve();
+        REQUIRE(res.has_value());
+
+        FrameGraphBuilder  builder;
+        RenderView         view{};
+        RenderScene        scene{};
+        Services           frame_data{};
+        RenderFrameContext ctx = fs.prepare_context(RenderFrameContext{.builder = builder, .view = view, .scene = scene}, frame_data);
+        ctx.invoke<RenderEvent::OPAQUE_POST>();
+
+        REQUIRE_EQ(log.size(), 3);
+        // vignette (prio 50) has no deps so it can run before gbuffer (prio 100),
+        // but gbuffer MUST run before taa (even though taa has prio -10)
+        auto it_gbuffer = std::find(log.begin(), log.end(), "gbuffer");
+        auto it_taa     = std::find(log.begin(), log.end(), "taa");
+        REQUIRE(it_gbuffer != log.end());
+        REQUIRE(it_taa != log.end());
+        CHECK(it_gbuffer < it_taa);
+    }
+
+    // 2. Missing required feature / resource producer / cycle detection
+    {
+        RenderFeatureSet fs;
+        Vector<String>   log;
+        auto*            a = fs.add_feature<ContractFeature>("a", log);
+        a->req_features    = {"missing"};
+        CHECK(!fs.resolve().has_value());
+
+        a->req_features = {};
+        a->req_res      = {"missing_res"};
+        CHECK(!fs.resolve().has_value());
+
+        a->req_res      = {};
+        a->req_features = {"b"};
+        auto* b         = fs.add_feature<ContractFeature>("b", log);
+        b->req_features = {"a"};
+        CHECK(!fs.resolve().has_value());
+    }
+
+    // 3. Capability & primitive gating
+    {
+        RenderFeatureSet fs;
+        Vector<String>   log;
+        auto*            ddgi = fs.add_feature<ContractFeature>("ddgi", log);
+        ddgi->req_caps        = RendererCapabilityFlag::HARDWARE_RAYTRACING;
+        ddgi->req_prims       = PrimitiveSupport::BVH;
+
+        RendererCapabilities raster_only;
+        raster_only.features             = RendererCapabilityFlag::RASTERIZATION;
+        raster_only.supported_primitives = PrimitiveSupport::MESH;
+        CHECK(!fs.resolve(&raster_only).has_value());
+
+        RendererCapabilities rt_caps;
+        rt_caps.features             = RendererCapabilityFlag::RASTERIZATION | RendererCapabilityFlag::HARDWARE_RAYTRACING;
+        rt_caps.supported_primitives = PrimitiveSupport::MESH | PrimitiveSupport::BVH;
+        CHECK(fs.resolve(&rt_caps).has_value());
+    }
+
+    // 4. Safe runtime toggling (reject by default, cascade when requested) + trim_inactive + describe
+    {
+        RenderFeatureSet fs;
+        Vector<String>   log;
+        auto*            gbuf = fs.add_feature<ContractFeature>("gbuffer", log);
+        gbuf->prod_res        = {"scene_depth"};
+        gbuf->initialized     = true;
+
+        auto* ssao        = fs.add_feature<ContractFeature>("ssao", log);
+        ssao->req_res     = {"scene_depth"};
+        ssao->initialized = true;
+
+        REQUIRE(fs.resolve().has_value());
+
+        // Reject disabling gbuffer while ssao is enabled
+        CHECK(!fs.set_feature_enabled("gbuffer", false).has_value());
+        CHECK(gbuf->enabled);
+        CHECK(ssao->enabled);
+
+        // Cascade disable succeeds
+        CHECK(fs.set_feature_enabled("gbuffer", false, true).has_value());
+        CHECK(!gbuf->enabled);
+        CHECK(!ssao->enabled);
+
+        // trim_inactive releases disabled features' resources
+        fs.trim_inactive();
+        CHECK(gbuf->shutdown_called);
+        CHECK(!gbuf->initialized);
+        CHECK(ssao->shutdown_called);
+        CHECK(!ssao->initialized);
+
+        // Re-enabling ssao without cascade fails because gbuffer is disabled
+        CHECK(!fs.set_feature_enabled("ssao", true, false).has_value());
+
+        // Describe collects TOML metadata
+        TOML desc;
+        fs.describe(desc);
+        REQUIRE(desc.contains("features"));
+        auto features_tbl = desc["features"].as_table();
+        REQUIRE(features_tbl != nullptr);
+        CHECK(features_tbl->contains("gbuffer"));
+        CHECK(features_tbl->contains("ssao"));
+    }
 }

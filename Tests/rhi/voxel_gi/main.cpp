@@ -194,7 +194,7 @@ struct VoxelGIApp : public TestApp
         }
 
         RendererCapabilities caps{};
-        caps.features               = RendererFeature::RASTERIZATION;
+        caps.features               = RendererCapabilityFlag::RASTERIZATION;
         caps.supported_primitives   = PrimitiveSupport::MESH;
         caps.max_directional_lights = 4;
         caps.max_local_lights       = 4096;

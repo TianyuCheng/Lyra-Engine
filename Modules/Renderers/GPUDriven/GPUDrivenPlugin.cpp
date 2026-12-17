@@ -11,11 +11,11 @@ static CString get_name()
 static RendererCapabilities get_capabilities()
 {
     RendererCapabilities caps{};
-    caps.features               = RendererFeature::RASTERIZATION |
-                                  RendererFeature::COMPUTE_CULLING |
-                                  RendererFeature::MESH_SHADERS |
-                                  RendererFeature::POST_PROCESSING |
-                                  RendererFeature::DEBUG_VISUALIZATION;
+    caps.features               = RendererCapabilityFlag::RASTERIZATION |
+                                  RendererCapabilityFlag::COMPUTE_CULLING |
+                                  RendererCapabilityFlag::MESH_SHADERS |
+                                  RendererCapabilityFlag::POST_PROCESSING |
+                                  RendererCapabilityFlag::DEBUG_VISUALIZATION;
     caps.supported_primitives   = PrimitiveSupport::MESH |
                                   PrimitiveSupport::MESHLET |
                                   PrimitiveSupport::SDF |

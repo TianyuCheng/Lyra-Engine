@@ -73,7 +73,7 @@ namespace lyra
     /**
      * @brief capabilities and supported features of a renderer.
      */
-    enum struct RendererFeature : uint
+    enum struct RendererCapabilityFlag : uint
     {
         NONE                = 0,
         RASTERIZATION       = 1 << 0,
@@ -98,23 +98,23 @@ namespace lyra
         GAUSSIAN_SPLAT = 1 << 4, ///< 3d gaussian splatting point clouds
     };
 
-    ENABLE_BIT_FLAGS(RendererFeature);
+    ENABLE_BIT_FLAGS(RendererCapabilityFlag);
     ENABLE_BIT_FLAGS(PrimitiveSupport);
 
-    using RendererFeatures  = BitFlags<RendererFeature>;
-    using PrimitiveSupports = BitFlags<PrimitiveSupport>;
+    using RendererCapabilityFlags = BitFlags<RendererCapabilityFlag>;
+    using PrimitiveSupports       = BitFlags<PrimitiveSupport>;
 
     /**
      * @brief reported capabilities of a renderer plugin.
      */
     struct RendererCapabilities
     {
-        RendererFeatures  features               = RendererFeature::NONE;
-        PrimitiveSupports supported_primitives   = PrimitiveSupport::NONE;
-        uint              max_directional_lights = 4;
-        uint              max_local_lights       = 4096;
-        uint              max_samples_per_pixel  = 1;
-        bool              supports_hdr           = true;
+        RendererCapabilityFlags features               = RendererCapabilityFlag::NONE;
+        PrimitiveSupports       supported_primitives   = PrimitiveSupport::NONE;
+        uint                    max_directional_lights = 4;
+        uint                    max_local_lights       = 4096;
+        uint                    max_samples_per_pixel  = 1;
+        bool                    supports_hdr           = true;
     };
 
     /**

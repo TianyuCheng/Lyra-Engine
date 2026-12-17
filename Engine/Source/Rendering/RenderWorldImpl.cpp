@@ -1096,7 +1096,7 @@ void RenderWorld::Impl::extract_sdfs(const World& ecs_world)
 
 void RenderWorld::Impl::build_acceleration_structures(const RendererCapabilities& capabilities)
 {
-    if (!capabilities.features.contains(RendererFeature::HARDWARE_RAYTRACING) || scene.bvh_instances.empty()) {
+    if (!capabilities.features.contains(RendererCapabilityFlag::HARDWARE_RAYTRACING) || scene.bvh_instances.empty()) {
         return;
     }
 

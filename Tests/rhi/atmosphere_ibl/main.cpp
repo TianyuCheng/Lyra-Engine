@@ -429,7 +429,7 @@ struct AtmosphereIBLApp : public TestApp
         }
 
         RendererCapabilities caps{};
-        caps.features               = RendererFeature::RASTERIZATION | RendererFeature::POST_PROCESSING | RendererFeature::DEBUG_VISUALIZATION;
+        caps.features               = RendererCapabilityFlag::RASTERIZATION | RendererCapabilityFlag::POST_PROCESSING | RendererCapabilityFlag::DEBUG_VISUALIZATION;
         caps.supported_primitives   = PrimitiveSupport::MESH;
         caps.max_directional_lights = 4;
         caps.max_local_lights       = 4096;
