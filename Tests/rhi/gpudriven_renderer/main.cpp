@@ -26,7 +26,7 @@ struct RendererGPUDrivenApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        REQUIRE(plugin.load("lyra-gpudriven"));
+        REQUIRE(plugin.load("lyra-forward"));
         auto api = plugin.get_api();
         REQUIRE(api != nullptr);
 
@@ -43,7 +43,7 @@ struct RendererGPUDrivenApp : public TestApp
 
         api->configure(
             renderer_handle,
-            toml::parse("enable_hiz_culling = true\nenable_frustum_culling = true\nenable_two_phase_cull = true\nexposure = 0.45\n"));
+            toml::parse("use_gpu_driven = true\nenable_hiz_culling = true\nenable_frustum_culling = true\nenable_two_phase_cull = true\nexposure = 0.45\n"));
 
         geo_cache = make_own<GeometryCache>(retire);
         init_procedural_meshes(*geo_cache);

@@ -11,6 +11,7 @@
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/RenderFeature.h>
 #include <Lyra/Rendering/Features/ForwardFeature.h>
+#include <Lyra/Rendering/Features/GPUDrivenFeature.h>
 #include <Lyra/Rendering/Passes/MotionVectorPass.h>
 
 using namespace lyra;
@@ -47,6 +48,18 @@ struct ForwardRenderer
     bool configure(const TOML& config)
     {
         settings.from_toml(config);
+        bool gpu_cfg_ok = true;
+        if (auto features_tbl = config["features"].as_table()) {
+            if (auto gpu_tbl = (*features_tbl)["GPUDriven"].as_table()) {
+                gpu_cfg_ok = gpudriven_feature.configure(*gpu_tbl);
+            }
+        } else {
+            gpu_cfg_ok = gpudriven_feature.configure(config);
+        }
+        if (!gpu_cfg_ok) {
+            spdlog::error("ForwardRenderer::configure failed for GPUDrivenFeature");
+            return false;
+        }
         if (auto res = features.configure(config); !res) {
             spdlog::error("ForwardRenderer::configure failed: {}", res.error());
             return false;
@@ -58,6 +71,14 @@ struct ForwardRenderer
     {
         TOML out = settings.to_toml();
         features.serialize(out);
+        if (settings.use_gpu_driven || gpudriven_feature.valid()) {
+            TOML features_tbl;
+            if (auto existing = out["features"].as_table()) {
+                features_tbl = *existing;
+            }
+            features_tbl.insert_or_assign("GPUDriven", gpudriven_feature.serialize());
+            out.insert_or_assign("features", std::move(features_tbl));
+        }
         return out;
     }
 
@@ -72,12 +93,17 @@ private:
     Compiler              compiler;
     ForwardSettings       settings;
     RendererStats         stats;
-    GPUTextureFormat      cached_color_format    = GPUTextureFormat::RGBA8UNORM;
-    GPUTextureFormat      cached_depth_format    = GPUTextureFormat::DEPTH32FLOAT;
-    const SystemTextures* cached_system_textures = nullptr;
+    GPUTextureFormat            cached_color_format      = GPUTextureFormat::RGBA8UNORM;
+    GPUTextureFormat            cached_depth_format      = GPUTextureFormat::DEPTH32FLOAT;
+    const SystemTextures*       cached_system_textures   = nullptr;
+    const SystemSamplers*       cached_system_samplers   = nullptr;
+    const MaterialTextureTable* cached_material_textures = nullptr;
+    ShaderCache*                cached_shader_cache      = nullptr;
+    FileLoader*                 cached_file_loader       = nullptr;
 
     // composed engine passes & core feature
     ForwardFeature              forward_feature;
+    GPUDrivenFeature            gpudriven_feature;
     ShadowMapPass               shadow_pass;
     LightCullingPass            light_culling_pass;
     SkyPass                     skybox_pass;

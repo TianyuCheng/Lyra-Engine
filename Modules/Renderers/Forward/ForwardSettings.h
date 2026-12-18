@@ -19,6 +19,9 @@ using namespace lyra;
  */
 struct ForwardSettings
 {
+    // Execution Strategy
+    bool use_gpu_driven = false;
+
     // Cluster Lighting
     uint max_lights_per_cluster = 256;
     uint cluster_slices_z       = 24;
@@ -40,6 +43,12 @@ struct ForwardSettings
 
     void draw_inspector()
     {
+        ui::section("Execution Strategy", LYRA_ICON_SETTINGS, [&]() {
+            ui::properties([&]() {
+                ui::toggle("GPU-Driven Opaque", use_gpu_driven);
+            });
+        });
+
         ui::section("Forward+ Cluster", LYRA_ICON_LIGHT, [&]() {
             ui::properties([&]() {
                 ui::integer("Max Lights / Cluster", (int&)max_lights_per_cluster, 16, 16, 1024);
@@ -69,6 +78,7 @@ struct ForwardSettings
     TOML to_toml() const
     {
         TOML tbl;
+        tbl.insert("use_gpu_driven", use_gpu_driven);
         tbl.insert("max_lights_per_cluster", static_cast<int64_t>(max_lights_per_cluster));
         tbl.insert("cluster_slices_z", static_cast<int64_t>(cluster_slices_z));
         tbl.insert("enable_shadows", shadow.enabled);
@@ -91,6 +101,7 @@ struct ForwardSettings
 
     void from_toml(const TOML& tbl)
     {
+        if (auto val = tbl["use_gpu_driven"].value<bool>()) use_gpu_driven = *val;
         if (auto val = tbl["max_lights_per_cluster"].value<int64_t>()) max_lights_per_cluster = static_cast<uint>(*val);
         if (auto val = tbl["cluster_slices_z"].value<int64_t>()) cluster_slices_z = static_cast<uint>(*val);
         if (auto val = tbl["enable_shadows"].value<bool>()) shadow.enabled = *val;

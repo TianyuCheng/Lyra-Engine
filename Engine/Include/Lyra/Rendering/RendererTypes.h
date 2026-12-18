@@ -29,7 +29,6 @@ namespace lyra
     {
         FORWARD,
         DEFERRED,
-        GPU_DRIVEN,
         PATH_TRACER,
     };
 
@@ -40,8 +39,6 @@ namespace lyra
                 return "Forward";
             case RendererBackend::DEFERRED:
                 return "Deferred";
-            case RendererBackend::GPU_DRIVEN:
-                return "GPUDriven";
             case RendererBackend::PATH_TRACER:
                 return "PathTracer";
         }
@@ -55,8 +52,6 @@ namespace lyra
                 return "lyra-forward";
             case RendererBackend::DEFERRED:
                 return "lyra-deferred";
-            case RendererBackend::GPU_DRIVEN:
-                return "lyra-gpudriven";
             case RendererBackend::PATH_TRACER:
                 return "lyra-pathtracer";
         }

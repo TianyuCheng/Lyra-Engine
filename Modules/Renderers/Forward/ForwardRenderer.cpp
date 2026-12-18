@@ -24,11 +24,15 @@ bool ForwardRenderer::init(
         shutdown();
     }
 
-    device                 = in_device;
-    compiler               = in_compiler;
-    cached_system_textures = system_textures;
-    cached_color_format    = in_color_format;
-    cached_depth_format    = in_depth_format;
+    device                   = in_device;
+    compiler                 = in_compiler;
+    cached_system_textures   = system_textures;
+    cached_system_samplers   = system_samplers;
+    cached_material_textures = material_textures;
+    cached_shader_cache      = shader_cache;
+    cached_file_loader       = file_loader;
+    cached_color_format      = in_color_format;
+    cached_depth_format      = in_depth_format;
 
     if (!RHI::api() || !compiler.handle.valid()) {
         return false;
@@ -76,6 +80,15 @@ bool ForwardRenderer::init(
         return false;
     }
 
+    // 8. optionally initialize GPU-Driven opaque execution strategy
+    gpudriven_feature.set_system_resources(sys_res);
+    gpudriven_feature.set_formats(GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
+    gpudriven_feature.enabled = settings.use_gpu_driven;
+    if (settings.use_gpu_driven && !gpudriven_feature.init(init_ctx)) {
+        spdlog::error("ForwardRenderer: failed to initialize GPUDrivenFeature");
+        return false;
+    }
+
     return forward_feature.valid();
 }
 
@@ -83,6 +96,7 @@ void ForwardRenderer::shutdown()
 {
     if (is_initialized()) {
         features.shutdown();
+        gpudriven_feature.shutdown();
         forward_feature.shutdown();
         shadow_pass.destroy();
         light_culling_pass.destroy();
@@ -100,6 +114,9 @@ void ForwardRenderer::shutdown()
 void ForwardRenderer::resize(uint width, uint height)
 {
     taa_pass.reset_history();
+    if (gpudriven_feature.valid()) {
+        gpudriven_feature.resize(width, height);
+    }
     features.resize(width, height);
 }
 
@@ -203,7 +220,7 @@ RenderFrameOutputs ForwardRenderer::render(const RenderFrameContext& ctx)
             hdr_desc.label  = "forward_hdr_color";
             hdr_desc.size   = {extent.width, extent.height, 1};
             hdr_desc.format = GPUTextureFormat::RGBA16FLOAT;
-            hdr_desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING;
+            hdr_desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::STORAGE_BINDING;
             data.color      = pass_builder.create<FrameGraphTexture>(hdr_desc);
         },
         [](const HDRAllocPassData&, FrameGraphResources&, FrameGraphContext*) {
@@ -220,14 +237,16 @@ RenderFrameOutputs ForwardRenderer::render(const RenderFrameContext& ctx)
         .needs_depth_clear = true,
     });
 
-    // 3. Depth Prepass via ForwardFeature (when in depth debug mode)
-    forward_feature.enable_depth_prepass = (settings.debug_mode == 5);
-    forward_feature.execute_depth_prepass(exec_ctx);
-    if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
-        depth_h = targets->depth;
-    }
-    if (auto bg_state = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<BackgroundState>() : nullptr) {
-        needs_depth_clear = bg_state->needs_depth_clear;
+    // 3. Depth Prepass via ForwardFeature (when in depth debug mode, skipped for GPU-driven path)
+    if (!settings.use_gpu_driven) {
+        forward_feature.enable_depth_prepass = (settings.debug_mode == 5);
+        forward_feature.execute_depth_prepass(exec_ctx);
+        if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+            depth_h = targets->depth;
+        }
+        if (auto bg_state = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<BackgroundState>() : nullptr) {
+            needs_depth_clear = bg_state->needs_depth_clear;
+        }
     }
 
     // 4. Clustered Light Culling (Forward+)
@@ -306,8 +325,26 @@ RenderFrameOutputs ForwardRenderer::render(const RenderFrameContext& ctx)
         .needs_depth_clear = needs_depth_clear,
     });
 
-    // 6. Forward Base Pass via reusable ForwardFeature
-    forward_feature.execute_opaque(exec_ctx);
+    // 6. Opaque Base Pass (Classic Forward+ or GPU-Driven Execution Strategy)
+    if (settings.use_gpu_driven) {
+        if (!gpudriven_feature.valid()) {
+            SystemResources   sys_res{cached_system_textures, cached_system_samplers, cached_material_textures};
+            RenderInitContext init_ctx{
+                .device           = device,
+                .compiler         = compiler,
+                .system_resources = &sys_res,
+                .shader_cache     = cached_shader_cache,
+                .file_loader      = cached_file_loader,
+            };
+            gpudriven_feature.set_system_resources(sys_res);
+            gpudriven_feature.set_formats(GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
+            gpudriven_feature.init(init_ctx);
+        }
+        gpudriven_feature.enabled = true;
+        gpudriven_feature.execute(exec_ctx);
+    } else {
+        forward_feature.execute_opaque(exec_ctx);
+    }
     auto hdr_resolved = current_color;
     if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         hdr_resolved = targets->color;
@@ -356,8 +393,12 @@ RenderFrameOutputs ForwardRenderer::render(const RenderFrameContext& ctx)
     }
 
     // 7. Update telemetry stats
-    stats.draw_calls       = forward_feature.draw_calls;
-    stats.primitives_count = forward_feature.primitives_count;
+    if (settings.use_gpu_driven) {
+        gpudriven_feature.get_statistics(stats);
+    } else {
+        stats.draw_calls       = forward_feature.draw_calls;
+        stats.primitives_count = forward_feature.primitives_count;
+    }
 
     return RenderFrameOutputs{
         .color = final_color,
@@ -368,6 +409,9 @@ RenderFrameOutputs ForwardRenderer::render(const RenderFrameContext& ctx)
 void ForwardRenderer::draw_inspector()
 {
     settings.draw_inspector();
+    if (settings.use_gpu_driven) {
+        gpudriven_feature.inspect();
+    }
     features.inspect();
     ui::section("Telemetry", LYRA_ICON_INFO, [&]() {
         ui::properties([&]() {

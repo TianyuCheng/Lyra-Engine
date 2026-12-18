@@ -2,6 +2,7 @@
 #include <cmath>
 #include <algorithm>
 #include <Lyra/Rendering/RendererAPI.h>
+#include <Lyra/Rendering/Passes/GPUDrivenRenderer.h>
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
@@ -221,10 +222,10 @@ TEST_CASE("rendering::rhi_mesh_shader_commands" * doctest::description("RHI task
     }
 }
 
-TEST_CASE("rendering::gpudriven_renderer_two_phase_execution" * doctest::description("GPUDriven renderer plugin two-phase execution and telemetry"))
+TEST_CASE("rendering::gpudriven_renderer_two_phase_execution" * doctest::description("Forward GPUDriven strategy and GPUDrivenRenderer two-phase execution and telemetry"))
 {
     RendererPlugin plugin;
-    REQUIRE(plugin.load("lyra-gpudriven"));
+    REQUIRE(plugin.load("lyra-forward"));
 
     auto api = plugin.get_api();
     REQUIRE(api != nullptr);
@@ -239,8 +240,13 @@ TEST_CASE("rendering::gpudriven_renderer_two_phase_execution" * doctest::descrip
     CHECK(api->create_renderer(handle, desc));
     CHECK(handle.valid());
 
-    // Configure two-phase culling via TOML
-    CHECK(api->configure(handle, toml::parse("enable_two_phase_cull = true\nenable_hiz_culling = true\n")));
+    // Configure Forward with GPU-driven execution strategy + two-phase culling via TOML
+    CHECK(api->configure(handle, toml::parse("use_gpu_driven = true\nenable_two_phase_cull = true\nenable_hiz_culling = true\n")));
+    api->delete_renderer(handle);
+
+    // Exercise GPUDrivenRenderer directly for unit-level telemetry without an active RHI
+    GPUDrivenRenderer renderer;
+    CHECK(renderer.configure(toml::parse("enable_two_phase_cull = true\nenable_hiz_culling = true\n")));
 
     FrameGraphBuilder builder;
     RenderView        view{};
@@ -267,12 +273,10 @@ TEST_CASE("rendering::gpudriven_renderer_two_phase_execution" * doctest::descrip
         .display_extent = {1280, 720},
     };
 
-    auto out_target = api->build_frame(handle, ctx);
+    auto out_target = renderer.render(ctx);
     (void)out_target;
 
     RendererStats stats{};
-    api->get_statistics(handle, stats);
+    renderer.get_statistics(stats);
     CHECK_EQ(stats.primitives_count, 8 * 12); // 8 meshes * 12 triangles = 96
-
-    api->delete_renderer(handle);
 }

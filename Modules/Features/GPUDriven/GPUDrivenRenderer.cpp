@@ -764,6 +764,14 @@ bool GPUDrivenRenderer::init(const RenderInitContext& ctx, const GPUDrivenRender
         return false;
     }
 
+    if (ctx.system_resources) {
+        if (!descriptor.system_textures) descriptor.system_textures = const_cast<SystemTextures*>(ctx.system_resources->textures);
+        if (!descriptor.system_samplers) descriptor.system_samplers = const_cast<SystemSamplers*>(ctx.system_resources->samplers);
+        if (!descriptor.material_textures) descriptor.material_textures = const_cast<MaterialTextureTable*>(ctx.system_resources->material_textures);
+    }
+    if (!descriptor.shader_cache) descriptor.shader_cache = ctx.shader_cache;
+    if (!descriptor.file_loader) descriptor.file_loader = ctx.file_loader;
+
     init_pipelines();
 
     SystemResources   sys_res  = descriptor.get_system_resources();
@@ -1441,6 +1449,9 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
         FrameGraphHandle<FrameGraphTexture> shadow;
     };
 
+    auto      shadows         = ctx.frame_data ? ctx.frame_data->try_get<ShadowTargets>() : nullptr;
+    Matrix4x4 light_view_proj = shadows ? shadows->light_view_proj : shadow_pass.get_light_view_proj();
+
     auto pass_data = builder.add_pass<VisShadingComputeData>(
         "GPUDriven_VisShading_Compute",
         [vis_buffer, hdr_color, shadow_map](VisShadingComputeData& data, FrameGraphPassBuilder& pass_builder) {
@@ -1450,7 +1461,7 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
                 data.shadow = pass_builder.sample(shadow_map);
             }
         },
-        [this, ctx, extent, geometry_buffers, active_shading_models, shading_buckets, material_params_bytes](
+        [this, ctx, extent, geometry_buffers, active_shading_models, shading_buckets, material_params_bytes, light_view_proj](
             const VisShadingComputeData& data, FrameGraphResources& fg_resources, FrameGraphContext* fctx) {
             if (!fctx || !fctx->cmdlist.handle.valid()) {
                 return;
@@ -1582,7 +1593,7 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
 
             // 2. Shade classified tiles per ShadingModelID via indirect compute dispatch
             GPUVisCameraData base_cam = build_vis_camera_data(ctx, extent);
-            base_cam.light_view_proj  = shadow_pass.get_light_view_proj();
+            base_cam.light_view_proj  = light_view_proj;
 
             GPUTextureViewHandle shadow_view = resources.default_hiz_view.handle;
             if (data.shadow.valid()) {
@@ -1757,6 +1768,9 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_translucent_forward_p
         FrameGraphHandle<FrameGraphTexture> shadow;
     };
 
+    auto      shadows         = ctx.frame_data ? ctx.frame_data->try_get<ShadowTargets>() : nullptr;
+    Matrix4x4 light_view_proj = shadows ? shadows->light_view_proj : shadow_pass.get_light_view_proj();
+
     auto pass_data = builder.add_pass<TranslucentData>(
         "GPUDriven_Translucent_Forward",
         [hdr_color, depth_target, shadow_map](TranslucentData& data, FrameGraphPassBuilder& pass_builder) {
@@ -1768,7 +1782,7 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_translucent_forward_p
                 data.shadow = pass_builder.read(shadow_map);
             }
         },
-        [this, ctx, extent, translucent_meshes = std::move(translucent_meshes)](
+        [this, ctx, extent, translucent_meshes = std::move(translucent_meshes), light_view_proj](
             const TranslucentData& data, FrameGraphResources& fg_resources, FrameGraphContext* fctx) {
             if (!fctx || !fctx->cmdlist.handle.valid()) return;
 
@@ -1799,7 +1813,7 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_translucent_forward_p
             }
 
             GPUVisCameraData base_cam = build_vis_camera_data(ctx, extent);
-            base_cam.light_view_proj  = shadow_pass.get_light_view_proj();
+            base_cam.light_view_proj  = light_view_proj;
 
             GPUTextureViewHandle shadow_view = resources.default_hiz_view.handle;
             if (data.shadow.valid()) {

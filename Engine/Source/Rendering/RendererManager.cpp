@@ -25,13 +25,6 @@ namespace lyra::deferred
     RendererAPI create();
 } // namespace lyra::deferred
 
-namespace lyra::gpudriven
-{
-    void prepare();
-    void cleanup();
-    RendererAPI create();
-} // namespace lyra::gpudriven
-
 namespace lyra::pathtracer
 {
     void prepare();
@@ -42,7 +35,6 @@ namespace lyra::pathtracer
 static const bool g_builtin_renderers_registered = []() {
     RendererPlugin::register_builtin("lyra-forward", lyra::forward::create, lyra::forward::prepare, lyra::forward::cleanup);
     RendererPlugin::register_builtin("lyra-deferred", lyra::deferred::create, lyra::deferred::prepare, lyra::deferred::cleanup);
-    RendererPlugin::register_builtin("lyra-gpudriven", lyra::gpudriven::create, lyra::gpudriven::prepare, lyra::gpudriven::cleanup);
     RendererPlugin::register_builtin("lyra-pathtracer", lyra::pathtracer::create, lyra::pathtracer::prepare, lyra::pathtracer::cleanup);
     return true;
 }();

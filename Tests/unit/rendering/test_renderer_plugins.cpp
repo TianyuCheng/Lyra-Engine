@@ -78,17 +78,14 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         api->delete_renderer(handle);
     }
 
-    SUBCASE("Load and verify lyra-gpudriven")
+    SUBCASE("Verify Forward GPU-Driven execution strategy")
     {
         RendererPlugin plugin;
-        REQUIRE(plugin.load("lyra-gpudriven"));
+        REQUIRE(plugin.load("lyra-forward"));
 
         auto api = plugin.get_api();
         REQUIRE(api != nullptr);
-        REQUIRE(api->get_name != nullptr);
-        CHECK(StringView(api->get_name()).find("GPU Driven") != StringView::npos);
 
-        REQUIRE(api->get_requirements != nullptr);
         REQUIRE(api->get_capabilities != nullptr);
         auto caps = api->get_capabilities();
         CHECK(caps.features.contains(RendererCapabilityFlag::COMPUTE_CULLING));
@@ -101,34 +98,14 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
 
         REQUIRE(api->configure != nullptr);
         REQUIRE(api->serialize != nullptr);
-        REQUIRE(api->inspect != nullptr);
 
-        CHECK(api->configure(handle, toml::parse("exposure = 2.5\n")));
-        CHECK(api->serialize(handle)["exposure"].value<double>() == doctest::Approx(2.5));
-
-        // test render with frame graph builder and logical context
-        REQUIRE(api->build_frame != nullptr);
-        FrameGraphBuilder  builder;
-        RenderView         view{};
-        RenderScene        scene{};
-        RenderFrameContext ctx{
-            .builder        = builder,
-            .view           = view,
-            .scene          = scene,
-            .color_target   = {},
-            .depth_target   = {},
-            .color_format   = GPUTextureFormat::RGBA8UNORM,
-            .depth_format   = GPUTextureFormat::DEPTH32FLOAT,
-            .render_extent  = {1920, 1080},
-            .display_extent = {1920, 1080},
-        };
-        auto out_target = api->build_frame(handle, ctx);
-        (void)out_target;
-
-        REQUIRE(api->get_statistics != nullptr);
-        RendererStats stats{};
-        api->get_statistics(handle, stats);
-        CHECK_GE(stats.primitives_count, 0);
+        CHECK(api->configure(handle, toml::parse("use_gpu_driven = true\nenable_two_phase_cull = true\nexposure = 2.5\n")));
+        auto serialized = api->serialize(handle);
+        CHECK(serialized["use_gpu_driven"].value<bool>() == true);
+        REQUIRE(serialized["features"].as_table() != nullptr);
+        REQUIRE((*serialized["features"].as_table())["GPUDriven"].as_table() != nullptr);
+        auto gpu_tbl = *(*serialized["features"].as_table())["GPUDriven"].as_table();
+        CHECK(gpu_tbl["exposure"].value<double>() == doctest::Approx(2.5));
 
         api->delete_renderer(handle);
     }
@@ -248,13 +225,11 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         // Enum to string
         CHECK_EQ(StringView(to_string(RendererBackend::FORWARD)), "Forward");
         CHECK_EQ(StringView(to_string(RendererBackend::DEFERRED)), "Deferred");
-        CHECK_EQ(StringView(to_string(RendererBackend::GPU_DRIVEN)), "GPUDriven");
         CHECK_EQ(StringView(to_string(RendererBackend::PATH_TRACER)), "PathTracer");
 
         // Enum to module plugin name
         CHECK_EQ(StringView(get_renderer_plugin_name(RendererBackend::FORWARD)), "lyra-forward");
         CHECK_EQ(StringView(get_renderer_plugin_name(RendererBackend::DEFERRED)), "lyra-deferred");
-        CHECK_EQ(StringView(get_renderer_plugin_name(RendererBackend::GPU_DRIVEN)), "lyra-gpudriven");
         CHECK_EQ(StringView(get_renderer_plugin_name(RendererBackend::PATH_TRACER)), "lyra-pathtracer");
 
         // String to enum
@@ -262,8 +237,8 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         CHECK_EQ(to_renderer_backend("forward"), RendererBackend::FORWARD);
         CHECK_EQ(to_renderer_backend("lyra-deferred"), RendererBackend::DEFERRED);
         CHECK_EQ(to_renderer_backend("deferred"), RendererBackend::DEFERRED);
-        CHECK_EQ(to_renderer_backend("lyra-gpudriven"), RendererBackend::GPU_DRIVEN);
-        CHECK_EQ(to_renderer_backend("gpudriven"), RendererBackend::GPU_DRIVEN);
+        CHECK_FALSE(to_renderer_backend("lyra-gpudriven").has_value());
+        CHECK_FALSE(to_renderer_backend("gpudriven").has_value());
         CHECK_EQ(to_renderer_backend("lyra-pathtracer"), RendererBackend::PATH_TRACER);
         CHECK_EQ(to_renderer_backend("pathtracer"), RendererBackend::PATH_TRACER);
         CHECK_FALSE(to_renderer_backend("invalid_plugin").has_value());
