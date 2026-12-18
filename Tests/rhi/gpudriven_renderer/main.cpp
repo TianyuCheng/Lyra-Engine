@@ -215,8 +215,6 @@ struct RendererGPUDrivenApp : public TestApp
 
         SceneLighting scene_lighting;
         scene_lighting.init(render_world->get_scene(), arena, device);
-
-        RenderFrameOutputs outputs{};
         RenderFrameContext ctx{
             .builder        = builder,
             .view           = view,
@@ -229,10 +227,10 @@ struct RendererGPUDrivenApp : public TestApp
             .depth_format   = GPUTextureFormat::DEPTH32FLOAT,
             .render_extent  = {desc.width, desc.height},
             .display_extent = {desc.width, desc.height},
-            .outputs        = &outputs,
         };
 
-        auto final_color = api->build_frame(renderer_handle, ctx);
+        auto outputs     = api->build_frame(renderer_handle, ctx);
+        auto final_color = outputs.color;
 
         // Final present / postprocessing pass
         builder.add_pass(

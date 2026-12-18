@@ -195,7 +195,7 @@ bool PathTracerRenderer::init(const RenderInitContext& ctx)
     init_restir_gi_pipelines();
     init_restir_pt_pipelines();
     init_radiance_cache_pipeline();
-    const auto&       sys_res  = descriptor.get_system_resources();
+    SystemResources   sys_res  = descriptor.get_system_resources();
     RenderInitContext pass_ctx = ctx;
     if (!pass_ctx.system_resources && sys_res.valid()) {
         pass_ctx.system_resources = &sys_res;

@@ -30,6 +30,7 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         REQUIRE(api->get_name != nullptr);
         CHECK(StringView(api->get_name()).find("Forward") != StringView::npos);
 
+        REQUIRE(api->get_requirements != nullptr);
         REQUIRE(api->get_capabilities != nullptr);
         auto caps = api->get_capabilities();
         CHECK(caps.features.contains(RendererCapabilityFlag::RASTERIZATION));
@@ -87,6 +88,7 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         REQUIRE(api->get_name != nullptr);
         CHECK(StringView(api->get_name()).find("GPU Driven") != StringView::npos);
 
+        REQUIRE(api->get_requirements != nullptr);
         REQUIRE(api->get_capabilities != nullptr);
         auto caps = api->get_capabilities();
         CHECK(caps.features.contains(RendererCapabilityFlag::COMPUTE_CULLING));
@@ -141,6 +143,7 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         REQUIRE(api->get_name != nullptr);
         CHECK(StringView(api->get_name()).find("Deferred") != StringView::npos);
 
+        REQUIRE(api->get_requirements != nullptr);
         REQUIRE(api->get_capabilities != nullptr);
         auto caps = api->get_capabilities();
         CHECK(caps.features.contains(RendererCapabilityFlag::HARDWARE_RAYTRACING));
@@ -195,6 +198,7 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         REQUIRE(api->get_name != nullptr);
         CHECK(StringView(api->get_name()).find("PathTracer") != StringView::npos);
 
+        REQUIRE(api->get_requirements != nullptr);
         REQUIRE(api->get_capabilities != nullptr);
         auto caps = api->get_capabilities();
         CHECK(caps.features.contains(RendererCapabilityFlag::ACCUMULATION));
@@ -711,7 +715,7 @@ TEST_CASE("rendering::render_events_and_features" * doctest::description("Render
     FrameGraphBuilder  builder;
     RenderView         view{};
     RenderScene        scene{};
-    Services           frame_data{};
+    RenderFrameData    frame_data{};
     RenderFrameContext base_ctx{
         .builder = builder,
         .view    = view,
@@ -806,7 +810,7 @@ TEST_CASE("RenderFeatureSet: dependency DAG resolution, capability gating, and s
         FrameGraphBuilder  builder;
         RenderView         view{};
         RenderScene        scene{};
-        Services           frame_data{};
+        RenderFrameData    frame_data{};
         RenderFrameContext ctx = fs.prepare_context(RenderFrameContext{.builder = builder, .view = view, .scene = scene}, frame_data);
         ctx.invoke<RenderEvent::OPAQUE_POST>();
 
@@ -919,7 +923,12 @@ TEST_CASE("RenderFeatureSet: dependency DAG resolution, capability gating, and s
         CHECK(!late_ptr->initialized);
     }
 
-    // 6. Hardware capability resolution & feature availability vs enabled state
+    // 6. Hardware capability resolution & feature availability vs enabled state + RendererRequirements
+    {
+        RendererRequirements reqs;
+        reqs.required_gpu_features = {GPUFeatureName::MESH_SHADER};
+        CHECK(check_renderer_requirements(reqs, GPUDevice{}).has_value());
+    }
     {
         RendererCapabilities declared;
         declared.features             = RendererCapabilityFlag::RASTERIZATION | RendererCapabilityFlag::MESH_SHADERS | RendererCapabilityFlag::HARDWARE_RAYTRACING;

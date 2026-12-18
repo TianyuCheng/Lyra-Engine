@@ -8,6 +8,11 @@ static CString get_name()
     return "Forward/ForwardPlus Renderer";
 }
 
+static RendererRequirements get_requirements()
+{
+    return {};
+}
+
 static RendererCapabilities get_capabilities()
 {
     RendererCapabilities caps{};
@@ -87,12 +92,12 @@ static void get_statistics(RendererHandle handle, RendererStats& out_stats)
     }
 }
 
-static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrameContext& ctx)
+static RenderFrameOutputs build_frame(RendererHandle handle, const RenderFrameContext& ctx)
 {
     if (auto renderer = handle.as_type<ForwardRenderer>()) {
         return renderer->render(ctx);
     }
-    return ctx.color_target;
+    return {.color = ctx.color_target, .depth = ctx.depth_target};
 }
 
 namespace lyra::forward
@@ -109,6 +114,7 @@ namespace lyra::forward
     {
         RendererAPI api{};
         api.get_name         = get_name;
+        api.get_requirements = get_requirements;
         api.get_capabilities = get_capabilities;
         api.create_renderer  = create_renderer;
         api.delete_renderer  = delete_renderer;
@@ -117,7 +123,7 @@ namespace lyra::forward
         api.serialize        = serialize;
         api.inspect          = inspect;
         api.get_statistics   = get_statistics;
-        api.build_frame      = render;
+        api.build_frame      = build_frame;
         return api;
     }
 } // namespace lyra::forward

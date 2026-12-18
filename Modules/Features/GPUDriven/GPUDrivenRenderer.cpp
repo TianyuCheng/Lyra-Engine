@@ -766,7 +766,7 @@ bool GPUDrivenRenderer::init(const RenderInitContext& ctx, const GPUDrivenRender
 
     init_pipelines();
 
-    const auto&       sys_res  = descriptor.get_system_resources();
+    SystemResources   sys_res  = descriptor.get_system_resources();
     RenderInitContext pass_ctx = ctx;
     if (!pass_ctx.system_resources && sys_res.valid()) {
         pass_ctx.system_resources = &sys_res;
@@ -2354,7 +2354,7 @@ void GPUDrivenRenderer::execute_opaque(const RenderFrameContext& ctx)
     targets->depth = depth_target;
 }
 
-FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ctx)
+RenderFrameOutputs GPUDrivenRenderer::render(const RenderFrameContext& ctx)
 {
     uint triangles = 0;
     for (const auto& mesh : ctx.scene.meshes) {
@@ -2369,14 +2369,11 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
                              : ctx.display_extent;
 
     if (!ctx.color_target.valid() || extent.width == 0 || extent.height == 0) {
-        return ctx.color_target;
+        return {.color = ctx.color_target, .depth = ctx.depth_target};
     }
 
     if (!ensure_initialized(ctx)) {
-        if (ctx.outputs && ctx.depth_target.valid()) {
-            ctx.outputs->depth = ctx.depth_target;
-        }
-        return ctx.color_target;
+        return {.color = ctx.color_target, .depth = ctx.depth_target};
     }
 
     // 1. Read back previous frame's culling telemetry, flush retired staging buffers,
@@ -2472,7 +2469,7 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
     }
 
     // 7d. Prepare per-frame Services & RenderEvent context and invoke post-opaque / upscale / post-process events
-    Services           frame_data{};
+    RenderFrameData    frame_data{};
     RenderFrameContext exec_ctx = features.prepare_context(ctx, frame_data);
     if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         targets->color = hdr_color;
@@ -2524,9 +2521,8 @@ FrameGraph::TextureHandle GPUDrivenRenderer::render(const RenderFrameContext& ct
         final_color = targets->color;
     }
 
-    if (ctx.outputs && ctx.depth_target.valid()) {
-        ctx.outputs->depth = ctx.depth_target;
-    }
-
-    return final_color;
+    return RenderFrameOutputs{
+        .color = final_color,
+        .depth = ctx.depth_target,
+    };
 }

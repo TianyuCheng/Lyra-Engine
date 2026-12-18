@@ -35,7 +35,7 @@ struct ForwardRenderer
         const MaterialTextureTable* material_textures = nullptr) -> bool;
     auto shutdown() -> void;
 
-    auto render(const RenderFrameContext& ctx) -> FrameGraphHandle<FrameGraphTexture>;
+    auto render(const RenderFrameContext& ctx) -> RenderFrameOutputs;
     auto resize(uint width, uint height) -> void;
 
     ForwardSettings& get_settings() { return settings; }

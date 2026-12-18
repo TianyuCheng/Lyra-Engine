@@ -109,6 +109,14 @@ Result<void> RendererManager::load_renderer(AppContext& context, StringView plug
         return make_unexpected("renderer plugin '" + name_str + "' missing create_renderer entry point");
     }
 
+    if (api->get_requirements) {
+        if (auto res = check_renderer_requirements(api->get_requirements(), descriptor.device); !res) {
+            spdlog::error("renderer plugin '{}' requirements not satisfied: {}", name_str, res.error());
+            current_plugin.unload();
+            return make_unexpected("renderer plugin '" + name_str + "' requirements not satisfied: " + res.error());
+        }
+    }
+
     if (!api->create_renderer(active_handle, descriptor)) {
         spdlog::error("failed to create renderer instance from plugin '{}'", name_str);
         current_plugin.unload();
@@ -186,21 +194,21 @@ void RendererManager::resize(uint width, uint height)
     }
 }
 
-FrameGraph::TextureHandle RendererManager::render(const RenderFrameContext& ctx)
+RenderFrameOutputs RendererManager::render(const RenderFrameContext& ctx)
 {
     if (!has_active_renderer()) {
-        return ctx.color_target;
+        return {.color = ctx.color_target, .depth = ctx.depth_target};
     }
 
     auto api = current_plugin.get_api();
     if (api && api->build_frame) {
-        auto out_target = api->build_frame(active_handle, ctx);
+        auto outputs = api->build_frame(active_handle, ctx);
         if (api->get_statistics) {
             api->get_statistics(active_handle, stats);
         }
-        return out_target;
+        return outputs;
     }
-    return ctx.color_target;
+    return {.color = ctx.color_target, .depth = ctx.depth_target};
 }
 
 void RendererManager::render(

@@ -253,9 +253,9 @@ namespace lyra
         }
 
         /**
-         * @brief Prepare a RenderFrameContext wired to this feature set's event dispatcher and per-frame Services.
+         * @brief Prepare a RenderFrameContext wired to this feature set's event dispatcher and per-frame RenderFrameData.
          */
-        auto prepare_context(const RenderFrameContext& ctx, Services& frame_data) -> RenderFrameContext;
+        auto prepare_context(const RenderFrameContext& ctx, RenderFrameData& frame_data) -> RenderFrameContext;
 
         /**
          * @brief Invoke all enabled hooks bound to the given RenderEvent in priority order.

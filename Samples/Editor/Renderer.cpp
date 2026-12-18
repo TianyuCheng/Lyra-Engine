@@ -214,7 +214,6 @@ void EditorRenderer::render(const GPUSurfaceTexture& swapchain, AppContext& cont
         // pass 1: Scene Rendering (evaluates shadows, skybox/clear, meshes, lights)
         render_manager->resize(scene_backbuffer.extent.width, scene_backbuffer.extent.height);
 
-        RenderFrameOutputs outputs{};
         RenderFrameContext ctx{
             .builder        = builder,
             .view           = view,
@@ -225,14 +224,14 @@ void EditorRenderer::render(const GPUSurfaceTexture& swapchain, AppContext& cont
             .depth_format   = GPUTextureFormat::DEPTH32FLOAT,
             .render_extent  = scene_backbuffer.extent,
             .display_extent = scene_backbuffer.extent,
-            .outputs        = &outputs,
             .services       = &context.services,
         };
 
-        auto current_color = render_manager->render(ctx);
+        auto outputs       = render_manager->render(ctx);
+        auto current_color = outputs.color.valid() ? outputs.color : color_target;
         auto current_depth = outputs.depth.valid() ? outputs.depth : depth_target;
 
-        Services           overlay_data{};
+        RenderFrameData    overlay_data{};
         RenderFrameContext overlay_ctx = features.prepare_context(ctx, overlay_data);
         if (auto* targets = overlay_ctx.frame_data ? overlay_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
             targets->color = current_color;

@@ -44,11 +44,57 @@ namespace lyra
      */
     struct RenderInitContext
     {
-        GPUDevice              device           = {};
-        Compiler               compiler         = {};
-        const SystemResources* system_resources = nullptr;
-        ShaderCache*           shader_cache     = nullptr;
-        FileLoader*            file_loader      = nullptr;
+        GPUDevice        device           = {};
+        Compiler         compiler         = {};
+        SystemResources* system_resources = nullptr;
+        ShaderCache*     shader_cache     = nullptr;
+        FileLoader*      file_loader      = nullptr;
+
+        static RenderInitContext from(const RendererDescriptor& desc, SystemResources& sys_res)
+        {
+            return {
+                .device           = desc.device,
+                .compiler         = desc.compiler,
+                .system_resources = &sys_res,
+                .shader_cache     = desc.shader_cache,
+                .file_loader      = desc.file_loader,
+            };
+        }
+    };
+
+    /**
+     * @brief Non-owning view of engine-wide persistent services passed to renderers and features.
+     */
+    struct RenderServices
+    {
+        Services* ptr = nullptr;
+
+        RenderServices() = default;
+        RenderServices(Services* services) : ptr(services) {}
+
+        template <typename T>
+        decltype(auto) get() const
+        {
+            return ptr->get<T>();
+        }
+
+        template <typename T>
+        decltype(auto) try_get() const
+        {
+            using Ptr = decltype(ptr->try_get<T>());
+            return ptr ? ptr->try_get<T>() : static_cast<Ptr>(nullptr);
+        }
+
+        const RenderServices* operator->() const { return this; }
+        explicit operator bool() const { return ptr != nullptr; }
+    };
+
+    /**
+     * @brief Per-frame typed blackboard for sharing transient data across render features and passes.
+     */
+    struct RenderFrameData : Services
+    {
+        using Services::Services;
     };
 
     /**
@@ -85,15 +131,12 @@ namespace lyra
         FrameTimeContext time          = {};
         Vector2          camera_jitter = {0.0f, 0.0f};
 
-        // optional output channel bundle (replaces fragile one-off pointers)
-        RenderFrameOutputs* outputs = nullptr;
-
         // engine service locator (borrow persistent infrastructure)
-        Services* services = nullptr;
+        RenderServices services = {};
 
         // per-frame typed data sharing (backed by frame_arena)
-        Services*    frame_data  = nullptr;
-        MemoryArena* frame_arena = nullptr;
+        RenderFrameData* frame_data  = nullptr;
+        MemoryArena*     frame_arena = nullptr;
 
         // renderer-initiated scene culling
         const RenderWorld* render_world = nullptr;
@@ -136,8 +179,9 @@ namespace lyra
      */
     struct RendererAPI
     {
-        // identification & capabilities
+        // identification, requirements & capabilities
         auto (*get_name)() -> CString;
+        auto (*get_requirements)() -> RendererRequirements;
         auto (*get_capabilities)() -> RendererCapabilities;
 
         // lifecycle
@@ -156,22 +200,8 @@ namespace lyra
         void (*resize)(RendererHandle handle, uint width, uint height);
 
         // frame construction
-        auto (*build_frame)(RendererHandle handle, const RenderFrameContext& ctx) -> FrameGraph::TextureHandle;
+        auto (*build_frame)(RendererHandle handle, const RenderFrameContext& ctx) -> RenderFrameOutputs;
     };
-
-    /**
-     * @brief Construct a RenderInitContext from a RendererDescriptor and resolved SystemResources.
-     */
-    inline RenderInitContext make_init_context(const RendererDescriptor& desc, const SystemResources& sys_res)
-    {
-        return {
-            .device           = desc.device,
-            .compiler         = desc.compiler,
-            .system_resources = &sys_res,
-            .shader_cache     = desc.shader_cache,
-            .file_loader      = desc.file_loader,
-        };
-    }
 
     using RendererPlugin = Plugin<RendererAPI>;
 

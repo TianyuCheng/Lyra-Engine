@@ -343,8 +343,6 @@ namespace lyra::skinning_test
 
             SceneLighting scene_lighting;
             scene_lighting.init(scene, arena, device);
-
-            RenderFrameOutputs outputs{};
             RenderFrameContext ctx{
                 .builder        = builder,
                 .view           = view,
@@ -357,10 +355,10 @@ namespace lyra::skinning_test
                 .depth_format   = GPUTextureFormat::DEPTH32FLOAT,
                 .render_extent  = {desc.width, desc.height},
                 .display_extent = {desc.width, desc.height},
-                .outputs        = &outputs,
             };
 
-            auto final_color = api->build_frame(renderer_handle, ctx);
+            auto outputs     = api->build_frame(renderer_handle, ctx);
+            auto final_color = outputs.color;
 
             builder.add_pass(
                 "present_pass",

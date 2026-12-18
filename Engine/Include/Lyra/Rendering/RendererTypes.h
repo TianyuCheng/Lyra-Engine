@@ -5,6 +5,7 @@
 
 #include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Handle.h>
+#include <Lyra/Utilities/Result.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Compiler/SLCTypes.h>
@@ -105,6 +106,32 @@ namespace lyra
     using PrimitiveSupports       = BitFlags<PrimitiveSupport>;
 
     /**
+     * @brief Hard hardware/device requirements declared by a renderer plugin.
+     */
+    struct RendererRequirements
+    {
+        Vector<GPUFeatureName> required_gpu_features = {};
+    };
+
+    /**
+     * @brief Check whether a GPU device satisfies all hard renderer requirements.
+     */
+    inline Result<void> check_renderer_requirements(const RendererRequirements& reqs, const GPUDevice& device)
+    {
+        if (!device.valid()) {
+            return {};
+        }
+        for (GPUFeatureName feature : reqs.required_gpu_features) {
+            if (auto member = find_feature_member(feature)) {
+                if (!(device.features.*member)) {
+                    return make_unexpected("GPU device lacks required feature {}", to_string(feature));
+                }
+            }
+        }
+        return {};
+    }
+
+    /**
      * @brief reported capabilities of a renderer plugin.
      */
     struct RendererCapabilities
@@ -122,9 +149,7 @@ namespace lyra
      *        Hardware-dependent flags (e.g. MESH_SHADERS, HARDWARE_RAYTRACING, BVH) are cleared
      *        when the active GPU device does not support the underlying hardware features.
      */
-    inline RendererCapabilities resolve_renderer_capabilities(
-        const RendererCapabilities& declared,
-        const GPUSupportedFeatures& hardware)
+    inline RendererCapabilities resolve_renderer_capabilities(const RendererCapabilities& declared, const GPUSupportedFeatures& hardware)
     {
         RendererCapabilities resolved = declared;
         if (!hardware.mesh_shader) {

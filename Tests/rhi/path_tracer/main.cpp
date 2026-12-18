@@ -328,8 +328,6 @@ struct PathTracerApp : public TestApp
             scene.scene_ibuffer           = BufferSlice{cornell_ibuffer, 0, sizeof(uint) * cornell_indices.size()};
             scene.emissive_triangles      = BufferSlice{cornell_ebuffer, 0, sizeof(EmissiveTriangle) * emissive_triangles.size()};
             scene.emissive_triangle_count = static_cast<uint>(emissive_triangles.size());
-
-            RenderFrameOutputs outputs{};
             RenderFrameContext ctx{
                 .builder        = builder,
                 .view           = view,
@@ -342,10 +340,10 @@ struct PathTracerApp : public TestApp
                 .depth_format   = GPUTextureFormat::DEPTH32FLOAT,
                 .render_extent  = {desc.width, desc.height},
                 .display_extent = {desc.width, desc.height},
-                .outputs        = &outputs,
             };
 
-            auto final_color = api->build_frame(renderer_handle, ctx);
+            auto outputs     = api->build_frame(renderer_handle, ctx);
+            auto final_color = outputs.color;
 
             if (i == accumulation_samples - 1) {
                 builder.add_pass(

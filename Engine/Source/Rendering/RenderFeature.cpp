@@ -155,7 +155,7 @@ void RenderFeatureSet::add_hook(RenderEvent event, RenderEventCallback callback,
     });
 }
 
-RenderFrameContext RenderFeatureSet::prepare_context(const RenderFrameContext& ctx, Services& frame_data)
+RenderFrameContext RenderFeatureSet::prepare_context(const RenderFrameContext& ctx, RenderFrameData& frame_data)
 {
     frame_cpu_arena.reset();
     if (auto targets = frame_cpu_arena.allocate<SceneTargets>(SceneTargets{ctx.color_target, ctx.depth_target})) {

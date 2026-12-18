@@ -103,10 +103,10 @@ void ForwardRenderer::resize(uint width, uint height)
     features.resize(width, height);
 }
 
-FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameContext& ctx)
+RenderFrameOutputs ForwardRenderer::render(const RenderFrameContext& ctx)
 {
     if (!ctx.color_target.valid()) {
-        return ctx.color_target;
+        return {.color = ctx.color_target, .depth = ctx.depth_target};
     }
 
     GPUExtent2D extent = (ctx.render_extent.width > 0 && ctx.render_extent.height > 0)
@@ -114,7 +114,7 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
                              : ctx.display_extent;
 
     if (extent.width == 0 || extent.height == 0) {
-        return ctx.color_target;
+        return {.color = ctx.color_target, .depth = ctx.depth_target};
     }
 
     // lazy-init if created without active RHI or if formats changed
@@ -130,7 +130,7 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
     }
 
     if (!is_initialized()) {
-        return ctx.color_target;
+        return {.color = ctx.color_target, .depth = ctx.depth_target};
     }
 
     RenderView view    = ctx.view;
@@ -209,7 +209,7 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
         [](const HDRAllocPassData&, FrameGraphResources&, FrameGraphContext*) {
         });
 
-    Services           frame_data{};
+    RenderFrameData    frame_data{};
     RenderFrameContext exec_ctx = features.prepare_context(ctx, frame_data);
     if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         targets->color = hdr_alloc.color;
@@ -359,12 +359,10 @@ FrameGraphHandle<FrameGraphTexture> ForwardRenderer::render(const RenderFrameCon
     stats.draw_calls       = forward_feature.draw_calls;
     stats.primitives_count = forward_feature.primitives_count;
 
-    // 8. Export outputs bundle if caller requested them
-    if (ctx.outputs) {
-        ctx.outputs->depth = depth_h;
-    }
-
-    return final_color;
+    return RenderFrameOutputs{
+        .color = final_color,
+        .depth = depth_h,
+    };
 }
 
 void ForwardRenderer::draw_inspector()

@@ -73,7 +73,7 @@ namespace lyra
         /**
          * @brief record rendering passes into a provided FrameGraphBuilder with logical targets.
          */
-        auto render(const RenderFrameContext& ctx) -> FrameGraph::TextureHandle;
+        auto render(const RenderFrameContext& ctx) -> RenderFrameOutputs;
 
         /**
          * @brief execute the active renderer for the current frame using its managed FrameGraph.

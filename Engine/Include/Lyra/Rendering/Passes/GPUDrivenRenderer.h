@@ -61,7 +61,7 @@ namespace lyra
         /**
          * @brief Execute the GPU-driven frame graph for the current frame context.
          */
-        FrameGraph::TextureHandle render(const RenderFrameContext& ctx);
+        RenderFrameOutputs render(const RenderFrameContext& ctx);
 
         /**
          * @brief Execute only the core GPU-driven opaque/visibility/shading/motion-vector passes

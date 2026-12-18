@@ -10,6 +10,11 @@ static CString get_name()
     return "PathTracer";
 }
 
+static RendererRequirements get_requirements()
+{
+    return {};
+}
+
 static RendererCapabilities get_capabilities()
 {
     RendererCapabilities caps{};
@@ -33,8 +38,8 @@ static bool create_renderer(RendererHandle& out_handle, const RendererDescriptor
     instance->compiler   = descriptor.compiler;
 
     if (RHI::api() && descriptor.compiler.handle.valid() && descriptor.device.valid()) {
-        const auto&       sys_res  = descriptor.get_system_resources();
-        RenderInitContext init_ctx = make_init_context(descriptor, sys_res);
+        SystemResources   sys_res  = descriptor.get_system_resources();
+        RenderInitContext init_ctx = RenderInitContext::from(descriptor, sys_res);
         instance->init(init_ctx);
         if (auto res = instance->features.init(init_ctx); !res) {
             spdlog::error("PathTracerRenderer: failed to initialize render features: {}", res.error());
@@ -117,11 +122,11 @@ static void get_statistics(RendererHandle handle, RendererStats& out_stats)
     }
 }
 
-static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrameContext& ctx)
+static RenderFrameOutputs build_frame(RendererHandle handle, const RenderFrameContext& ctx)
 {
     auto renderer = handle.as_type<PathTracerRenderer>();
     if (!renderer) {
-        return ctx.color_target;
+        return {.color = ctx.color_target, .depth = ctx.depth_target};
     }
 
     GPUExtent2D extent = (ctx.render_extent.width > 0 && ctx.render_extent.height > 0)
@@ -129,7 +134,7 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
                              : ctx.display_extent;
 
     if (!ctx.color_target.valid() || extent.width == 0 || extent.height == 0) {
-        return ctx.color_target;
+        return {.color = ctx.color_target, .depth = ctx.depth_target};
     }
 
     // reset temporal accumulation if camera moved
@@ -147,7 +152,7 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
                         : (ctx.services ? *ctx.services->try_get<Compiler*>() : Compiler{});
         if (comp.handle.valid()) {
             renderer->cached_color_format = ctx.color_format;
-            const auto&       sys_res     = renderer->descriptor.get_system_resources();
+            SystemResources   sys_res     = renderer->descriptor.get_system_resources();
             RenderInitContext init_ctx{
                 .device           = renderer->device,
                 .compiler         = comp,
@@ -282,7 +287,7 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
         final_output = renderer->add_atrous_denoise_passes(ctx, extent, raw_desc, final_output);
     }
 
-    Services           frame_data{};
+    RenderFrameData    frame_data{};
     RenderFrameContext exec_ctx = renderer->features.prepare_context(ctx, frame_data);
     if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
         targets->color = final_output;
@@ -337,11 +342,10 @@ static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrame
     renderer->stats.primitives_count = triangles;
     renderer->stats.dispatch_calls++;
 
-    if (ctx.outputs && ctx.depth_target.valid()) {
-        ctx.outputs->depth = ctx.depth_target;
-    }
-
-    return final_output;
+    return RenderFrameOutputs{
+        .color = final_output,
+        .depth = ctx.depth_target,
+    };
 }
 
 namespace lyra::pathtracer
@@ -358,6 +362,7 @@ namespace lyra::pathtracer
     {
         RendererAPI api{};
         api.get_name         = get_name;
+        api.get_requirements = get_requirements;
         api.get_capabilities = get_capabilities;
         api.create_renderer  = create_renderer;
         api.delete_renderer  = delete_renderer;
@@ -366,7 +371,7 @@ namespace lyra::pathtracer
         api.serialize        = serialize;
         api.inspect          = inspect;
         api.get_statistics   = get_statistics;
-        api.build_frame      = render;
+        api.build_frame      = build_frame;
         return api;
     }
 } // namespace lyra::pathtracer

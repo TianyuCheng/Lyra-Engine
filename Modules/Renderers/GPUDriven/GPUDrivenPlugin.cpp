@@ -8,6 +8,11 @@ static CString get_name()
     return "GPU Driven Renderer";
 }
 
+static RendererRequirements get_requirements()
+{
+    return {};
+}
+
 static RendererCapabilities get_capabilities()
 {
     RendererCapabilities caps{};
@@ -31,9 +36,9 @@ static bool create_renderer(RendererHandle& out_handle, const RendererDescriptor
     renderer->set_descriptor(descriptor);
 
     if (descriptor.device.valid() && descriptor.compiler.handle.valid()) {
-        const auto& sys_res = descriptor.get_system_resources();
+        SystemResources sys_res = descriptor.get_system_resources();
         renderer->init(
-            make_init_context(descriptor, sys_res),
+            RenderInitContext::from(descriptor, sys_res),
             {
                 .color_format = descriptor.color_format,
                 .depth_format = descriptor.depth_format,
@@ -89,12 +94,12 @@ static void get_statistics(RendererHandle handle, RendererStats& out_stats)
     }
 }
 
-static FrameGraph::TextureHandle render(RendererHandle handle, const RenderFrameContext& ctx)
+static RenderFrameOutputs build_frame(RendererHandle handle, const RenderFrameContext& ctx)
 {
     if (auto renderer = handle.as_type<GPUDrivenRenderer>()) {
         return renderer->render(ctx);
     }
-    return ctx.color_target;
+    return {.color = ctx.color_target, .depth = ctx.depth_target};
 }
 
 namespace lyra::gpudriven
@@ -111,6 +116,7 @@ namespace lyra::gpudriven
     {
         RendererAPI api{};
         api.get_name         = get_name;
+        api.get_requirements = get_requirements;
         api.get_capabilities = get_capabilities;
         api.create_renderer  = create_renderer;
         api.delete_renderer  = delete_renderer;
@@ -119,7 +125,7 @@ namespace lyra::gpudriven
         api.serialize        = serialize;
         api.inspect          = inspect;
         api.get_statistics   = get_statistics;
-        api.build_frame      = render;
+        api.build_frame      = build_frame;
         return api;
     }
 } // namespace lyra::gpudriven

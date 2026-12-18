@@ -53,8 +53,8 @@ struct DeferredRendererInstance
             return false;
         }
 
-        const auto&       sys_res  = descriptor.get_system_resources();
-        RenderInitContext init_ctx = make_init_context(descriptor, sys_res);
+        SystemResources   sys_res  = descriptor.get_system_resources();
+        RenderInitContext init_ctx = RenderInitContext::from(descriptor, sys_res);
 
         deferred_feature.set_system_resources(sys_res);
         deferred_feature.set_depth_format(depth_format);
@@ -106,6 +106,11 @@ struct DeferredRendererInstance
 static CString get_name()
 {
     return "Deferred Renderer";
+}
+
+static RendererRequirements get_requirements()
+{
+    return {};
 }
 
 static RendererCapabilities get_capabilities()
@@ -200,20 +205,20 @@ static void get_statistics(RendererHandle handle, RendererStats& out_stats)
     }
 }
 
-static FrameGraph::TextureHandle render(
+static RenderFrameOutputs build_frame(
     RendererHandle            handle,
     const RenderFrameContext& ctx)
 {
     auto renderer = handle.as_type<DeferredRendererInstance>();
     if (!renderer || !ctx.color_target.valid()) {
-        return ctx.color_target;
+        return {.color = ctx.color_target, .depth = ctx.depth_target};
     }
 
     GPUExtent2D extent = (ctx.render_extent.width > 0 && ctx.render_extent.height > 0)
                              ? ctx.render_extent
                              : ctx.display_extent;
     if (extent.width == 0 || extent.height == 0) {
-        return ctx.color_target;
+        return {.color = ctx.color_target, .depth = ctx.depth_target};
     }
 
     if (!renderer->is_initialized() && RHI::api()) {
@@ -225,7 +230,7 @@ static FrameGraph::TextureHandle render(
     }
 
     if (!renderer->is_initialized()) {
-        return ctx.color_target;
+        return {.color = ctx.color_target, .depth = ctx.depth_target};
     }
 
     RenderView view    = ctx.view;
@@ -265,7 +270,7 @@ static FrameGraph::TextureHandle render(
     auto           culling   = renderer->light_culling_pass.add(ctx.builder, view, ctx.scene, in_lights);
     GPUBufferSlice l_slice   = in_lights.valid() ? in_lights : renderer->light_culling_pass.get_lights_slice();
 
-    Services           frame_data{};
+    RenderFrameData    frame_data{};
     RenderFrameContext exec_ctx = renderer->features.prepare_context(ctx, frame_data);
 
     if (shadow_map_h.valid() || spot_shadow_h.valid() || point_shadow_h.valid()) {
@@ -378,11 +383,10 @@ static FrameGraph::TextureHandle render(
     renderer->stats.draw_calls       = renderer->deferred_feature.draw_calls;
     renderer->stats.primitives_count = renderer->deferred_feature.primitives_count;
 
-    if (ctx.outputs) {
-        ctx.outputs->depth = depth_tex;
-    }
-
-    return final_color;
+    return RenderFrameOutputs{
+        .color = final_color,
+        .depth = depth_tex,
+    };
 }
 
 namespace lyra::deferred
@@ -399,6 +403,7 @@ namespace lyra::deferred
     {
         RendererAPI api{};
         api.get_name         = get_name;
+        api.get_requirements = get_requirements;
         api.get_capabilities = get_capabilities;
         api.create_renderer  = create_renderer;
         api.delete_renderer  = delete_renderer;
@@ -407,7 +412,7 @@ namespace lyra::deferred
         api.serialize        = serialize;
         api.inspect          = inspect;
         api.get_statistics   = get_statistics;
-        api.build_frame      = render;
+        api.build_frame      = build_frame;
         return api;
     }
 } // namespace lyra::deferred
