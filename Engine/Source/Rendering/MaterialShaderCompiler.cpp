@@ -62,6 +62,21 @@ String MaterialShaderCompiler::generate_pass_shim(MaterialPassKind pass, const S
             src += "}\n";
             break;
 
+        case MaterialPassKind::VIS_GBUFFER:
+            src += "import GPUDriven.VisibilityGBuffer;\n";
+            src += "import " + mat_mod + ";\n\n";
+            src += "[shader(\"vertex\")]\n";
+            src += "public VisGBufferVertexOutput vsmain(uint vertex_id : SV_VertexID)\n";
+            src += "{\n";
+            src += "    return vis_gbuffer_vsmain(vertex_id);\n";
+            src += "}\n\n";
+            src += "[shader(\"fragment\")]\n";
+            src += "public VisGBufferOutput fsmain(VisGBufferVertexOutput input)\n";
+            src += "{\n";
+            src += "    return evaluate_visibility_gbuffer_material<" + mat_type + ">(input);\n";
+            src += "}\n";
+            break;
+
         case MaterialPassKind::DEFERRED_TILE:
             src += "import Deferred.DeferredLightingCompute;\n";
             src += "import " + mat_mod + ";\n\n";

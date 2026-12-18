@@ -12,6 +12,7 @@
 #include <Lyra/Rendering/RenderFeature.h>
 #include <Lyra/Rendering/Passes/SkyPass.h>
 #include <Lyra/Rendering/Passes/ForwardPass.h>
+#include <Lyra/Rendering/Passes/GBufferPass.h>
 #include <Lyra/Rendering/Passes/GPUSortPass.h>
 #include <Lyra/Rendering/MaterialTextureTable.h>
 #include <Lyra/Rendering/Passes/ShadowMapPass.h>
@@ -25,6 +26,15 @@
 
 namespace lyra
 {
+
+    /**
+     * @brief Output mode for GPUDrivenRenderer::execute_opaque().
+     */
+    enum struct GPUDrivenOutputMode : uint
+    {
+        SHADED_HDR, ///< Visibility buffer -> compute tile shading -> SceneTargets::color
+        GBUFFER,    ///< Visibility buffer -> G-Buffer resolve -> publishes GBufferData
+    };
 
     /**
      * @brief initialization descriptor for GPUDrivenRenderer.
@@ -84,6 +94,9 @@ namespace lyra
          */
         void draw_inspector();
 
+        void set_output_mode(GPUDrivenOutputMode mode) { output_mode = mode; }
+        GPUDrivenOutputMode get_output_mode() const { return output_mode; }
+
         bool is_initialized() const { return initialized; }
 
         /**
@@ -101,6 +114,7 @@ namespace lyra
         void init_pipelines();
         void init_meshlet_pipeline();
         void init_visibility_pipelines();
+        GPURenderPipeline get_or_create_vis_gbuffer_pipeline(ShadingModelID shading_model_id);
         GPURenderPipeline get_or_create_meshlet_pipeline(ShadingModelID shading_model_id);
         GPUComputePipeline get_or_create_vis_shading_compute_pipeline(ShadingModelID shading_model_id);
 
@@ -157,6 +171,17 @@ namespace lyra
             FrameGraphHandle<FrameGraphTexture>  vis_buffer,
             FrameGraphHandle<FrameGraphTexture>  hdr_color,
             FrameGraphHandle<FrameGraphTexture>  shadow_map,
+            const Vector<GPUBufferHandle>&       geometry_buffers,
+            const Vector<ShadingModelID>&        active_shading_models,
+            const HashMap<ShadingModelID, uint>& shading_buckets,
+            const Vector<uint8_t>&               material_params_bytes);
+
+        GBufferData add_vis_gbuffer_resolve_pass(
+            FrameGraphBuilder&                   builder,
+            const RenderFrameContext&            ctx,
+            GPUExtent2D                          extent,
+            FrameGraphHandle<FrameGraphTexture>  vis_buffer,
+            FrameGraphHandle<FrameGraphTexture>  depth_target,
             const Vector<GPUBufferHandle>&       geometry_buffers,
             const Vector<ShadingModelID>&        active_shading_models,
             const HashMap<ShadingModelID, uint>& shading_buckets,
@@ -232,6 +257,9 @@ namespace lyra
         const MaterialTextureTable*                    material_textures = nullptr;
         GPUBindGroupLayout                             fallback_material_bgl;
         HashMap<ShadingModelID, ComputePipelineBundle> vis_shading_cs_pipelines;
+        GPUBindGroupLayout                             vis_gbuffer_bgl;
+        GPUPipelineLayout                              vis_gbuffer_pl;
+        HashMap<ShadingModelID, RenderPipelineBundle>  vis_gbuffer_pipelines;
         RenderPipelineBundle                           vis_translucent_pipeline;
         GPUBindGroupLayout                             vis_translucent_bgl;
         GPUPipelineLayout                              vis_translucent_pl;
@@ -251,9 +279,10 @@ namespace lyra
         Ref<GeometryBindGroupCache> geometry_bind_group_cache;
         RenderFeatureSet            features;
 
-        GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;
-        GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
-        bool             initialized         = false;
+        GPUDrivenOutputMode output_mode         = GPUDrivenOutputMode::SHADED_HDR;
+        GPUTextureFormat    cached_color_format = GPUTextureFormat::RGBA8UNORM;
+        GPUTextureFormat    cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
+        bool                initialized         = false;
     };
 
 } // namespace lyra

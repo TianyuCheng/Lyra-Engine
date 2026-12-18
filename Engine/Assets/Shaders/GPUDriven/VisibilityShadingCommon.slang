@@ -1,6 +1,7 @@
 module VisibilityShadingCommon;
 
 import lyra;
+import Common.Packing;
 import Common.Material;
 import Common.MaterialShader;
 import GPUDriven.GPUDrivenCommon;
@@ -84,26 +85,28 @@ public float evaluate_vis_shadow_map(
     return shadow / 9.0;
 }
 
-public float4 evaluate_vis_surface_material<TMat : IMaterialShader>(
+struct VisSurfaceEvalInput
+{
+    SurfaceInput   si;
+    MaterialParams mat;
+};
+
+bool prepare_vis_surface_input(
     VisCameraData                    camera,
     Texture2D<uint2>                 vis_buffer,
     StructuredBuffer<InstanceData>   instances,
     StructuredBuffer<MaterialParams> materials,
-    ByteAddressBuffer                material_params,
     ByteAddressBuffer                vertex_buffer,
     ByteAddressBuffer                index_buffer,
-    Texture2D<float>                 shadow_map,
-    SamplerState                     shadow_sampler,
     float2                           pixel_pos,
-    out bool                         out_discard)
+    out VisSurfaceEvalInput          out_eval)
 {
-    out_discard = false;
+    out_eval = (VisSurfaceEvalInput)0;
 
     int3  coord = int3(int2(pixel_pos), 0);
     uint2 vis   = vis_buffer.Load(coord);
     if (vis.x == 0u) {
-        out_discard = true;
-        return float4(0.0);
+        return false;
     }
 
     uint         inst_id = vis.x - 1u;
@@ -112,14 +115,12 @@ public float4 evaluate_vis_surface_material<TMat : IMaterialShader>(
 
     uint target_bucket = asuint(camera.screen_size_params.z);
     if (inst.shading_model_bucket != target_bucket) {
-        out_discard = true;
-        return float4(0.0);
+        return false;
     }
 
     MaterialParams mat = materials[inst.material_id];
     if ((mat.flags & 2u) != 0u && mat.base_color.a < mat.alpha_cutoff) {
-        out_discard = true;
-        return float4(0.0);
+        return false;
     }
 
     uint i0 = load_vis_index(index_buffer, inst.index_byte_offset, inst.index_stride, inst.first_index + prim_id * 3u + 0u);
@@ -179,22 +180,83 @@ public float4 evaluate_vis_surface_material<TMat : IMaterialShader>(
     si.material_id      = inst.material_id;
     si.time             = 0.0;
 
-    TMat.Params params = material_params.Load<TMat.Params>(mat.custom_params_offset);
-    var         surf   = TMat.evaluate_surface(si, params);
+    out_eval.si  = si;
+    out_eval.mat = mat;
+    return true;
+}
 
-    if ((mat.flags & 4u) != 0u) {
+public float4 evaluate_vis_surface_material<TMat : IMaterialShader>(
+    VisCameraData                    camera,
+    Texture2D<uint2>                 vis_buffer,
+    StructuredBuffer<InstanceData>   instances,
+    StructuredBuffer<MaterialParams> materials,
+    ByteAddressBuffer                material_params,
+    ByteAddressBuffer                vertex_buffer,
+    ByteAddressBuffer                index_buffer,
+    Texture2D<float>                 shadow_map,
+    SamplerState                     shadow_sampler,
+    float2                           pixel_pos,
+    out bool                         out_discard)
+{
+    VisSurfaceEvalInput eval;
+    if (!prepare_vis_surface_input(camera, vis_buffer, instances, materials, vertex_buffer, index_buffer, pixel_pos, eval)) {
+        out_discard = true;
+        return float4(0.0);
+    }
+    out_discard = false;
+
+    TMat.Params params = material_params.Load<TMat.Params>(eval.mat.custom_params_offset);
+    var         surf   = TMat.evaluate_surface(eval.si, params);
+
+    if ((eval.mat.flags & 4u) != 0u) {
         return float4(surf.get_emissive(), surf.get_opacity());
     }
 
     LightSample light;
     light.direction = normalize(camera.light_dir_intensity.xyz);
     light.radiance  = camera.light_color_ambient.rgb * camera.light_dir_intensity.w;
-    light.shadow    = evaluate_vis_shadow_map(camera, shadow_map, shadow_sampler, world_pos);
+    light.shadow    = evaluate_vis_shadow_map(camera, shadow_map, shadow_sampler, eval.si.world_pos);
 
-    float3 direct  = TMat.evaluate_direct(surf, params, si.view_dir, light);
+    float3 direct  = TMat.evaluate_direct(surf, params, eval.si.view_dir, light);
     float3 ambient = surf.get_albedo_hint() * (
         max(camera.light_dir_intensity.w * 0.03, 0.04) * light.shadow +
         max(camera.light_dir_intensity.w * 0.12, 0.02) +
         camera.ambient_color_pad.rgb * camera.light_color_ambient.w);
     return float4(direct + ambient + surf.get_emissive(), surf.get_opacity());
+}
+
+public struct VisGBufferOutput
+{
+    public float4 albedo_occlusion          : SV_Target0;
+    public float4 normal_roughness_metallic : SV_Target1;
+    public float4 emissive                  : SV_Target2;
+    public uint2  shading_model_clearcoat   : SV_Target3;
+};
+
+public VisGBufferOutput evaluate_vis_gbuffer<TMat : IMaterialShader>(
+    VisCameraData                    camera,
+    Texture2D<uint2>                 vis_buffer,
+    StructuredBuffer<InstanceData>   instances,
+    StructuredBuffer<MaterialParams> materials,
+    ByteAddressBuffer                material_params,
+    ByteAddressBuffer                vertex_buffer,
+    ByteAddressBuffer                index_buffer,
+    float2                           pixel_pos)
+{
+    VisSurfaceEvalInput eval;
+    if (!prepare_vis_surface_input(camera, vis_buffer, instances, materials, vertex_buffer, index_buffer, pixel_pos, eval)) {
+        discard;
+    }
+
+    TMat.Params params = material_params.Load<TMat.Params>(eval.mat.custom_params_offset);
+    var         surf   = TMat.evaluate_surface(eval.si, params);
+
+    VisGBufferOutput output;
+    output.albedo_occlusion          = float4(surf.get_albedo_hint(), 1.0);
+    output.normal_roughness_metallic = float4(oct_encode(surf.get_world_normal()), eval.mat.roughness, eval.mat.metallic);
+    output.emissive                  = float4(surf.get_emissive(), 1.0);
+    uint clear_coat_quantized        = uint(clamp(eval.mat.clear_coat, 0.0, 1.0) * 255.0 + 0.5);
+    uint shading_model               = ((eval.mat.flags & 4u) != 0u) ? 0u : 1u;
+    output.shading_model_clearcoat   = uint2(shading_model, clear_coat_quantized);
+    return output;
 }

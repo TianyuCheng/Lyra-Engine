@@ -51,6 +51,11 @@ void GPUDrivenFeature::set_formats(GPUTextureFormat color_fmt, GPUTextureFormat 
     depth_format = depth_fmt;
 }
 
+void GPUDrivenFeature::set_output_mode(GPUDrivenOutputMode mode)
+{
+    renderer.set_output_mode(mode);
+}
+
 void GPUDrivenFeature::get_statistics(RendererStats& out_stats) const
 {
     renderer.get_statistics(out_stats);

@@ -110,6 +110,37 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         api->delete_renderer(handle);
     }
 
+    SUBCASE("Verify Deferred GPU-Driven G-Buffer execution strategy")
+    {
+        RendererPlugin plugin;
+        REQUIRE(plugin.load("lyra-deferred"));
+
+        auto api = plugin.get_api();
+        REQUIRE(api != nullptr);
+
+        REQUIRE(api->get_capabilities != nullptr);
+        auto caps = api->get_capabilities();
+        CHECK(caps.features.contains(RendererCapabilityFlag::COMPUTE_CULLING));
+        CHECK(caps.features.contains(RendererCapabilityFlag::MESH_SHADERS));
+        CHECK(caps.supported_primitives.contains(PrimitiveSupport::MESHLET));
+
+        RendererHandle     handle{};
+        RendererDescriptor desc{};
+        CHECK(api->create_renderer(handle, desc));
+        CHECK(handle.valid());
+
+        REQUIRE(api->configure != nullptr);
+        REQUIRE(api->serialize != nullptr);
+
+        CHECK(api->configure(handle, toml::parse("use_gpu_driven = true\nenable_two_phase_cull = true\n")));
+        auto serialized = api->serialize(handle);
+        CHECK(serialized["use_gpu_driven"].value<bool>() == true);
+        REQUIRE(serialized["features"].as_table() != nullptr);
+        REQUIRE((*serialized["features"].as_table())["GPUDriven"].as_table() != nullptr);
+
+        api->delete_renderer(handle);
+    }
+
     SUBCASE("Load and verify lyra-deferred")
     {
         RendererPlugin plugin;

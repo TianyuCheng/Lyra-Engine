@@ -11,8 +11,8 @@
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/RenderFeature.h>
 #include <Lyra/Rendering/Features/ForwardFeature.h>
-#include <Lyra/Rendering/Features/GPUDrivenFeature.h>
 #include <Lyra/Rendering/Passes/MotionVectorPass.h>
+#include <Lyra/Rendering/Features/GPUDrivenFeature.h>
 
 using namespace lyra;
 
@@ -89,10 +89,10 @@ struct ForwardRenderer
     auto draw_inspector() -> void;
 
 private:
-    GPUDevice             device;
-    Compiler              compiler;
-    ForwardSettings       settings;
-    RendererStats         stats;
+    GPUDevice                   device;
+    Compiler                    compiler;
+    ForwardSettings             settings;
+    RendererStats               stats;
     GPUTextureFormat            cached_color_format      = GPUTextureFormat::RGBA8UNORM;
     GPUTextureFormat            cached_depth_format      = GPUTextureFormat::DEPTH32FLOAT;
     const SystemTextures*       cached_system_textures   = nullptr;

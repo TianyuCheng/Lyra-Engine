@@ -281,18 +281,24 @@ void DeferredFeature::execute(const RenderFrameContext& ctx)
     FrameGraphHandle<FrameGraphTexture> spot_shadow_h  = shadows ? shadows->spot_shadow_maps : FrameGraphHandle<FrameGraphTexture>{};
     FrameGraphHandle<FrameGraphTexture> point_shadow_h = shadows ? shadows->point_shadow_cubes : FrameGraphHandle<FrameGraphTexture>{};
 
-    // 1. G-Buffer pass
-    const CullResult* vis = ctx.frame_data ? ctx.frame_data->try_get<CullResult>() : nullptr;
-    if (!vis && ctx.render_world && ctx.frame_arena) {
-        vis = ctx.publish<CullResult>(ctx.cull().frustum(ctx.view).execute(ctx.frame_arena));
+    // 1. G-Buffer pass (reuse externally populated GBufferData if present, e.g. from GPUDrivenFeature)
+    GBufferData       gbuffer{};
+    const CullResult* vis = nullptr;
+    if (const auto existing_gbuffer = ctx.frame_data ? ctx.frame_data->try_get<GBufferData>() : nullptr) {
+        gbuffer = *existing_gbuffer;
+    } else {
+        vis = ctx.frame_data ? ctx.frame_data->try_get<CullResult>() : nullptr;
+        if (!vis && ctx.render_world && ctx.frame_arena) {
+            vis = ctx.publish<CullResult>(ctx.cull().frustum(ctx.view).execute(ctx.frame_arena));
+        }
+        gbuffer = gbuffer_pass.add(
+            ctx.builder,
+            view,
+            ctx.scene,
+            extent,
+            vis ? vis->mesh_indices : View<uint>{},
+            vis != nullptr);
     }
-    auto gbuffer = gbuffer_pass.add(
-        ctx.builder,
-        view,
-        ctx.scene,
-        extent,
-        vis ? vis->mesh_indices : View<uint>{},
-        vis != nullptr);
 
     DeferredCameraUniforms camera_uniforms{};
     camera_uniforms.proj     = view.projection;

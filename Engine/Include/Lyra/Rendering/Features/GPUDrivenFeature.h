@@ -36,6 +36,7 @@ namespace lyra
         auto execute(const RenderFrameContext& ctx) -> void;
 
         void set_formats(GPUTextureFormat color_fmt, GPUTextureFormat depth_fmt);
+        void set_output_mode(GPUDrivenOutputMode mode);
         void get_statistics(RendererStats& out_stats) const;
         bool valid() const;
 

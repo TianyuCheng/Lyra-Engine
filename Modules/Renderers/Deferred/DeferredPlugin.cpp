@@ -17,6 +17,7 @@ struct DeferredRendererInstance
     Compiler  compiler;
 
     DeferredFeature             deferred_feature;
+    GPUDrivenFeature            gpudriven_feature;
     ShadowMapPass               shadow_pass;
     SkyPass                     skybox_pass;
     MotionVectorPass            motion_vector_pass;
@@ -77,6 +78,15 @@ struct DeferredRendererInstance
             return false;
         }
 
+        gpudriven_feature.set_system_resources(sys_res);
+        gpudriven_feature.set_formats(GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
+        gpudriven_feature.set_output_mode(GPUDrivenOutputMode::GBUFFER);
+        gpudriven_feature.enabled = settings.use_gpu_driven;
+        if (settings.use_gpu_driven && !gpudriven_feature.init(init_ctx)) {
+            spdlog::error("DeferredRenderer: failed to initialize GPUDrivenFeature");
+            return false;
+        }
+
         return deferred_feature.valid();
     }
 
@@ -89,6 +99,7 @@ struct DeferredRendererInstance
         device.wait();
 
         features.shutdown();
+        gpudriven_feature.shutdown();
         deferred_feature.shutdown();
         shadow_pass.destroy();
         skybox_pass.destroy();
@@ -117,10 +128,13 @@ static RendererCapabilities get_capabilities()
 {
     RendererCapabilities caps{};
     caps.features               = RendererCapabilityFlag::RASTERIZATION |
+                                  RendererCapabilityFlag::COMPUTE_CULLING |
+                                  RendererCapabilityFlag::MESH_SHADERS |
                                   RendererCapabilityFlag::HARDWARE_RAYTRACING |
                                   RendererCapabilityFlag::POST_PROCESSING |
                                   RendererCapabilityFlag::DEBUG_VISUALIZATION;
     caps.supported_primitives   = PrimitiveSupport::MESH |
+                                  PrimitiveSupport::MESHLET |
                                   PrimitiveSupport::BVH;
     caps.max_directional_lights = 4;
     caps.max_local_lights       = 4096;
@@ -157,6 +171,9 @@ static void resize(RendererHandle handle, uint width, uint height)
     if (auto ptr = handle.as_type<DeferredRendererInstance>()) {
         ptr->descriptor.initial_extent = {width, height};
         ptr->taa_pass.reset_history();
+        if (ptr->gpudriven_feature.valid()) {
+            ptr->gpudriven_feature.resize(width, height);
+        }
         ptr->features.resize(width, height);
     }
 }
@@ -165,6 +182,18 @@ static bool configure(RendererHandle handle, const TOML& config)
 {
     if (auto ptr = handle.as_type<DeferredRendererInstance>()) {
         ptr->settings.from_toml(config);
+        bool gpu_cfg_ok = true;
+        if (auto features_tbl = config["features"].as_table()) {
+            if (auto gpu_tbl = (*features_tbl)["GPUDriven"].as_table()) {
+                gpu_cfg_ok = ptr->gpudriven_feature.configure(*gpu_tbl);
+            }
+        } else {
+            gpu_cfg_ok = ptr->gpudriven_feature.configure(config);
+        }
+        if (!gpu_cfg_ok) {
+            spdlog::error("DeferredRenderer::configure failed for GPUDrivenFeature");
+            return false;
+        }
         if (auto res = ptr->features.configure(config); !res) {
             spdlog::error("DeferredRenderer::configure failed: {}", res.error());
             return false;
@@ -179,6 +208,14 @@ static TOML serialize(RendererHandle handle)
     if (auto ptr = handle.as_type<DeferredRendererInstance>()) {
         TOML out = ptr->settings.to_toml();
         ptr->features.serialize(out);
+        if (ptr->settings.use_gpu_driven || ptr->gpudriven_feature.valid()) {
+            TOML features_tbl;
+            if (auto existing = out["features"].as_table()) {
+                features_tbl = *existing;
+            }
+            features_tbl.insert_or_assign("GPUDriven", ptr->gpudriven_feature.serialize());
+            out.insert_or_assign("features", std::move(features_tbl));
+        }
         return out;
     }
     return {};
@@ -188,6 +225,9 @@ static void inspect(RendererHandle handle)
 {
     if (auto ptr = handle.as_type<DeferredRendererInstance>()) {
         ptr->settings.draw_inspector();
+        if (ptr->settings.use_gpu_driven) {
+            ptr->gpudriven_feature.inspect();
+        }
         ptr->features.inspect();
         ui::section("Telemetry", LYRA_ICON_INFO, [&]() {
             ui::properties([&]() {
@@ -297,7 +337,45 @@ static RenderFrameOutputs build_frame(
                                                   : static_cast<uint>(ctx.scene.directional_lights.size() + ctx.scene.local_lights.size()),
     });
 
-    // 2. G-Buffer + Deferred Lighting via reusable DeferredFeature
+    // 2. G-Buffer (via GPUDrivenFeature when enabled, or classic GBufferPass) + Deferred Lighting
+    if (renderer->settings.use_gpu_driven) {
+        if (!renderer->gpudriven_feature.valid()) {
+            SystemResources   sys_res  = renderer->descriptor.get_system_resources();
+            RenderInitContext init_ctx = RenderInitContext::from(renderer->descriptor, sys_res);
+            renderer->gpudriven_feature.set_system_resources(sys_res);
+            renderer->gpudriven_feature.set_formats(GPUTextureFormat::RGBA16FLOAT, renderer->cached_depth_format);
+            renderer->gpudriven_feature.set_output_mode(GPUDrivenOutputMode::GBUFFER);
+            renderer->gpudriven_feature.init(init_ctx);
+        }
+
+        auto depth_h = ctx.depth_target;
+        if (!depth_h.valid()) {
+            struct DeferredDepthAllocData
+            {
+                FrameGraphHandle<FrameGraphTexture> depth;
+            };
+            auto alloc_data = ctx.builder.add_pass<DeferredDepthAllocData>(
+                "DeferredDepthAllocPass",
+                [&](DeferredDepthAllocData& data, FrameGraphPassBuilder& pass_builder) {
+                    auto depth_desc   = GPUTextureDescriptor{};
+                    depth_desc.label  = "deferred_depth_buffer";
+                    depth_desc.size   = {extent.width, extent.height, 1};
+                    depth_desc.format = renderer->cached_depth_format;
+                    depth_desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING;
+                    data.depth        = pass_builder.create<FrameGraphTexture>(depth_desc);
+                },
+                [](const DeferredDepthAllocData&, FrameGraphResources&, FrameGraphContext*) {
+                });
+            depth_h = alloc_data.depth;
+        }
+
+        if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
+            targets->depth = depth_h;
+        }
+        renderer->gpudriven_feature.enabled = true;
+        renderer->gpudriven_feature.execute(exec_ctx);
+    }
+
     renderer->deferred_feature.execute(exec_ctx);
 
     FrameGraphHandle<FrameGraphTexture> hdr_color{};
@@ -380,8 +458,12 @@ static RenderFrameOutputs build_frame(
         final_color = targets->color;
     }
 
-    renderer->stats.draw_calls       = renderer->deferred_feature.draw_calls;
-    renderer->stats.primitives_count = renderer->deferred_feature.primitives_count;
+    if (renderer->settings.use_gpu_driven) {
+        renderer->gpudriven_feature.get_statistics(renderer->stats);
+    } else {
+        renderer->stats.draw_calls       = renderer->deferred_feature.draw_calls;
+        renderer->stats.primitives_count = renderer->deferred_feature.primitives_count;
+    }
 
     return RenderFrameOutputs{
         .color = final_color,

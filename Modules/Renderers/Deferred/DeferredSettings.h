@@ -19,6 +19,9 @@ using namespace lyra;
  */
 struct DeferredSettings
 {
+    // Execution Strategy
+    bool use_gpu_driven = false;
+
     // Cascaded Shadow Maps
     ShadowMapSettings shadow;
 
@@ -40,6 +43,12 @@ struct DeferredSettings
 
     void draw_inspector()
     {
+        ui::section("Execution Strategy", LYRA_ICON_SETTINGS, [&]() {
+            ui::properties([&]() {
+                ui::toggle("GPU-Driven G-Buffer", use_gpu_driven);
+            });
+        });
+
         ui::section("Shadow Filtering", LYRA_ICON_LIGHT, [&]() {
             ui::properties([&]() {
                 ui::toggle("Enable Shadows", shadow.enabled);
@@ -65,6 +74,7 @@ struct DeferredSettings
     TOML to_toml() const
     {
         TOML tbl;
+        tbl.insert("use_gpu_driven", use_gpu_driven);
         tbl.insert("enable_shadows", shadow.enabled);
         tbl.insert("csm_split_lambda", static_cast<double>(shadow.csm_split_lambda));
         tbl.insert("pcf_samples", static_cast<int64_t>(shadow.pcf_samples));
@@ -88,6 +98,7 @@ struct DeferredSettings
 
     void from_toml(const TOML& tbl)
     {
+        if (auto val = tbl["use_gpu_driven"].value<bool>()) use_gpu_driven = *val;
         if (auto val = tbl["enable_shadows"].value<bool>()) shadow.enabled = *val;
         if (auto val = tbl["csm_split_lambda"].value<double>()) shadow.csm_split_lambda = static_cast<float>(*val);
         if (auto val = tbl["pcf_samples"].value<int64_t>()) shadow.pcf_samples = static_cast<uint>(*val);

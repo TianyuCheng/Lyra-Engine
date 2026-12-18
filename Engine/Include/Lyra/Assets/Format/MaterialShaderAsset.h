@@ -48,6 +48,7 @@ namespace lyra
         FORWARD,
         SHADOW,
         VIS_TILE,
+        VIS_GBUFFER,
         DEFERRED_TILE,
         PATHTRACER,
     };
