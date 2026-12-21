@@ -66,6 +66,42 @@ static void imgui_render(AppContext& context)
     backbuffer.present();
 }
 
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#elif defined(_WIN32)
+#include <windows.h>
+#endif
+
+static Path get_executable_path(const char* argv0)
+{
+    std::error_code ec;
+#if defined(__APPLE__)
+    uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    if (size > 0) {
+        std::string buf(size, '\0');
+        if (_NSGetExecutablePath(buf.data(), &size) == 0) {
+            return fs::weakly_canonical(Path(buf.c_str()), ec);
+        }
+    }
+#elif defined(_WIN32)
+    wchar_t buf[MAX_PATH];
+    DWORD   len = GetModuleFileNameW(nullptr, buf, MAX_PATH);
+    if (len > 0 && len < MAX_PATH) {
+        return fs::weakly_canonical(Path(buf), ec);
+    }
+#elif defined(__linux__)
+    auto p = fs::read_symlink("/proc/self/exe", ec);
+    if (!ec && !p.empty()) {
+        return fs::weakly_canonical(p, ec);
+    }
+#endif
+    if (argv0 && argv0[0]) {
+        return fs::weakly_canonical(fs::path(argv0), ec);
+    }
+    return {};
+}
+
 static Path resolve_engine_assets_dir(const char* argv0)
 {
     // 1. In-tree development repo (git root)
@@ -76,19 +112,17 @@ static Path resolve_engine_assets_dir(const char* argv0)
         }
     }
 
-    // 2. Installed SDK relative to lyra-editor executable
-    if (argv0 && argv0[0]) {
-        std::error_code ec;
-        auto exe_dir = fs::weakly_canonical(fs::path(argv0), ec).parent_path();
-        if (!ec && !exe_dir.empty()) {
-            auto sdk_assets = exe_dir.parent_path() / "share" / "Lyra-Engine" / "Assets";
-            if (fs::exists(sdk_assets)) {
-                return sdk_assets;
-            }
-            auto fw_assets = exe_dir.parent_path() / "Frameworks" / "Lyra.framework" / "Resources" / "Assets";
-            if (fs::exists(fw_assets)) {
-                return fw_assets;
-            }
+    // 2. Installed SDK relative to the real lyra-editor executable (works even when invoked via PATH)
+    auto exe_path = get_executable_path(argv0);
+    auto exe_dir  = exe_path.parent_path();
+    if (!exe_dir.empty()) {
+        auto sdk_assets = exe_dir.parent_path() / "share" / "Lyra-Engine" / "Assets";
+        if (fs::exists(sdk_assets)) {
+            return sdk_assets;
+        }
+        auto fw_assets = exe_dir.parent_path() / "Frameworks" / "Lyra.framework" / "Resources" / "Assets";
+        if (fs::exists(fw_assets)) {
+            return fw_assets;
         }
     }
 

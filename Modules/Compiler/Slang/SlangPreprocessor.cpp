@@ -161,7 +161,8 @@ String SlangPreprocessor::process_attributes(const String& input, CompileTarget 
             }
         } else if (target == CompileTarget::MSL) {
             if (decl.find("register") == String::npos && decl.find("IMMEDIATES") == String::npos) {
-                return attr + " " + decl + " : register(b" + std::to_string(METAL_ImmediateBufferIndex) + ", space" + std::to_string(METAL_ImmediateBufferIndex) + ");";
+                const String idx = std::to_string(METAL_ImmediateBufferIndex);
+                return "[[vk::binding(" + idx + ", " + idx + ")]] " + attr + " " + decl + " : register(b" + idx + ", space" + idx + ");";
             }
         } else if (target == CompileTarget::HOST) {
             return "[[lyra::immediates]] " + decl + ";";

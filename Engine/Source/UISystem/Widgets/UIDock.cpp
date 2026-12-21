@@ -18,6 +18,7 @@ struct WorkspaceNodes
 
 static WorkspaceNodes        g_nodes;
 static bool                  s_is_building_default_layout = false;
+static bool                  s_has_default_layout         = false;
 static bool                  s_pending_reset              = false;
 static HashMap<String, Area> s_dock_registrations;
 
@@ -115,6 +116,7 @@ void lyra::ui::workspace::dockspace(DockSpaceFlags flags, const WorkspaceLayout&
 
         ImGui::DockBuilderFinish(dockspace_id);
         s_is_building_default_layout = false;
+        s_has_default_layout         = true;
         s_pending_reset              = false;
     }
 }
@@ -125,14 +127,18 @@ void lyra::ui::workspace::dock_default(CString panel_title, Area area)
         return;
     }
 
+    bool is_new = (s_dock_registrations.find(panel_title) == s_dock_registrations.end());
+
     // store association for reset_layout()
     s_dock_registrations[panel_title] = area;
 
-    // if default layout is actively being constructed, dock immediately
-    if (s_is_building_default_layout) {
+    // dock immediately during default layout build, or on a panel's first frame
+    // right after a default layout was built before panels were registered
+    if (s_is_building_default_layout || (s_has_default_layout && is_new)) {
         ImGuiID target = get_area_node(area);
         if (target != 0) {
             ImGui::DockBuilderDockWindow(panel_title, target);
+            ImGui::SetNextWindowDockID(target, ImGuiCond_FirstUseEver);
         }
     }
 }
