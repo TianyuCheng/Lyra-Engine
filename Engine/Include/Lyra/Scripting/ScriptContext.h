@@ -8,11 +8,10 @@
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Memory.h>
 #include <Lyra/Scripting/Disabled.h>
-#include <Lyra/Components/Transform.h>
-#include <Lyra/Scripting/ScriptCommandQueue.h>
-
 #include <Lyra/Windowing/WSIEnums.h>
+#include <Lyra/Components/Transform.h>
 #include <Lyra/InputSystem/InputEnums.h>
+#include <Lyra/Scripting/ScriptCommandQueue.h>
 
 namespace lyra
 {
@@ -96,7 +95,7 @@ namespace lyra
         }
 
         // Frame input facade
-        FORCE_INLINE const WindowInput* raw_input() const { return input_state; }
+        FORCE_INLINE const WindowInput*  raw_input() const { return input_state; }
         FORCE_INLINE const InputManager* input() const { return input_manager; }
 
         bool is_key_down(KeyButton key) const;
@@ -123,10 +122,10 @@ namespace lyra
         bool is_action_pressed(StringView name) const;
         bool is_action_released(StringView name) const;
 
-        float get_axis(InputAxis axis) const;
+        float   get_axis(InputAxis axis) const;
         Vector2 get_axis_2d(InputAxis2D axis) const;
 
-        float get_custom_axis(usize index) const;
+        float   get_custom_axis(usize index) const;
         Vector2 get_custom_axis_2d(usize index) const;
 
         // Deferred entity commands

@@ -3,16 +3,18 @@
 #ifndef LYRA_ENGINE_RENDERING_MATERIAL_SHADER_COMPILER_H
 #define LYRA_ENGINE_RENDERING_MATERIAL_SHADER_COMPILER_H
 
+#include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Assets/Format/MaterialAsset.h>
+#include <Lyra/Assets/Format/MaterialShaderAsset.h>
+
+#include <Lyra/Rendering/MaterialParams.h>
+#include <Lyra/Rendering/MaterialTextureTable.h>
+#include <Lyra/Rendering/ShadingModelRegistry.h>
+
 #include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/Result.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/Rendering/MaterialParams.h>
-#include <Lyra/Assets/Format/MaterialAsset.h>
-#include <Lyra/Rendering/MaterialTextureTable.h>
-#include <Lyra/Rendering/ShadingModelRegistry.h>
-#include <Lyra/Assets/Format/MaterialShaderAsset.h>
 
 namespace lyra
 {

@@ -3,18 +3,20 @@
 #ifndef LYRA_ENGINE_RENDERING_PASSES_PATHTRACER_RENDERER_H
 #define LYRA_ENGINE_RENDERING_PASSES_PATHTRACER_RENDERER_H
 
-#include <Lyra/Utilities/Math.h>
-#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Graphics/RHITypes.h>
+
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/RenderFeature.h>
 #include <Lyra/Rendering/Passes/SkyPass.h>
 #include <Lyra/Rendering/Passes/TonemappingPass.h>
 #include <Lyra/Rendering/Passes/PathTracerSettings.h>
+
+#include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {
@@ -216,21 +218,21 @@ namespace lyra
         bool      accumulation_initialized = false;
         Matrix4x4 prev_view_proj{0.0f};
 
-        auto init(const RenderInitContext& ctx) -> bool;
-        auto init_path_tracer_pipelines() -> bool;
-        auto init_atrous_pipeline() -> bool;
-        auto init_restir_pipelines() -> bool;
-        auto init_restir_gi_pipelines() -> bool;
-        auto init_restir_pt_pipelines() -> bool;
-        auto init_radiance_cache_pipeline() -> bool;
-        auto setup_sbt(GPUDevice dev) -> void;
-        auto setup_fallback_as(GPUDevice dev) -> void;
-        auto ensure_accumulation_texture(GPUExtent2D extent) -> void;
-        auto ensure_restir_resources(GPUExtent2D extent, bool need_di, bool need_gi, bool need_pt = false) -> void;
-        auto ensure_radiance_cache_resources(bool need_cache) -> void;
-        auto destroy_restir_resources() -> void;
-        auto destroy_radiance_cache_resources() -> void;
-        auto cleanup() -> void;
+        bool init(const RenderInitContext& ctx);
+        bool init_path_tracer_pipelines();
+        bool init_atrous_pipeline();
+        bool init_restir_pipelines();
+        bool init_restir_gi_pipelines();
+        bool init_restir_pt_pipelines();
+        bool init_radiance_cache_pipeline();
+        void setup_sbt(GPUDevice dev);
+        void setup_fallback_as(GPUDevice dev);
+        void ensure_accumulation_texture(GPUExtent2D extent);
+        void ensure_restir_resources(GPUExtent2D extent, bool need_di, bool need_gi, bool need_pt = false);
+        void ensure_radiance_cache_resources(bool need_cache);
+        void destroy_restir_resources();
+        void destroy_radiance_cache_resources();
+        void cleanup();
 
         auto add_restir_di_pass(
             const RenderFrameContext& ctx,

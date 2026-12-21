@@ -19,16 +19,16 @@ namespace lyra
             clear();
         }
 
-        auto acquire(const MeshAssetHandle& handle, const MeshAsset& asset, GeometryForms forms) -> const MeshGeometryEntry*;
-        bool acquire_meshlet(const MeshAssetHandle& handle, const MeshAsset& asset);
-        bool acquire_ray_tracing(const MeshAssetHandle& handle, const MeshAsset& asset);
-        void release(const MeshAssetHandle& handle);
-        auto get(const MeshAssetHandle& handle) const -> const MeshGeometryEntry*;
-        auto acquire_gaussian_splat(const GaussianSplatAssetHandle& handle, const GaussianSplatAsset& asset) -> const GaussianSplatEntry*;
-        auto get_gaussian_splat(const GaussianSplatAssetHandle& handle) const -> const GaussianSplatEntry*;
-        bool contains(const MeshAssetHandle& handle) const;
-        void tick(uint current_frame_idx);
-        void clear();
+        auto  acquire(const MeshAssetHandle& handle, const MeshAsset& asset, GeometryForms forms) -> const MeshGeometryEntry*;
+        bool  acquire_meshlet(const MeshAssetHandle& handle, const MeshAsset& asset);
+        bool  acquire_ray_tracing(const MeshAssetHandle& handle, const MeshAsset& asset);
+        void  release(const MeshAssetHandle& handle);
+        auto  get(const MeshAssetHandle& handle) const -> const MeshGeometryEntry*;
+        auto  acquire_gaussian_splat(const GaussianSplatAssetHandle& handle, const GaussianSplatAsset& asset) -> const GaussianSplatEntry*;
+        auto  get_gaussian_splat(const GaussianSplatAssetHandle& handle) const -> const GaussianSplatEntry*;
+        bool  contains(const MeshAssetHandle& handle) const;
+        void  tick(uint current_frame_idx);
+        void  clear();
         usize total_references() const;
 
         void upload_forms(MeshGeometryEntry& entry, const MeshAsset& asset, GeometryForms requested);

@@ -34,14 +34,14 @@ struct ForwardRenderer
         FileLoader*                 file_loader       = nullptr,
         const SystemSamplers*       system_samplers   = nullptr,
         const MaterialTextureTable* material_textures = nullptr) -> bool;
-    auto shutdown() -> void;
+    void shutdown();
 
     auto render(const RenderFrameContext& ctx) -> RenderFrameOutputs;
-    auto resize(uint width, uint height) -> void;
+    void resize(uint width, uint height);
 
-    ForwardSettings& get_settings() { return settings; }
+    ForwardSettings&       get_settings() { return settings; }
     const ForwardSettings& get_settings() const { return settings; }
-    void set_settings(const ForwardSettings& s) { settings = s; }
+    void                   set_settings(const ForwardSettings& s) { settings = s; }
 
     void get_statistics(RendererStats& out) const { out = stats; }
 
@@ -82,11 +82,11 @@ struct ForwardRenderer
         return out;
     }
 
-    bool is_initialized() const { return forward_feature.valid(); }
+    bool             is_initialized() const { return forward_feature.valid(); }
     GPUTextureFormat get_color_format() const { return cached_color_format; }
     GPUTextureFormat get_depth_format() const { return cached_depth_format; }
 
-    auto draw_inspector() -> void;
+    void draw_inspector();
 
 private:
     GPUDevice                   device;

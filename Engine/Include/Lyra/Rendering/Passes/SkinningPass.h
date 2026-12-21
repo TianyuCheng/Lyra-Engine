@@ -3,17 +3,19 @@
 #ifndef LYRA_ENGINE_RENDERING_PASSES_SKINNINGPASS_H
 #define LYRA_ENGINE_RENDERING_PASSES_SKINNINGPASS_H
 
-#include <Lyra/Utilities/Math.h>
-#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Compiler/ShaderCache.h>
+#include <Lyra/Components/SkinnedMesh.h>
+
 #include <Lyra/Rendering/Geometry.h>
 #include <Lyra/Rendering/Pipeline.h>
-#include <Lyra/Compiler/ShaderCache.h>
 #include <Lyra/Rendering/FrameArena.h>
 #include <Lyra/Rendering/RendererAPI.h>
-#include <Lyra/Utilities/Collections.h>
-#include <Lyra/Components/SkinnedMesh.h>
 #include <Lyra/Rendering/ResourceRetire.h>
+
+#include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

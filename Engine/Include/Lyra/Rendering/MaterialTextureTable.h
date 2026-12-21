@@ -88,7 +88,7 @@ namespace lyra
          * If the AssetID is already registered, updates its view and returns the existing slot.
          * Returns INVALID_TEXTURE_INDEX if the table is full or uninitialized.
          */
-        auto register_texture(AssetID texture_guid, GPUTextureViewHandle view) -> uint;
+        uint register_texture(AssetID texture_guid, GPUTextureViewHandle view);
 
         /**
          * @brief Unregister a texture by AssetID, returning its slot to the free list.
@@ -98,12 +98,12 @@ namespace lyra
         /**
          * @brief Register a sampler descriptor (deduplicated) and return its bindless sampler slot index.
          */
-        auto register_sampler(const GPUSamplerDescriptor& desc) -> uint;
+        uint register_sampler(const GPUSamplerDescriptor& desc);
 
         /**
          * @brief Look up the bindless slot index for an AssetID (or INVALID_TEXTURE_INDEX).
          */
-        auto lookup(AssetID texture_guid) const -> uint;
+        uint lookup(AssetID texture_guid) const;
 
         /**
          * @brief Return the Set 2 GPUResourceTable handle.

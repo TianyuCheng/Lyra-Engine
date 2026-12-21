@@ -3,12 +3,13 @@
 #ifndef LYRA_ENGINE_INPUT_SYSTEM_INPUT_MANAGER_H
 #define LYRA_ENGINE_INPUT_SYSTEM_INPUT_MANAGER_H
 
-#include <Lyra/Utilities/Math.h>
-#include <Lyra/Utilities/String.h>
 #include <Lyra/InputSystem/InputMap.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/InputSystem/InputEnums.h>
 #include <Lyra/InputSystem/InputFilter.h>
+
+#include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/String.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {
@@ -45,12 +46,12 @@ namespace lyra
         auto get_action_by_name(StringView name) const -> Optional<InputAction>;
 
         // axis queries
-        auto get_axis(InputAxis axis) const -> float;
-        auto get_axis_2d(InputAxis2D axis) const -> Vector2;
+        float get_axis(InputAxis axis) const;
+        auto  get_axis_2d(InputAxis2D axis) const -> Vector2;
 
         // custom axis queries & binding helpers
-        auto get_custom_axis(usize index) const -> float;
-        void bind_custom_axis_1d(usize index, const Axis1DComposite& composite);
+        float get_custom_axis(usize index) const;
+        void  bind_custom_axis_1d(usize index, const Axis1DComposite& composite);
 
         auto get_custom_axis_2d(usize index) const -> Vector2;
         void bind_custom_axis_2d(usize index, const Axis2DComposite& composite);

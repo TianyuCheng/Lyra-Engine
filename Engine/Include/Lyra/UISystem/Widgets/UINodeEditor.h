@@ -3,11 +3,12 @@
 #ifndef LYRA_ENGINE_UISYSTEM_WIDGETS_UINODEEDITOR_H
 #define LYRA_ENGINE_UISYSTEM_WIDGETS_UINODEEDITOR_H
 
+#include <Lyra/UISystem/Widgets/UI.h>
+#include <Lyra/UISystem/Widgets/UINodeEnums.h>
+
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/UISystem/Widgets/UI.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/UISystem/Widgets/UINodeEnums.h>
 
 namespace lyra::ui::node
 {

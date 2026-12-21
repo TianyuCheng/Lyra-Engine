@@ -3,12 +3,13 @@
 #ifndef LYRA_ENGINE_RENDERING_GEOMETRY_H
 #define LYRA_ENGINE_RENDERING_GEOMETRY_H
 
+#include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Assets/Format/MeshAsset.h>
+
 #include <Lyra/Utilities/Bounds.h>
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Utilities/BitFlags.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/Assets/Format/MeshAsset.h>
 
 namespace lyra
 {

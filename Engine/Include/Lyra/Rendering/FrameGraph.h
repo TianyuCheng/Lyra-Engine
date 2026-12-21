@@ -3,6 +3,14 @@
 #ifndef LYRA_ENGINE_RENDERING_FRAME_GRAPH_H
 #define LYRA_ENGINE_RENDERING_FRAME_GRAPH_H
 
+#include <Lyra/Rendering/FrameArena.h>
+#include <Lyra/Rendering/GPUTimeline.h>
+
+#include <Lyra/Graphics/RHIHash.h>
+#include <Lyra/Graphics/RHIDescs.h>
+#include <Lyra/Graphics/RHIInits.h>
+#include <Lyra/Graphics/RHITypes.h>
+
 #include <Lyra/Utilities/Hash.h>
 #include <Lyra/Utilities/Assert.h>
 #include <Lyra/Utilities/Logger.h>
@@ -11,13 +19,6 @@
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Function.h>
 #include <Lyra/Utilities/Collections.h>
-
-#include <Lyra/Graphics/RHIHash.h>
-#include <Lyra/Graphics/RHIDescs.h>
-#include <Lyra/Graphics/RHIInits.h>
-#include <Lyra/Graphics/RHITypes.h>
-#include <Lyra/Rendering/FrameArena.h>
-#include <Lyra/Rendering/GPUTimeline.h>
 
 namespace lyra
 {
@@ -231,7 +232,7 @@ namespace lyra
 
         virtual ~FrameGraphResourceModel() = default;
 
-        virtual ResourceTypeID get_type_id() const = 0;
+        virtual auto get_type_id() const -> ResourceTypeID = 0;
 
         virtual void create(FrameGraphAllocator* allocator, GPUQueueType queue = GPUQueueType::DEFAULT) = 0;
 
@@ -520,7 +521,7 @@ namespace lyra
         void preserve() { is_preserved = true; }
         bool preserved() const { return is_preserved; }
 
-        void set_queue(GPUQueueType queue) { queue_type = queue; }
+        void         set_queue(GPUQueueType queue) { queue_type = queue; }
         GPUQueueType get_queue() const { return queue_type; }
 
         StringView get_name() const { return name; }
@@ -542,7 +543,7 @@ namespace lyra
         Vector<uint>                    creates = {};
         Vector<uint>                    deletes = {};
 
-        bool active() const { return refcnt != 0 || (entry && entry->preserved()); }
+        bool         active() const { return refcnt != 0 || (entry && entry->preserved()); }
         GPUQueueType get_queue() const { return entry ? entry->get_queue() : GPUQueueType::DEFAULT; }
     };
 
@@ -618,10 +619,10 @@ namespace lyra
         explicit FrameGraphAllocator(ResourceRetire* retire = nullptr);
         virtual ~FrameGraphAllocator();
 
-        void set_retire(ResourceRetire* in_retire) { retire = in_retire; }
+        void            set_retire(ResourceRetire* in_retire) { retire = in_retire; }
         ResourceRetire* get_retire() const { return retire; }
 
-        GPUTimeline& get_timeline() { return timeline; }
+        GPUTimeline&       get_timeline() { return timeline; }
         const GPUTimeline& get_timeline() const { return timeline; }
 
         auto allocate(const GPUBufferDescriptor& descriptor, GPUQueueType queue = GPUQueueType::DEFAULT) -> FGBufferObject;
@@ -838,8 +839,8 @@ namespace lyra
         }
 
         View<FrameGraphQueueBatch> get_queue_batches() const { return batches; }
-        View<FrameGraphSyncPoint> get_sync_points() const { return sync_points; }
-        bool has_async_compute() const { return has_compute_queue; }
+        View<FrameGraphSyncPoint>  get_sync_points() const { return sync_points; }
+        bool                       has_async_compute() const { return has_compute_queue; }
 
     private:
         void compile();
@@ -1041,11 +1042,11 @@ namespace lyra
     {
     public:
         explicit FrameGraphBuilder();
-        FrameGraphBuilder(FrameGraphBuilder&&)                 = delete;
-        FrameGraphBuilder(const FrameGraphBuilder&)            = delete;
-        FrameGraphBuilder& operator=(const FrameGraphBuilder&) = delete;
-        FrameGraphBuilder&& operator=(FrameGraphBuilder&&)     = delete;
-        virtual ~FrameGraphBuilder()                           = default;
+        FrameGraphBuilder(FrameGraphBuilder&&)                  = delete;
+        FrameGraphBuilder(const FrameGraphBuilder&)             = delete;
+        FrameGraphBuilder&  operator=(const FrameGraphBuilder&) = delete;
+        FrameGraphBuilder&& operator=(FrameGraphBuilder&&)      = delete;
+        virtual ~FrameGraphBuilder()                            = default;
 
         // modern idiomatic pass declaration with PassData
         template <typename Data, typename Setup, typename Exec>
@@ -1077,7 +1078,7 @@ namespace lyra
             });
         }
 
-        [[nodiscard]] FrameGraphPass& create_pass(StringView name);
+        [[nodiscard]] auto create_pass(StringView name) -> FrameGraphPass&;
 
         template <typename T>
         [[nodiscard]] FrameGraphHandle<T> import(const T& entry)
@@ -1159,7 +1160,7 @@ namespace lyra
 
         [[nodiscard]] auto build() -> Own<FrameGraph>;
 
-        Blackboard& get_blackboard() { return blackboard; }
+        Blackboard&       get_blackboard() { return blackboard; }
         const Blackboard& get_blackboard() const { return blackboard; }
 
     private:

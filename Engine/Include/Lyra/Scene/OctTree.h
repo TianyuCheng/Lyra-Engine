@@ -3,17 +3,18 @@
 #ifndef LYRA_ENGINE_SCENE_OCT_TREE_H
 #define LYRA_ENGINE_SCENE_OCT_TREE_H
 
+#include <Lyra/Components/Camera.h>
+#include <Lyra/Components/Transform.h>
+
 #include <Lyra/Utilities/ECS.h>
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Bounds.h>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Components/Camera.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Function.h>
 #include <Lyra/Utilities/Geometry.h>
 #include <Lyra/Utilities/Intersect.h>
-#include <Lyra/Components/Transform.h>
 #include <Lyra/Utilities/Collections.h>
 
 namespace lyra
@@ -379,12 +380,12 @@ namespace lyra
         // Inspection & Statistics
         // =====================================================================
 
-        FORCE_INLINE usize size() const { return element_count; }
-        FORCE_INLINE usize node_count() const { return nodes.size(); }
-        FORCE_INLINE bool empty() const { return element_count == 0; }
+        FORCE_INLINE usize           size() const { return element_count; }
+        FORCE_INLINE usize           node_count() const { return nodes.size(); }
+        FORCE_INLINE bool            empty() const { return element_count == 0; }
         FORCE_INLINE const Bounds3D& bounds() const { return nodes.empty() ? root_bounds : nodes[0].bounds; }
-        FORCE_INLINE uint max_depth() const { return max_depth_limit; }
-        FORCE_INLINE uint max_elements_per_node() const { return node_capacity; }
+        FORCE_INLINE uint            max_depth() const { return max_depth_limit; }
+        FORCE_INLINE uint            max_elements_per_node() const { return node_capacity; }
 
     public:
         /**

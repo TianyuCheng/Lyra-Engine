@@ -39,9 +39,9 @@ struct PipelineBuildContext
     const PipelineShaderDescriptor& shader;
 
     Result<ReflectedPipelineLayout> synthesize_layout(const ShaderAsset& shader_asset) const;
-    Optional<Result<ShaderAsset>> resolve_shader(View<StringView> entry_points) const;
-    Result<PreparedShader> prepare(View<StringView> entry_points, bool is_compute);
-    Result<GPUShaderModule> create_stage(const PreparedShader& prepared, StringView entry_name) const;
+    Optional<Result<ShaderAsset>>   resolve_shader(View<StringView> entry_points) const;
+    Result<PreparedShader>          prepare(View<StringView> entry_points, bool is_compute);
+    Result<GPUShaderModule>         create_stage(const PreparedShader& prepared, StringView entry_name) const;
 };
 
 Result<ReflectedPipelineLayout> PipelineBuildContext::synthesize_layout(const ShaderAsset& shader_asset) const

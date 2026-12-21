@@ -34,7 +34,7 @@ namespace lyra::softgpu
         SoftBindGroupLayout() = default;
         explicit SoftBindGroupLayout(const GPUBindGroupLayoutDescriptor& descriptor);
 
-        int find_dynamic_offset_index(uint binding) const;
+        int  find_dynamic_offset_index(uint binding) const;
         void destroy() {}
     };
 
@@ -47,7 +47,7 @@ namespace lyra::softgpu
         SoftBindGroup() = default;
         explicit SoftBindGroup(const GPUBindGroupDescriptor& descriptor);
 
-        const GPUBindGroupEntry* find_entry(uint binding, uint index = 0) const;
+        auto find_entry(uint binding, uint index = 0) const -> const GPUBindGroupEntry*;
 
         void destroy() {}
     };
@@ -62,7 +62,7 @@ namespace lyra::softgpu
         explicit SoftResourceTable(const GPUResourceTableDescriptor& descriptor);
 
         void update(uint count, const GPUResourceTableEntry* in_entries);
-        const GPUResourceTableEntry* find_entry(GPUIndex32 index, GPUIndex32 binding = 0) const;
+        auto find_entry(GPUIndex32 index, GPUIndex32 binding = 0) const -> const GPUResourceTableEntry*;
 
         void destroy() {}
     };

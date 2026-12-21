@@ -7,6 +7,7 @@
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Graphics/RHITypes.h>
+
 #include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/SystemResources.h>
 #include <Lyra/Rendering/Passes/GPUDrivenSettings.h>
@@ -92,7 +93,7 @@ namespace lyra
         /**
          * @brief Return the active Hi-Z view (previous frame's history or frame-0 fallback).
          */
-        GPUTextureViewHandle active_hiz_view() const;
+        auto active_hiz_view() const -> GPUTextureViewHandle;
 
         /**
          * @brief Record a CPU->GPU buffer upload via a retired staging buffer.
@@ -139,7 +140,7 @@ namespace lyra
         Vector<RetiredStagingBuffer> retired_staging;
         GPUExtent2D                  hiz_history_extent{0, 0};
 
-        GPUBuffer make_storage_buffer(GPUDevice device, usize size, CString label) const;
+        auto make_storage_buffer(GPUDevice device, usize size, CString label) const -> GPUBuffer;
         void create_default_hiz_texture(GPUDevice device);
     };
 

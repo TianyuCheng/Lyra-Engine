@@ -22,21 +22,21 @@ namespace lyra
         ~TAAFeature() override = default;
 
         StringView get_name() const override { return "TAA"; }
-        int priority(RenderEvent event) const override { return 0; }
+        int        priority(RenderEvent event) const override { return 0; }
 
-        auto bind(RenderFeatureSet& features) -> void override;
-        auto init(const RenderInitContext& ctx) -> bool override;
-        auto shutdown() -> void override;
-        auto resize(uint width, uint height) -> void override;
+        void bind(RenderFeatureSet& features) override;
+        bool init(const RenderInitContext& ctx) override;
+        void shutdown() override;
+        void resize(uint width, uint height) override;
 
-        auto inspect() -> void override;
-        auto configure(const TOML& config) -> bool override;
-        auto serialize() const -> TOML override;
+        void inspect() override;
+        bool configure(const TOML& config) override;
+        TOML serialize() const override;
 
         /**
          * @brief FrameGraph hook invoked at RenderEvent::UPSCALE.
          */
-        auto execute(const RenderFrameContext& ctx) -> void;
+        void execute(const RenderFrameContext& ctx);
 
         TAASettings settings;
 

@@ -274,5 +274,5 @@ void PlayerRenderer::ensure_depth_buffer(AppContext& context, GPUExtent2D extent
         desc.sample_count    = 1;
         return device->create_texture(desc);
     });
-    depth_view = depth_texture.create_view();
+    depth_view    = depth_texture.create_view();
 }

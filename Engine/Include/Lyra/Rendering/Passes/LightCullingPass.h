@@ -3,10 +3,11 @@
 #ifndef LYRA_ENGINE_RENDERING_PASSES_LIGHT_CULLING_PASS_H
 #define LYRA_ENGINE_RENDERING_PASSES_LIGHT_CULLING_PASS_H
 
-#include <Lyra/Rendering/Froxel.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Graphics/RHITypes.h>
+
+#include <Lyra/Rendering/Froxel.h>
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>

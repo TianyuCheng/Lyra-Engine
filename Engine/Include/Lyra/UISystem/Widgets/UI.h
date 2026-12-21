@@ -3,13 +3,14 @@
 #ifndef LYRA_ENGINE_UISYSTEM_WIDGETS_UI_H
 #define LYRA_ENGINE_UISYSTEM_WIDGETS_UI_H
 
+#include <Lyra/Windowing/WSIEnums.h>
+#include <Lyra/UISystem/Renderer/GUIAPI.h>
+#include <Lyra/UISystem/Widgets/UIEnums.h>
+
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Bounds.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Function.h>
-#include <Lyra/Windowing/WSIEnums.h>
-#include <Lyra/UISystem/Renderer/GUIAPI.h>
-#include <Lyra/UISystem/Widgets/UIEnums.h>
 
 namespace lyra::ui
 {

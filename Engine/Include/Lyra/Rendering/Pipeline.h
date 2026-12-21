@@ -3,17 +3,18 @@
 #ifndef LYRA_ENGINE_RENDERING_PIPELINE_H
 #define LYRA_ENGINE_RENDERING_PIPELINE_H
 
-#include <Lyra/Utilities/Result.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/String.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Graphics/RHITypes.h>
-#include <Lyra/Utilities/Pointer.h>
 #include <Lyra/FileSystem/VFSTypes.h>
 #include <Lyra/Compiler/ShaderCache.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Assets/Format/PipelineAsset.h>
+
+#include <Lyra/Utilities/Result.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/String.h>
+#include <Lyra/Utilities/Pointer.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {
@@ -81,7 +82,7 @@ namespace lyra
         Vector<GPUShaderModule> shaders;
 
         bool valid() const { return pipeline.valid(); }
-        operator TPipeline() const { return pipeline; }
+             operator TPipeline() const { return pipeline; }
 
         void destroy()
         {

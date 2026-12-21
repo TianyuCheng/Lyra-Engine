@@ -3,10 +3,11 @@
 #ifndef LYRA_ENGINE_RENDERING_GEOMETRY_BIND_GROUP_CACHE_H
 #define LYRA_ENGINE_RENDERING_GEOMETRY_BIND_GROUP_CACHE_H
 
+#include <Lyra/Utilities/Collections.h>
+
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Graphics/RHITypes.h>
-#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

@@ -7,6 +7,7 @@
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Graphics/RHITypes.h>
+
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
@@ -136,7 +137,7 @@ namespace lyra
             uint           frame_index = 0u;
         };
 
-        SSGIHistory create_history(GPUExtent2D extent);
+        auto create_history(GPUExtent2D extent) -> SSGIHistory;
         void retire_history(SSGIHistory& history, ResourceRetire* retire);
 
         GPUDevice        device;

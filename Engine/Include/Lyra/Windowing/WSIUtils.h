@@ -3,9 +3,10 @@
 #ifndef LYRA_ENGINE_WINDOWING_WSIUTILS_H
 #define LYRA_ENGINE_WINDOWING_WSIUTILS_H
 
+#include <Lyra/Windowing/WSIEnums.h>
+
 #include <Lyra/Utilities/BitFlags.h>
 #include <Lyra/Utilities/Function.h>
-#include <Lyra/Windowing/WSIEnums.h>
 #include <Lyra/Utilities/Collections.h>
 
 namespace lyra

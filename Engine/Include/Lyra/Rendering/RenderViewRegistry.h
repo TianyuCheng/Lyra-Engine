@@ -147,10 +147,10 @@ namespace lyra
             }
         }
 
-        void clear() { states.clear(); }
+        void  clear() { states.clear(); }
         usize size() const { return states.size(); }
 
-        HashMap<ulong, RenderViewState>& get_states() { return states; }
+        HashMap<ulong, RenderViewState>&       get_states() { return states; }
         const HashMap<ulong, RenderViewState>& get_states() const { return states; }
 
     private:

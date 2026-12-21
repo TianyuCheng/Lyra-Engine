@@ -4,10 +4,11 @@
 #define LYRA_ENGINE_ASSETS_AMSPREVIEW_H
 
 #include <Lyra/Assets/AMSAPI.h>
+#include <Lyra/Compiler/SLCUtils.h>
+
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Compiler/SLCUtils.h>
 #include <Lyra/Utilities/Collections.h>
 
 namespace lyra

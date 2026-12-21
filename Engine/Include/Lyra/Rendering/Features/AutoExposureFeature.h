@@ -19,20 +19,20 @@ namespace lyra
         ~AutoExposureFeature() override = default;
 
         StringView get_name() const override { return "AutoExposure"; }
-        int priority(RenderEvent event) const override { return -100; }
+        int        priority(RenderEvent event) const override { return -100; }
 
-        auto bind(RenderFeatureSet& features) -> void override;
-        auto init(const RenderInitContext& ctx) -> bool override;
-        auto shutdown() -> void override;
+        void bind(RenderFeatureSet& features) override;
+        bool init(const RenderInitContext& ctx) override;
+        void shutdown() override;
 
-        auto inspect() -> void override;
-        auto configure(const TOML& config) -> bool override;
-        auto serialize() const -> TOML override;
+        void inspect() override;
+        bool configure(const TOML& config) override;
+        TOML serialize() const override;
 
         /**
          * @brief FrameGraph hook invoked at RenderEvent::POST_PROCESS.
          */
-        auto execute(const RenderFrameContext& ctx) -> void;
+        void execute(const RenderFrameContext& ctx);
 
         AutoExposureSettings settings;
 

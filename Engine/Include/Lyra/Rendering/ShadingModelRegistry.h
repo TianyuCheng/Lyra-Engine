@@ -3,11 +3,12 @@
 #ifndef LYRA_ENGINE_RENDERING_SHADING_MODEL_REGISTRY_H
 #define LYRA_ENGINE_RENDERING_SHADING_MODEL_REGISTRY_H
 
+#include <Lyra/Compiler/SLCUtils.h>
+
 #include <Lyra/Utilities/GUID.h>
 #include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Compiler/SLCUtils.h>
 #include <Lyra/Utilities/Collections.h>
 
 namespace lyra

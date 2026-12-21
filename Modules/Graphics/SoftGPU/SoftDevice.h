@@ -60,7 +60,7 @@ namespace lyra::softgpu
         bool init(const RHIDescriptor& descriptor);
         void destroy();
 
-        SoftCommandBuffer& command(GPUCommandEncoderHandle handle);
+        auto command(GPUCommandEncoderHandle handle) -> SoftCommandBuffer&;
     };
 
     SoftDevice* get_device();

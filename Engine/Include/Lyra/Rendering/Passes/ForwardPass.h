@@ -7,6 +7,7 @@
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Graphics/RHITypes.h>
+
 #include <Lyra/Rendering/MeshPass.h>
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
@@ -162,7 +163,7 @@ namespace lyra
             uint               num_lights) const -> ForwardPassUniforms;
 
     private:
-        GPURenderPipeline get_or_create_pipeline(ShadingModelID shading_model_id);
+        auto get_or_create_pipeline(ShadingModelID shading_model_id) -> GPURenderPipeline;
 
         GPUDevice                                     device;
         Compiler                                      compiler;

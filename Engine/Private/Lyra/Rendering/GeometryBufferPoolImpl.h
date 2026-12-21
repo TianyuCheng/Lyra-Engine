@@ -36,13 +36,13 @@ namespace lyra
             clear();
         }
 
-        auto allocate(GPUSize64 size, GPUSize64 alignment) -> BufferSlice;
-        void free(const BufferSlice& slice);
-        void clear();
-        auto create_slab(GPUSize64 capacity, bool dedicated = false) -> Slab&;
-        void destroy_buffer(GPUBuffer& buffer);
-        auto try_allocate_from_slab(Slab& slab, GPUSize64 size, GPUSize64 alignment) -> Optional<BufferSlice>;
-        void coalesce_free_blocks(Slab& slab);
+        auto  allocate(GPUSize64 size, GPUSize64 alignment) -> BufferSlice;
+        void  free(const BufferSlice& slice);
+        void  clear();
+        Slab& create_slab(GPUSize64 capacity, bool dedicated = false);
+        void  destroy_buffer(GPUBuffer& buffer);
+        auto  try_allocate_from_slab(Slab& slab, GPUSize64 size, GPUSize64 alignment) -> Optional<BufferSlice>;
+        void  coalesce_free_blocks(Slab& slab);
 
         ResourceRetire& resource_retire;
         GPUSize64       default_slab_size;

@@ -3,15 +3,16 @@
 #ifndef LYRA_ENGINE_SCENE_SCENE_MANAGER_H
 #define LYRA_ENGINE_SCENE_SCENE_MANAGER_H
 
+#include <Lyra/Scene/SceneNode.h>
+#include <Lyra/Assets/Format/ModelAsset.h>
+#include <Lyra/Assets/Format/SceneAsset.h>
+
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Path.h>
-#include <Lyra/Scene/SceneNode.h>
 #include <Lyra/Utilities/Result.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Function.h>
-#include <Lyra/Assets/Format/ModelAsset.h>
-#include <Lyra/Assets/Format/SceneAsset.h>
 
 namespace lyra
 {
@@ -84,24 +85,24 @@ namespace lyra
         /**
          * @brief spawn a ModelAsset prefab into the world (returns root SceneNode).
          */
-        SceneNode spawn(ModelAssetHandle model, const SpawnParams& params = {});
+        auto spawn(ModelAssetHandle model, const SpawnParams& params = {}) -> SceneNode;
 
         /**
          * @brief spawn standard procedural mesh primitives.
          */
-        SceneNode spawn_cube(const SpawnParams& params = {});
-        SceneNode spawn_sphere(const SpawnParams& params = {});
-        SceneNode spawn_plane(const SpawnParams& params = {});
-        SceneNode spawn_cylinder(const SpawnParams& params = {});
-        SceneNode spawn_icosphere(const SpawnParams& params = {});
-        SceneNode spawn_primitive(AssetID procedural_guid, const String& default_name, const SpawnParams& params = {});
+        auto spawn_cube(const SpawnParams& params = {}) -> SceneNode;
+        auto spawn_sphere(const SpawnParams& params = {}) -> SceneNode;
+        auto spawn_plane(const SpawnParams& params = {}) -> SceneNode;
+        auto spawn_cylinder(const SpawnParams& params = {}) -> SceneNode;
+        auto spawn_icosphere(const SpawnParams& params = {}) -> SceneNode;
+        auto spawn_primitive(AssetID procedural_guid, const String& default_name, const SpawnParams& params = {}) -> SceneNode;
 
         // --- scene / level lifecycle ---
 
         /**
          * @brief create a new scene from a template.
          */
-        SceneInstanceID create(const String& name = "Untitled", SceneTemplate templ = SceneTemplate::DEFAULT);
+        auto create(const String& name = "Untitled", SceneTemplate templ = SceneTemplate::DEFAULT) -> SceneInstanceID;
 
         /**
          * @brief load and activate a scene (SINGLE or ADDITIVE).
@@ -126,7 +127,7 @@ namespace lyra
 
         auto get_active() const -> const SceneInstance*;
         auto get_active_name() const -> String;
-        auto get_active_path() const -> Path;
+        Path get_active_path() const;
         auto get_instance(SceneInstanceID id) const -> const SceneInstance*;
         auto resolve_unique_name(SceneNode parent, const String& base_name) const -> String;
 

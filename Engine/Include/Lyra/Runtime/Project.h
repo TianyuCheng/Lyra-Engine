@@ -3,13 +3,10 @@
 #ifndef LYRA_ENGINE_RUNTIME_PROJECT_H
 #define LYRA_ENGINE_RUNTIME_PROJECT_H
 
-#include <Lyra/Utilities/Path.h>
+#include <Lyra/Rendering/RendererTypes.h>
+
 #include <Lyra/Runtime/AppDescs.h>
 #include <Lyra/Runtime/AppEnums.h>
-#include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Utilities/Result.h>
-#include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Runtime/AssetLayer.h>
 #include <Lyra/Runtime/InputLayer.h>
 #include <Lyra/Runtime/SceneLayer.h>
@@ -17,8 +14,13 @@
 #include <Lyra/Runtime/RenderLayer.h>
 #include <Lyra/Runtime/ScriptLayer.h>
 #include <Lyra/Runtime/TimingLayer.h>
+
+#include <Lyra/Utilities/Path.h>
+#include <Lyra/Utilities/Plugin.h>
+#include <Lyra/Utilities/Result.h>
+#include <Lyra/Utilities/String.h>
+#include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/Rendering/RendererTypes.h>
 
 namespace lyra
 {
@@ -60,20 +62,20 @@ namespace lyra
      */
     struct ProjectConfig
     {
-        Path            root;                                     ///< Project root directory.
-        String          title               = "Lyra Engine";      ///< Window title.
-        uint            window_width        = 1920;               ///< Initial window width.
-        uint            window_height       = 1080;               ///< Initial window height.
-        bool            maximized           = false;              ///< Start window maximized.
-        bool            fullscreen          = false;              ///< Start window fullscreen.
+        Path            root;                                ///< Project root directory.
+        String          title               = "Lyra Engine"; ///< Window title.
+        uint            window_width        = 1920;          ///< Initial window width.
+        uint            window_height       = 1080;          ///< Initial window height.
+        bool            maximized           = false;         ///< Start window maximized.
+        bool            fullscreen          = false;         ///< Start window fullscreen.
         RHIBackend      rhi_backend         = default_rhi_backend();
         RendererBackend renderer_backend    = RendererBackend::FORWARD;
-        bool            graphics_debug      = true;               ///< Enable graphics debug layer.
-        bool            graphics_validation = true;               ///< Enable graphics validation layer.
-        bool            watch_assets        = false;              ///< Watch project Assets/ for live reimport.
-        bool            create_missing_dirs = false;              ///< Create missing project/engine asset & cache directories.
+        bool            graphics_debug      = true;  ///< Enable graphics debug layer.
+        bool            graphics_validation = true;  ///< Enable graphics validation layer.
+        bool            watch_assets        = false; ///< Watch project Assets/ for live reimport.
+        bool            create_missing_dirs = false; ///< Create missing project/engine asset & cache directories.
         SimulationState simulation_state    = SimulationState::PLAY;
-        const char*     argv0               = nullptr;            ///< Executable argv[0] fallback for engine asset resolution.
+        const char*     argv0               = nullptr; ///< Executable argv[0] fallback for engine asset resolution.
     };
 
     /**
@@ -113,7 +115,7 @@ namespace lyra
         /**
          * @brief Reads and parses a Project.toml / project.toml manifest file.
          */
-        static Result<ProjectManifest> read_manifest(const Path& path);
+        static auto read_manifest(const Path& path) -> Result<ProjectManifest>;
 
         /**
          * @brief Loads <project_root>/Project.toml or project.toml if present (or the given path).
@@ -139,7 +141,7 @@ namespace lyra
         /**
          * @brief Creates an Application configured for this project.
          */
-        Own<Application> create_application() const;
+        auto create_application() const -> Own<Application>;
 
         /**
          * @brief Scans Build/ and Binaries/ under the project root and loads project script plugins.
@@ -159,23 +161,23 @@ namespace lyra
         void unload_plugins();
 
         // Resolved configuration and paths
-        const ProjectConfig& get_config() const { return config; }
+        const ProjectConfig&   get_config() const { return config; }
         const ProjectManifest& get_manifest() const { return manifest; }
-        bool has_manifest() const { return manifest_loaded; }
-        const Path& get_manifest_path() const { return manifest_path; }
-        const Path& get_root() const { return config.root; }
-        const Path& get_assets_root() const { return assets_root; }
-        const Path& get_caches_root() const { return caches_root; }
-        const Path& get_registry_path() const { return registry_path; }
-        const Path& get_engine_assets_root() const { return engine_assets_root; }
-        const Path& get_engine_caches_root() const { return engine_caches_root; }
+        bool                   has_manifest() const { return manifest_loaded; }
+        const Path&            get_manifest_path() const { return manifest_path; }
+        const Path&            get_root() const { return config.root; }
+        const Path&            get_assets_root() const { return assets_root; }
+        const Path&            get_caches_root() const { return caches_root; }
+        const Path&            get_registry_path() const { return registry_path; }
+        const Path&            get_engine_assets_root() const { return engine_assets_root; }
+        const Path&            get_engine_caches_root() const { return engine_caches_root; }
 
         // Standard layers (valid after bind_layers)
-        AssetLayer* get_asset_layer() { return asset_layer.get(); }
+        AssetLayer*  get_asset_layer() { return asset_layer.get(); }
         TimingLayer* get_timing_layer() { return timing_layer.get(); }
-        InputLayer* get_input_layer() { return input_layer.get(); }
+        InputLayer*  get_input_layer() { return input_layer.get(); }
         RenderLayer* get_render_layer() { return render_layer.get(); }
-        SceneLayer* get_scene_layer() { return scene_layer.get(); }
+        SceneLayer*  get_scene_layer() { return scene_layer.get(); }
         ScriptLayer* get_script_layer() { return script_layer.get(); }
 
     private:

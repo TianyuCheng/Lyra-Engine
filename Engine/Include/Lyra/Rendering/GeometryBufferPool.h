@@ -56,12 +56,12 @@ namespace lyra
         /**
          * @brief Total memory allocated across all GPU buffer slabs in bytes.
          */
-        GPUSize64 get_total_allocated() const;
+        auto get_total_allocated() const -> GPUSize64;
 
         /**
          * @brief Total active bytes sub-allocated across all slices.
          */
-        GPUSize64 get_used_bytes() const;
+        auto get_used_bytes() const -> GPUSize64;
 
         /**
          * @brief Number of active buffer slabs.

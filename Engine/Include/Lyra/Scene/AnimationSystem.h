@@ -5,8 +5,9 @@
 
 #include <Lyra/Scene/World.h>
 #include <Lyra/Utilities/Math.h>
-#include <Lyra/Assets/AMSServer.h>
 #include <Lyra/Utilities/Collections.h>
+
+#include <Lyra/Assets/AMSServer.h>
 #include <Lyra/Assets/Format/SkeletonAsset.h>
 #include <Lyra/Assets/Format/AnimationClipAsset.h>
 

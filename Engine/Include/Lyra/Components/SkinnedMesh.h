@@ -6,6 +6,7 @@
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Rendering/Geometry.h>
 #include <Lyra/Utilities/Collections.h>
+
 #include <Lyra/Assets/Format/MeshAsset.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
 #include <Lyra/Assets/Format/SkeletonAsset.h>

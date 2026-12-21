@@ -3,15 +3,17 @@
 #ifndef LYRA_ENGINE_COMPILER_SLCTYPES_H
 #define LYRA_ENGINE_COMPILER_SLCTYPES_H
 
+#include <Lyra/Graphics/RHIDescs.h>
+#include <Lyra/Graphics/RHIEnums.h>
+
+#include <Lyra/Compiler/SLCDescs.h>
+#include <Lyra/Compiler/SLCEnums.h>
+#include <Lyra/Compiler/SLCUtils.h>
+
 #include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/Handle.h>
 #include <Lyra/Utilities/Result.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Compiler/SLCDescs.h>
-#include <Lyra/Compiler/SLCEnums.h>
-#include <Lyra/Compiler/SLCUtils.h>
-#include <Lyra/Graphics/RHIDescs.h>
-#include <Lyra/Graphics/RHIEnums.h>
 #include <Lyra/Utilities/Pointer.h>
 
 namespace lyra
@@ -76,7 +78,7 @@ namespace lyra
 
         operator CompilerHandle() const { return handle; }
 
-        auto destroy() -> void;
+        void destroy();
 
         auto compile(const Path& path) -> Result<Own<ShaderModule>>;
         auto compile(const CompileDescriptor& descriptor) -> Result<Own<ShaderModule>>;

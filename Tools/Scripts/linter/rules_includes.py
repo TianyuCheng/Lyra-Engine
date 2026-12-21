@@ -118,9 +118,50 @@ def build_umbrella_coverage_map() -> Dict[str, Set[str]]:
         coverage[p.stem] = incs
     return coverage
 
+INCLUDE_SUBSYSTEM_GROUP_MIN = 3
+
+
 def _include_sort_key(line: str) -> Tuple[int, str]:
     s = line.strip()
     return (len(s), s.lower())
+
+
+def _lyra_subsystem_of(inner: str) -> Optional[str]:
+    """Return subsystem name for 'Lyra/<Subsystem>/...', or None otherwise."""
+    if not inner.startswith("Lyra/"):
+        return None
+    rest = inner[5:]
+    if "/" not in rest:
+        return None
+    return rest.split("/", 1)[0]
+
+
+def _group_lyra_includes_option_b(entries: List[str]) -> List[List[str]]:
+    """Group 'Lyra/<Sub>/...' includes using Option B (subsystems with >= MIN get own block)."""
+    by_sub: Dict[str, List[str]] = {}
+    for line in entries:
+        m = RE_INCLUDE.match(line)
+        inner = m.group(1)[1:-1] if m else ""
+        sub = _lyra_subsystem_of(inner)
+        if sub is None:
+            continue
+        by_sub.setdefault(sub, []).append(line)
+
+    misc: List[str] = []
+    groups: List[Tuple[str, List[str]]] = []
+    for sub in sorted(by_sub.keys()):
+        items = sorted(by_sub[sub], key=_include_sort_key)
+        if len(items) >= INCLUDE_SUBSYSTEM_GROUP_MIN:
+            groups.append((sub, items))
+        else:
+            misc.extend(items)
+
+    result: List[List[str]] = []
+    if misc:
+        result.append(sorted(misc, key=_include_sort_key))
+    for _, items in groups:
+        result.append(items)
+    return result
 
 def check_include_rules(
     rel_path: Path,
@@ -206,10 +247,94 @@ def check_include_rules(
                     else:
                         diags.append(Diagnostic("warning", rule, s_path, idx, f"Redundant stdlib include {inc}; already provided transitively by {prov_str} (Rule #146)."))
 
-    # #146.2: Check / fix include ordering within each contiguous unguarded block
+    # #146.2: Check / fix include ordering (Option B subsystem grouping + length sort)
     order_rule = "include-order"
+    group_rule = "include-subsystem-group"
+
+    # Build contiguous Lyra/<Subsystem>/... sections separated only by blank lines
+    def _is_lyra_sub_block(blk: List[Tuple[int, str, str, str]]) -> bool:
+        kept_in = [
+            replaced_lines.get(idx, raw_line)
+            for idx, raw_line, _, _ in blk
+            if idx not in remove_lines
+        ]
+        if not kept_in:
+            return False
+        for l in kept_in:
+            m = RE_INCLUDE.match(l)
+            if not m or _lyra_subsystem_of(m.group(1)[1:-1]) is None:
+                return False
+        return True
+
+    def _only_blank_between(end_idx: int, start_idx: int) -> bool:
+        return all(not lines[i - 1].strip() for i in range(end_idx + 1, start_idx))
+
+    sections: List[List[List[Tuple[int, str, str, str]]]] = []
+    for blk in blocks:
+        if (
+            sections
+            and _is_lyra_sub_block(blk)
+            and _is_lyra_sub_block(sections[-1][-1])
+            and _only_blank_between(sections[-1][-1][-1][0], blk[0][0])
+        ):
+            sections[-1].append(blk)
+        else:
+            sections.append([blk])
+
+    span_replacements: List[Tuple[int, int, List[str]]] = []
+    handled_blocks: Set[int] = set()
+
+    for sec in sections:
+        if not _is_lyra_sub_block(sec[0]):
+            continue
+        sec_kept_blocks: List[List[str]] = []
+        sec_raw_lines: List[str] = []
+        for blk in sec:
+            kb = [
+                replaced_lines.get(idx, raw_line)
+                for idx, raw_line, _, _ in blk
+                if idx not in remove_lines
+            ]
+            if len(kb) != len(blk):
+                changed = True
+            if kb:
+                sec_kept_blocks.append(kb)
+                sec_raw_lines.extend(raw for _, raw, _, _ in blk)
+
+        flat_kept = [l for kb in sec_kept_blocks for l in kb]
+        if len(flat_kept) < 2:
+            continue
+
+        expected_blocks = _group_lyra_includes_option_b(flat_kept)
+        if sec_kept_blocks != expected_blocks:
+            suppressed = any(is_suppressed(raw, group_rule) or is_suppressed(raw, order_rule) for raw in sec_raw_lines)
+            if not suppressed:
+                if fix:
+                    start_line = sec[0][0][0]
+                    end_line = sec[-1][-1][0]
+                    rendered: List[str] = []
+                    for gi, grp in enumerate(expected_blocks):
+                        if gi > 0:
+                            rendered.append("")
+                        rendered.extend(grp)
+                    span_replacements.append((start_line, end_line, rendered))
+                    for blk in sec:
+                        handled_blocks.add(blk[0][0])
+                    changed = True
+                else:
+                    # Only emit group warning if multiple blocks/subsystems need regrouping;
+                    # otherwise let include-order handle a single-block length mismatch.
+                    if len(expected_blocks) > 1 or len(sec_kept_blocks) > 1:
+                        diags.append(Diagnostic(
+                            "warning", group_rule, s_path, sec[0][0][0],
+                            f"Group Lyra/<Subsystem> includes with >= {INCLUDE_SUBSYSTEM_GROUP_MIN} headers into their own blank-line-separated block, sorted by length (Option B)."
+                        ))
+                        for blk in sec:
+                            handled_blocks.add(blk[0][0])
 
     for blk in blocks:
+        if blk[0][0] in handled_blocks:
+            continue
         kept = [
             (idx, replaced_lines.get(idx, raw_line))
             for idx, raw_line, _, _ in blk
@@ -235,6 +360,12 @@ def check_include_rules(
                             if _include_sort_key(l1) > _include_sort_key(l2):
                                 diags.append(Diagnostic("warning", order_rule, s_path, idx1, f"Includes not ordered by length/alphabetically: '{l1.strip()}' before '{l2.strip()}' (Rule #146)."))
                                 break
+
+    if fix and span_replacements:
+        for start_line, end_line, rendered in sorted(span_replacements, key=lambda x: x[0], reverse=True):
+            new_lines[start_line - 1:end_line] = rendered
+            remove_lines = {ln for ln in remove_lines if not (start_line <= ln <= end_line)}
+        changed = True
 
     if fix and remove_lines:
         new_lines = [line for i, line in enumerate(new_lines, start=1) if i not in remove_lines]

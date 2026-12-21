@@ -70,7 +70,7 @@ namespace lyra
         /**
          * @brief Check whether the RHI diagnostic overlay is active.
          */
-        static auto is_enabled() -> bool;
+        static bool is_enabled();
 
         /**
          * @brief Get immutable span of recorded breadcrumb entries in the ring buffer.
@@ -80,7 +80,7 @@ namespace lyra
         /**
          * @brief Total number of RHI commands recorded since initialization.
          */
-        static auto get_total_recorded() -> uint;
+        static uint get_total_recorded();
 
         /**
          * @brief Analyze the current ring buffer state to isolate the hung command.
@@ -96,17 +96,17 @@ namespace lyra
          * @brief Write crash diagnostics to crash_gpu_<timestamp>.log.
          * @return Full path of the generated log file.
          */
-        static auto write_crash_dump(const RHICrashReport& report, const Path& output_dir = ".") -> Path;
+        static Path write_crash_dump(const RHICrashReport& report, const Path& output_dir = ".");
 
         /**
          * @brief Invoked upon device loss: produces crash dump and optional break.
          */
-        static auto on_device_loss(StringView failure_reason, StringView backend = "", bool trigger_break = true) -> Path;
+        static Path on_device_loss(StringView failure_reason, StringView backend = "", bool trigger_break = true);
 
         /**
          * @brief Reset frame sequence counters at swapchain frame boundaries.
          */
-        static auto reset_frame() -> void;
+        static void reset_frame();
     };
 
 } // namespace lyra

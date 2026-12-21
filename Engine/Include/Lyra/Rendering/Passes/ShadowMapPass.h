@@ -7,6 +7,7 @@
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Graphics/RHITypes.h>
+
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
@@ -89,13 +90,13 @@ namespace lyra
                        : GPUBindGroupLayoutHandle{};
         }
 
-        void set_geometry_cache(Ref<GeometryBindGroupCache> cache) { geometry_cache = cache; }
+        void                        set_geometry_cache(Ref<GeometryBindGroupCache> cache) { geometry_cache = cache; }
         Ref<GeometryBindGroupCache> get_geometry_cache() const { return geometry_cache; }
 
-        const Matrix4x4& get_light_view_proj() const { return light_vp; }
+        const Matrix4x4&     get_light_view_proj() const { return light_vp; }
         GPUTextureViewHandle get_spot_array_view() const { return cached_spot_array_view.handle; }
         GPUTextureViewHandle get_point_cube_view() const { return cached_point_cube_view.handle; }
-        GPUBufferSlice get_spot_shadows_slice() const { return cached_spot_shadows_slice; }
+        GPUBufferSlice       get_spot_shadows_slice() const { return cached_spot_shadows_slice; }
 
         auto add(
             FrameGraphBuilder& builder,

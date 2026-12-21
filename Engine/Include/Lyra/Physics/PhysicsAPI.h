@@ -3,15 +3,17 @@
 #ifndef LYRA_ENGINE_PHYSICS_PHYSICSAPI_H
 #define LYRA_ENGINE_PHYSICS_PHYSICSAPI_H
 
-#include <Lyra/Utilities/Math.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/String.h>
+#include <Lyra/JobSystem/JobScheduler.h>
+
 #include <Lyra/Physics/PhysicsDescs.h>
 #include <Lyra/Physics/PhysicsTypes.h>
 #include <Lyra/Physics/PhysicsEvents.h>
-#include <Lyra/Utilities/Collections.h>
-#include <Lyra/JobSystem/JobScheduler.h>
 #include <Lyra/Physics/PhysicsQueries.h>
+
+#include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/String.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

@@ -301,11 +301,11 @@ int main(int argc, const char* argv[])
         return EXIT_FAILURE;
     }
 
-    bool force      = args.count("force") > 0;
-    bool purge      = args.count("purge") > 0;
-    bool do_pack    = args.count("pack") > 0;
-    Path single     = args["file"].as<std::string>();
-    Path out_dir    = args["out"].as<std::string>();
+    bool   force    = args.count("force") > 0;
+    bool   purge    = args.count("purge") > 0;
+    bool   do_pack  = args.count("pack") > 0;
+    Path   single   = args["file"].as<std::string>();
+    Path   out_dir  = args["out"].as<std::string>();
     String pack_fmt = args["format"].as<std::string>();
 
     ProjectConfig config;

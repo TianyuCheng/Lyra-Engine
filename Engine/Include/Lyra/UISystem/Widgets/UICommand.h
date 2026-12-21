@@ -3,9 +3,10 @@
 #ifndef LYRA_ENGINE_UISYSTEM_WIDGETS_UICOMMAND_H
 #define LYRA_ENGINE_UISYSTEM_WIDGETS_UICOMMAND_H
 
+#include <Lyra/InputSystem/InputMap.h>
+
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Function.h>
-#include <Lyra/InputSystem/InputMap.h>
 #include <Lyra/Utilities/Collections.h>
 
 namespace lyra::ui

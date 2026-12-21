@@ -4,13 +4,14 @@
 #define LYRA_ENGINE_ASSETS_FORMAT_SCENEASSET_H
 
 #include <Lyra/Assets/AMSAPI.h>
-#include <Lyra/Utilities/Math.h>
 #include <Lyra/Assets/AMSUtils.h>
-#include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Assets/Format/MeshAsset.h>
 #include <Lyra/Assets/Format/ModelAsset.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
+
+#include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/String.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

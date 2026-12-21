@@ -3,15 +3,10 @@
 #ifndef LYRA_ENGINE_RENDERING_RENDERER_API_H
 #define LYRA_ENGINE_RENDERING_RENDERER_API_H
 
-#include <Lyra/Utilities/Math.h>
-#include <Lyra/Utilities/Time.h>
 #include <Lyra/Runtime/AppTypes.h>
-#include <Lyra/Utilities/Config.h>
-#include <Lyra/Utilities/Memory.h>
-#include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Utilities/String.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Graphics/RHITypes.h>
+
 #include <Lyra/Rendering/SceneCull.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
@@ -20,6 +15,13 @@
 #include <Lyra/Rendering/ViewUniforms.h>
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/SceneLighting.h>
+
+#include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Time.h>
+#include <Lyra/Utilities/Config.h>
+#include <Lyra/Utilities/Memory.h>
+#include <Lyra/Utilities/Plugin.h>
+#include <Lyra/Utilities/String.h>
 
 namespace lyra
 {
@@ -86,7 +88,7 @@ namespace lyra
         }
 
         const RenderServices* operator->() const { return this; }
-        explicit operator bool() const { return ptr != nullptr; }
+        explicit              operator bool() const { return ptr != nullptr; }
     };
 
     /**

@@ -29,6 +29,40 @@ RE_CONST_SPAN = re.compile(r"\bSpan\s*<\s*const\b")
 RE_AUTO_PTR = re.compile(r"\bauto\s*\*")
 RE_HEADER_USING_NS = re.compile(r"^using\s+namespace\b")
 RE_ANON_NAMESPACE = re.compile(r"^[ \t]*namespace\s*(?:\{|$)")
+# Hysteresis band for header method declaration return types:
+#   len(ret) < HEADER_RETURN_TYPE_MIN  -> must use leading return type
+#   len(ret) > HEADER_RETURN_TYPE_MAX  -> must use trailing 'auto ... ->'
+#   between MIN and MAX (inclusive)    -> either style is allowed
+HEADER_RETURN_TYPE_MIN = 6
+HEADER_RETURN_TYPE_MAX = 8
+
+RE_LEADING_QUALIFIERS = re.compile(
+    r"^(?:\[\[[^\]]*\]\]\s*|template\s*<[^>]*>\s*|"
+    r"(?:virtual|static|inline|constexpr|consteval|explicit|friend|extern|FORCE_INLINE)\s+)+"
+)
+RE_TRAILING_SPECIFIERS = re.compile(
+    r"(?:\s*(?:=\s*(?:0|default|delete)|override|final|noexcept(?:\([^)]*\))?|const|&|&&))+\s*$"
+)
+RE_HEADER_LEADING_METHOD = re.compile(
+    r"^(?P<ret>[A-Za-z_][\w:<>*&\s,]*?)\s+(?P<name>[A-Za-z_]\w*)\s*\([^;]*\)\s*"
+    r"(?:const\s*)?(?:noexcept(?:\([^)]*\))?\s*)?(?:override\s*|final\s*)?(?:=\s*(?:0|default|delete)\s*)?;\s*$"
+)
+RE_HEADER_TRAILING_METHOD = re.compile(
+    r"^auto\s+[A-Za-z_]\w*\s*\([^;]*\)\s*(?:const\s*)?(?:noexcept(?:\([^)]*\))?\s*)?"
+    r"(?:override\s*|final\s*)?->\s*(?P<ret>[^;=]+?)(?:\s*(?:override|final|=\s*(?:0|default|delete)))?\s*;\s*$"
+)
+RE_NON_METHOD_LEAD = re.compile(
+    r"^(?:return|using|typedef|struct|class|union|enum|namespace|static_assert|friend|if|else|for|while|switch|case|default)\b"
+)
+
+
+def _normalize_return_type(raw: str) -> str:
+    """Collapse whitespace and strip leading declaration qualifiers for length checks."""
+    s = re.sub(r"\s+", " ", raw.strip())
+    s = RE_LEADING_QUALIFIERS.sub("", s).strip()
+    return s
+
+
 RE_STATIC_FN_DEF = re.compile(
     r"^(?:template\s*<[^>]*>\s*)?(?:(?:inline|FORCE_INLINE)\s+)*static\s+(?:(?:inline|FORCE_INLINE)\s+)*"
     r"(?!constexpr\b)[A-Za-z_][\w:<>*&\s]*\s+[A-Za-z_][\w]*\s*\([^;]*$"
@@ -125,11 +159,48 @@ def check_style_rules(rel_path: Path, lines: List[str]) -> List[Diagnostic]:
             if not is_suppressed(line, rule):
                 diags.append(Diagnostic("warning", rule, s_path, idx, "Reserve [[nodiscard]] for side-effecting methods, RAII handles, or Result<T>; avoid on trivial getters (Rule #104)."))
 
+        # Header method declaration return-type hysteresis band (Option B)
+        if (
+            is_header
+            and type_brace_depths
+            and brace_depth == type_brace_depths[-1]
+            and fn_brace_depth is None
+            and not pending_fn_decl
+        ):
+            code_no_comment = stripped.split("//", 1)[0].strip()
+            if code_no_comment.endswith(";") and not RE_NON_METHOD_LEAD.match(code_no_comment) and "operator" not in code_no_comment and "(*" not in code_no_comment:
+                stripped_qual = RE_LEADING_QUALIFIERS.sub("", code_no_comment).strip()
+                mt = RE_HEADER_TRAILING_METHOD.match(stripped_qual)
+                if mt:
+                    norm_ret = _normalize_return_type(mt.group("ret"))
+                    if 0 < len(norm_ret) < HEADER_RETURN_TYPE_MIN:
+                        rule = "header-trailing-return-short"
+                        if not is_suppressed(line, rule):
+                            diags.append(Diagnostic(
+                                "warning", rule, s_path, idx,
+                                f"Short return type '{norm_ret}' ({len(norm_ret)} < {HEADER_RETURN_TYPE_MIN} chars); prefer leading return type in header declarations."
+                            ))
+                else:
+                    ml = RE_HEADER_LEADING_METHOD.match(stripped_qual)
+                    if ml:
+                        ret_raw = ml.group("ret")
+                        # Skip constructors / lines where '=' precedes '(' (e.g. member init with lambda/call)
+                        head = stripped_qual.split("(", 1)[0]
+                        if "=" not in head and "auto" != ret_raw.strip():
+                            norm_ret = _normalize_return_type(ret_raw)
+                            if len(norm_ret) > HEADER_RETURN_TYPE_MAX:
+                                rule = "header-leading-return-long"
+                                if not is_suppressed(line, rule):
+                                    diags.append(Diagnostic(
+                                        "warning", rule, s_path, idx,
+                                        f"Long return type '{norm_ret}' ({len(norm_ret)} > {HEADER_RETURN_TYPE_MAX} chars); prefer trailing 'auto ... ->' in header declarations."
+                                    ))
+
         # #18: Zero-indentation namespaces in .cpp files (and avoid anonymous namespaces)
         if is_cpp and RE_ANON_NAMESPACE.match(line):
             rule = "cpp-no-anonymous-namespace"
             if not is_suppressed(line, rule):
-                diags.append(Diagnostic("warning", rule, s_path, idx, "Avoid anonymous namespaces in .cpp files; use static helpers at the top instead (Rule #18)."))
+                diags.append(Diagnostic("error", rule, s_path, idx, "Avoid anonymous namespaces in .cpp files; use static helpers at the top instead (Rule #18)."))
         elif is_cpp and RE_INDENTED_NAMESPACE.match(line):
             rule = "cpp-zero-indent-namespace"
             if not is_suppressed(line, rule):
@@ -159,12 +230,14 @@ def check_style_rules(rel_path: Path, lines: List[str]) -> List[Diagnostic]:
             if not is_suppressed(line, rule):
                 diags.append(Diagnostic("warning", rule, s_path, idx, "Avoid top-level 'using namespace' in header files."))
 
-        # #156: Place static helper functions at the top section of .cpp files
-        if is_cpp and not stripped.startswith("#"):
+        # Track struct/class/union scope for both header and .cpp checks
+        if (is_cpp or is_header) and not stripped.startswith("#"):
             is_type_decl = bool(re.match(r"^(?:template\s*<[^>]*>\s*)?(?:struct|class|union)\b", stripped))
             if is_type_decl and not stripped.endswith(";"):
                 pending_type_decl = True
 
+        # #156: Place static helper functions at the top section of .cpp files
+        if is_cpp and not stripped.startswith("#"):
             if not type_brace_depths and not pending_type_decl and fn_brace_depth is None and not pending_fn_decl and brace_depth <= 1:
                 def _has_body_brace() -> bool:
                     if "{" in stripped:

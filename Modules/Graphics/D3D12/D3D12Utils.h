@@ -19,14 +19,15 @@
 #include <wrl/client.h>
 using Microsoft::WRL::ComPtr;
 
-#include <Lyra/Utilities/Sync.h>
 #include <Lyra/Graphics/RHIAPI.h>
+#include <Lyra/Graphics/RHIDescs.h>
+#include <Lyra/Graphics/RHIError.h>
+
+#include <Lyra/Utilities/Sync.h>
 #include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Utilities/Memory.h>
 #include <Lyra/Utilities/Msgbox.h>
-#include <Lyra/Graphics/RHIDescs.h>
-#include <Lyra/Graphics/RHIError.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Conversion.h>
 #include <Lyra/Utilities/Collections.h>
@@ -198,10 +199,10 @@ struct D3D12Buffer
     explicit D3D12Buffer();
     explicit D3D12Buffer(const GPUBufferDescriptor& desc, D3D12_RESOURCE_FLAGS additional_flags = D3D12_RESOURCE_FLAG_NONE);
 
-    void map(GPUSize64 offset = 0, GPUSize64 size = 0);
-    void unmap();
-    bool mapped() const { return mapped_data != nullptr; }
-    void destroy();
+    void  map(GPUSize64 offset = 0, GPUSize64 size = 0);
+    void  unmap();
+    bool  mapped() const { return mapped_data != nullptr; }
+    void  destroy();
     usize size() const { return size_; }
 
     bool valid() const { return buffer != nullptr; }

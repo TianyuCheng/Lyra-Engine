@@ -8,10 +8,11 @@
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/Collections.h>
+
 #include <Lyra/Windowing/WSIEnums.h>
 #include <Lyra/Windowing/WSIEvent.h>
 #include <Lyra/Windowing/WSIUtils.h>
-#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {
@@ -57,7 +58,7 @@ namespace lyra
         void update(const WindowHandle& handle);
         void reset();
 
-        float get_delta_time() const { return delta_time; }
+        float     get_delta_time() const { return delta_time; }
         TimePoint get_elapsed_time() const { return elapsed_time; }
 
         bool is_mouse_down(MouseButton button) const;

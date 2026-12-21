@@ -5,8 +5,9 @@
 
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Graphics/RHITypes.h>
-#include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Compiler/ShaderCache.h>
+
+#include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameArena.h>
 #include <Lyra/Rendering/RendererAPI.h>
 

@@ -3,8 +3,9 @@
 #ifndef LYRA_ENGINE_RENDERING_FRAME_GRAPH_MEMORY_H
 #define LYRA_ENGINE_RENDERING_FRAME_GRAPH_MEMORY_H
 
-#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Graphics/RHIDescs.h>
+
+#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Function.h>
 #include <Lyra/Utilities/Collections.h>
 

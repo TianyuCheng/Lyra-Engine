@@ -7,6 +7,7 @@
 #include <Lyra/Utilities/Result.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Function.h>
+
 #include <Lyra/Windowing/WSIDescs.h>
 #include <Lyra/Windowing/WSIEnums.h>
 #include <Lyra/Windowing/WSIEvent.h>
@@ -43,8 +44,8 @@ namespace lyra
         void destroy();
 
         const WindowInput& get_input_state() const { return inputs; }
-        WindowInput& get_input_state() { return inputs; }
-        void reset_input_state() { inputs.reset(); }
+        WindowInput&       get_input_state() { return inputs; }
+        void               reset_input_state() { inputs.reset(); }
 
         void set_cursor_mode(CursorMode mode);
         auto get_cursor_mode() const -> CursorMode;

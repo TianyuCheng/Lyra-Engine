@@ -1,8 +1,9 @@
 #include <Lyra/Audio/AudioAPI.h>
-#include <Lyra/Utilities/Sync.h>
 #include <Lyra/Audio/AudioDescs.h>
 #include <Lyra/Audio/AudioEnums.h>
 #include <Lyra/Audio/AudioTypes.h>
+
+#include <Lyra/Utilities/Sync.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Utilities/Plugin.h>
 

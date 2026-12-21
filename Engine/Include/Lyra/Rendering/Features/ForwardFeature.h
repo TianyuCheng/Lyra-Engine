@@ -21,14 +21,14 @@ namespace lyra
         ~ForwardFeature() override = default;
 
         StringView get_name() const override { return "Forward"; }
-        int priority(RenderEvent event) const override { return 0; }
+        int        priority(RenderEvent event) const override { return 0; }
 
-        auto bind(RenderFeatureSet& features) -> void override;
-        auto init(const RenderInitContext& ctx) -> bool override;
-        auto shutdown() -> void override;
+        void bind(RenderFeatureSet& features) override;
+        bool init(const RenderInitContext& ctx) override;
+        void shutdown() override;
 
-        auto execute_depth_prepass(const RenderFrameContext& ctx) -> void;
-        auto execute_opaque(const RenderFrameContext& ctx) -> void;
+        void execute_depth_prepass(const RenderFrameContext& ctx);
+        void execute_opaque(const RenderFrameContext& ctx);
 
         void set_geometry_cache(Ref<GeometryBindGroupCache> cache) { geometry_bind_group_cache = std::move(cache); }
         void set_depth_format(GPUTextureFormat depth_fmt) { cached_depth_format = depth_fmt; }

@@ -3,15 +3,17 @@
 #ifndef LYRA_ENGINE_RENDERING_RENDER_PRIMITIVE_H
 #define LYRA_ENGINE_RENDERING_RENDER_PRIMITIVE_H
 
-#include <Lyra/Utilities/Math.h>
-#include <Lyra/Utilities/Bounds.h>
-#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Assets/Format/MaterialAsset.h>
+
 #include <Lyra/Rendering/Geometry.h>
 #include <Lyra/Rendering/GaussianSplat.h>
 #include <Lyra/Rendering/MaterialParams.h>
-#include <Lyra/Assets/Format/MaterialAsset.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
+
+#include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Bounds.h>
+#include <Lyra/Utilities/Stdint.h>
 
 namespace lyra
 {
@@ -58,8 +60,8 @@ namespace lyra
     {
         uint value = 0;
 
-        constexpr bool is_custom() const noexcept { return value != 0; }
-        constexpr bool is_standard() const noexcept { return value == 0; }
+        constexpr bool                   is_custom() const noexcept { return value != 0; }
+        constexpr bool                   is_standard() const noexcept { return value == 0; }
         [[nodiscard]] constexpr explicit operator bool() const noexcept { return is_custom(); }
 
         static constexpr CustomPipelineID standard() noexcept { return {0}; }

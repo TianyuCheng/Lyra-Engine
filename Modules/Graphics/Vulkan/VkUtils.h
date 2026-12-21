@@ -303,10 +303,10 @@ struct VulkanResourceTable
         : desc(descriptor), label(descriptor.label) {}
 
     // implementation in VkLayout.cpp
-    HandleBuffer& get_or_create_handle_buffer(GPUIndex32 binding, uint capacity);
+    auto get_or_create_handle_buffer(GPUIndex32 binding, uint capacity) -> HandleBuffer&;
     void update(uint count, const GPUResourceTableEntry* in_entries);
-    VkDescriptorSet get_or_sync_descriptor_set(const VulkanBindGroupLayout& bgl);
-    VkDescriptorSet get_or_sync_heap_set();
+    auto get_or_sync_descriptor_set(const VulkanBindGroupLayout& bgl) -> VkDescriptorSet;
+    auto get_or_sync_heap_set() -> VkDescriptorSet;
     void destroy();
     bool valid() const { return true; }
 };
@@ -661,7 +661,7 @@ struct VulkanRHI
     VulkanResourceTableManager   resource_tables;
     VkDescriptorSetLayout        bindless_heap_set_layout = VK_NULL_HANDLE;
 
-    VkDescriptorSetLayout get_or_create_bindless_heap_set_layout();
+    auto get_or_create_bindless_heap_set_layout() -> VkDescriptorSetLayout;
 
     VulkanCommandPoolManager& get_pool_mgr(GPUQueueType type)
     {
@@ -676,7 +676,7 @@ struct VulkanRHI
         return graphics_pool_mgr;
     }
 
-    VulkanCommandBuffer& command(GPUCommandEncoderHandle handle);
+    auto command(GPUCommandEncoderHandle handle) -> VulkanCommandBuffer&;
 
     VulkanFrame& current_frame()
     {

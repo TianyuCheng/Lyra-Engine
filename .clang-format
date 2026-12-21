@@ -17,10 +17,13 @@ AllowShortLambdasOnASingleLine: false
 AllowAllArgumentsOnNextLine: true
 AllowShortBlocksOnASingleLine: true
 AlignAfterOpenBracket: DontAlign
-AlignConsecutiveAssignments: true
+AlignConsecutiveAssignments:
+  Enabled: true
+  AcrossEmptyLines: false
+  AcrossComments: false
 AlignConsecutiveDeclarations:
   Enabled: true
-  AlignFunctionDeclarations: false
+  AlignFunctionDeclarations: true
 AlignConsecutiveMacros:
   Enabled: true
   AcrossEmptyLines: true

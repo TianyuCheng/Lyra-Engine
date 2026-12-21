@@ -20,7 +20,7 @@ namespace lyra
         ~GaussianSplatFeature() override = default;
 
         StringView get_name() const override { return "GaussianSplat"; }
-        int priority(RenderEvent /*event*/) const override { return 10; }
+        int        priority(RenderEvent /*event*/) const override { return 10; }
 
         void bind(RenderFeatureSet& features) override;
         bool init(const RenderInitContext& ctx) override;
@@ -28,7 +28,7 @@ namespace lyra
 
         void inspect() override;
         bool configure(const TOML& config) override;
-        auto serialize() const -> TOML override;
+        TOML serialize() const override;
 
         /**
          * @brief FrameGraph hook invoked at RenderEvent::TRANSPARENT.

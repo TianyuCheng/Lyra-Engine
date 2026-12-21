@@ -4,6 +4,7 @@
 #define LYRA_ENGINE_RUNTIME_RENDER_LAYER_H
 
 #include <Lyra/Scene/World.h>
+
 #include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/RenderWorld.h>
@@ -84,19 +85,19 @@ namespace lyra
         /**
          * @brief Access the swappable renderer manager.
          */
-        RendererManager& get_renderer_manager() { return renderer_manager; }
+        RendererManager&       get_renderer_manager() { return renderer_manager; }
         const RendererManager& get_renderer_manager() const { return renderer_manager; }
 
         /**
          * @brief Access standard built-in fallback system textures and procedural LUTs.
          */
-        SystemTextures& get_system_textures() { return system_textures; }
+        SystemTextures&       get_system_textures() { return system_textures; }
         const SystemTextures& get_system_textures() const { return system_textures; }
 
         /**
          * @brief Access standard built-in immutable GPU samplers.
          */
-        SystemSamplers& get_system_samplers() { return system_samplers; }
+        SystemSamplers&       get_system_samplers() { return system_samplers; }
         const SystemSamplers& get_system_samplers() const { return system_samplers; }
 
         /**
@@ -107,38 +108,38 @@ namespace lyra
         /**
          * @brief Access the engine-wide bindless material texture & sampler table.
          */
-        MaterialTextureTable& get_material_texture_table() { return material_texture_table; }
+        MaterialTextureTable&       get_material_texture_table() { return material_texture_table; }
         const MaterialTextureTable& get_material_texture_table() const { return material_texture_table; }
 
         /**
          * @brief Access extracted scene and view packets for the current frame.
          */
-        RenderScene& get_extracted_scene() { return render_world.get_scene(); }
+        RenderScene&       get_extracted_scene() { return render_world.get_scene(); }
         const RenderScene& get_extracted_scene() const { return render_world.get_scene(); }
-        RenderView& get_extracted_view() { return render_world.get_view(); }
-        const RenderView& get_extracted_view() const { return render_world.get_view(); }
-        RenderView* get_extracted_view(RenderViewID id) { return render_world.get_view(id); }
-        const RenderView* get_extracted_view(RenderViewID id) const { return render_world.get_view(id); }
+        RenderView&        get_extracted_view() { return render_world.get_view(); }
+        const RenderView&  get_extracted_view() const { return render_world.get_view(); }
+        RenderView*        get_extracted_view(RenderViewID id) { return render_world.get_view(id); }
+        const RenderView*  get_extracted_view(RenderViewID id) const { return render_world.get_view(id); }
 
         RenderViewID create_render_view(const RenderViewSettings& settings = {}) { return render_world.create_view(settings); }
-        bool destroy_render_view(RenderViewID id) { return render_world.destroy_view(id); }
+        bool         destroy_render_view(RenderViewID id) { return render_world.destroy_view(id); }
 
         /**
          * @brief Access the GPU render world bridge.
          */
-        RenderWorld& get_render_world() { return render_world; }
+        RenderWorld&       get_render_world() { return render_world; }
         const RenderWorld& get_render_world() const { return render_world; }
 
         /**
          * @brief Access the GPU geometry cache.
          */
-        GeometryCache& get_geometry_cache() { return geometry_cache; }
+        GeometryCache&       get_geometry_cache() { return geometry_cache; }
         const GeometryCache& get_geometry_cache() const { return geometry_cache; }
 
         /**
          * @brief Access the composite ResourceRetire manager.
          */
-        ResourceRetire& get_resource_retire() { return resource_retire; }
+        ResourceRetire&       get_resource_retire() { return resource_retire; }
         const ResourceRetire& get_resource_retire() const { return resource_retire; }
 
         /**

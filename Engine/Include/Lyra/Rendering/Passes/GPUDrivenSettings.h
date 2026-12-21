@@ -3,13 +3,14 @@
 #ifndef LYRA_ENGINE_RENDERING_PASSES_GPUDRIVEN_SETTINGS_H
 #define LYRA_ENGINE_RENDERING_PASSES_GPUDRIVEN_SETTINGS_H
 
-#include <Lyra/Utilities/Config.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/String.h>
 #include <Lyra/Rendering/Passes/TAAPass.h>
 #include <Lyra/UISystem/Widgets/UIIcons.h>
 #include <Lyra/Rendering/RendererSettings.h>
 #include <Lyra/UISystem/Widgets/UIProperty.h>
+
+#include <Lyra/Utilities/Config.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/String.h>
 
 namespace lyra
 {

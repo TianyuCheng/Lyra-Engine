@@ -3,10 +3,11 @@
 #ifndef LYRA_ENGINE_UISYSTEM_WIDGETS_UIPROPERTY_H
 #define LYRA_ENGINE_UISYSTEM_WIDGETS_UIPROPERTY_H
 
+#include <Lyra/UISystem/Widgets/UI.h>
+
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/UISystem/Widgets/UI.h>
 #include <Lyra/Utilities/Collections.h>
 
 namespace lyra::ui

@@ -7,13 +7,14 @@
 #include <optional>
 #include <algorithm>
 
+#include <Lyra/JobSystem/JobScheduler.h>
+
 #include <Lyra/Utilities/Sync.h>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Coroutine.h>
 #include <Lyra/Utilities/TypeTraits.h>
-#include <Lyra/JobSystem/JobScheduler.h>
 
 namespace lyra
 {
@@ -412,8 +413,8 @@ namespace lyra
                 void await_resume() const noexcept {}
             };
             FinalAwaiter final_suspend() noexcept { return {}; }
-            void return_void() noexcept {}
-            void unhandled_exception() noexcept { DEBUG_BREAK(); }
+            void         return_void() noexcept {}
+            void         unhandled_exception() noexcept { DEBUG_BREAK(); }
         };
     };
 

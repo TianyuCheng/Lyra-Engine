@@ -4,10 +4,13 @@
 #define LYRA_ENGINE_ASSETS_AMSSERVER_H
 
 #include <Lyra/Assets/AMSAPI.h>
+#include <Lyra/Assets/AMSUtils.h>
+#include <Lyra/FileSystem/VFSEnums.h>
+#include <Lyra/FileSystem/VFSUtils.h>
+
 #include <Lyra/Utilities/GUID.h>
 #include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/UUID.h>
-#include <Lyra/Assets/AMSUtils.h>
 #include <Lyra/Utilities/Config.h>
 #include <Lyra/Utilities/Handle.h>
 #include <Lyra/Utilities/Logger.h>
@@ -17,8 +20,6 @@
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Promise.h>
 #include <Lyra/Utilities/Function.h>
-#include <Lyra/FileSystem/VFSEnums.h>
-#include <Lyra/FileSystem/VFSUtils.h>
 #include <Lyra/Utilities/Collections.h>
 
 namespace lyra
@@ -257,7 +258,7 @@ namespace lyra
         /**
          * @brief Preprocess asset into engine compatible format.
          */
-        Future<Result<AssetID>> import_asset(const Path& path, bool force = false);
+        auto import_asset(const Path& path, bool force = false) -> Future<Result<AssetID>>;
 
         /**
          * @brief Delete an asset (source file, .import metadata, cache) and unregister it.
@@ -317,7 +318,7 @@ namespace lyra
         /**
          * @brief Get current pipeline cooking metrics and status.
          */
-        AssetPipelineStats get_pipeline_stats() const;
+        auto get_pipeline_stats() const -> AssetPipelineStats;
 
         /**
          * @brief Check if an extension has a registered cooker.
@@ -355,12 +356,12 @@ namespace lyra
         void register_cooker_api(AssetTypeID type_id, StringView type_name, AssetCookerAPI cooker, AssetConfigContext context);
         void register_saver_api(AssetTypeID type_id, StringView type_name, AssetSaverAPI saver, AssetConfigContext context);
 
-        auto get_asset(AssetTypeID type_id, RawAssetHandle handle) -> void*;
-        auto load_asset(AssetTypeID type_id, FSPath path) -> Result<RawAssetHandle>;
-        auto load_asset(AssetTypeID type_id, AssetID guid) -> Result<RawAssetHandle>;
-        void unload_asset(AssetTypeID type_id, RawAssetHandle handle);
-        void clone_asset(AssetTypeID type_id, RawAssetHandle handle);
-        auto save_asset(AssetTypeID type_id, const void* asset, OSPath path) -> Result<void>;
+        void* get_asset(AssetTypeID type_id, RawAssetHandle handle);
+        auto  load_asset(AssetTypeID type_id, FSPath path) -> Result<RawAssetHandle>;
+        auto  load_asset(AssetTypeID type_id, AssetID guid) -> Result<RawAssetHandle>;
+        void  unload_asset(AssetTypeID type_id, RawAssetHandle handle);
+        void  clone_asset(AssetTypeID type_id, RawAssetHandle handle);
+        auto  save_asset(AssetTypeID type_id, const void* asset, OSPath path) -> Result<void>;
 
     private:
         struct Impl;

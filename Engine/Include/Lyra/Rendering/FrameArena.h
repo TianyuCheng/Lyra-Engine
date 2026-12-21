@@ -94,7 +94,7 @@ namespace lyra
             return static_cast<uint>(bind_group_heaps.size());
         }
 
-        [[nodiscard]] auto uniform_page_count() const -> uint;
+        [[nodiscard]] uint uniform_page_count() const;
 
     private:
         struct UniformPage

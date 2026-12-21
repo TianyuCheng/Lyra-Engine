@@ -3,13 +3,15 @@
 #ifndef LYRA_ENGINE_RENDERING_GEOMETRY_CACHE_H
 #define LYRA_ENGINE_RENDERING_GEOMETRY_CACHE_H
 
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Pointer.h>
+#include <Lyra/Assets/Format/GaussianSplatAsset.h>
+
 #include <Lyra/Rendering/Geometry.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Rendering/GaussianSplat.h>
 #include <Lyra/Rendering/GeometryBufferPool.h>
-#include <Lyra/Assets/Format/GaussianSplatAsset.h>
+
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/Pointer.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {
@@ -142,18 +144,18 @@ namespace lyra
         /**
          * @brief Total allocated VRAM capacity across buffer slabs in bytes.
          */
-        GPUSize64 get_vram_allocated() const;
+        auto get_vram_allocated() const -> GPUSize64;
 
         /**
          * @brief Active sub-allocated geometry bytes.
          */
-        GPUSize64 get_vram_used() const;
+        auto get_vram_used() const -> GPUSize64;
 
         /**
          * @brief Direct access to underlying GeometryBufferPool.
          */
-        GeometryBufferPool& get_buffer_pool();
-        const GeometryBufferPool& get_buffer_pool() const;
+        auto get_buffer_pool() -> GeometryBufferPool&;
+        auto get_buffer_pool() const -> const GeometryBufferPool&;
 
     private:
         struct Impl;

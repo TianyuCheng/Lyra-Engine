@@ -3,11 +3,12 @@
 #ifndef LYRA_ENGINE_GRAPHICS_RHIUTILS_H
 #define LYRA_ENGINE_GRAPHICS_RHIUTILS_H
 
+#include <Lyra/Graphics/RHIEnums.h>
+
 #include <Lyra/Utilities/Assert.h>
 #include <Lyra/Utilities/Handle.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Graphics/RHIEnums.h>
 #include <Lyra/Utilities/BitFlags.h>
 #include <Lyra/Utilities/Collections.h>
 

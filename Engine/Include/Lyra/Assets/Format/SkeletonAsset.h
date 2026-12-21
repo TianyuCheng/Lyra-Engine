@@ -4,6 +4,7 @@
 #define LYRA_ENGINE_ASSETS_FORMAT_SKELETONASSET_H
 
 #include <Lyra/Assets/AMSAPI.h>
+
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>

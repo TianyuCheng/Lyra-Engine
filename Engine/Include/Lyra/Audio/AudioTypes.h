@@ -3,8 +3,9 @@
 #ifndef LYRA_ENGINE_AUDIO_AUDIOTYPES_H
 #define LYRA_ENGINE_AUDIO_AUDIOTYPES_H
 
-#include <Lyra/Utilities/Math.h>
 #include <Lyra/Audio/AudioEnums.h>
+
+#include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Result.h>
 #include <Lyra/Utilities/Stdint.h>
@@ -59,22 +60,22 @@ namespace lyra
     {
         SoundHandle handle;
 
-        FORCE_INLINE operator SoundHandle() const { return handle; }
+        FORCE_INLINE      operator SoundHandle() const { return handle; }
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
-        void play();
-        void pause();
-        void stop();
-        void seek(float seconds);
-        auto get_cursor() const -> float;
-        auto get_state() const -> AudioPlayState;
+        void  play();
+        void  pause();
+        void  stop();
+        void  seek(float seconds);
+        float get_cursor() const;
+        auto  get_state() const -> AudioPlayState;
 
-        void set_volume(float volume);
-        auto get_volume() const -> float;
-        void set_pitch(float pitch);
-        auto get_pitch() const -> float;
-        void set_looping(bool looping);
-        bool is_looping() const;
+        void  set_volume(float volume);
+        float get_volume() const;
+        void  set_pitch(float pitch);
+        float get_pitch() const;
+        void  set_looping(bool looping);
+        bool  is_looping() const;
 
         void set_position(const Vector3& pos);
         void set_velocity(const Vector3& vel);
@@ -89,11 +90,11 @@ namespace lyra
     {
         AudioClipHandle handle;
 
-        FORCE_INLINE operator AudioClipHandle() const { return handle; }
+        FORCE_INLINE      operator AudioClipHandle() const { return handle; }
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
-        auto get_duration() const -> float;
-        void destroy();
+        float get_duration() const;
+        void  destroy();
     };
 
     /**
@@ -103,14 +104,14 @@ namespace lyra
     {
         AudioBusHandle handle;
 
-        FORCE_INLINE operator AudioBusHandle() const { return handle; }
+        FORCE_INLINE      operator AudioBusHandle() const { return handle; }
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
-        void set_volume(float volume);
-        auto get_volume() const -> float;
-        void set_muted(bool muted);
-        bool is_muted() const;
-        void destroy();
+        void  set_volume(float volume);
+        float get_volume() const;
+        void  set_muted(bool muted);
+        bool  is_muted() const;
+        void  destroy();
     };
 
     /**
@@ -125,15 +126,15 @@ namespace lyra
         static auto api() -> AudioAPI*;
         static auto get_active_backend() -> AudioBackend;
 
-        static void update(float delta_time);
-        static void set_master_volume(float volume);
-        static auto get_master_volume() -> float;
+        static void  update(float delta_time);
+        static void  set_master_volume(float volume);
+        static float get_master_volume();
 
-        static auto create_clip(const AudioClipDescriptor& desc) -> AudioClip;
-        static auto create_sound(const SoundDescriptor& desc) -> Sound;
-        static auto create_bus(const AudioBusDescriptor& desc) -> AudioBus;
-        static void set_listener(uint index, const AudioListenerDescriptor& desc);
-        static void play_one_shot(AudioClipHandle clip, const Vector3& pos = Vector3(0.0f), float volume = 1.0f);
+        static auto  create_clip(const AudioClipDescriptor& desc) -> AudioClip;
+        static Sound create_sound(const SoundDescriptor& desc);
+        static auto  create_bus(const AudioBusDescriptor& desc) -> AudioBus;
+        static void  set_listener(uint index, const AudioListenerDescriptor& desc);
+        static void  play_one_shot(AudioClipHandle clip, const Vector3& pos = Vector3(0.0f), float volume = 1.0f);
     };
 
 } // namespace lyra

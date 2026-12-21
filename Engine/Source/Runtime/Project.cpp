@@ -1,11 +1,9 @@
 
-#include <Lyra/Utilities/Path.h>
 #include <Lyra/Runtime/Project.h>
-#include <Lyra/Assets/AMSServer.h>
-#include <Lyra/Utilities/Config.h>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/AppPaths.h>
 #include <Lyra/Scripting/ScriptTypes.h>
+#include <Lyra/Rendering/ShadingModelRegistry.h>
+
+#include <Lyra/Assets/AMSServer.h>
 #include <Lyra/Assets/Format/JsonAsset.h>
 #include <Lyra/Assets/Format/MeshAsset.h>
 #include <Lyra/Assets/Format/TextAsset.h>
@@ -14,8 +12,12 @@
 #include <Lyra/Assets/Format/SceneAsset.h>
 #include <Lyra/Assets/Format/TextureAsset.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
-#include <Lyra/Rendering/ShadingModelRegistry.h>
 #include <Lyra/Assets/Format/MaterialShaderAsset.h>
+
+#include <Lyra/Utilities/Path.h>
+#include <Lyra/Utilities/Config.h>
+#include <Lyra/Utilities/Logger.h>
+#include <Lyra/Utilities/AppPaths.h>
 
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
@@ -319,7 +321,7 @@ Project::Project(const ProjectConfig& config)
     (void)load_manifest();
 
     // Detect packed archives for release distributions (packs/app.zip, packs/sys.zip)
-    auto exe_dir = get_executable_path(this->config.argv0).parent_path();
+    auto exe_dir      = get_executable_path(this->config.argv0).parent_path();
     auto find_archive = [&](StringView name) -> Path {
         Path rel = Path("packs") / name;
         if (fs::exists(this->config.root / rel)) return this->config.root / rel;
@@ -406,7 +408,7 @@ void Project::load_plugins()
         return;
     }
 
-    auto exe_dir = get_executable_path(config.argv0).parent_path();
+    auto       exe_dir       = get_executable_path(config.argv0).parent_path();
     const Path search_dirs[] = {
         config.root / "Build",
         config.root / "Binaries",
@@ -464,15 +466,15 @@ void Project::bind_layers(Application& app)
 
     // asset layer
     {
-        auto desc            = AMSDescriptor{};
-        desc.sys.assets_path = engine_assets_root.c_str();
-        desc.sys.caches_path = engine_caches_root.c_str();
-        desc.app.assets_path = assets_root.c_str();
-        desc.app.caches_path = caches_root.c_str();
-        desc.loader          = app.get_file_loader();
+        auto desc                      = AMSDescriptor{};
+        desc.sys.assets_path           = engine_assets_root.c_str();
+        desc.sys.caches_path           = engine_caches_root.c_str();
+        desc.app.assets_path           = assets_root.c_str();
+        desc.app.caches_path           = caches_root.c_str();
+        desc.loader                    = app.get_file_loader();
         static const Path vfs_registry = "app://Assets.toml";
         desc.registry                  = !packed_app_archive.empty() ? vfs_registry.c_str() : registry_path.c_str();
-        desc.watch           = config.watch_assets;
+        desc.watch                     = config.watch_assets;
 
         asset_layer = std::make_unique<AssetLayer>(desc);
         app.bind(*asset_layer);

@@ -3,19 +3,21 @@
 #ifndef LYRA_ENGINE_RENDERING_RENDER_FEATURE_H
 #define LYRA_ENGINE_RENDERING_RENDER_FEATURE_H
 
+#include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Graphics/RHITypes.h>
+
+#include <Lyra/Rendering/RendererAPI.h>
+#include <Lyra/Rendering/RenderEvent.h>
+#include <Lyra/Rendering/SystemResources.h>
+
 #include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Config.h>
 #include <Lyra/Utilities/Memory.h>
 #include <Lyra/Utilities/Result.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Compiler/SLCTypes.h>
-#include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Utilities/Pointer.h>
-#include <Lyra/Rendering/RendererAPI.h>
-#include <Lyra/Rendering/RenderEvent.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/Rendering/SystemResources.h>
 
 namespace lyra
 {
@@ -173,8 +175,8 @@ namespace lyra
         /**
          * @brief Find a registered RenderFeature by name.
          */
-        auto find_feature(StringView name) -> RenderFeature*;
-        auto find_feature(StringView name) const -> const RenderFeature*;
+        auto                              find_feature(StringView name) -> RenderFeature*;
+        auto                              find_feature(StringView name) const -> const RenderFeature*;
         const Vector<Own<RenderFeature>>& get_features() const { return features; }
 
         /**
@@ -300,7 +302,7 @@ namespace lyra
          *        (or last resolved) renderer capabilities and current feature registrations,
          *        independent of its runtime enabled toggle.
          */
-        auto is_feature_available(StringView name, const RendererCapabilities* capabilities = nullptr) const -> bool;
+        bool is_feature_available(StringView name, const RendererCapabilities* capabilities = nullptr) const;
 
         /**
          * @brief Enable or disable a feature by name with dependency validation.
@@ -320,12 +322,12 @@ namespace lyra
         const Vector<usize>& get_resolved_order() const { return resolved_order; }
 
     private:
-        void add_hook(RenderEvent event, RenderEventCallback callback, int priority, const bool* enabled, const bool* initialized = nullptr, const RenderFeature* owner = nullptr);
-        bool try_init_feature(RenderFeature& feature);
-        auto find_feature_index(StringView name) const -> usize;
-        auto enable_feature(usize target_idx, bool cascade) -> Result<void>;
-        auto disable_feature(usize target_idx, bool cascade) -> Result<void>;
-        auto find_direct_dependents(usize disabled_idx) const -> Vector<usize>;
+        void  add_hook(RenderEvent event, RenderEventCallback callback, int priority, const bool* enabled, const bool* initialized = nullptr, const RenderFeature* owner = nullptr);
+        bool  try_init_feature(RenderFeature& feature);
+        usize find_feature_index(StringView name) const;
+        auto  enable_feature(usize target_idx, bool cascade) -> Result<void>;
+        auto  disable_feature(usize target_idx, bool cascade) -> Result<void>;
+        auto  find_direct_dependents(usize disabled_idx) const -> Vector<usize>;
 
         RenderInitContext                           init_ctx{};
         SystemResources                             system_resources{};

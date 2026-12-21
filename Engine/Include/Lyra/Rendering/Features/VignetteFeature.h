@@ -19,20 +19,20 @@ namespace lyra
         ~VignetteFeature() override = default;
 
         StringView get_name() const override { return "Vignette"; }
-        int priority(RenderEvent event) const override { return 200; }
+        int        priority(RenderEvent event) const override { return 200; }
 
-        auto bind(RenderFeatureSet& features) -> void override;
-        auto init(const RenderInitContext& ctx) -> bool override;
-        auto shutdown() -> void override;
+        void bind(RenderFeatureSet& features) override;
+        bool init(const RenderInitContext& ctx) override;
+        void shutdown() override;
 
-        auto inspect() -> void override;
-        auto configure(const TOML& config) -> bool override;
-        auto serialize() const -> TOML override;
+        void inspect() override;
+        bool configure(const TOML& config) override;
+        TOML serialize() const override;
 
         /**
          * @brief FrameGraph hook invoked at RenderEvent::POST_PROCESS.
          */
-        auto execute(const RenderFrameContext& ctx) -> void;
+        void execute(const RenderFrameContext& ctx);
 
         VignetteSettings settings;
 

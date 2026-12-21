@@ -3,16 +3,18 @@
 #ifndef LYRA_ENGINE_RENDERING_RENDERER_MANAGER_H
 #define LYRA_ENGINE_RENDERING_RENDERER_MANAGER_H
 
-#include <Lyra/Utilities/Path.h>
 #include <Lyra/Runtime/AppTypes.h>
-#include <Lyra/Utilities/Result.h>
-#include <Lyra/Utilities/String.h>
 #include <Lyra/Graphics/RHITypes.h>
-#include <Lyra/Utilities/Pointer.h>
+
 #include <Lyra/Rendering/FrameArena.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RendererTypes.h>
+
+#include <Lyra/Utilities/Path.h>
+#include <Lyra/Utilities/Result.h>
+#include <Lyra/Utilities/String.h>
+#include <Lyra/Utilities/Pointer.h>
 
 namespace lyra
 {
@@ -46,24 +48,24 @@ namespace lyra
         /**
          * @brief load a renderer plugin by module name (e.g. "lyra-forward").
          */
-        Result<void> load_renderer(AppContext& context, StringView plugin_name);
+        auto load_renderer(AppContext& context, StringView plugin_name) -> Result<void>;
 
         /**
          * @brief load a renderer plugin by backend enum.
          */
-        Result<void> load_renderer(AppContext& context, RendererBackend backend);
+        auto load_renderer(AppContext& context, RendererBackend backend) -> Result<void>;
 
         /**
          * @brief dynamically swap the active renderer at runtime.
          *        Drains in-flight GPU frames, shuts down previous renderer,
          *        and instantiates the new renderer with the current viewport size.
          */
-        Result<void> switch_renderer(AppContext& context, StringView plugin_name);
+        auto switch_renderer(AppContext& context, StringView plugin_name) -> Result<void>;
 
         /**
          * @brief dynamically swap the active renderer at runtime by backend enum.
          */
-        Result<void> switch_renderer(AppContext& context, RendererBackend backend);
+        auto switch_renderer(AppContext& context, RendererBackend backend) -> Result<void>;
 
         /**
          * @brief notify the active renderer of viewport resize.
@@ -88,19 +90,19 @@ namespace lyra
         /**
          * @brief access the shared FrameGraph allocator.
          */
-        FrameGraphAllocator& get_allocator() { return allocator; }
+        FrameGraphAllocator&       get_allocator() { return allocator; }
         const FrameGraphAllocator& get_allocator() const { return allocator; }
 
         /**
          * @brief access the shared per-frame transient arena.
          */
-        FrameArena& get_arena() { return arena; }
+        FrameArena&       get_arena() { return arena; }
         const FrameArena& get_arena() const { return arena; }
 
         /**
          * @brief render inspector controls for the active renderer.
          */
-        auto inspect() -> void;
+        void inspect();
 
         /**
          * @brief configure the active renderer from a parsed TOML table.

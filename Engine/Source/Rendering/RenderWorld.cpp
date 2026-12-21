@@ -1,26 +1,29 @@
 #include <Lyra/Scene/World.h>
 #include <Lyra/Scene/OctTree.h>
-#include <Lyra/Components/Sun.h>
 #include <Lyra/Utilities/Math.h>
-#include <Lyra/Components/Mesh.h>
+#include <Lyra/Utilities/Geometry.h>
+
 #include <Lyra/Assets/AMSServer.h>
+#include <Lyra/Assets/Format/MaterialAsset.h>
+#include <Lyra/Assets/Format/GaussianSplatAsset.h>
+
+#include <Lyra/Components/Sun.h>
+#include <Lyra/Components/Mesh.h>
 #include <Lyra/Components/Light.h>
 #include <Lyra/Components/Camera.h>
-#include <Lyra/Rendering/MeshLOD.h>
-#include <Lyra/Utilities/Geometry.h>
 #include <Lyra/Components/SDFVolume.h>
 #include <Lyra/Components/Transform.h>
-#include <Lyra/Rendering/RenderWorld.h>
 #include <Lyra/Components/SkinnedMesh.h>
 #include <Lyra/Components/VolumeMedium.h>
-#include <Lyra/Rendering/GeometryCache.h>
 #include <Lyra/Components/GaussianSplat.h>
+
+#include <Lyra/Rendering/MeshLOD.h>
+#include <Lyra/Rendering/RenderWorld.h>
+#include <Lyra/Rendering/GeometryCache.h>
 #include <Lyra/Rendering/ProceduralMesh.h>
 #include <Lyra/Rendering/RenderWorldImpl.h>
-#include <Lyra/Assets/Format/MaterialAsset.h>
 #include <Lyra/Rendering/Passes/SkinningPass.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
-#include <Lyra/Assets/Format/GaussianSplatAsset.h>
 
 using namespace lyra;
 

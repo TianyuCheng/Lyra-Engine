@@ -6,6 +6,7 @@
 #include <Lyra/Scene/World.h>
 #include <Lyra/Scene/OctTree.h>
 #include <Lyra/Assets/AMSServer.h>
+
 #include <Lyra/Rendering/RenderWorld.h>
 #include <Lyra/Rendering/GeometryCache.h>
 #include <Lyra/Rendering/Passes/SkinningPass.h>
@@ -77,7 +78,7 @@ namespace lyra
         void reset_temporal_history();
         void reset_temporal_history(RenderViewID id);
         void invalidate_cache();
-        CullResult execute_cull_query(const CullQueryDesc& desc, MemoryArena* arena) const;
+        auto execute_cull_query(const CullQueryDesc& desc, MemoryArena* arena) const -> CullResult;
 
         RenderScene&                    scene;
         RenderViewRegistry              view_registry;

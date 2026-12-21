@@ -3,12 +3,13 @@
 #ifndef LYRA_ENGINE_FILESYSTEM_VFSTYPES_H
 #define LYRA_ENGINE_FILESYSTEM_VFSTYPES_H
 
+#include <Lyra/FileSystem/VFSAPI.h>
+#include <Lyra/FileSystem/VFSEnums.h>
+
 #include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Result.h>
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/FileSystem/VFSAPI.h>
-#include <Lyra/FileSystem/VFSEnums.h>
 #include <Lyra/Utilities/Collections.h>
 
 namespace lyra
@@ -23,7 +24,7 @@ namespace lyra
 
         bool exists(FSPath vpath) const;
 
-        auto size(FSPath vpath) const -> usize;
+        usize size(FSPath vpath) const;
 
         auto open(FSPath vpath) const -> Result<FileHandle>;
 

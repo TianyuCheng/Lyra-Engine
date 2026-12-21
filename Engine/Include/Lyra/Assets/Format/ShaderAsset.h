@@ -4,12 +4,13 @@
 #define LYRA_ENGINE_ASSETS_FORMAT_SHADERASSET_H
 
 #include <Lyra/Assets/AMSAPI.h>
-#include <Lyra/Utilities/Result.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/String.h>
 #include <Lyra/Compiler/SLCEnums.h>
 #include <Lyra/Compiler/SLCUtils.h>
 #include <Lyra/Graphics/RHIUtils.h>
+
+#include <Lyra/Utilities/Result.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Collections.h>
 
 namespace lyra
@@ -54,7 +55,7 @@ namespace lyra
         /**
          * @brief Returns true if the asset contains at least one non-empty entry point blob.
          */
-        auto valid() const -> bool;
+        bool valid() const;
 
         /**
          * @brief Look up a compiled bytecode blob by entry point name.

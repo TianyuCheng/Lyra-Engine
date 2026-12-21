@@ -2,18 +2,19 @@
 #include <cstdlib>
 
 #include <Lyra/JobSystem/Task.h>
+#include <Lyra/JobSystem/JobScheduler.h>
+#include <Lyra/JobSystem/JobClosurePool.h>
+#include <Lyra/JobSystem/JobSystemInternal.h>
+
 #include <Lyra/Utilities/Sync.h>
 #include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/JobSystem/JobScheduler.h>
-#include <Lyra/JobSystem/JobClosurePool.h>
-#include <Lyra/JobSystem/JobSystemInternal.h>
 
 #if defined(__APPLE__)
 extern "C" void* objc_autoreleasePoolPush(void);
-extern "C" void objc_autoreleasePoolPop(void*);
+extern "C" void  objc_autoreleasePoolPop(void*);
 
 struct AutoReleaseScope
 {

@@ -3,11 +3,12 @@
 #ifndef LYRA_PRIVATE_SCENE_SCENE_MANAGER_IMPL_H
 #define LYRA_PRIVATE_SCENE_SCENE_MANAGER_IMPL_H
 
+#include <Lyra/Assets/AMSServer.h>
+#include <Lyra/Utilities/Collections.h>
+
 #include <Lyra/Scene/World.h>
 #include <Lyra/Scene/SceneTree.h>
-#include <Lyra/Assets/AMSServer.h>
 #include <Lyra/Scene/SceneManager.h>
-#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {
@@ -18,14 +19,14 @@ namespace lyra
         {
         }
 
-        SceneNode spawn(ModelAssetHandle model, const SpawnParams& params);
-        SceneNode spawn_cube(const SpawnParams& params);
-        SceneNode spawn_sphere(const SpawnParams& params);
-        SceneNode spawn_plane(const SpawnParams& params);
-        SceneNode spawn_cylinder(const SpawnParams& params);
-        SceneNode spawn_icosphere(const SpawnParams& params);
-        SceneNode spawn_primitive(AssetID procedural_guid, const String& default_name, const SpawnParams& params);
-        SceneInstanceID create(const String& name, SceneTemplate templ);
+        auto spawn(ModelAssetHandle model, const SpawnParams& params) -> SceneNode;
+        auto spawn_cube(const SpawnParams& params) -> SceneNode;
+        auto spawn_sphere(const SpawnParams& params) -> SceneNode;
+        auto spawn_plane(const SpawnParams& params) -> SceneNode;
+        auto spawn_cylinder(const SpawnParams& params) -> SceneNode;
+        auto spawn_icosphere(const SpawnParams& params) -> SceneNode;
+        auto spawn_primitive(AssetID procedural_guid, const String& default_name, const SpawnParams& params) -> SceneNode;
+        auto create(const String& name, SceneTemplate templ) -> SceneInstanceID;
         auto load(SceneAssetHandle handle, LoadMode mode) -> Result<SceneInstanceID>;
         auto load(SceneAssetHandle handle, const SpawnParams& params, LoadMode mode) -> Result<SceneInstanceID>;
         auto load(const Path& path, LoadMode mode) -> Result<SceneInstanceID>;
@@ -36,13 +37,13 @@ namespace lyra
         auto save_active() -> Result<void>;
         auto get_active() const -> const SceneInstance*;
         auto get_active_name() const -> String;
-        auto get_active_path() const -> Path;
+        Path get_active_path() const;
         auto get_instance(SceneInstanceID id) const -> const SceneInstance*;
         auto resolve_unique_name(SceneNode parent, const String& base_name) const -> String;
         void update();
 
-        SceneNode spawn_model_internal(const ModelAsset& model, const SpawnParams& params);
-        SceneNode spawn_scene_internal(const SceneAsset& scene, const SpawnParams& params);
+        auto spawn_model_internal(const ModelAsset& model, const SpawnParams& params) -> SceneNode;
+        auto spawn_scene_internal(const SceneAsset& scene, const SpawnParams& params) -> SceneNode;
 
         World&                                  world;
         SceneTree&                              hierarchy;

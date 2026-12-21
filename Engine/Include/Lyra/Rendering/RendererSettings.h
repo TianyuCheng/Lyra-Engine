@@ -65,7 +65,7 @@ namespace lyra
         /**
          * @brief Parse settings from a TOML string.
          */
-        static BackgroundSettings from_toml(StringView toml_text);
+        static auto from_toml(StringView toml_text) -> BackgroundSettings;
     };
 
     /**
@@ -112,7 +112,7 @@ namespace lyra
         /**
          * @brief Parse settings from a TOML string.
          */
-        static TonemappingSettings from_toml(StringView toml_text);
+        static auto from_toml(StringView toml_text) -> TonemappingSettings;
     };
 
 } // namespace lyra

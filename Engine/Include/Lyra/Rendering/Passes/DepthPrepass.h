@@ -3,12 +3,9 @@
 #ifndef LYRA_ENGINE_RENDERING_PASSES_DEPTH_PREPASS_H
 #define LYRA_ENGINE_RENDERING_PASSES_DEPTH_PREPASS_H
 
-#include <Lyra/Utilities/Math.h>
-#include <Lyra/Utilities/Path.h>
-#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Graphics/RHITypes.h>
-#include <Lyra/Utilities/Pointer.h>
+
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
@@ -16,6 +13,11 @@
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/GeometryBindGroupCache.h>
+
+#include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Path.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/Pointer.h>
 
 namespace lyra
 {
@@ -63,9 +65,9 @@ namespace lyra
          */
         void destroy();
 
-        void set_geometry_cache(Ref<GeometryBindGroupCache> cache) { geometry_cache = cache; }
+        void                        set_geometry_cache(Ref<GeometryBindGroupCache> cache) { geometry_cache = cache; }
         Ref<GeometryBindGroupCache> get_geometry_cache() const { return geometry_cache; }
-        GPUBindGroupLayoutHandle get_vertex_layout() const { return pipeline.layout.bind_group_layouts.size() > 1 ? pipeline.layout.bind_group_layouts[1].handle : GPUBindGroupLayoutHandle{}; }
+        GPUBindGroupLayoutHandle    get_vertex_layout() const { return pipeline.layout.bind_group_layouts.size() > 1 ? pipeline.layout.bind_group_layouts[1].handle : GPUBindGroupLayoutHandle{}; }
 
         /**
          * @brief records depth prepass into the frame graph builder.

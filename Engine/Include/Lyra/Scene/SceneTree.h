@@ -3,12 +3,12 @@
 #ifndef LYRA_ENGINE_SCENE_SCENE_TREE_H
 #define LYRA_ENGINE_SCENE_SCENE_TREE_H
 
+#include <Lyra/Scene/World.h>
+
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Collections.h>
-
-#include <Lyra/Scene/World.h>
 
 namespace lyra
 {
@@ -74,7 +74,7 @@ namespace lyra
         /**
          * @brief helpers to retrieve SceneTree::Node.
          */
-        FORCE_INLINE Node& at(NodeIndex i) { return nodes.at(i); }
+        FORCE_INLINE Node&       at(NodeIndex i) { return nodes.at(i); }
         FORCE_INLINE const Node& at(NodeIndex i) const { return nodes.at(i); }
 
         /**

@@ -3,10 +3,11 @@
 #ifndef LYRA_ENGINE_RENDERING_PASSES_PATHTRACER_SETTINGS_H
 #define LYRA_ENGINE_RENDERING_PASSES_PATHTRACER_SETTINGS_H
 
+#include <Lyra/Rendering/RendererSettings.h>
+
 #include <Lyra/Utilities/Config.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Rendering/RendererSettings.h>
 
 namespace lyra
 {
@@ -64,11 +65,11 @@ namespace lyra
         TonemappingSettings tonemapping;
         uint                debug_mode = 0; // 0 = lit, 1 = normal, 2 = albedo, 3 = heatmaps
 
-        void draw_inspector();
-        TOML to_toml() const;
-        String serialize_toml() const;
-        void from_toml(const TOML& tbl);
-        static PathTracerSettings deserialize_toml(StringView toml_text);
+        void        draw_inspector();
+        TOML        to_toml() const;
+        String      serialize_toml() const;
+        void        from_toml(const TOML& tbl);
+        static auto deserialize_toml(StringView toml_text) -> PathTracerSettings;
     };
 
 } // namespace lyra

@@ -6,15 +6,16 @@
 // imgui header(s)
 #include <imgui.h>
 
-#include <Lyra/Utilities/Math.h>
 #include <Lyra/Compiler/SLCAPI.h>
 #include <Lyra/Graphics/RHIAPI.h>
-#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Windowing/WSIAPI.h>
 #include <Lyra/Windowing/WSITypes.h>
+#include <Lyra/UISystem/Renderer/GUIAPI.h>
+
+#include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Conversion.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/UISystem/Renderer/GUIAPI.h>
 
 namespace lyra::imgui
 {

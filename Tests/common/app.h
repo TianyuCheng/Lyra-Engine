@@ -57,8 +57,8 @@ struct TestApp
     ResourceRetire          resource_retire;
 
     SystemResources get_system_resources() const { return {&system_textures, &system_samplers}; }
-    bool   skipped     = false;
-    String skip_reason = "";
+    bool            skipped     = false;
+    String          skip_reason = "";
 };
 
 #endif // LYRA_TESTLIB_HELPER_APP_H

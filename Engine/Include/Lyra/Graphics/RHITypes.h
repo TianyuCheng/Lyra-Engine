@@ -5,11 +5,12 @@
 
 // reference: https://gpuweb.github.io/gpuweb/#
 
-#include <Lyra/Utilities/Macros.h>
 #include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Graphics/RHIEnums.h>
 #include <Lyra/Graphics/RHIError.h>
 #include <Lyra/Graphics/RHIUtils.h>
+
+#include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/TypeTraits.h>
 
@@ -149,7 +150,7 @@ namespace lyra
 
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
-        auto destroy() -> void;
+        void destroy();
     };
 
     struct GPUTlas : public GPUObjectBase
@@ -163,7 +164,7 @@ namespace lyra
 
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
-        auto destroy() -> void;
+        void destroy();
     };
 
     struct GPUBlas : public GPUObjectBase
@@ -177,7 +178,7 @@ namespace lyra
 
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
-        auto destroy() -> void;
+        void destroy();
     };
 
     struct GPUBindGroup : public GPUObjectBase
@@ -478,10 +479,10 @@ namespace lyra
         auto get_blas_sizes(GPUBlasHandle blas) const -> GPUBVHSizes;
         auto get_tlas_sizes(GPUTlasHandle tlas) const -> GPUBVHSizes;
 
-        auto wait() const -> void;
-        auto wait(GPUFence fence) const -> void;
+        void wait() const;
+        void wait(GPUFence fence) const;
 
-        auto destroy() const -> void;
+        void destroy() const;
     };
 
     struct GPUSurface : public GPUObjectBase
@@ -506,7 +507,7 @@ namespace lyra
         auto get_current_extent() const -> GPUExtent2D;
         uint get_image_count() const;
 
-        auto destroy() const -> void;
+        void destroy() const;
     };
 
     struct GPUAdapter : public GPUObjectBase
@@ -537,8 +538,8 @@ namespace lyra
         static auto init(const RHIDescriptor& descriptor) -> OwnedResource<RHI>;
         static auto init(StringView custom_backend, const RHIDescriptor& descriptor = {}) -> OwnedResource<RHI>;
 
-        static auto api() -> RenderAPI*;
-        static auto api(uint rhi) -> RenderAPI*;
+        static auto       api() -> RenderAPI*;
+        static auto       api(uint rhi) -> RenderAPI*;
         static RenderAPI* api(ubyte rhi) { return api(static_cast<uint>(rhi)); }
 
         template <typename HandleType>
@@ -559,7 +560,7 @@ namespace lyra
         auto request_adapter(const GPUAdapterDescriptor& descriptor = {}) const -> GPUAdapter;
         auto request_surface(const GPUSurfaceDescriptor& descriptor = {}) const -> GPUSurface;
 
-        auto destroy() const -> void;
+        void destroy() const;
     };
 
     // -------------------------------------------------------------------------

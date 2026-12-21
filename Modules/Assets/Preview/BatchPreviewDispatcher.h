@@ -3,13 +3,14 @@
 #ifndef LYRA_MODULES_ASSETS_PREVIEW_BATCHPREVIEWDISPATCHER_H
 #define LYRA_MODULES_ASSETS_PREVIEW_BATCHPREVIEWDISPATCHER_H
 
+#include <Lyra/Assets/AMSPreview.h>
+#include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Graphics/RHITypes.h>
+
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/Sync.h>
 #include <Lyra/Utilities/Config.h>
-#include <Lyra/Assets/AMSPreview.h>
-#include <Lyra/Compiler/SLCTypes.h>
-#include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Utilities/Promise.h>
 #include <Lyra/Utilities/Collections.h>
 
@@ -131,7 +132,7 @@ namespace lyra::preview
         uint atlas_w = 2048;
         uint atlas_h = 2048;
 
-        auto init_gpu_resources() -> bool;
+        bool init_gpu_resources();
         void destroy_gpu_resources();
         void dispatch_batch_locked();
         void arm_debounce_timer_locked();

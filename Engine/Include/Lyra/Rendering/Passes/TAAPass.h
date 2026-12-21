@@ -6,6 +6,7 @@
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Graphics/RHITypes.h>
+
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RendererAPI.h>
@@ -80,7 +81,7 @@ namespace lyra
             bool           valid = false;
         };
 
-        TAAHistory create_history(GPUExtent2D extent);
+        auto create_history(GPUExtent2D extent) -> TAAHistory;
         void retire_history(TAAHistory& history, ResourceRetire* retire);
 
         struct alignas(16) TAAPushConstants

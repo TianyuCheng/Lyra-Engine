@@ -1,10 +1,11 @@
-#include <Lyra/Utilities/Sync.h>
 #include <Lyra/Graphics/RHIAPI.h>
+#include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Graphics/RHIDiagnosticOverlay.h>
+
+#include <Lyra/Utilities/Sync.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Utilities/Msgbox.h>
 #include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Graphics/RHITypes.h>
-#include <Lyra/Graphics/RHIDiagnosticOverlay.h>
 
 using namespace lyra;
 

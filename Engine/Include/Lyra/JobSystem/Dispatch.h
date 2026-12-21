@@ -18,11 +18,11 @@ namespace lyra
 
     struct GPUCompletionMonitor
     {
-        static void init();
-        static void poll_completions();
-        static void register_fence(GPUFence fence, JobPromise<void> promise);
-        static auto wait_fence(GPUFence fence, JobPriority priority = JobPriority::NORMAL) -> Task<void>;
-        static auto pending_count() -> usize;
+        static void  init();
+        static void  poll_completions();
+        static void  register_fence(GPUFence fence, JobPromise<void> promise);
+        static auto  wait_fence(GPUFence fence, JobPriority priority = JobPriority::NORMAL) -> Task<void>;
+        static usize pending_count();
     };
 
     // -------------------------------------------------------------------------

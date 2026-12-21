@@ -69,7 +69,7 @@ namespace lyra
         /**
          * @brief Returns the count of pending commands.
          */
-        auto size() const -> usize;
+        usize size() const;
 
         /**
          * @brief Returns true if there are no pending commands.

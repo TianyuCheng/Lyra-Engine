@@ -4,6 +4,7 @@
 #define LYRA_MODULES_ASSETS_TEXTURE_IBL_COOKER_H
 
 #include <Lyra/Assets/AMSAPI.h>
+
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Config.h>
 #include <Lyra/Utilities/Logger.h>

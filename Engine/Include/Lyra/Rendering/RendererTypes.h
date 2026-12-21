@@ -3,16 +3,17 @@
 #ifndef LYRA_ENGINE_RENDERING_RENDERER_TYPES_H
 #define LYRA_ENGINE_RENDERING_RENDERER_TYPES_H
 
+#include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Rendering/SystemResources.h>
+
 #include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Handle.h>
 #include <Lyra/Utilities/Result.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Compiler/SLCTypes.h>
-#include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Utilities/BitFlags.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/Rendering/SystemResources.h>
 
 namespace lyra
 {

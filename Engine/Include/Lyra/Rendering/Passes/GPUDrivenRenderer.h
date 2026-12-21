@@ -5,6 +5,7 @@
 
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Graphics/RHITypes.h>
+
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RendererAPI.h>
@@ -71,7 +72,7 @@ namespace lyra
         /**
          * @brief Execute the GPU-driven frame graph for the current frame context.
          */
-        RenderFrameOutputs render(const RenderFrameContext& ctx);
+        auto render(const RenderFrameContext& ctx) -> RenderFrameOutputs;
 
         /**
          * @brief Execute only the core GPU-driven opaque/visibility/shading/motion-vector passes
@@ -94,7 +95,7 @@ namespace lyra
          */
         void draw_inspector();
 
-        void set_output_mode(GPUDrivenOutputMode mode) { output_mode = mode; }
+        void                set_output_mode(GPUDrivenOutputMode mode) { output_mode = mode; }
         GPUDrivenOutputMode get_output_mode() const { return output_mode; }
 
         bool is_initialized() const { return initialized; }
@@ -114,11 +115,11 @@ namespace lyra
         void init_pipelines();
         void init_meshlet_pipeline();
         void init_visibility_pipelines();
-        GPURenderPipeline get_or_create_vis_gbuffer_pipeline(ShadingModelID shading_model_id);
-        GPURenderPipeline get_or_create_meshlet_pipeline(ShadingModelID shading_model_id);
-        GPUComputePipeline get_or_create_vis_shading_compute_pipeline(ShadingModelID shading_model_id);
+        auto get_or_create_vis_gbuffer_pipeline(ShadingModelID shading_model_id) -> GPURenderPipeline;
+        auto get_or_create_meshlet_pipeline(ShadingModelID shading_model_id) -> GPURenderPipeline;
+        auto get_or_create_vis_shading_compute_pipeline(ShadingModelID shading_model_id) -> GPUComputePipeline;
 
-        GPUCameraData build_camera_data(const RenderFrameContext& ctx, GPUExtent2D extent) const;
+        auto build_camera_data(const RenderFrameContext& ctx, GPUExtent2D extent) const -> GPUCameraData;
         void collect_scene_data(
             const RenderScene&                     scene,
             Vector<GPUDrivenInstanceData>&         out_instances,

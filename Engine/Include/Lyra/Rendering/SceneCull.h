@@ -3,6 +3,8 @@
 #ifndef LYRA_ENGINE_RENDERING_SCENE_CULL_H
 #define LYRA_ENGINE_RENDERING_SCENE_CULL_H
 
+#include <Lyra/Rendering/RenderView.h>
+
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Bounds.h>
 #include <Lyra/Utilities/Memory.h>
@@ -10,7 +12,6 @@
 #include <Lyra/Utilities/BitFlags.h>
 #include <Lyra/Utilities/Geometry.h>
 #include <Lyra/Utilities/Intersect.h>
-#include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Utilities/Collections.h>
 
 namespace lyra
@@ -167,7 +168,7 @@ namespace lyra
             return *this;
         }
 
-        CullResult execute(MemoryArena* arena) const;
+        auto execute(MemoryArena* arena) const -> CullResult;
     };
 
 } // namespace lyra

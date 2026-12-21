@@ -3,9 +3,10 @@
 #ifndef LYRA_ENGINE_AUDIO_AUDIODESCS_H
 #define LYRA_ENGINE_AUDIO_AUDIODESCS_H
 
-#include <Lyra/Utilities/Math.h>
 #include <Lyra/Audio/AudioEnums.h>
 #include <Lyra/Audio/AudioTypes.h>
+
+#include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Collections.h>

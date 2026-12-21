@@ -3,10 +3,11 @@
 #ifndef LYRA_ENGINE_JOBSYSTEM_INTERNAL_H
 #define LYRA_ENGINE_JOBSYSTEM_INTERNAL_H
 
+#include <Lyra/JobSystem/JobScheduler.h>
+
 #include <Lyra/Utilities/Sync.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/JobSystem/JobScheduler.h>
 
 namespace lyra
 {

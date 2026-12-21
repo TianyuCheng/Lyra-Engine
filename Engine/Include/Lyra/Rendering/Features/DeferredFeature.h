@@ -21,13 +21,13 @@ namespace lyra
         ~DeferredFeature() override = default;
 
         StringView get_name() const override { return "Deferred"; }
-        int priority(RenderEvent event) const override { return 0; }
+        int        priority(RenderEvent event) const override { return 0; }
 
-        auto bind(RenderFeatureSet& features) -> void override;
-        auto init(const RenderInitContext& ctx) -> bool override;
-        auto shutdown() -> void override;
+        void bind(RenderFeatureSet& features) override;
+        bool init(const RenderInitContext& ctx) override;
+        void shutdown() override;
 
-        auto execute(const RenderFrameContext& ctx) -> void;
+        void execute(const RenderFrameContext& ctx);
 
         void set_depth_format(GPUTextureFormat depth_fmt) { cached_depth_format = depth_fmt; }
         bool valid() const { return gbuffer_pass.valid() && lighting_pipeline.valid(); }

@@ -3,13 +3,14 @@
 #ifndef LYRA_ENGINE_RENDERING_RENDER_VOLUME_H
 #define LYRA_ENGINE_RENDERING_RENDER_VOLUME_H
 
+#include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Rendering/FrameArena.h>
+#include <Lyra/Components/VolumeMedium.h>
+
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Bounds.h>
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Graphics/RHITypes.h>
-#include <Lyra/Rendering/FrameArena.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/Components/VolumeMedium.h>
 
 namespace lyra
 {

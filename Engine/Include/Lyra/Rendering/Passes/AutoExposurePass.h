@@ -5,6 +5,7 @@
 
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Graphics/RHITypes.h>
+
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RendererAPI.h>
@@ -75,8 +76,8 @@ namespace lyra
 
         void gc_exposures(ulong max_unused_frames = 120, ResourceRetire* retire = nullptr);
 
-        [[nodiscard]] GPUTexture get_exposure_texture(RenderViewID view_id = {}) const;
-        [[nodiscard]] GPUTextureView get_exposure_view(RenderViewID view_id = {}) const;
+        auto get_exposure_texture(RenderViewID view_id = {}) const -> GPUTexture;
+        auto get_exposure_view(RenderViewID view_id = {}) const -> GPUTextureView;
 
     private:
         struct ExposureState
@@ -85,7 +86,7 @@ namespace lyra
             GPUTextureView view;
         };
 
-        ExposureState create_exposure_state();
+        auto create_exposure_state() -> ExposureState;
         void retire_exposure_state(ExposureState& state, ResourceRetire* retire);
         struct alignas(16) AutoExposurePushConstants
         {

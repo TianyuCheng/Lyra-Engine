@@ -3,19 +3,21 @@
 #ifndef LYRA_ENGINE_RENDERING_RENDER_WORLD_H
 #define LYRA_ENGINE_RENDERING_RENDER_WORLD_H
 
-#include <Lyra/Utilities/ECS.h>
-#include <Lyra/Utilities/Time.h>
 #include <Lyra/Assets/AMSUtils.h>
-#include <Lyra/Utilities/Memory.h>
 #include <Lyra/Components/Camera.h>
-#include <Lyra/Utilities/Pointer.h>
+#include <Lyra/Assets/Format/MaterialAsset.h>
+
 #include <Lyra/Rendering/SceneCull.h>
 #include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/RenderScene.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Rendering/RendererTypes.h>
-#include <Lyra/Assets/Format/MaterialAsset.h>
 #include <Lyra/Rendering/RenderViewRegistry.h>
+
+#include <Lyra/Utilities/ECS.h>
+#include <Lyra/Utilities/Time.h>
+#include <Lyra/Utilities/Memory.h>
+#include <Lyra/Utilities/Pointer.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {
@@ -88,26 +90,26 @@ namespace lyra
             const World& ecs_world,
             GPUExtent2D  extent);
 
-        RenderViewID create_view(const RenderViewSettings& settings = {});
+        auto create_view(const RenderViewSettings& settings = {}) -> RenderViewID;
         bool destroy_view(RenderViewID id);
-        RenderViewID get_default_view_id() const;
+        auto get_default_view_id() const -> RenderViewID;
 
-        const RenderViewRegistry& get_view_registry() const;
-        RenderViewRegistry& get_view_registry();
+        auto get_view_registry() const -> const RenderViewRegistry&;
+        auto get_view_registry() -> RenderViewRegistry&;
 
         const RenderScene& get_scene() const { return scene; }
-        RenderScene& get_scene() { return scene; }
+        RenderScene&       get_scene() { return scene; }
 
-        const RenderView* get_view(RenderViewID id) const;
-        RenderView* get_view(RenderViewID id);
+        auto get_view(RenderViewID id) const -> const RenderView*;
+        auto get_view(RenderViewID id) -> RenderView*;
 
-        const RenderView& get_view() const;
-        RenderView& get_view();
+        auto get_view() const -> const RenderView&;
+        auto get_view() -> RenderView&;
 
         /**
          * @brief Execute a composable spatial/attribute culling query against the current RenderScene.
          */
-        CullResult execute_cull_query(const CullQueryDesc& desc, MemoryArena* arena) const;
+        auto execute_cull_query(const CullQueryDesc& desc, MemoryArena* arena) const -> CullResult;
 
         void set_asset_server(AssetServer* in_ams);
 

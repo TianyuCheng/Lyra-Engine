@@ -4,6 +4,7 @@
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/FileSystem/VFSTypes.h>
 #include <Lyra/Runtime/Application.h>
+
 #include <Lyra/Rendering/RenderWorld.h>
 #include <Lyra/Rendering/SceneLighting.h>
 #include <Lyra/Rendering/ResourceRetire.h>
@@ -13,22 +14,22 @@ using namespace lyra;
 
 namespace lyra::forward
 {
-    void prepare();
-    void cleanup();
+    void        prepare();
+    void        cleanup();
     RendererAPI create();
 } // namespace lyra::forward
 
 namespace lyra::deferred
 {
-    void prepare();
-    void cleanup();
+    void        prepare();
+    void        cleanup();
     RendererAPI create();
 } // namespace lyra::deferred
 
 namespace lyra::pathtracer
 {
-    void prepare();
-    void cleanup();
+    void        prepare();
+    void        cleanup();
     RendererAPI create();
 } // namespace lyra::pathtracer
 

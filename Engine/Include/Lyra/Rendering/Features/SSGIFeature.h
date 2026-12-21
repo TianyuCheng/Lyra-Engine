@@ -21,7 +21,7 @@ namespace lyra
         ~SSGIFeature() override = default;
 
         StringView get_name() const override { return "SSGI"; }
-        int priority(RenderEvent /*event*/) const override { return -20; }
+        int        priority(RenderEvent /*event*/) const override { return -20; }
 
         void bind(RenderFeatureSet& features) override;
         bool init(const RenderInitContext& ctx) override;
@@ -30,7 +30,7 @@ namespace lyra
 
         void inspect() override;
         bool configure(const TOML& config) override;
-        auto serialize() const -> TOML override;
+        TOML serialize() const override;
 
         /**
          * @brief FrameGraph hook invoked at RenderEvent::OPAQUE_POST.

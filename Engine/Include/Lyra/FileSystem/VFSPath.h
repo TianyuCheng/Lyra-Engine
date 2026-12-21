@@ -36,7 +36,7 @@ namespace lyra
         /**
          * @brief Check whether a path contains a protocol prefix ("<scheme>://").
          */
-        static auto has_protocol(StringView raw_vpath) -> bool;
+        static bool has_protocol(StringView raw_vpath);
 
         /**
          * @brief Format to canonical string: "<scheme>://<path>" (or "<scheme>://" if path is empty).

@@ -62,7 +62,7 @@ namespace lyra
          * @brief Retrieve the raw underlying GUI context pointer.
          * @return A pointer to the current GUI context.
          */
-        auto context() const -> void*;
+        void* context() const;
 
         /**
          * @brief Set the GUI context as current for the current thread/library.

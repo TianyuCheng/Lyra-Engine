@@ -16,7 +16,7 @@ namespace lyra
     private:
         static auto process_host_target(const String& input, String& wrappers) -> String;
         static auto process_attributes(const String& input, CompileTarget target) -> String;
-        static auto get_reg_type(const String& decl) -> char;
+        static char get_reg_type(const String& decl);
     };
 
 } // namespace lyra

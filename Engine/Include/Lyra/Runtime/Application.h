@@ -3,17 +3,19 @@
 #ifndef LYRA_ENGINE_RUNTIME_APPLICATION_H
 #define LYRA_ENGINE_RUNTIME_APPLICATION_H
 
-#include <Lyra/Utilities/Enums.h>
-#include <Lyra/Runtime/AppDescs.h>
-#include <Lyra/Runtime/AppEnums.h>
-#include <Lyra/Runtime/AppTypes.h>
-#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Graphics/RHITypes.h>
-#include <Lyra/Utilities/Function.h>
 #include <Lyra/Windowing/WSITypes.h>
 #include <Lyra/FileSystem/VFSTypes.h>
 #include <Lyra/Compiler/ShaderCache.h>
+
+#include <Lyra/Runtime/AppDescs.h>
+#include <Lyra/Runtime/AppEnums.h>
+#include <Lyra/Runtime/AppTypes.h>
+
+#include <Lyra/Utilities/Enums.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/Function.h>
 #include <Lyra/Utilities/Collections.h>
 
 namespace lyra
@@ -102,17 +104,17 @@ namespace lyra
         /**
          * @brief Get window and graphics descriptors.
          */
-        auto& get_window_descriptor() const { return descriptor.wsi; }
-        auto& get_graphics_descriptor() const { return descriptor.rhi; }
-        auto& get_compiler_descriptor() const { return descriptor.slc; }
-        auto& get_job_system_descriptor() const { return descriptor.jobs; }
-        auto& get_filesystem_descriptor() const { return descriptor.vfs; }
-        FileLoader* get_file_loader() { return loader ? loader.get() : descriptor.slc.fs_loader; }
-        const FileLoader* get_file_loader() const { return loader ? loader.get() : descriptor.slc.fs_loader; }
-        ShaderCache* get_shader_cache() { return cache.get(); }
+        auto&              get_window_descriptor() const { return descriptor.wsi; }
+        auto&              get_graphics_descriptor() const { return descriptor.rhi; }
+        auto&              get_compiler_descriptor() const { return descriptor.slc; }
+        auto&              get_job_system_descriptor() const { return descriptor.jobs; }
+        auto&              get_filesystem_descriptor() const { return descriptor.vfs; }
+        FileLoader*        get_file_loader() { return loader ? loader.get() : descriptor.slc.fs_loader; }
+        const FileLoader*  get_file_loader() const { return loader ? loader.get() : descriptor.slc.fs_loader; }
+        ShaderCache*       get_shader_cache() { return cache.get(); }
         const ShaderCache* get_shader_cache() const { return cache.get(); }
-        uint get_max_workers() const { return descriptor.jobs.max_workers; }
-        uint get_max_background_workers() const { return descriptor.jobs.max_background_workers; }
+        uint               get_max_workers() const { return descriptor.jobs.max_workers; }
+        uint               get_max_background_workers() const { return descriptor.jobs.max_background_workers; }
 
     private:
         void init(const Window&);

@@ -17,12 +17,12 @@ public:
     explicit SlangBlobImpl(const void* data, size_t size);
     explicit SlangBlobImpl(StringView text);
 
-    ISlangUnknown* getInterface(const SlangUUID& uuid);
+    auto getInterface(const SlangUUID& uuid) -> ISlangUnknown*;
 
     SLANG_IUNKNOWN_ALL
 
-    SLANG_NO_THROW const void* SLANG_MCALL getBufferPointer() override;
-    SLANG_NO_THROW size_t SLANG_MCALL getBufferSize() override;
+    auto getBufferPointer() -> SLANG_NO_THROW const void* SLANG_MCALL override;
+    auto getBufferSize() -> SLANG_NO_THROW size_t SLANG_MCALL override;
 
 private:
     std::atomic<uint> m_refCount{0};
@@ -38,13 +38,13 @@ struct SlangVFSFileSystem : public ISlangFileSystemExt
 public:
     explicit SlangVFSFileSystem(FileLoader* loader, const Vector<String>& search_dirs, CompileTarget target = CompileTarget::SPIRV);
 
-    ISlangUnknown* getInterface(const SlangUUID& uuid);
+    auto getInterface(const SlangUUID& uuid) -> ISlangUnknown*;
 
     SLANG_IUNKNOWN_ALL
 
-    SLANG_NO_THROW void* SLANG_MCALL castAs(const SlangUUID& guid) override;
+    auto castAs(const SlangUUID& guid) -> SLANG_NO_THROW void* SLANG_MCALL override;
 
-    SLANG_NO_THROW SlangResult SLANG_MCALL loadFile(const char* path, ISlangBlob** outBlob) override;
+    auto loadFile(const char* path, ISlangBlob** outBlob) -> SLANG_NO_THROW SlangResult SLANG_MCALL override;
 
     SLANG_NO_THROW SlangResult SLANG_MCALL calcCombinedPath(
         SlangPathType fromPathType,
@@ -65,14 +65,14 @@ public:
         const char*  path,
         ISlangBlob** outPath) override;
 
-    SLANG_NO_THROW void SLANG_MCALL clearCache() override;
+    auto clearCache() -> SLANG_NO_THROW void SLANG_MCALL override;
 
     SLANG_NO_THROW SlangResult SLANG_MCALL enumeratePathContents(
         const char*                path,
         FileSystemContentsCallBack callback,
         void*                      userData) override;
 
-    SLANG_NO_THROW ::OSPathKind SLANG_MCALL getOSPathKind() override;
+    auto getOSPathKind() -> SLANG_NO_THROW ::OSPathKind SLANG_MCALL override;
 
 private:
     std::atomic<uint> m_refCount{0};

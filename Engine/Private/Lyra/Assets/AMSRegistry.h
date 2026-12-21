@@ -3,14 +3,15 @@
 #ifndef LYRA_ENGINE_ASSETS_AMSREGISTRY_H
 #define LYRA_ENGINE_ASSETS_AMSREGISTRY_H
 
-#include <Lyra/Utilities/Path.h>
 #include <Lyra/Assets/AMSUtils.h>
+#include <Lyra/FileSystem/VFSAPI.h>
+#include <Lyra/FileSystem/VFSPath.h>
+
+#include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/Config.h>
 #include <Lyra/Utilities/Result.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/FileSystem/VFSAPI.h>
-#include <Lyra/FileSystem/VFSPath.h>
 #include <Lyra/Utilities/Collections.h>
 
 namespace lyra
@@ -170,7 +171,7 @@ namespace lyra
         void scan_import_file(const Path& import_path, const OSPath& assets_dir, StringView scheme);
         void parse_import_dependency(const JSON& item, StringView canonical_parent, StringView scheme, Vector<AssetID>& out_dependencies);
 
-        auto intern_string(StringView str) -> uint;
+        uint intern_string(StringView str);
 
         Vector<AssetEntry> entries;
         Deque<String>      string_table;

@@ -692,7 +692,7 @@ TEST_CASE("rendering::render_events_and_features" * doctest::description("Render
         }
 
         StringView get_name() const override { return "TestFeature"; }
-        int priority(RenderEvent) const override { return prio; }
+        int        priority(RenderEvent) const override { return prio; }
 
         void bind(RenderFeatureSet& feature_set) override
         {
@@ -768,12 +768,12 @@ TEST_CASE("RenderFeatureSet: dependency DAG resolution, capability gating, and s
         {
         }
 
-        StringView get_name() const override { return name; }
-        int priority(RenderEvent) const override { return prio; }
-        Vector<StringView> required_features() const override { return req_features; }
-        Vector<StringView> optional_features() const override { return opt_features; }
+        StringView              get_name() const override { return name; }
+        int                     priority(RenderEvent) const override { return prio; }
+        Vector<StringView>      required_features() const override { return req_features; }
+        Vector<StringView>      optional_features() const override { return opt_features; }
         RendererCapabilityFlags required_capabilities() const override { return req_caps; }
-        PrimitiveSupports required_primitives() const override { return req_prims; }
+        PrimitiveSupports       required_primitives() const override { return req_prims; }
 
         TOML describe() const override
         {

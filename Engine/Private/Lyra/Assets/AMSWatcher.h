@@ -7,9 +7,10 @@
 #include <thread>
 #include <efsw/efsw.hpp>
 
+#include <Lyra/Assets/AMSEnums.h>
+
 #include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/Sync.h>
-#include <Lyra/Assets/AMSEnums.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Function.h>
@@ -86,7 +87,7 @@ namespace lyra
         /**
          * @brief Get the root directory being watched.
          */
-        const Path& get_watch_root() const;
+        auto get_watch_root() const -> const Path&;
 
         /**
          * @brief Internal callback dispatched by efsw listener.
