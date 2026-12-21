@@ -107,7 +107,7 @@ int main(int argc, const char* argv[])
         return EXIT_FAILURE;
     }
 
-    // precedence: CLI flags > project.toml > defaults
+    // precedence: CLI flags > Project.toml > defaults
     String requested_scene;
     if (project.has_manifest()) {
         project.apply_manifest(project.get_manifest());

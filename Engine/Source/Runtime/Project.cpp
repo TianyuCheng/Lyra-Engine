@@ -169,7 +169,7 @@ Result<ProjectManifest> Project::read_manifest(const Path& path)
     try {
         doc = toml::parse_file(path.string());
     } catch (const toml::parse_error& err) {
-        return make_unexpected("Failed to parse project.toml: " + String(err.description()));
+        return make_unexpected("Failed to parse Project.toml: " + String(err.description()));
     }
 
     ProjectManifest m;
@@ -222,7 +222,7 @@ Result<ProjectManifest> Project::read_manifest(const Path& path)
 
 bool Project::load_manifest(const Path& path)
 {
-    Path target     = path.empty() ? (config.root / "project.toml") : path;
+    Path target     = path.empty() ? (config.root / "Project.toml") : path;
     manifest_path   = target;
     manifest_loaded = false;
 
@@ -255,7 +255,7 @@ void Project::apply_manifest(const ProjectManifest& m)
 Project::Project(const ProjectConfig& config)
     : config(config)
 {
-    manifest_path      = this->config.root / "project.toml";
+    manifest_path      = this->config.root / "Project.toml";
     assets_root        = this->config.root / "Assets";
     caches_root        = this->config.root / "Caches";
     registry_path      = this->config.root / "Assets.toml";
@@ -281,7 +281,7 @@ Project::Project(const ProjectConfig& config)
     ShadingModelRegistry::register_directory(engine_assets_root / "Shading");
     spdlog::info("[Project] Engine assets: {}", engine_assets_root.string());
 
-    // Automatically parse <project_root>/project.toml if present
+    // Automatically parse <project_root>/Project.toml if present
     (void)load_manifest();
 }
 
@@ -337,7 +337,7 @@ void Project::load_plugins()
         }
     };
 
-    // If project.toml explicitly declares plugin paths, load only those
+    // If Project.toml explicitly declares plugin paths, load only those
     if (manifest_loaded && !manifest.plugins.empty()) {
         for (const auto& entry : manifest.plugins) {
             Path p = entry.is_absolute() ? entry : (config.root / entry);

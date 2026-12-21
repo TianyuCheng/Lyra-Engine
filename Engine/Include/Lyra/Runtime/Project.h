@@ -40,7 +40,7 @@ namespace lyra
     RendererBackend parse_renderer_backend(StringView name);
 
     /**
-     * @brief Parsed contents of an optional project.toml manifest at the project root.
+     * @brief Parsed contents of an optional Project.toml manifest at the project root.
      */
     struct ProjectManifest
     {
@@ -106,12 +106,12 @@ namespace lyra
         static void register_default_assets(AssetServer& ams);
 
         /**
-         * @brief Reads and parses a project.toml manifest file.
+         * @brief Reads and parses a Project.toml manifest file.
          */
         static Result<ProjectManifest> read_manifest(const Path& path);
 
         /**
-         * @brief Loads <project_root>/project.toml if present (or the given path).
+         * @brief Loads <project_root>/Project.toml if present (or the given path).
          *        Returns false if the file does not exist or failed to parse.
          */
         bool load_manifest(const Path& path = {});
@@ -122,7 +122,7 @@ namespace lyra
         void apply_manifest(const ProjectManifest& m);
 
         /**
-         * @brief Updates the runtime ProjectConfig (e.g. after applying CLI overrides over project.toml).
+         * @brief Updates the runtime ProjectConfig (e.g. after applying CLI overrides over Project.toml).
          */
         void set_config(const ProjectConfig& updated) { config = updated; }
 

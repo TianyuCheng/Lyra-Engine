@@ -114,7 +114,7 @@ int main(int argc, const char* argv[])
 
     Project project(project_config);
 
-    // precedence: CLI flags > project.toml > defaults
+    // precedence: CLI flags > Project.toml > defaults
     if (project.has_manifest()) {
         const auto& m = project.get_manifest();
         if (m.rhi_backend) project_config.rhi_backend = *m.rhi_backend;
