@@ -19,6 +19,7 @@
 #include <Lyra/Assets/AMSServer.h>
 #include <Lyra/Assets/Format/ModelAsset.h>
 #include <Lyra/Runtime/TimingLayer.h>
+#include <Lyra/Runtime/ScriptLayer.h>
 #include <Lyra/InputSystem/InputManager.h>
 #include <Lyra/UISystem/Widgets/UI.h>
 #include <Lyra/UISystem/Widgets/UIDock.h>
@@ -110,17 +111,27 @@ void SceneView::render_toolbar(AppContext& context, bool playing)
 
         ui::icon_button(LYRA_ICON_PLAY, [&]() {
             clock->paused = false;
+            if (auto scripting = context.services.try_get<ScriptLayer*>()) {
+                scripting->set_simulation_state(SimulationState::PLAY);
+            }
         },
             "Play", playing ? ui::ButtonRole::Success : ui::ButtonRole::Standard);
 
         ui::icon_button(LYRA_ICON_PAUSE, [&]() {
             clock->paused = true;
+            if (auto scripting = context.services.try_get<ScriptLayer*>()) {
+                scripting->set_simulation_state(SimulationState::PAUSED);
+            }
         },
             "Pause", !playing ? ui::ButtonRole::Warning : ui::ButtonRole::Standard);
 
         ui::icon_button(LYRA_ICON_RESTART, [&]() {
             clock->total_time = 0.0f;
             clock->paused     = false;
+            if (auto scripting = context.services.try_get<ScriptLayer*>()) {
+                scripting->reset();
+                scripting->set_simulation_state(SimulationState::EDIT);
+            }
         },
             "Restart", ui::ButtonRole::Standard);
         ui::spacer();

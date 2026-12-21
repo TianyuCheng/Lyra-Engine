@@ -43,7 +43,6 @@ set_target_properties(lyra-editor-core PROPERTIES
 target_include_directories(lyra-editor-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(lyra-editor-core PUBLIC
   lyra::engine
-  lyra::camera-control
   editor-resources
 )
 
@@ -51,7 +50,10 @@ target_link_libraries(lyra-editor-core PUBLIC
 lyra_toolkit(editor)
 find_package(cxxopts REQUIRED)
 target_sources(lyra-editor PRIVATE Main.cpp)
-target_link_libraries(lyra-editor PRIVATE lyra::editor-core)
+target_link_libraries(lyra-editor PRIVATE
+  lyra::editor-core
+  lyra::camera-control
+)
 
 if(APPLE)
   set_target_properties(lyra-editor PROPERTIES

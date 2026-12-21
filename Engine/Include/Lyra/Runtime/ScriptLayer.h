@@ -58,6 +58,12 @@ namespace lyra
         void unregister_all();
 
         /**
+         * @brief Resets runtime script state, pending commands, and scratch memory
+         * while keeping registered APIs, scripts, and components intact.
+         */
+        void reset();
+
+        /**
          * @brief Controls the simulation state (Edit vs Play vs Paused).
          */
         void set_simulation_state(SimulationState state);

@@ -121,6 +121,15 @@ void ScriptLayer::unregister_all()
     scratch_arena.reset();
 }
 
+void ScriptLayer::reset()
+{
+    for (auto& [id, state] : script_states) {
+        std::fill(state.begin(), state.end(), uint8_t{0});
+    }
+    command_queue.clear();
+    scratch_arena.reset();
+}
+
 void ScriptLayer::set_simulation_state(SimulationState state)
 {
     simulation_state = state;
