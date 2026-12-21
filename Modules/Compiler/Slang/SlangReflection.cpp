@@ -328,7 +328,8 @@ void ReflectResultInternal::init_structs(slang::ProgramLayout* program_layout)
 
         slang::TypeLayoutReflection* struct_layout = nullptr;
         if (tl->getKind() == slang::TypeReflection::Kind::ConstantBuffer ||
-            tl->getKind() == slang::TypeReflection::Kind::ParameterBlock) {
+            tl->getKind() == slang::TypeReflection::Kind::ParameterBlock ||
+            tl->getKind() == slang::TypeReflection::Kind::Resource) {
             struct_layout = tl->getElementTypeLayout();
         } else if (tl->getKind() == slang::TypeReflection::Kind::Struct) {
             struct_layout = tl;

@@ -178,13 +178,17 @@ String SlangPreprocessor::process_attributes(const String& input, CompileTarget 
         String s    = m[3].str();
         String decl = m[4].str();
 
-        char reg = get_reg_type(decl);
+        char reg            = get_reg_type(decl);
+        bool is_param_block = (decl.find("ParameterBlock") != String::npos);
         if (target == CompileTarget::SPIRV) {
             if (decl.find("vk::binding") == String::npos) {
                 return "[[vk::binding(" + b + ", " + s + ")]] [[lyra::group(" + s + ")]] [[lyra::binding(" + b + ")]] " + decl + ";";
             }
         } else if (target == CompileTarget::DXIL) {
             if (decl.find("register") == String::npos) {
+                if (is_param_block) {
+                    return "[[lyra::group(" + s + ")]] [[lyra::binding(" + b + ")]] " + decl + " : register(space" + s + ");";
+                }
                 return "[[lyra::group(" + s + ")]] [[lyra::binding(" + b + ")]] " + decl + " : register(" + reg + b + ", space" + s + ");";
             }
         } else if (target == CompileTarget::MSL) {
@@ -202,13 +206,17 @@ String SlangPreprocessor::process_attributes(const String& input, CompileTarget 
         String b    = m[4].str();
         String decl = m[5].str();
 
-        char reg = get_reg_type(decl);
+        char reg            = get_reg_type(decl);
+        bool is_param_block = (decl.find("ParameterBlock") != String::npos);
         if (target == CompileTarget::SPIRV) {
             if (decl.find("vk::binding") == String::npos) {
                 return "[[vk::binding(" + b + ", " + s + ")]] [[lyra::group(" + s + ")]] [[lyra::binding(" + b + ")]] " + decl + ";";
             }
         } else if (target == CompileTarget::DXIL) {
             if (decl.find("register") == String::npos) {
+                if (is_param_block) {
+                    return "[[lyra::group(" + s + ")]] [[lyra::binding(" + b + ")]] " + decl + " : register(space" + s + ");";
+                }
                 return "[[lyra::group(" + s + ")]] [[lyra::binding(" + b + ")]] " + decl + " : register(" + reg + b + ", space" + s + ");";
             }
         } else if (target == CompileTarget::MSL) {
@@ -226,13 +234,17 @@ String SlangPreprocessor::process_attributes(const String& input, CompileTarget 
         String s    = m[4].str();
         String decl = m[5].str();
 
-        char reg = get_reg_type(decl);
+        char reg            = get_reg_type(decl);
+        bool is_param_block = (decl.find("ParameterBlock") != String::npos);
         if (target == CompileTarget::SPIRV) {
             if (decl.find("vk::binding") == String::npos) {
                 return "[[vk::binding(" + b + ", " + s + ")]] [[lyra::group(" + s + ")]] [[lyra::binding(" + b + ")]] " + decl + ";";
             }
         } else if (target == CompileTarget::DXIL) {
             if (decl.find("register") == String::npos) {
+                if (is_param_block) {
+                    return "[[lyra::group(" + s + ")]] [[lyra::binding(" + b + ")]] " + decl + " : register(space" + s + ");";
+                }
                 return "[[lyra::group(" + s + ")]] [[lyra::binding(" + b + ")]] " + decl + " : register(" + reg + b + ", space" + s + ");";
             }
         } else if (target == CompileTarget::MSL) {

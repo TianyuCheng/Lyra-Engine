@@ -133,7 +133,7 @@ Result<ShaderStructLayout> MaterialShaderCompiler::reflect_params_layout(
     src += "import lyra;\n";
     src += "import " + mat_mod + ";\n";
     src += "[[lyra::binding(0, 0)]]\n";
-    src += "public ConstantBuffer<" + mat_type + ".Params> _lyra_params;\n";
+    src += "public StructuredBuffer<" + mat_type + ".Params> _lyra_params;\n";
     src += "[shader(\"compute\")]\n";
     src += "[numthreads(1, 1, 1)]\n";
     src += "public void _lyra_reflect() {}\n";

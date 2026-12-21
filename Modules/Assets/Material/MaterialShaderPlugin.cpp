@@ -311,7 +311,7 @@ MaterialValidationResult MaterialShaderAsset::validate_source(
             probe_src += "import Common.MaterialShader;\n";
             probe_src += "import " + import_name + ";\n\n";
             probe_src += "[[lyra::binding(0, 0)]]\n";
-            probe_src += "public ConstantBuffer<" + type_str + ".Params> _lyra_params_probe;\n";
+            probe_src += "public StructuredBuffer<" + type_str + ".Params> _lyra_params_probe;\n";
             probe_src += "[[lyra::binding(1, 0)]]\n";
             probe_src += "public RWStructuredBuffer<float4> _lyra_probe_out;\n\n";
             probe_src += "float4 _lyra_eval_contract<TMat : IMaterialShader>(TMat.Params p)\n";
@@ -335,7 +335,7 @@ MaterialValidationResult MaterialShaderAsset::validate_source(
             probe_src += "[numthreads(1, 1, 1)]\n";
             probe_src += "public void _lyra_validate_contract()\n";
             probe_src += "{\n";
-            probe_src += "    _lyra_probe_out[0] = _lyra_eval_contract<" + type_str + ">(_lyra_params_probe);\n";
+            probe_src += "    _lyra_probe_out[0] = _lyra_eval_contract<" + type_str + ">(_lyra_params_probe[0]);\n";
             probe_src += "}\n";
 
             CompileDescriptor pdesc{};
