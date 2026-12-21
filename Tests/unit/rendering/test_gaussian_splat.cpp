@@ -1,5 +1,3 @@
-#include <cmath>
-#include <cstring>
 #include <fstream>
 
 #include <doctest/doctest.h>
@@ -118,8 +116,8 @@ TEST_CASE("assets::gaussian_splat_cook_and_load" * doctest::description("Cook sy
         REQUIRE(cooker.process(meta, ply_path.c_str(), cache_dir.c_str()));
         CHECK(meta["path"] == "gsplats/123456789.gsplat");
 
-        auto  loader = GaussianSplatAsset::loader();
-        auto* loaded = static_cast<GaussianSplatAsset*>(loader.load(&vfs, "cache://gsplats/123456789.gsplat"));
+        auto loader = GaussianSplatAsset::loader();
+        auto loaded = static_cast<GaussianSplatAsset*>(loader.load(&vfs, "cache://gsplats/123456789.gsplat"));
         REQUIRE(loaded != nullptr);
         CHECK(loaded->splats.size() == 2);
         CHECK(loaded->sh_degree == 0);
@@ -151,8 +149,8 @@ TEST_CASE("assets::gaussian_splat_cook_and_load" * doctest::description("Cook sy
         REQUIRE(cooker.process(meta, splat_path.c_str(), cache_dir.c_str()));
         CHECK(meta["path"] == "gsplats/987654321.gsplat");
 
-        auto  loader = GaussianSplatAsset::loader();
-        auto* loaded = static_cast<GaussianSplatAsset*>(loader.load(&vfs, "cache://gsplats/987654321.gsplat"));
+        auto loader = GaussianSplatAsset::loader();
+        auto loaded = static_cast<GaussianSplatAsset*>(loader.load(&vfs, "cache://gsplats/987654321.gsplat"));
         REQUIRE(loaded != nullptr);
         CHECK(loaded->splats.size() == 1);
         CHECK(loaded->splats[0].position_radius.z == doctest::Approx(1.5f));

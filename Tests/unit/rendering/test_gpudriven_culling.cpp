@@ -1,117 +1,112 @@
 #include <doctest/doctest.h>
-#include <cmath>
-#include <algorithm>
-#include <Lyra/Rendering/RendererAPI.h>
-#include <Lyra/Rendering/Passes/GPUDrivenRenderer.h>
-#include <Lyra/Rendering/RendererTypes.h>
-#include <Lyra/Rendering/FrameGraph.h>
-#include <Lyra/Rendering/RenderView.h>
-#include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Graphics/RHIUtils.h>
+#include <Lyra/Rendering/FrameGraph.h>
+#include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Rendering/RendererAPI.h>
+#include <Lyra/Rendering/RenderScene.h>
+#include <Lyra/Rendering/RendererTypes.h>
+#include <Lyra/Rendering/Passes/GPUDrivenRenderer.h>
 
 using namespace lyra;
 
-namespace
+/**
+ * @brief Evaluates whether a normal cone is culled from the camera position.
+ * Matches cull_cluster_cone in Common/Culling.slang.
+ */
+static bool test_cone_cull(const Vector3& camera_pos, const Vector3& cone_apex, const Vector3& cone_axis, float cone_cutoff)
 {
-    /**
-     * @brief Evaluates whether a normal cone is culled from the camera position.
-     * Matches cull_cluster_cone in Common/Culling.slang.
-     */
-    bool test_cone_cull(const Vector3& camera_pos, const Vector3& cone_apex, const Vector3& cone_axis, float cone_cutoff)
+    Vector3 to_camera = camera_pos - cone_apex;
+    float   dist_sq   = glm::dot(to_camera, to_camera);
+    if (dist_sq < 1e-4f) return false;
+    Vector3 view_dir = to_camera * (1.0f / std::sqrt(dist_sq));
+    return glm::dot(view_dir, cone_axis) <= cone_cutoff;
+}
+
+/**
+ * @brief Simulated Two-Phase Occlusion Culling state machine.
+ */
+struct MockCullingPipeline
+{
+    enum State : uint
     {
-        Vector3 to_camera = camera_pos - cone_apex;
-        float   dist_sq   = glm::dot(to_camera, to_camera);
-        if (dist_sq < 1e-4f) return false;
-        Vector3 view_dir = to_camera * (1.0f / std::sqrt(dist_sq));
-        return glm::dot(view_dir, cone_axis) <= cone_cutoff;
+        CANDIDATE_PHASE2 = 0,
+        VISIBLE          = 1,
+        CULLED_PERMANENT = 2,
+    };
+
+    struct Item
+    {
+        Vector3 center;
+        float   radius;
+        Vector3 cone_axis;
+        float   cone_cutoff;
+        float   depth;
+    };
+
+    Vector<Item> items;
+    Vector<uint> visibility_history;
+    Vector<uint> phase1_draws;
+    Vector<uint> phase2_draws;
+
+    void run_phase1(const Vector3& cam_pos, float prev_hiz_depth)
+    {
+        visibility_history.resize(items.size(), CULLED_PERMANENT);
+        phase1_draws.clear();
+
+        for (uint i = 0; i < static_cast<uint>(items.size()); ++i) {
+            const auto& it = items[i];
+
+            // 1. Frustum cull (simple Z range [-100..0])
+            if (it.center.z > 0.0f || it.center.z < -100.0f) {
+                visibility_history[i] = CULLED_PERMANENT;
+                continue;
+            }
+
+            // 2. Normal cone backface cull
+            if (glm::length(it.cone_axis) > 0.1f) {
+                if (test_cone_cull(cam_pos, it.center, it.cone_axis, it.cone_cutoff)) {
+                    visibility_history[i] = CULLED_PERMANENT;
+                    continue;
+                }
+            }
+
+            // 3. Hi-Z cull against previous frame
+            if (it.depth > prev_hiz_depth) {
+                // Occluded in previous frame -> candidate for Phase 2
+                visibility_history[i] = CANDIDATE_PHASE2;
+            } else {
+                // Visible in Phase 1
+                visibility_history[i] = VISIBLE;
+                phase1_draws.push_back(i);
+            }
+        }
     }
 
-    /**
-     * @brief Simulated Two-Phase Occlusion Culling state machine.
-     */
-    struct MockCullingPipeline
+    void run_phase2(float current_hiz_depth)
     {
-        enum State : uint
-        {
-            CANDIDATE_PHASE2 = 0,
-            VISIBLE          = 1,
-            CULLED_PERMANENT = 2,
-        };
+        phase2_draws.clear();
 
-        struct Item
-        {
-            Vector3 center;
-            float   radius;
-            Vector3 cone_axis;
-            float   cone_cutoff;
-            float   depth;
-        };
+        for (uint i = 0; i < static_cast<uint>(items.size()); ++i) {
+            // In Phase 2, only re-evaluate objects that were marked CANDIDATE_PHASE2
+            if (visibility_history[i] != CANDIDATE_PHASE2) {
+                continue;
+            }
 
-        Vector<Item> items;
-        Vector<uint> visibility_history;
-        Vector<uint> phase1_draws;
-        Vector<uint> phase2_draws;
+            const auto& it = items[i];
 
-        void run_phase1(const Vector3& cam_pos, float prev_hiz_depth)
-        {
-            visibility_history.resize(items.size(), CULLED_PERMANENT);
-            phase1_draws.clear();
-
-            for (uint i = 0; i < static_cast<uint>(items.size()); ++i) {
-                const auto& it = items[i];
-
-                // 1. Frustum cull (simple Z range [-100..0])
-                if (it.center.z > 0.0f || it.center.z < -100.0f) {
-                    visibility_history[i] = CULLED_PERMANENT;
-                    continue;
-                }
-
-                // 2. Normal cone backface cull
-                if (glm::length(it.cone_axis) > 0.1f) {
-                    if (test_cone_cull(cam_pos, it.center, it.cone_axis, it.cone_cutoff)) {
-                        visibility_history[i] = CULLED_PERMANENT;
-                        continue;
-                    }
-                }
-
-                // 3. Hi-Z cull against previous frame
-                if (it.depth > prev_hiz_depth) {
-                    // Occluded in previous frame -> candidate for Phase 2
-                    visibility_history[i] = CANDIDATE_PHASE2;
-                } else {
-                    // Visible in Phase 1
-                    visibility_history[i] = VISIBLE;
-                    phase1_draws.push_back(i);
-                }
+            // Re-test against newly generated current frame Hi-Z depth
+            if (it.depth <= current_hiz_depth) {
+                // Newly disoccluded!
+                visibility_history[i] = VISIBLE;
+                phase2_draws.push_back(i);
+            } else {
+                visibility_history[i] = CULLED_PERMANENT;
             }
         }
-
-        void run_phase2(float current_hiz_depth)
-        {
-            phase2_draws.clear();
-
-            for (uint i = 0; i < static_cast<uint>(items.size()); ++i) {
-                // In Phase 2, only re-evaluate objects that were marked CANDIDATE_PHASE2
-                if (visibility_history[i] != CANDIDATE_PHASE2) {
-                    continue;
-                }
-
-                const auto& it = items[i];
-
-                // Re-test against newly generated current frame Hi-Z depth
-                if (it.depth <= current_hiz_depth) {
-                    // Newly disoccluded!
-                    visibility_history[i] = VISIBLE;
-                    phase2_draws.push_back(i);
-                } else {
-                    visibility_history[i] = CULLED_PERMANENT;
-                }
-            }
-        }
-    };
-} // namespace
+    }
+};
 
 TEST_CASE("rendering::gpudriven_cone_culling" * doctest::description("Meshlet normal cone backface culling mathematics"))
 {

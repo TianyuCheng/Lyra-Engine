@@ -1,6 +1,6 @@
 #include <doctest/doctest.h>
-#include <Lyra/UISystem/Widgets/UINodeEditor.h>
 #include <Lyra/UISystem/Widgets/UINodeEnums.h>
+#include <Lyra/UISystem/Widgets/UINodeEditor.h>
 
 using namespace lyra;
 

@@ -19,9 +19,7 @@
 
 using namespace lyra;
 
-namespace
-{
-    CString compute_shader_program = R"""(
+static CString compute_shader_program = R"""(
 import lyra;
 
 [[lyra::binding(0, 0)]]
@@ -100,13 +98,12 @@ void csmain(uint3 dispatch_id : SV_DispatchThreadID)
     output_image[pixel] = col;
 }
 )""";
-} // namespace
 
 struct DispatchIndirectArgs
 {
-    uint32_t x;
-    uint32_t y;
-    uint32_t z;
+    uint x;
+    uint y;
+    uint z;
 };
 
 struct ComputeIndirectDispatchApp : public TestApp

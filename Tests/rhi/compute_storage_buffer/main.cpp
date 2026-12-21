@@ -17,9 +17,7 @@
 
 using namespace lyra;
 
-namespace
-{
-    CString compute_shader_program = R"""(
+static CString compute_shader_program = R"""(
 import lyra;
 
 struct QuadrantBadge {
@@ -114,16 +112,15 @@ void csmain(uint3 dispatch_id : SV_DispatchThreadID)
     output_image[pixel] = col;
 }
 )""";
-} // namespace
 
 struct QuadrantBadgeData
 {
-    Vector4  primary_color;
-    Vector4  secondary_color;
-    Vector4  tertiary_color;
-    Vector2  center;
-    float    radius;
-    uint32_t shape_type;
+    Vector4 primary_color;
+    Vector4 secondary_color;
+    Vector4 tertiary_color;
+    Vector2 center;
+    float   radius;
+    uint    shape_type;
 };
 
 struct ComputeStorageBufferApp : public TestApp

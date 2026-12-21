@@ -1,22 +1,20 @@
 #include "helper.h"
+#include <Lyra/Components/Sun.h>
+#include <Lyra/Components/Mesh.h>
+#include <Lyra/Components/Light.h>
 #include <Lyra/Utilities/Logger.h>
+#include <Lyra/Components/Camera.h>
+#include <Lyra/Components/Transform.h>
 #include <Lyra/Rendering/RenderWorld.h>
+#include <Lyra/Rendering/Passes/SkyPass.h>
 #include <Lyra/Rendering/ProceduralMesh.h>
 #include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/ShadingBuffers.h>
 #include <Lyra/Rendering/Passes/ForwardPass.h>
 #include <Lyra/Rendering/Passes/ShadowMapPass.h>
-#include <Lyra/Rendering/Passes/LightCullingPass.h>
-#include <Lyra/Rendering/Passes/SkyPass.h>
-#include <Lyra/Rendering/Passes/TonemappingPass.h>
 #include <Lyra/Rendering/GeometryBindGroupCache.h>
-#include <Lyra/Components/Camera.h>
-#include <Lyra/Components/Light.h>
-#include <Lyra/Components/Sun.h>
-#include <Lyra/Components/Mesh.h>
-#include <Lyra/Components/Transform.h>
-#include <cmath>
-#include <algorithm>
+#include <Lyra/Rendering/Passes/TonemappingPass.h>
+#include <Lyra/Rendering/Passes/LightCullingPass.h>
 
 using namespace lyra;
 
@@ -273,7 +271,7 @@ struct AtmosphereIBLApp : public TestApp
 
             for (uint y = 0; y < job.size; ++y) {
                 float v      = (static_cast<float>(y) + 0.5f) / static_cast<float>(job.size) * 2.0f - 1.0f;
-                auto* pixels = reinterpret_cast<float*>(dst_bytes + job.offset + y * job.bytes_per_row);
+                auto  pixels = reinterpret_cast<float*>(dst_bytes + job.offset + y * job.bytes_per_row);
                 for (uint x = 0; x < job.size; ++x) {
                     float   u       = (static_cast<float>(x) + 0.5f) / static_cast<float>(job.size) * 2.0f - 1.0f;
                     Vector3 d       = cube_face_direction(job.face, u, v);

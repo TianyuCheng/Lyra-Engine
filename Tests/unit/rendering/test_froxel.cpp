@@ -1,5 +1,4 @@
 #include <doctest/doctest.h>
-#include <cmath>
 #include <Lyra/Rendering/Froxel.h>
 
 using namespace lyra;

@@ -1,15 +1,13 @@
 #include "helper.h"
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Rendering/FrameGraph.h>
-#include <Lyra/Rendering/Passes/DepthOfFieldPass.h>
 #include <Lyra/Rendering/Passes/TonemappingPass.h>
+#include <Lyra/Rendering/Passes/DepthOfFieldPass.h>
 
 using namespace lyra;
 using namespace lyra;
 
-namespace
-{
-    CString dof_scene_program = R"""(
+static CString dof_scene_program = R"""(
 struct VertexOutput
 {
     float4 position : SV_Position;
@@ -80,12 +78,11 @@ SceneOutput fsmain(VertexOutput input)
 }
 )""";
 
-    struct SceneGenData
-    {
-        FrameGraphHandle<FrameGraphTexture> color;
-        FrameGraphHandle<FrameGraphTexture> depth;
-    };
-} // namespace
+struct SceneGenData
+{
+    FrameGraphHandle<FrameGraphTexture> color;
+    FrameGraphHandle<FrameGraphTexture> depth;
+};
 
 struct PostprocessDoFApp : public TestApp
 {

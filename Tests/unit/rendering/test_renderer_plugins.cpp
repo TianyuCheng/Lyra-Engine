@@ -1,20 +1,20 @@
 #include <doctest/doctest.h>
-#include <Lyra/Rendering/RendererAPI.h>
-#include <Lyra/Rendering/RendererTypes.h>
-#include <Lyra/Rendering/RendererManager.h>
-#include <Lyra/Rendering/RenderFeature.h>
-#include <Lyra/Runtime/AppTypes.h>
-#include <Lyra/Rendering/ProceduralMesh.h>
-#include <Lyra/Rendering/RenderWorld.h>
-#include <Lyra/Rendering/PerViewResourceMap.h>
-#include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Scene/World.h>
-#include <Lyra/Components/Transform.h>
-#include <Lyra/Components/Camera.h>
-#include <Lyra/Components/Light.h>
 #include <Lyra/Components/Sun.h>
 #include <Lyra/Components/Mesh.h>
+#include <Lyra/Components/Light.h>
+#include <Lyra/Runtime/AppTypes.h>
+#include <Lyra/Components/Camera.h>
 #include <Lyra/Components/SDFVolume.h>
+#include <Lyra/Components/Transform.h>
+#include <Lyra/Rendering/RendererAPI.h>
+#include <Lyra/Rendering/RenderWorld.h>
+#include <Lyra/Rendering/RendererTypes.h>
+#include <Lyra/Rendering/RenderFeature.h>
+#include <Lyra/Rendering/ProceduralMesh.h>
+#include <Lyra/Rendering/ResourceRetire.h>
+#include <Lyra/Rendering/RendererManager.h>
+#include <Lyra/Rendering/PerViewResourceMap.h>
 
 using namespace lyra;
 
@@ -702,7 +702,7 @@ TEST_CASE("rendering::render_events_and_features" * doctest::description("Render
         void on_opaque_post(const RenderFrameContext& ctx)
         {
             log.push_back(id);
-            if (auto* p = ctx.frame_data ? ctx.frame_data->try_get<DummyPayload>() : nullptr) {
+            if (auto p = ctx.frame_data ? ctx.frame_data->try_get<DummyPayload>() : nullptr) {
                 p->value += id;
             }
         }
@@ -711,9 +711,9 @@ TEST_CASE("rendering::render_events_and_features" * doctest::description("Render
     RenderFeatureSet feature_set;
     Vector<int>      call_log;
 
-    auto* f_late  = feature_set.add_feature<TestFeature>(call_log, 100, 3);
-    auto* f_early = feature_set.add_feature<TestFeature>(call_log, -50, 1);
-    auto* f_mid   = feature_set.add_feature<TestFeature>(call_log, 0, 2);
+    auto f_late  = feature_set.add_feature<TestFeature>(call_log, 100, 3);
+    auto f_early = feature_set.add_feature<TestFeature>(call_log, -50, 1);
+    auto f_mid   = feature_set.add_feature<TestFeature>(call_log, 0, 2);
     REQUIRE(f_late != nullptr);
     REQUIRE(f_early != nullptr);
     REQUIRE(f_mid != nullptr);
@@ -737,7 +737,7 @@ TEST_CASE("rendering::render_events_and_features" * doctest::description("Render
     CHECK_EQ(call_log[1], 2);
     CHECK_EQ(call_log[2], 3);
 
-    auto* payload = frame_data.try_get<DummyPayload>();
+    auto payload = frame_data.try_get<DummyPayload>();
     REQUIRE(payload != nullptr);
     CHECK_EQ(payload->value, 16);
 
@@ -802,13 +802,13 @@ TEST_CASE("RenderFeatureSet: dependency DAG resolution, capability gating, and s
         Vector<String>   log;
 
         // Consumer registered first with lower priority (-10), producer registered second with higher priority (+100)
-        auto* consumer         = fs.add_feature<ContractFeature>("taa", log, -10);
+        auto consumer          = fs.add_feature<ContractFeature>("taa", log, -10);
         consumer->req_features = {"gbuffer"};
 
-        auto* producer = fs.add_feature<ContractFeature>("gbuffer", log, 100);
+        auto producer = fs.add_feature<ContractFeature>("gbuffer", log, 100);
 
         // Independent feature with priority 0 should still sort between/before independent hooks by priority
-        auto* independent = fs.add_feature<ContractFeature>("vignette", log, 50);
+        auto independent = fs.add_feature<ContractFeature>("vignette", log, 50);
 
         auto res = fs.resolve();
         REQUIRE(res.has_value());
@@ -834,14 +834,14 @@ TEST_CASE("RenderFeatureSet: dependency DAG resolution, capability gating, and s
     {
         RenderFeatureSet fs;
         Vector<String>   log;
-        auto*            a = fs.add_feature<ContractFeature>("a", log);
+        auto             a = fs.add_feature<ContractFeature>("a", log);
         a->req_features    = {"missing"};
         CHECK(!fs.resolve().has_value());
         CHECK(!fs.init(RenderInitContext{}).has_value());
         CHECK(!a->initialized);
 
         a->req_features = {"b"};
-        auto* b         = fs.add_feature<ContractFeature>("b", log);
+        auto b          = fs.add_feature<ContractFeature>("b", log);
         b->req_features = {"a"};
         CHECK(!fs.resolve().has_value());
         CHECK(!fs.init(RenderInitContext{}).has_value());
@@ -851,7 +851,7 @@ TEST_CASE("RenderFeatureSet: dependency DAG resolution, capability gating, and s
     {
         RenderFeatureSet fs;
         Vector<String>   log;
-        auto*            ddgi = fs.add_feature<ContractFeature>("ddgi", log);
+        auto             ddgi = fs.add_feature<ContractFeature>("ddgi", log);
         ddgi->req_caps        = RendererCapabilityFlag::HARDWARE_RAYTRACING;
         ddgi->req_prims       = PrimitiveSupport::BVH;
 
@@ -870,10 +870,10 @@ TEST_CASE("RenderFeatureSet: dependency DAG resolution, capability gating, and s
     {
         RenderFeatureSet fs;
         Vector<String>   log;
-        auto*            gbuf = fs.add_feature<ContractFeature>("gbuffer", log);
+        auto             gbuf = fs.add_feature<ContractFeature>("gbuffer", log);
         gbuf->initialized     = true;
 
-        auto* ssao         = fs.add_feature<ContractFeature>("ssao", log);
+        auto ssao          = fs.add_feature<ContractFeature>("ssao", log);
         ssao->req_features = {"gbuffer"};
         ssao->initialized  = true;
 
@@ -924,7 +924,7 @@ TEST_CASE("RenderFeatureSet: dependency DAG resolution, capability gating, and s
 
         auto late          = make_own<ContractFeature>("late_invalid", log);
         late->req_features = {"nonexistent"};
-        auto* late_ptr     = fs.register_feature(std::move(late));
+        auto late_ptr      = fs.register_feature(std::move(late));
         REQUIRE(late_ptr != nullptr);
         CHECK(!late_ptr->initialized);
     }
@@ -951,7 +951,7 @@ TEST_CASE("RenderFeatureSet: dependency DAG resolution, capability gating, and s
 
         RenderFeatureSet fs;
         Vector<String>   log;
-        auto*            rt_feat = fs.add_feature<ContractFeature>("rt_gi", log);
+        auto             rt_feat = fs.add_feature<ContractFeature>("rt_gi", log);
         rt_feat->req_caps        = RendererCapabilityFlag::HARDWARE_RAYTRACING;
         rt_feat->req_prims       = PrimitiveSupport::BVH;
         rt_feat->enabled         = false;

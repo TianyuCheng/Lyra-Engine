@@ -1,18 +1,15 @@
 #include <doctest/doctest.h>
 #include <Lyra/Utilities/Enums.h>
+#include <Lyra/Utilities/Geometry.h>
 #include <Lyra/InputSystem/InputEnums.h>
 #include <Lyra/JobSystem/JobScheduler.h>
-#include <Lyra/Utilities/Geometry.h>
 
-namespace
+enum struct SampleColor : uint8_t
 {
-    enum class SampleColor : uint8_t
-    {
-        RED,
-        GREEN,
-        BLUE
-    };
-} // namespace
+    RED,
+    GREEN,
+    BLUE
+};
 
 TEST_CASE("utilities::enums" * doctest::description("Enum utilities and magic_enum wrappers"))
 {

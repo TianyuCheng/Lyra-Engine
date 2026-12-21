@@ -1,9 +1,9 @@
-#include <doctest/doctest.h>
 #include <fstream>
-#include <Lyra/Graphics/RHIDiagnostics.h>
-#include <Lyra/Graphics/RHITypes.h>
+#include <doctest/doctest.h>
 #include <Lyra/Graphics/RHIDescs.h>
+#include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Rendering/FrameGraph.h>
+#include <Lyra/Graphics/RHIDiagnostics.h>
 
 using namespace lyra;
 

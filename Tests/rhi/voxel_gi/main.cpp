@@ -1,19 +1,19 @@
 #include "helper.h"
+#include <Lyra/Components/Mesh.h>
+#include <Lyra/Components/Light.h>
 #include <Lyra/Utilities/Logger.h>
+#include <Lyra/Components/Camera.h>
+#include <Lyra/Components/Transform.h>
 #include <Lyra/Rendering/RenderWorld.h>
 #include <Lyra/Rendering/ProceduralMesh.h>
 #include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/ShadingBuffers.h>
-#include <Lyra/Rendering/Passes/ShadowMapPass.h>
-#include <Lyra/Rendering/Passes/LightCullingPass.h>
 #include <Lyra/Rendering/Passes/ForwardPass.h>
 #include <Lyra/Rendering/Passes/GBufferPass.h>
 #include <Lyra/Rendering/Passes/VoxelGIPass.h>
+#include <Lyra/Rendering/Passes/ShadowMapPass.h>
 #include <Lyra/Rendering/Passes/TonemappingPass.h>
-#include <Lyra/Components/Camera.h>
-#include <Lyra/Components/Light.h>
-#include <Lyra/Components/Mesh.h>
-#include <Lyra/Components/Transform.h>
+#include <Lyra/Rendering/Passes/LightCullingPass.h>
 
 using namespace lyra;
 

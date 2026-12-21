@@ -86,10 +86,10 @@ struct FragmentDiscardApp : public TestApp
         auto& device = RHI::get_current_device();
 
         Vector<DiscardVertex> vertices;
-        Vector<uint16_t>      indices;
+        Vector<lyra::ushort>  indices;
 
         auto add_quad = [&](float x0, float y0, float x1, float y1, float mode) {
-            uint16_t      base = static_cast<uint16_t>(vertices.size());
+            lyra::ushort  base = static_cast<lyra::ushort>(vertices.size());
             DiscardVertex v00{}, v10{}, v11{}, v01{};
             v00.position = {x0, y0, 0.0f};
             v00.texcoord = {0.0f, 0.0f};
@@ -144,7 +144,7 @@ struct FragmentDiscardApp : public TestApp
         ibuffer = execute([&] {
             auto bdesc               = GPUBufferDescriptor{};
             bdesc.label              = "discard_ibuffer";
-            bdesc.size               = sizeof(uint16_t) * indices.size();
+            bdesc.size               = sizeof(lyra::ushort) * indices.size();
             bdesc.usage              = GPUBufferUsage::INDEX | GPUBufferUsage::MAP_WRITE;
             bdesc.mapped_at_creation = true;
             return device.create_buffer(bdesc);
@@ -153,8 +153,8 @@ struct FragmentDiscardApp : public TestApp
         auto mapped_v = vbuffer.get_mapped_range<DiscardVertex>();
         std::memcpy(mapped_v.data, vertices.data(), sizeof(DiscardVertex) * vertices.size());
 
-        auto mapped_i = ibuffer.get_mapped_range<uint16_t>();
-        std::memcpy(mapped_i.data, indices.data(), sizeof(uint16_t) * indices.size());
+        auto mapped_i = ibuffer.get_mapped_range<lyra::ushort>();
+        std::memcpy(mapped_i.data, indices.data(), sizeof(lyra::ushort) * indices.size());
     }
 
     void setup_pipeline()

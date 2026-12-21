@@ -77,8 +77,8 @@ struct SamplerModesApp : public TestApp
         const uint width  = 4;
         const uint height = 4;
 
-        uint row_pitch = align(static_cast<uint>(width * sizeof(uint32_t)), adapter.properties.texture_row_pitch_alignment);
-        if (row_pitch == 0) row_pitch = width * sizeof(uint32_t);
+        uint row_pitch = align(static_cast<uint>(width * sizeof(lyra::uint)), adapter.properties.texture_row_pitch_alignment);
+        if (row_pitch == 0) row_pitch = width * sizeof(lyra::uint);
 
         staging = execute([&] {
             auto desc               = GPUBufferDescriptor{};
@@ -106,21 +106,21 @@ struct SamplerModesApp : public TestApp
 
         texview = texture.create_view();
 
-        auto pack_rgba = [](uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255) -> uint32_t {
-            return static_cast<uint32_t>(r) | (static_cast<uint32_t>(g) << 8) | (static_cast<uint32_t>(b) << 16) |
-                   (static_cast<uint32_t>(a) << 24);
+        auto pack_rgba = [](uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255) -> lyra::uint {
+            return static_cast<lyra::uint>(r) | (static_cast<lyra::uint>(g) << 8) | (static_cast<lyra::uint>(b) << 16) |
+                   (static_cast<lyra::uint>(a) << 24);
         };
 
-        const uint32_t pixels[4][4] = {
+        const lyra::uint pixels[4][4] = {
             {pack_rgba(255, 38, 64), pack_rgba(255, 140, 26), pack_rgba(255, 223, 26), pack_rgba(255, 255, 255)},
             {pack_rgba(230, 26, 230), pack_rgba(255, 87, 51), pack_rgba(128, 255, 26), pack_rgba(26, 230, 255)},
             {pack_rgba(140, 26, 230), pack_rgba(26, 83, 255), pack_rgba(26, 255, 223), pack_rgba(128, 255, 179)},
             {pack_rgba(16, 32, 96), pack_rgba(32, 16, 128), pack_rgba(16, 96, 32), pack_rgba(32, 32, 32)},
         };
 
-        auto* mapped = staging.get_mapped_range<uint8_t>().data;
+        auto mapped = staging.get_mapped_range<uint8_t>().data;
         for (uint y = 0; y < height; ++y) {
-            std::memcpy(mapped + y * row_pitch, pixels[y], width * sizeof(uint32_t));
+            std::memcpy(mapped + y * row_pitch, pixels[y], width * sizeof(lyra::uint));
         }
         staging.unmap();
 
@@ -184,10 +184,10 @@ struct SamplerModesApp : public TestApp
         auto& device = RHI::get_current_device();
 
         Vector<SamplerVertex> vertices;
-        Vector<uint16_t>      indices;
+        Vector<lyra::ushort>  indices;
 
         auto add_quad = [&](float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1) {
-            uint16_t      base = static_cast<uint16_t>(vertices.size());
+            lyra::ushort  base = static_cast<lyra::ushort>(vertices.size());
             SamplerVertex v00{}, v10{}, v11{}, v01{};
             v00.position = {x0, y0, 0.0f};
             v00.texcoord = {u0, v0};
@@ -235,7 +235,7 @@ struct SamplerModesApp : public TestApp
         ibuffer = execute([&] {
             auto desc               = GPUBufferDescriptor{};
             desc.label              = "sampler_ibuffer";
-            desc.size               = sizeof(uint16_t) * indices.size();
+            desc.size               = sizeof(lyra::ushort) * indices.size();
             desc.usage              = GPUBufferUsage::INDEX | GPUBufferUsage::MAP_WRITE;
             desc.mapped_at_creation = true;
             return device.create_buffer(desc);
@@ -244,8 +244,8 @@ struct SamplerModesApp : public TestApp
         auto mapped_v = vbuffer.get_mapped_range<SamplerVertex>();
         std::memcpy(mapped_v.data, vertices.data(), sizeof(SamplerVertex) * vertices.size());
 
-        auto mapped_i = ibuffer.get_mapped_range<uint16_t>();
-        std::memcpy(mapped_i.data, indices.data(), sizeof(uint16_t) * indices.size());
+        auto mapped_i = ibuffer.get_mapped_range<lyra::ushort>();
+        std::memcpy(mapped_i.data, indices.data(), sizeof(lyra::ushort) * indices.size());
     }
 
     void setup_pipeline()

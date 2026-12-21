@@ -1,11 +1,11 @@
 #include "helper.h"
 
 #include <imgui.h>
-#include <Lyra/UISystem/Renderer/GUITypes.h>
 #include <Lyra/UISystem/Widgets/UI.h>
+#include <Lyra/UISystem/Widgets/UITree.h>
+#include <Lyra/UISystem/Renderer/GUITypes.h>
 #include <Lyra/UISystem/Widgets/UIControls.h>
 #include <Lyra/UISystem/Widgets/UIProperty.h>
-#include <Lyra/UISystem/Widgets/UITree.h>
 
 using namespace lyra;
 

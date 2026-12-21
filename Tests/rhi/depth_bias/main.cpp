@@ -72,13 +72,13 @@ struct DepthBiasApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        Vector<Vertex>   vertices;
-        Vector<uint32_t> indices;
+        Vector<Vertex>     vertices;
+        Vector<lyra::uint> indices;
 
         // helper: add a quad with interpolated depth and colors (z_bottom at y0, z_top at y1)
         auto add_quad_sloped = [&](float x0, float y0, float z_bottom, float x1, float y1, float z_top, const glm::vec3& c_bottom, const glm::vec3& c_top) {
-            uint32_t base = static_cast<uint32_t>(vertices.size());
-            Vertex   v0{}, v1{}, v2{}, v3{};
+            lyra::uint base = static_cast<lyra::uint>(vertices.size());
+            Vertex     v0{}, v1{}, v2{}, v3{};
             v0.position = {x0, y0, z_bottom};
             v0.color    = c_bottom;
             v1.position = {x1, y0, z_bottom};
@@ -104,8 +104,8 @@ struct DepthBiasApp : public TestApp
 
         // helper: add a diamond with interpolated depth and colors along vertical axis
         auto add_diamond_sloped = [&](float cx, float cy, float rw, float rh, float z_center, float dz, const glm::vec3& c_bottom, const glm::vec3& c_mid, const glm::vec3& c_top) {
-            uint32_t base = static_cast<uint32_t>(vertices.size());
-            Vertex   v0{}, v1{}, v2{}, v3{};
+            lyra::uint base = static_cast<lyra::uint>(vertices.size());
+            Vertex     v0{}, v1{}, v2{}, v3{};
             v0.position = {cx, cy + rh, z_center - dz}; // top
             v0.color    = c_top;
             v1.position = {cx - rw, cy, z_center}; // left
@@ -187,7 +187,7 @@ struct DepthBiasApp : public TestApp
         ibuffer = execute([&]() {
             auto desc               = GPUBufferDescriptor{};
             desc.label              = "index_buffer";
-            desc.size               = sizeof(uint32_t) * indices.size();
+            desc.size               = sizeof(lyra::uint) * indices.size();
             desc.usage              = GPUBufferUsage::INDEX | GPUBufferUsage::MAP_WRITE;
             desc.mapped_at_creation = true;
             return device.create_buffer(desc);
@@ -196,8 +196,8 @@ struct DepthBiasApp : public TestApp
         auto mapped_v = vbuffer.get_mapped_range<Vertex>();
         std::memcpy(mapped_v.data, vertices.data(), sizeof(Vertex) * vertices.size());
 
-        auto mapped_i = ibuffer.get_mapped_range<uint32_t>();
-        std::memcpy(mapped_i.data, indices.data(), sizeof(uint32_t) * indices.size());
+        auto mapped_i = ibuffer.get_mapped_range<lyra::uint>();
+        std::memcpy(mapped_i.data, indices.data(), sizeof(lyra::uint) * indices.size());
     }
 
     void setup_pipeline()

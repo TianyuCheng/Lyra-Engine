@@ -109,8 +109,8 @@ struct PerspectiveCorrectionApp : public TestApp
         const uint width  = 16;
         const uint height = 16;
 
-        uint row_pitch = align(static_cast<uint>(width * sizeof(uint32_t)), adapter.properties.texture_row_pitch_alignment);
-        if (row_pitch == 0) row_pitch = width * sizeof(uint32_t);
+        uint row_pitch = align(static_cast<uint>(width * sizeof(lyra::uint)), adapter.properties.texture_row_pitch_alignment);
+        if (row_pitch == 0) row_pitch = width * sizeof(lyra::uint);
 
         staging = execute([&] {
             auto bdesc               = GPUBufferDescriptor{};
@@ -138,12 +138,12 @@ struct PerspectiveCorrectionApp : public TestApp
 
         texview = texture.create_view();
 
-        auto pack_rgba = [](uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255) -> uint32_t {
-            return static_cast<uint32_t>(r) | (static_cast<uint32_t>(g) << 8) | (static_cast<uint32_t>(b) << 16) |
-                   (static_cast<uint32_t>(a) << 24);
+        auto pack_rgba = [](uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255) -> lyra::uint {
+            return static_cast<lyra::uint>(r) | (static_cast<lyra::uint>(g) << 8) | (static_cast<lyra::uint>(b) << 16) |
+                   (static_cast<lyra::uint>(a) << 24);
         };
 
-        Vector<uint32_t> pixels(width * height);
+        Vector<lyra::uint> pixels(width * height);
         for (uint y = 0; y < height; ++y) {
             for (uint x = 0; x < width; ++x) {
                 bool is_white         = ((x ^ y) & 1) != 0;
@@ -151,9 +151,9 @@ struct PerspectiveCorrectionApp : public TestApp
             }
         }
 
-        auto* mapped = staging.get_mapped_range<uint8_t>().data;
+        auto mapped = staging.get_mapped_range<uint8_t>().data;
         for (uint y = 0; y < height; ++y) {
-            std::memcpy(mapped + y * row_pitch, &pixels[y * width], width * sizeof(uint32_t));
+            std::memcpy(mapped + y * row_pitch, &pixels[y * width], width * sizeof(lyra::uint));
         }
         staging.unmap();
 
@@ -220,7 +220,7 @@ struct PerspectiveCorrectionApp : public TestApp
             {{-2.0f, -0.5f, -7.0f}, {0.0f, 0.0f}}, // far-left
         };
 
-        uint16_t indices[6] = {0, 1, 2, 0, 2, 3};
+        lyra::ushort indices[6] = {0, 1, 2, 0, 2, 3};
 
         vbuffer = execute([&] {
             auto bdesc               = GPUBufferDescriptor{};
@@ -243,7 +243,7 @@ struct PerspectiveCorrectionApp : public TestApp
         auto mapped_v = vbuffer.get_mapped_range<PerspectiveVertex>();
         std::memcpy(mapped_v.data, vertices, sizeof(vertices));
 
-        auto mapped_i = ibuffer.get_mapped_range<uint16_t>();
+        auto mapped_i = ibuffer.get_mapped_range<lyra::ushort>();
         std::memcpy(mapped_i.data, indices, sizeof(indices));
     }
 

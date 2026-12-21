@@ -1,7 +1,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #define DOCTEST_CONFIG_NO_EXCEPTIONS
-#include <doctest/doctest.h>
 #include <iostream>
+#include <doctest/doctest.h>
 #include "./common/context.h"
 
 struct StreamListener : public doctest::IReporter

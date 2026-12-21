@@ -1,7 +1,6 @@
 #include "helper.h"
 #include <Lyra/Scene/OctTree.h>
 #include <Lyra/Utilities/Math.h>
-#include <algorithm>
 
 TEST_CASE("spatial::octree" * doctest::description("OctTree Spatial Partitioning Structure Unit Tests"))
 {

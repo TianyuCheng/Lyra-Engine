@@ -53,10 +53,10 @@ struct ScissorViewportApp : public TestApp
         auto& device = RHI::get_current_device();
 
         Vector<ScissorVertex> vertices;
-        Vector<uint32_t>      indices;
+        Vector<lyra::uint>    indices;
 
         auto add_quad = [&](float x0, float y0, float x1, float y1, const glm::vec4& color) {
-            uint32_t      base = static_cast<uint32_t>(vertices.size());
+            lyra::uint    base = static_cast<lyra::uint>(vertices.size());
             ScissorVertex v0{}, v1{}, v2{}, v3{};
             v0.position = {x0, y0, 0.0f};
             v0.color    = color;
@@ -81,7 +81,7 @@ struct ScissorViewportApp : public TestApp
         };
 
         auto add_diamond = [&](float cx, float cy, float rw, float rh, const glm::vec4& color) {
-            uint32_t      base = static_cast<uint32_t>(vertices.size());
+            lyra::uint    base = static_cast<lyra::uint>(vertices.size());
             ScissorVertex v0{}, v1{}, v2{}, v3{};
             v0.position = {cx, cy + rh, 0.0f};
             v0.color    = color;
@@ -143,7 +143,7 @@ struct ScissorViewportApp : public TestApp
         ibuffer = execute([&]() {
             auto desc               = GPUBufferDescriptor{};
             desc.label              = "index_buffer";
-            desc.size               = sizeof(uint32_t) * indices.size();
+            desc.size               = sizeof(lyra::uint) * indices.size();
             desc.usage              = GPUBufferUsage::INDEX | GPUBufferUsage::MAP_WRITE;
             desc.mapped_at_creation = true;
             return device.create_buffer(desc);
@@ -152,8 +152,8 @@ struct ScissorViewportApp : public TestApp
         auto mapped_v = vbuffer.get_mapped_range<ScissorVertex>();
         std::memcpy(mapped_v.data, vertices.data(), sizeof(ScissorVertex) * vertices.size());
 
-        auto mapped_i = ibuffer.get_mapped_range<uint32_t>();
-        std::memcpy(mapped_i.data, indices.data(), sizeof(uint32_t) * indices.size());
+        auto mapped_i = ibuffer.get_mapped_range<lyra::uint>();
+        std::memcpy(mapped_i.data, indices.data(), sizeof(lyra::uint) * indices.size());
     }
 
     void setup_pipeline()

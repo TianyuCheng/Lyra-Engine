@@ -125,8 +125,8 @@ struct AnisotropicFilteringApp : public TestApp
         for (uint m = 0; m < mip_count; ++m) {
             uint w     = std::max(1u, base_size >> m);
             uint h     = std::max(1u, base_size >> m);
-            uint pitch = align(static_cast<uint>(w * sizeof(uint32_t)), adapter.properties.texture_row_pitch_alignment);
-            if (pitch == 0) pitch = w * sizeof(uint32_t);
+            uint pitch = align(static_cast<uint>(w * sizeof(lyra::uint)), adapter.properties.texture_row_pitch_alignment);
+            if (pitch == 0) pitch = w * sizeof(lyra::uint);
 
             mips[m].width     = w;
             mips[m].height    = h;
@@ -162,13 +162,13 @@ struct AnisotropicFilteringApp : public TestApp
 
         texview = texture.create_view();
 
-        auto pack_rgba = [](uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255) -> uint32_t {
-            return static_cast<uint32_t>(r) | (static_cast<uint32_t>(g) << 8) | (static_cast<uint32_t>(b) << 16) |
-                   (static_cast<uint32_t>(a) << 24);
+        auto pack_rgba = [](uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255) -> lyra::uint {
+            return static_cast<lyra::uint>(r) | (static_cast<lyra::uint>(g) << 8) | (static_cast<lyra::uint>(b) << 16) |
+                   (static_cast<lyra::uint>(a) << 24);
         };
 
         // generate mip 0 high-frequency grid pattern
-        Vector<Vector<uint32_t>> mip_pixels(mip_count);
+        Vector<Vector<lyra::uint>> mip_pixels(mip_count);
         mip_pixels[0].resize(base_size * base_size);
         for (uint y = 0; y < base_size; ++y) {
             for (uint x = 0; x < base_size; ++x) {
@@ -186,29 +186,29 @@ struct AnisotropicFilteringApp : public TestApp
 
             for (uint y = 0; y < h; ++y) {
                 for (uint x = 0; x < w; ++x) {
-                    uint32_t c00 = mip_pixels[m - 1][(2 * y + 0) * pw + (2 * x + 0)];
-                    uint32_t c10 = mip_pixels[m - 1][(2 * y + 0) * pw + std::min(2 * x + 1, pw - 1)];
-                    uint32_t c01 = mip_pixels[m - 1][std::min(2 * y + 1, mips[m - 1].height - 1) * pw + (2 * x + 0)];
-                    uint32_t c11 = mip_pixels[m - 1][std::min(2 * y + 1, mips[m - 1].height - 1) * pw + std::min(2 * x + 1, pw - 1)];
+                    lyra::uint c00 = mip_pixels[m - 1][(2 * y + 0) * pw + (2 * x + 0)];
+                    lyra::uint c10 = mip_pixels[m - 1][(2 * y + 0) * pw + std::min(2 * x + 1, pw - 1)];
+                    lyra::uint c01 = mip_pixels[m - 1][std::min(2 * y + 1, mips[m - 1].height - 1) * pw + (2 * x + 0)];
+                    lyra::uint c11 = mip_pixels[m - 1][std::min(2 * y + 1, mips[m - 1].height - 1) * pw + std::min(2 * x + 1, pw - 1)];
 
-                    auto get_ch = [](uint32_t c, int s) -> uint32_t {
+                    auto get_ch = [](lyra::uint c, int s) -> lyra::uint {
                         return (c >> s) & 0xFFu;
                     };
-                    uint32_t r = (get_ch(c00, 0) + get_ch(c10, 0) + get_ch(c01, 0) + get_ch(c11, 0)) / 4;
-                    uint32_t g = (get_ch(c00, 8) + get_ch(c10, 8) + get_ch(c01, 8) + get_ch(c11, 8)) / 4;
-                    uint32_t b = (get_ch(c00, 16) + get_ch(c10, 16) + get_ch(c01, 16) + get_ch(c11, 16)) / 4;
-                    uint32_t a = (get_ch(c00, 24) + get_ch(c10, 24) + get_ch(c01, 24) + get_ch(c11, 24)) / 4;
+                    lyra::uint r = (get_ch(c00, 0) + get_ch(c10, 0) + get_ch(c01, 0) + get_ch(c11, 0)) / 4;
+                    lyra::uint g = (get_ch(c00, 8) + get_ch(c10, 8) + get_ch(c01, 8) + get_ch(c11, 8)) / 4;
+                    lyra::uint b = (get_ch(c00, 16) + get_ch(c10, 16) + get_ch(c01, 16) + get_ch(c11, 16)) / 4;
+                    lyra::uint a = (get_ch(c00, 24) + get_ch(c10, 24) + get_ch(c01, 24) + get_ch(c11, 24)) / 4;
 
                     mip_pixels[m][y * w + x] = pack_rgba(static_cast<uint8_t>(r), static_cast<uint8_t>(g), static_cast<uint8_t>(b), static_cast<uint8_t>(a));
                 }
             }
         }
 
-        auto* mapped = staging.get_mapped_range<uint8_t>().data;
+        auto mapped = staging.get_mapped_range<uint8_t>().data;
         for (uint m = 0; m < mip_count; ++m) {
             uint8_t* mip_ptr = mapped + mips[m].offset;
             for (uint y = 0; y < mips[m].height; ++y) {
-                uint32_t* row = reinterpret_cast<uint32_t*>(mip_ptr + y * mips[m].row_pitch);
+                lyra::uint* row = reinterpret_cast<lyra::uint*>(mip_ptr + y * mips[m].row_pitch);
                 for (uint x = 0; x < mips[m].width; ++x) {
                     row[x] = mip_pixels[m][y * mips[m].width + x];
                 }
@@ -293,7 +293,7 @@ struct AnisotropicFilteringApp : public TestApp
             {{0.1f, 0.0f, -12.0f}, {0.0f, 0.0f}},
         };
 
-        uint16_t indices[12] = {
+        lyra::ushort indices[12] = {
             // left quad
             0,
             1,
@@ -331,7 +331,7 @@ struct AnisotropicFilteringApp : public TestApp
         auto mapped_v = vbuffer.get_mapped_range<AnisoVertex>();
         std::memcpy(mapped_v.data, vertices, sizeof(vertices));
 
-        auto mapped_i = ibuffer.get_mapped_range<uint16_t>();
+        auto mapped_i = ibuffer.get_mapped_range<lyra::ushort>();
         std::memcpy(mapped_i.data, indices, sizeof(indices));
     }
 

@@ -109,8 +109,8 @@ def main() -> int:
     if run_headers_check() != 0:
         exit_code = 1
 
-    print("\n>>> [2/2] Running Lyra coding-rule checks on owned Engine/ & Modules/ files...")
-    owned_files = collect_owned_files(["Engine", "Modules"])
+    print("\n>>> [2/2] Running Lyra coding-rule checks on owned Engine/, Modules/ & Tests/ files...")
+    owned_files = collect_owned_files(["Engine", "Modules", "Tests"])
     slang_files = collect_owned_files(["Engine", "Modules", "Tests", "Samples"], extensions={".slang"})
     proj_headers, trans_map = build_transitive_stdlib_map()
     umbrella_map = build_umbrella_coverage_map()

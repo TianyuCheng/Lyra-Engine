@@ -1,13 +1,12 @@
 #include "helper.h"
-#include <cmath>
+#include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Utilities/Logger.h>
-#include <Lyra/Rendering/RendererAPI.h>
-#include <Lyra/Rendering/FrameGraph.h>
+#include <Lyra/Graphics/RHIInits.h>
 #include <Lyra/Rendering/FrameArena.h>
+#include <Lyra/Rendering/FrameGraph.h>
+#include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/MaterialParams.h>
 #include <Lyra/Rendering/ShadingBuffers.h>
-#include <Lyra/Graphics/RHIAPI.h>
-#include <Lyra/Graphics/RHIInits.h>
 #include <Lyra/Rendering/Passes/PathTracerTypes.h>
 
 struct PathTracerReSTIRPTApp : public TestApp

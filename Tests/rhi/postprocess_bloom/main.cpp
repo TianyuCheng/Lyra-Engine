@@ -7,9 +7,7 @@
 using namespace lyra;
 using namespace lyra;
 
-namespace
-{
-    CString bloom_scene_program = R"""(
+static CString bloom_scene_program = R"""(
 struct VertexOutput
 {
     float4 position : SV_Position;
@@ -73,11 +71,10 @@ float4 fsmain(VertexOutput input) : SV_Target
 }
 )""";
 
-    struct SceneGenData
-    {
-        FrameGraphHandle<FrameGraphTexture> hdr_color;
-    };
-} // namespace
+struct SceneGenData
+{
+    FrameGraphHandle<FrameGraphTexture> hdr_color;
+};
 
 struct PostprocessBloomApp : public TestApp
 {

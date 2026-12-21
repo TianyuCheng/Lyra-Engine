@@ -1,12 +1,11 @@
 #include "helper.h"
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Rendering/FrameGraph.h>
+#include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/Passes/SkyPass.h>
 #include <Lyra/Rendering/Passes/OceanPass.h>
 #include <Lyra/Rendering/Passes/TonemappingPass.h>
-#include <Lyra/Rendering/RenderView.h>
-#include <Lyra/Rendering/RenderScene.h>
-#include <glm/gtc/matrix_transform.hpp>
 
 using namespace lyra;
 using namespace lyra;

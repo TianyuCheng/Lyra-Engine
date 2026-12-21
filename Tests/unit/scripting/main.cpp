@@ -1,20 +1,17 @@
 #include "helper.h"
 #include <Lyra/Scene/World.h>
-#include <Lyra/Components/Transform.h>
 #include <Lyra/Scripting/Scripting.h>
+#include <Lyra/Components/Transform.h>
 
-namespace
+struct [[lyra::component("Gameplay")]] TestMover
 {
-    struct [[lyra::component("Gameplay")]] TestMover
-    {
-        float speed = 10.0f;
-    };
+    float speed = 10.0f;
+};
 
-    struct [[lyra::component("Gameplay")]] TestHealth
-    {
-        int hp = 100;
-    };
-} // namespace
+struct [[lyra::component("Gameplay")]] TestHealth
+{
+    int hp = 100;
+};
 
 TEST_CASE("scr::command_queue" * doctest::description("ScriptCommandQueue deferred structural operations"))
 {
@@ -253,7 +250,7 @@ TEST_CASE("scr::generated_bindings" * doctest::description("Verified bindings ge
     layer.register_api(lyra::generated::create_script_api());
 
     CHECK_EQ(layer.get_scripts().size(), 1);
-    CHECK_EQ(std::string(layer.get_scripts()[0].name), "orbit");
+    CHECK_EQ(lyra::String(layer.get_scripts()[0].name), "orbit");
 
     lyra::AppContext   ctx;
     lyra::WindowInput  raw_input{};
@@ -284,7 +281,7 @@ TEST_CASE("scr::auto_registration" * doctest::description("ScriptRegistry auto-r
     // core components should be automatically registered via ScriptRegistry
     bool found_components = false;
     for (const auto& api : layer.get_apis()) {
-        if (api.get_api_name && std::string_view(api.get_api_name()) == "Components") {
+        if (api.get_api_name && lyra::StringView(api.get_api_name()) == "Components") {
             found_components = true;
             break;
         }
@@ -317,19 +314,16 @@ TEST_CASE("render::camera_projection" * doctest::description("RenderLayer update
     CHECK_NE(ortho_cam.projection, lyra::Matrix4x4(1.0f));
 }
 
-#include <Lyra/Runtime/InputLayer.h>
 #include <Lyra/Windowing.hpp>
+#include <Lyra/Runtime/InputLayer.h>
 
-namespace
+struct MockInputLayout
 {
-    struct MockInputLayout
-    {
-        lyra::InputState                                   states[2];
-        lyra::uint                                         state_index = 0;
-        float                                              delta_time  = 0.0f;
-        std::chrono::time_point<std::chrono::steady_clock> elapsed_time;
-    };
-} // namespace
+    lyra::InputState                                   states[2];
+    lyra::uint                                         state_index = 0;
+    float                                              delta_time  = 0.0f;
+    std::chrono::time_point<std::chrono::steady_clock> elapsed_time;
+};
 
 TEST_CASE("scr::input_manager" * doctest::description("InputManager actions and composite axes"))
 {
@@ -347,7 +341,7 @@ TEST_CASE("scr::input_manager" * doctest::description("InputManager actions and 
     SUBCASE("evaluating keyboard and mouse actions with mock input")
     {
         MockInputLayout mock{};
-        auto*           raw_input = reinterpret_cast<const lyra::WindowInput*>(&mock);
+        auto            raw_input = reinterpret_cast<const lyra::WindowInput*>(&mock);
 
         // Frame 1: press W
         mock.states[0].keyboard.status[static_cast<lyra::uint>(lyra::KeyButton::W)] = lyra::ButtonState::ON;
@@ -397,7 +391,7 @@ TEST_CASE("scr::input_manager" * doctest::description("InputManager actions and 
     SUBCASE("mouse look delta and zoom scroll")
     {
         MockInputLayout mock{};
-        auto*           raw_input = reinterpret_cast<const lyra::WindowInput*>(&mock);
+        auto            raw_input = reinterpret_cast<const lyra::WindowInput*>(&mock);
 
         mock.state_index                   = 0;
         mock.states[0].mouse.position.xpos = 25.0f;
@@ -419,7 +413,7 @@ TEST_CASE("scr::input_manager" * doctest::description("InputManager actions and 
     SUBCASE("ScriptContext facade queries InputManager")
     {
         MockInputLayout mock{};
-        auto*           raw_input = reinterpret_cast<const lyra::WindowInput*>(&mock);
+        auto            raw_input = reinterpret_cast<const lyra::WindowInput*>(&mock);
 
         // verify E elevates up and SPACE/CTRL do not elevate
         mock.states[0].keyboard.status[static_cast<lyra::uint>(lyra::KeyButton::E)] = lyra::ButtonState::ON;
@@ -446,7 +440,7 @@ TEST_CASE("scr::input_manager" * doctest::description("InputManager actions and 
     SUBCASE("custom actions and operations")
     {
         MockInputLayout mock{};
-        auto*           raw_input = reinterpret_cast<const lyra::WindowInput*>(&mock);
+        auto            raw_input = reinterpret_cast<const lyra::WindowInput*>(&mock);
 
         manager.bind_custom_action(0, lyra::DeviceButton::key(lyra::KeyButton::G));
         manager.register_action_alias("SpecialAbility", lyra::custom_action(0));
@@ -467,7 +461,7 @@ TEST_CASE("scr::input_manager" * doctest::description("InputManager actions and 
     SUBCASE("key combinations and chord bindings for actions and axes")
     {
         MockInputLayout mock{};
-        auto*           raw_input = reinterpret_cast<const lyra::WindowInput*>(&mock);
+        auto            raw_input = reinterpret_cast<const lyra::WindowInput*>(&mock);
 
         manager.clear_all_bindings();
 
@@ -521,7 +515,7 @@ TEST_CASE("scr::input_manager" * doctest::description("InputManager actions and 
     SUBCASE("clearing bindings and custom configuration")
     {
         MockInputLayout mock{};
-        auto*           raw_input                                                   = reinterpret_cast<const lyra::WindowInput*>(&mock);
+        auto            raw_input                                                   = reinterpret_cast<const lyra::WindowInput*>(&mock);
         mock.states[0].keyboard.status[static_cast<lyra::uint>(lyra::KeyButton::W)] = lyra::ButtonState::ON;
 
         // with default bindings, W triggers MOVE_FORWARD and MOVE axis (0, 1)
@@ -550,7 +544,7 @@ TEST_CASE("scr::input_manager" * doctest::description("InputManager actions and 
     SUBCASE("input gating with InputFilter")
     {
         MockInputLayout mock{};
-        auto*           raw_input = reinterpret_cast<const lyra::WindowInput*>(&mock);
+        auto            raw_input = reinterpret_cast<const lyra::WindowInput*>(&mock);
 
         mock.state_index                                                              = 0;
         mock.states[0].keyboard.status[static_cast<lyra::uint>(lyra::KeyButton::W)]   = lyra::ButtonState::ON;

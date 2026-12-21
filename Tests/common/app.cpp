@@ -1,12 +1,12 @@
 #include "./app.h"
-#include "./context.h"
 #include <fstream>
+#include "./context.h"
 #include <spdlog/spdlog.h>
 #include <doctest/doctest.h>
 
 using namespace lyra;
 
-static auto resolve_output_path(const String& filename) -> Path
+static Path resolve_output_path(const String& filename)
 {
     const char* runs_dir_env = std::getenv("LYRA_TESTKIT_RUNS_DIR");
     if (!runs_dir_env || runs_dir_env[0] == '\0') {
@@ -21,7 +21,7 @@ static auto resolve_output_path(const String& filename) -> Path
             StringView      subfolder = test_name.substr(last_sep + 2);
             Path            dir       = Path(runs_dir_env) / String(subfolder);
             std::error_code ec;
-            std::filesystem::create_directories(dir, ec);
+            fs::create_directories(dir, ec);
             return dir / filename;
         }
     }
@@ -31,13 +31,13 @@ static auto resolve_output_path(const String& filename) -> Path
 TestApp::TestApp(const TestAppDescriptor& app_desc) : desc(app_desc)
 {
     // find engine repository root
-    std::filesystem::path repo_root;
+    fs::path repo_root;
     if (const char* env_root = std::getenv("LYRA_REPO_ROOT")) {
         repo_root = env_root;
     }
-    if (repo_root.empty() || !std::filesystem::exists(repo_root / "Engine" / "Assets")) {
-        repo_root = std::filesystem::current_path();
-        while (!repo_root.empty() && !std::filesystem::exists(repo_root / "Engine" / "Assets")) {
+    if (repo_root.empty() || !fs::exists(repo_root / "Engine" / "Assets")) {
+        repo_root = fs::current_path();
+        while (!repo_root.empty() && !fs::exists(repo_root / "Engine" / "Assets")) {
             auto parent = repo_root.parent_path();
             if (parent == repo_root) break;
             repo_root = parent;

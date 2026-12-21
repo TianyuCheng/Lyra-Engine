@@ -1,24 +1,21 @@
-#include <thread>
 #include <chrono>
+#include <thread>
 #include <fstream>
-#include <filesystem>
 
 #include "helper.h"
-#include <Lyra/JobSystem/JobSystem.h>
 #include <Lyra/Assets/AMSPreview.h>
 #include <Lyra/Assets/AMSRegistry.h>
+#include <Lyra/JobSystem/JobSystem.h>
 
 using namespace lyra;
-
-namespace fs = std::filesystem;
 
 struct DummyAsset
 {
     static constexpr CString     name = "DummyAsset";
     static constexpr AssetTypeID type = 9999;
 
-    static auto loader() -> AssetLoaderAPI;
-    static auto cooker() -> AssetCookerAPI;
+    static AssetLoaderAPI loader();
+    static AssetCookerAPI cooker();
 
     int value = 0;
 };
@@ -309,9 +306,9 @@ TEST_CASE("ams::asset_server")
 
     SUBCASE("Concurrent Loading")
     {
-        constexpr int                        num_threads = 10;
-        std::vector<std::thread>             threads;
-        std::vector<AssetHandle<DummyAsset>> handles(num_threads);
+        constexpr int                   num_threads = 10;
+        Vector<std::thread>             threads;
+        Vector<AssetHandle<DummyAsset>> handles(num_threads);
 
         for (int i = 0; i < num_threads; ++i) {
             threads.emplace_back([&ams, &handles, i]() {

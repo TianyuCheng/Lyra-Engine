@@ -1,6 +1,6 @@
 #include "helper.h"
-#include <Lyra/Utilities/Bounds.h>
 #include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Bounds.h>
 
 TEST_CASE("spatial::bounds2d" * doctest::description("Exhaustive Bounds2D / Rect Unit Tests"))
 {

@@ -1,6 +1,6 @@
-#include "helper.h"
 #include <cmath>
 #include <cstring>
+#include "helper.h"
 
 CString texture_cube_program = R"""(
 struct VertexOutput

@@ -1,6 +1,5 @@
 #include <doctest/doctest.h>
 #include <Lyra/UISystem/Widgets/UIGizmo.h>
-#include <glm/gtc/matrix_transform.hpp>
 
 using namespace lyra;
 
@@ -9,15 +8,15 @@ TEST_CASE("ui::gizmo" * doctest::description("UI Gizmo Wrapper Decomposition & O
     SUBCASE("Operation Bitflags")
     {
         auto op = ui::gizmo::Operation::Translate;
-        CHECK((static_cast<uint32_t>(op) & static_cast<uint32_t>(ui::gizmo::Operation::TranslateX)) != 0);
-        CHECK((static_cast<uint32_t>(op) & static_cast<uint32_t>(ui::gizmo::Operation::TranslateY)) != 0);
-        CHECK((static_cast<uint32_t>(op) & static_cast<uint32_t>(ui::gizmo::Operation::TranslateZ)) != 0);
-        CHECK((static_cast<uint32_t>(op) & static_cast<uint32_t>(ui::gizmo::Operation::RotateX)) == 0);
+        CHECK((static_cast<uint>(op) & static_cast<uint>(ui::gizmo::Operation::TranslateX)) != 0);
+        CHECK((static_cast<uint>(op) & static_cast<uint>(ui::gizmo::Operation::TranslateY)) != 0);
+        CHECK((static_cast<uint>(op) & static_cast<uint>(ui::gizmo::Operation::TranslateZ)) != 0);
+        CHECK((static_cast<uint>(op) & static_cast<uint>(ui::gizmo::Operation::RotateX)) == 0);
 
         auto universal = ui::gizmo::Operation::Universal;
-        CHECK((static_cast<uint32_t>(universal) & static_cast<uint32_t>(ui::gizmo::Operation::Translate)) != 0);
-        CHECK((static_cast<uint32_t>(universal) & static_cast<uint32_t>(ui::gizmo::Operation::Rotate)) != 0);
-        CHECK((static_cast<uint32_t>(universal) & static_cast<uint32_t>(ui::gizmo::Operation::Scale)) != 0);
+        CHECK((static_cast<uint>(universal) & static_cast<uint>(ui::gizmo::Operation::Translate)) != 0);
+        CHECK((static_cast<uint>(universal) & static_cast<uint>(ui::gizmo::Operation::Rotate)) != 0);
+        CHECK((static_cast<uint>(universal) & static_cast<uint>(ui::gizmo::Operation::Scale)) != 0);
     }
 
     SUBCASE("Decompose and Recompose")

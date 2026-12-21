@@ -1,15 +1,14 @@
 #include <fstream>
-#include <filesystem>
-#include <Lyra/Components/Mesh.h>
-#include <Lyra/Components/Light.h>
+#include "helper.h"
 #include <Lyra/Components/Sun.h>
+#include <Lyra/Components/Mesh.h>
+#include <Lyra/Assets/AMSServer.h>
+#include <Lyra/Components/Light.h>
 #include <Lyra/Components/Camera.h>
 #include <Lyra/Scene/SceneManager.h>
-#include <Lyra/Assets/Format/SceneAsset.h>
-#include <Lyra/Assets/Format/ModelAsset.h>
-#include <Lyra/Assets/AMSServer.h>
 #include <Lyra/JobSystem/JobSystem.h>
-#include "helper.h"
+#include <Lyra/Assets/Format/ModelAsset.h>
+#include <Lyra/Assets/Format/SceneAsset.h>
 
 TEST_CASE("scn::basic_scene_graph" * doctest::description("Basic Scene Graph"))
 {
@@ -138,7 +137,7 @@ TEST_CASE("scn::basic_scene_graph" * doctest::description("Basic Scene Graph"))
 
 struct SceneSuiteEnv
 {
-    std::filesystem::path        temp_dir;
+    lyra::fs::path               temp_dir;
     lyra::Own<lyra::FileLoader>  loader;
     lyra::Own<lyra::AssetServer> ams;
 
@@ -148,9 +147,9 @@ struct SceneSuiteEnv
             lyra::JobScheduler::init();
         }
 
-        temp_dir = std::filesystem::temp_directory_path() / "lyra_scn_mgr_test";
-        std::filesystem::remove_all(temp_dir);
-        std::filesystem::create_directories(temp_dir);
+        temp_dir = lyra::fs::temp_directory_path() / "lyra_scn_mgr_test";
+        lyra::fs::remove_all(temp_dir);
+        lyra::fs::create_directories(temp_dir);
 
         // 1. prepare model asset
         {
@@ -235,7 +234,7 @@ struct SceneSuiteEnv
     {
         ams.reset();
         loader.reset();
-        std::filesystem::remove_all(temp_dir);
+        lyra::fs::remove_all(temp_dir);
         if (lyra::JobScheduler::is_initialized()) {
             lyra::JobScheduler::shutdown();
         }
@@ -282,14 +281,14 @@ TEST_CASE("scn::scene_manager" * doctest::description("Scene Manager Lifecycle a
         CHECK_EQ(root_local.position.z, doctest::Approx(3.0f));
 
         // check child exists
-        auto* children = world.registry.try_get<lyra::Children>(root.entity);
+        auto children = world.registry.try_get<lyra::Children>(root.entity);
         REQUIRE_NE(children, nullptr);
         REQUIRE_EQ(children->nodes.size(), 1);
 
         auto child_node = children->nodes[0];
         CHECK_EQ(world.registry.get<lyra::NodeName>(child_node.entity).name, "WheelFL");
 
-        auto* mesh_comp = world.registry.try_get<lyra::Mesh>(child_node.entity);
+        auto mesh_comp = world.registry.try_get<lyra::Mesh>(child_node.entity);
         REQUIRE_NE(mesh_comp, nullptr);
         CHECK_EQ(mesh_comp->mesh.guid, 42);
         CHECK_EQ(mesh_comp->material.guid, 99);
@@ -451,8 +450,8 @@ TEST_CASE("scn::scene_manager" * doctest::description("Scene Manager Lifecycle a
         CHECK(saved.has_value());
         CHECK(!scene_manager.is_dirty());
         CHECK_EQ(scene_manager.get_active_path(), save_path);
-        CHECK(std::filesystem::exists(env.temp_dir / "level_alpha.scene"));
-        CHECK(std::filesystem::exists(env.temp_dir / "level_alpha.scene.import"));
+        CHECK(lyra::fs::exists(env.temp_dir / "level_alpha.scene"));
+        CHECK(lyra::fs::exists(env.temp_dir / "level_alpha.scene.import"));
 
         // save_active should also succeed now that it has a path
         scene_manager.set_dirty(true);
@@ -477,13 +476,13 @@ TEST_CASE("scn::scene_manager" * doctest::description("Scene Manager Lifecycle a
         auto active = scene_manager.get_active();
         REQUIRE_NE(active, nullptr);
 
-        auto* children = world.registry.try_get<lyra::Children>(active->root.entity);
+        auto children = world.registry.try_get<lyra::Children>(active->root.entity);
         REQUIRE_NE(children, nullptr);
 
         bool found_sun = false;
         bool found_cam = false;
         for (auto child : children->nodes) {
-            auto* name_comp = world.registry.try_get<lyra::NodeName>(child.entity);
+            auto name_comp = world.registry.try_get<lyra::NodeName>(child.entity);
             if (!name_comp) continue;
 
             if (name_comp->name == "Sun") {

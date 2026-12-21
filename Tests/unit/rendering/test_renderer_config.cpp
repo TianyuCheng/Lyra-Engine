@@ -1,14 +1,13 @@
-#include <doctest/doctest.h>
-#include <Lyra/Rendering/RendererManager.h>
-#include <Lyra/Runtime/Application.h>
-#include <filesystem>
 #include <fstream>
+#include <doctest/doctest.h>
+#include <Lyra/Runtime/Application.h>
+#include <Lyra/Rendering/RendererManager.h>
 
-#include "../../Modules/Renderers/Forward/ForwardSettings.h"
-#include "../../Modules/Renderers/Deferred/DeferredSettings.h"
+#include <Lyra/Rendering/Features/SSGIFeature.h>
 #include <Lyra/Rendering/Passes/GPUDrivenSettings.h>
 #include <Lyra/Rendering/Passes/PathTracerSettings.h>
-#include <Lyra/Rendering/Features/SSGIFeature.h>
+#include "../../Modules/Renderers/Forward/ForwardSettings.h"
+#include "../../Modules/Renderers/Deferred/DeferredSettings.h"
 
 using namespace lyra;
 
@@ -172,7 +171,7 @@ TEST_SUITE("rendering::renderer_config")
         CHECK(apply_res.has_value());
 
         // test loading from file
-        Path tmp_path = std::filesystem::temp_directory_path() / "test_forward_cfg.toml";
+        Path tmp_path = fs::temp_directory_path() / "test_forward_cfg.toml";
         {
             std::ofstream f(tmp_path);
             f << "max_lights_per_cluster = 64\ncluster_slices_z = 8\n";
@@ -180,7 +179,7 @@ TEST_SUITE("rendering::renderer_config")
         auto load_file_res = rm.load_config_file(tmp_path);
         CHECK(load_file_res.has_value());
 
-        std::filesystem::remove(tmp_path);
+        fs::remove(tmp_path);
 
         rm.shutdown(context);
     }

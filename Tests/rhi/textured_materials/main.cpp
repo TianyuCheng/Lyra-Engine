@@ -1,25 +1,25 @@
 #include "helper.h"
+#include <Lyra/Components/Sun.h>
+#include <Lyra/Components/Mesh.h>
+#include <Lyra/Components/Light.h>
 #include <Lyra/Utilities/Logger.h>
+#include <Lyra/Components/Camera.h>
 #include <Lyra/Graphics/RHIInits.h>
-#include <Lyra/Assets/Format/MaterialAsset.h>
-#include <Lyra/Assets/Format/MaterialShaderAsset.h>
+#include <Lyra/Components/Transform.h>
 #include <Lyra/Rendering/RenderWorld.h>
+#include <Lyra/Rendering/Passes/SkyPass.h>
 #include <Lyra/Rendering/ProceduralMesh.h>
 #include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/ShadingBuffers.h>
-#include <Lyra/Rendering/MaterialTextureTable.h>
-#include <Lyra/Rendering/MaterialShaderCompiler.h>
+#include <Lyra/Assets/Format/MaterialAsset.h>
 #include <Lyra/Rendering/Passes/ForwardPass.h>
+#include <Lyra/Rendering/MaterialTextureTable.h>
 #include <Lyra/Rendering/Passes/ShadowMapPass.h>
-#include <Lyra/Rendering/Passes/LightCullingPass.h>
-#include <Lyra/Rendering/Passes/SkyPass.h>
-#include <Lyra/Rendering/Passes/TonemappingPass.h>
 #include <Lyra/Rendering/GeometryBindGroupCache.h>
-#include <Lyra/Components/Camera.h>
-#include <Lyra/Components/Light.h>
-#include <Lyra/Components/Sun.h>
-#include <Lyra/Components/Mesh.h>
-#include <Lyra/Components/Transform.h>
+#include <Lyra/Rendering/MaterialShaderCompiler.h>
+#include <Lyra/Rendering/Passes/TonemappingPass.h>
+#include <Lyra/Assets/Format/MaterialShaderAsset.h>
+#include <Lyra/Rendering/Passes/LightCullingPass.h>
 
 static constexpr AssetID TEX_CHECKER_GUID  = 0x7E00000000000001ULL;
 static constexpr AssetID TEX_GRADIENT_GUID = 0x7E00000000000002ULL;

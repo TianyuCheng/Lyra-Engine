@@ -1,22 +1,20 @@
-#include "helper.h"
 #include <fstream>
-#include <Lyra/Assets/Format/MaterialAsset.h>
-#include <Lyra/Assets/Format/MaterialShaderAsset.h>
-#include <Lyra/Compiler/SLCTypes.h>
-#include <Lyra/Rendering/ShadingModelRegistry.h>
-#include <Lyra/Rendering/MaterialShaderCompiler.h>
-#include <Lyra/Assets/Format/ModelAsset.h>
-#include <Lyra/Assets/Format/SceneAsset.h>
+#include "helper.h"
 #include <Lyra/Assets/AMSServer.h>
+#include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/JobSystem/JobSystem.h>
+#include <Lyra/Assets/Format/JsonAsset.h>
 #include <Lyra/Assets/Format/MeshAsset.h>
 #include <Lyra/Assets/Format/TextAsset.h>
 #include <Lyra/Assets/Format/TomlAsset.h>
-#include <Lyra/Assets/Format/JsonAsset.h>
+#include <Lyra/Assets/Format/ModelAsset.h>
+#include <Lyra/Assets/Format/SceneAsset.h>
 #include <Lyra/Rendering/MaterialParams.h>
 #include <Lyra/Rendering/RenderPrimitive.h>
-
-namespace fs = std::filesystem;
+#include <Lyra/Assets/Format/MaterialAsset.h>
+#include <Lyra/Rendering/ShadingModelRegistry.h>
+#include <Lyra/Rendering/MaterialShaderCompiler.h>
+#include <Lyra/Assets/Format/MaterialShaderAsset.h>
 
 using namespace lyra;
 
@@ -247,7 +245,7 @@ TEST_CASE("ams::text_based_assets_saver")
         (void)loader.mount("app://", temp_dir.c_str(), 0);
         auto loaded = static_cast<JsonAsset*>(JsonAsset::loader().load(&loader, "app://test.json"));
         REQUIRE_NE(loaded, nullptr);
-        CHECK_EQ(loaded->content["name"].get<std::string>(), "Lyra");
+        CHECK_EQ(loaded->content["name"].get<String>(), "Lyra");
         CHECK_EQ(loaded->content["version"].get<int>(), 1);
         JsonAsset::loader().unload(loaded);
     }
@@ -266,7 +264,7 @@ TEST_CASE("ams::text_based_assets_saver")
         (void)loader.mount("app://", temp_dir.c_str(), 0);
         auto loaded = static_cast<TomlAsset*>(TomlAsset::loader().load(&loader, "app://test.toml"));
         REQUIRE_NE(loaded, nullptr);
-        CHECK_EQ(loaded->content["engine"].value_exact<std::string_view>(), "Lyra");
+        CHECK_EQ(loaded->content["engine"].value_exact<StringView>(), "Lyra");
         CHECK_EQ(loaded->content["stars"].value_exact<int64_t>(), 42);
         TomlAsset::loader().unload(loaded);
     }
@@ -392,7 +390,7 @@ TEST_CASE("ams::model_import_and_reimport")
     CHECK_EQ(obj_handle->guid, *guid1);
 
     JobScheduler::wait_idle();
-    auto* obj_asset = server.get_asset(*obj_handle);
+    auto obj_asset = server.get_asset(*obj_handle);
     CHECK_NE(obj_asset, nullptr);
     if (obj_asset) {
         CHECK_FALSE(obj_asset->nodes.empty());
@@ -405,7 +403,7 @@ TEST_CASE("ams::model_import_and_reimport")
     CHECK_EQ(stl_handle->guid, *stl_guid1);
 
     JobScheduler::wait_idle();
-    auto* stl_asset = server.get_asset(*stl_handle);
+    auto stl_asset = server.get_asset(*stl_handle);
     CHECK_NE(stl_asset, nullptr);
     if (stl_asset) {
         CHECK_FALSE(stl_asset->nodes.empty());

@@ -1,7 +1,6 @@
 #include <doctest/doctest.h>
-#include <cstring>
-#include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Graphics/RHIAPI.h>
+#include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Graphics/RHIInterop.h>
 
 using namespace lyra;
@@ -542,7 +541,7 @@ TEST_CASE("graphics::rhi_interop" * doctest::description("RHIInterop native hand
 {
     SUBCASE("MockGPU does not expose native interop")
     {
-        auto* api = RHI::api(0u);
+        auto api = RHI::api(0u);
         REQUIRE(api != nullptr);
         CHECK(api->get_interop == nullptr);
     }
@@ -557,7 +556,7 @@ TEST_CASE("graphics::rhi_interop" * doctest::description("RHIInterop native hand
         auto device  = adapter.request_device({});
         if (!device.valid()) return;
 
-        auto* api = RHI::api(rhi->id);
+        auto api = RHI::api(rhi->id);
         REQUIRE(api != nullptr);
         REQUIRE(api->get_interop != nullptr);
 

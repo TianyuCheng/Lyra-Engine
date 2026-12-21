@@ -1,13 +1,13 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #define DOCTEST_CONFIG_NO_EXCEPTIONS
-#include <doctest/doctest.h>
 #include <iostream>
+#include <doctest/doctest.h>
 #include <Lyra/Graphics/RHITypes.h>
 
 using namespace lyra;
 
 // Custom reporter
-class PreRunReporter : public doctest::IReporter
+struct PreRunReporter : public doctest::IReporter
 {
 public:
     using doctest::IReporter::IReporter; // inherit constructor

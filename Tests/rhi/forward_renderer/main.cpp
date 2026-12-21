@@ -1,15 +1,15 @@
 #include "helper.h"
+#include <Lyra/Components/Sun.h>
+#include <Lyra/Components/Mesh.h>
+#include <Lyra/Components/Light.h>
 #include <Lyra/Utilities/Logger.h>
+#include <Lyra/Components/Camera.h>
+#include <Lyra/Components/Transform.h>
 #include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RenderWorld.h>
 #include <Lyra/Rendering/ProceduralMesh.h>
 #include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/ShadingBuffers.h>
-#include <Lyra/Components/Camera.h>
-#include <Lyra/Components/Light.h>
-#include <Lyra/Components/Sun.h>
-#include <Lyra/Components/Mesh.h>
-#include <Lyra/Components/Transform.h>
 
 struct RendererForwardApp : public TestApp
 {

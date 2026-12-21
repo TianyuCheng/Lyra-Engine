@@ -1,8 +1,8 @@
+#include <Lyra/Lyra.hpp>
 #include <doctest/doctest.h>
+#include <Lyra/Rendering/MeshPass.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
 #include <Lyra/Rendering/MaterialShaderCompiler.h>
-#include <Lyra/Rendering/MeshPass.h>
-#include <Lyra/Lyra.hpp>
 
 using namespace lyra;
 

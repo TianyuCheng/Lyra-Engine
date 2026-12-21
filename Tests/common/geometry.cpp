@@ -19,7 +19,7 @@ Geometry Geometry::create_fullscreen()
     geom.ibuffer = execute([&]() {
         auto desc               = GPUBufferDescriptor{};
         desc.label              = "index_buffer";
-        desc.size               = sizeof(uint32_t) * 6;
+        desc.size               = sizeof(lyra::uint) * 6;
         desc.usage              = GPUBufferUsage::INDEX | GPUBufferUsage::MAP_WRITE;
         desc.mapped_at_creation = true;
         return device.create_buffer(desc);
@@ -89,7 +89,7 @@ Geometry Geometry::create_triangle()
     geom.ibuffer = execute([&]() {
         auto desc               = GPUBufferDescriptor{};
         desc.label              = "index_buffer";
-        desc.size               = sizeof(uint32_t) * 3;
+        desc.size               = sizeof(lyra::uint) * 3;
         desc.usage              = GPUBufferUsage::INDEX | GPUBufferUsage::MAP_WRITE;
         desc.mapped_at_creation = true;
         return device.create_buffer(desc);
@@ -144,7 +144,7 @@ Geometry Geometry::create_overlapping_triangles()
     geom.ibuffer = execute([&]() {
         auto desc               = GPUBufferDescriptor{};
         desc.label              = "index_buffer";
-        desc.size               = sizeof(uint32_t) * 6;
+        desc.size               = sizeof(lyra::uint) * 6;
         desc.usage              = GPUBufferUsage::INDEX | GPUBufferUsage::MAP_WRITE;
         desc.mapped_at_creation = true;
         return device.create_buffer(desc);
@@ -223,7 +223,7 @@ Geometry Geometry::create_cube()
     geom.ibuffer = execute([&]() {
         auto desc               = GPUBufferDescriptor{};
         desc.label              = "index_buffer";
-        desc.size               = sizeof(uint32_t) * 36;
+        desc.size               = sizeof(lyra::uint) * 36;
         desc.usage              = GPUBufferUsage::INDEX | GPUBufferUsage::MAP_WRITE | GPUBufferUsage::BLAS_INPUT;
         desc.mapped_at_creation = true;
         desc.virtual_address    = true;

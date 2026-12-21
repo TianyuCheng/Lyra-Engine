@@ -1,10 +1,8 @@
 #include "helper.h"
-#include <filesystem>
-#include <Lyra/Assets/Format/PipelineAsset.h>
 #include <Lyra/FileSystem/VFSAPI.h>
 #include <Lyra/Rendering/Pipeline.h>
+#include <Lyra/Assets/Format/PipelineAsset.h>
 
-namespace fs = std::filesystem;
 using namespace lyra;
 
 TEST_CASE("pipeline_serde::defaults_when_fields_absent")

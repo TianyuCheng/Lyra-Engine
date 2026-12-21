@@ -1,31 +1,28 @@
 #include <doctest/doctest.h>
+#include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Rendering/ResourceRetire.h>
-#include <Lyra/Graphics/RHITypes.h>
 
 using namespace lyra;
 
-namespace
+struct MockRetireResource
 {
-    struct MockRetireResource
+    int      id            = 0;
+    Ref<int> destroy_count = nullptr;
+    bool     is_valid      = true;
+
+    bool valid() const
     {
-        int      id            = 0;
-        Ref<int> destroy_count = nullptr;
-        bool     is_valid      = true;
+        return is_valid;
+    }
 
-        bool valid() const
-        {
-            return is_valid;
+    void destroy()
+    {
+        if (destroy_count) {
+            (*destroy_count)++;
         }
-
-        void destroy()
-        {
-            if (destroy_count) {
-                (*destroy_count)++;
-            }
-        }
-    };
-} // namespace
+    }
+};
 
 TEST_CASE("graphics::gpu_retire_queue" * doctest::description("ResourceRetireQueue lifecycle, aging, and drain"))
 {

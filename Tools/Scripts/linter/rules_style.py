@@ -94,8 +94,22 @@ def check_style_rules(rel_path: Path, lines: List[str]) -> List[Diagnostic]:
     fn_brace_depth: Optional[int] = None
     pending_fn_decl = False
     last_fn_end_line: Optional[int] = None
+    in_raw_string = False
+    raw_string_end = ""
 
     for idx, line in enumerate(lines, start=1):
+        if in_raw_string:
+            if raw_string_end in line:
+                in_raw_string = False
+                raw_string_end = ""
+            continue
+        rm = re.search(r'R"([^(\s\\]*)\(', line)
+        if rm:
+            end_tok = f'){rm.group(1)}"'
+            if end_tok not in line[rm.end():]:
+                in_raw_string = True
+                raw_string_end = end_tok
+                continue
         stripped = line.strip()
         if not stripped or stripped.startswith("//") or stripped.startswith("/*") or stripped.startswith("*"):
             continue
@@ -262,6 +276,8 @@ def check_style_rules(rel_path: Path, lines: List[str]) -> List[Diagnostic]:
                         if not is_suppressed(line, rule):
                             diags.append(Diagnostic("warning", rule, s_path, idx, "Separate function implementations in .cpp files with an empty line."))
                     last_fn_end_line = idx
+                elif not has_lambda_arg and re.match(r"^(?:TEST_CASE|TEST_CASE_FIXTURE|SCENARIO)\s*\(", stripped) and _has_body_brace():
+                    pending_fn_decl = True
                 elif not has_lambda_arg and RE_STATIC_FN_DEF.match(stripped) and not stripped.endswith(";") and "=" not in stripped.split("(")[0] and _has_body_brace():
                     pending_fn_decl = True
                     if last_fn_end_line is not None and not any(not l.strip() for l in lines[last_fn_end_line:idx - 1]):

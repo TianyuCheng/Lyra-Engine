@@ -54,7 +54,7 @@ struct PrimitiveTopologiesApp : public TestApp
         auto& device = RHI::get_current_device();
 
         Vector<TopoVertex> vertices;
-        Vector<uint32_t>   indices;
+        Vector<lyra::uint> indices;
 
         const glm::vec4 card_color{0.10f, 0.12f, 0.16f, 1.0f};
         const glm::vec4 ruby{1.00f, 0.15f, 0.25f, 1.0f};
@@ -63,7 +63,7 @@ struct PrimitiveTopologiesApp : public TestApp
         const glm::vec4 amber{1.00f, 0.80f, 0.15f, 1.0f};
 
         auto add_quad = [&](float x0, float y0, float x1, float y1, const glm::vec4& color) {
-            uint32_t   base = static_cast<uint32_t>(vertices.size());
+            lyra::uint base = static_cast<lyra::uint>(vertices.size());
             TopoVertex v0{}, v1{}, v2{}, v3{};
             v0.position = {x0, y0, 0.0f};
             v0.color    = color;
@@ -97,7 +97,7 @@ struct PrimitiveTopologiesApp : public TestApp
         add_quad(0.5f - hw, -0.5f - hh, 0.5f + hw, -0.5f + hh, card_color);
 
         // 2. Q0 (Top-Left): Indexed TRIANGLE_LIST Diamond (indices 24..29, vertices 16..19)
-        uint32_t    q0_base = static_cast<uint32_t>(vertices.size());
+        lyra::uint  q0_base = static_cast<lyra::uint>(vertices.size());
         const float rw      = 0.22f;
         const float rh      = 0.22f;
         TopoVertex  q0_top{}, q0_left{}, q0_bottom{}, q0_right{};
@@ -139,7 +139,7 @@ struct PrimitiveTopologiesApp : public TestApp
 
         // 4. Q2 (Bottom-Left): Indexed TRIANGLE_STRIP (6 vertices: 24..29, indices 30..35)
         // Faceted badge formed by 6 strip vertices (4 triangles)
-        uint32_t   q2_base = static_cast<uint32_t>(vertices.size());
+        lyra::uint q2_base = static_cast<lyra::uint>(vertices.size());
         TopoVertex q2_0{}, q2_1{}, q2_2{}, q2_3{}, q2_4{}, q2_5{};
         q2_0.position = {-0.5f - 0.20f, -0.5f + 0.12f, 0.0f};
         q2_0.color    = sapphire;
@@ -160,7 +160,7 @@ struct PrimitiveTopologiesApp : public TestApp
         vertices.push_back(q2_4);
         vertices.push_back(q2_5);
 
-        for (uint32_t i = 0; i < 6; ++i) {
+        for (lyra::uint i = 0; i < 6; ++i) {
             indices.push_back(q2_base + i);
         }
 
@@ -198,7 +198,7 @@ struct PrimitiveTopologiesApp : public TestApp
         ibuffer = execute([&]() {
             auto desc               = GPUBufferDescriptor{};
             desc.label              = "index_buffer";
-            desc.size               = sizeof(uint32_t) * indices.size();
+            desc.size               = sizeof(lyra::uint) * indices.size();
             desc.usage              = GPUBufferUsage::INDEX | GPUBufferUsage::MAP_WRITE;
             desc.mapped_at_creation = true;
             return device.create_buffer(desc);
@@ -207,8 +207,8 @@ struct PrimitiveTopologiesApp : public TestApp
         auto mapped_v = vbuffer.get_mapped_range<TopoVertex>();
         std::memcpy(mapped_v.data, vertices.data(), sizeof(TopoVertex) * vertices.size());
 
-        auto mapped_i = ibuffer.get_mapped_range<uint32_t>();
-        std::memcpy(mapped_i.data, indices.data(), sizeof(uint32_t) * indices.size());
+        auto mapped_i = ibuffer.get_mapped_range<lyra::uint>();
+        std::memcpy(mapped_i.data, indices.data(), sizeof(lyra::uint) * indices.size());
     }
 
     void setup_pipeline()

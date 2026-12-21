@@ -1,27 +1,23 @@
-#include <algorithm>
 #include <doctest/doctest.h>
 #include <Lyra/Scene/World.h>
 #include <Lyra/Components/Mesh.h>
 #include <Lyra/Components/Camera.h>
-#include <Lyra/Components/Transform.h>
 #include <Lyra/Rendering/SceneCull.h>
+#include <Lyra/Components/Transform.h>
 #include <Lyra/Rendering/RenderWorld.h>
-#include <Lyra/Rendering/ProceduralMesh.h>
 #include <Lyra/Rendering/GeometryCache.h>
+#include <Lyra/Rendering/ProceduralMesh.h>
 #include <Lyra/Rendering/ResourceRetire.h>
 
 using namespace lyra;
 
-namespace
+static MeshPrimitive make_mesh(const Vector3& center, const Vector3& half_extents, bool cast_shadows = true)
 {
-    MeshPrimitive make_mesh(const Vector3& center, const Vector3& half_extents, bool cast_shadows = true)
-    {
-        MeshPrimitive prim{};
-        prim.world_bounds = Bounds3D(center - half_extents, center + half_extents);
-        prim.cast_shadows = cast_shadows;
-        return prim;
-    }
-} // namespace
+    MeshPrimitive prim{};
+    prim.world_bounds = Bounds3D(center - half_extents, center + half_extents);
+    prim.cast_shadows = cast_shadows;
+    return prim;
+}
 
 TEST_CASE("rendering::scene_cull_composable_queries")
 {

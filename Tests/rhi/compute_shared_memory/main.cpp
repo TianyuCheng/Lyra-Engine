@@ -14,9 +14,7 @@
 
 using namespace lyra;
 
-namespace
-{
-    CString compute_shader_program = R"""(
+static CString compute_shader_program = R"""(
 import lyra;
 
 [[lyra::binding(0, 0)]]
@@ -115,7 +113,6 @@ void csmain(uint3 dispatch_id : SV_DispatchThreadID, uint3 group_thread_id : SV_
     output_image[pixel] = sum / 9.0;
 }
 )""";
-} // namespace
 
 struct ComputeSharedMemoryApp : public TestApp
 {

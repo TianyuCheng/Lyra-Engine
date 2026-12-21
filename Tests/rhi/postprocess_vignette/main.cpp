@@ -13,9 +13,7 @@
 
 using namespace lyra;
 
-namespace
-{
-    CString vignette_scene_program = R"""(
+static CString vignette_scene_program = R"""(
 struct VertexOutput
 {
     float4 position : SV_Position;
@@ -58,11 +56,10 @@ float4 fsmain(VertexOutput input) : SV_Target
 }
 )""";
 
-    struct ScenePassData
-    {
-        FrameGraphHandle<FrameGraphTexture> color;
-    };
-} // namespace
+struct ScenePassData
+{
+    FrameGraphHandle<FrameGraphTexture> color;
+};
 
 struct PostprocessVignetteApp : public TestApp
 {

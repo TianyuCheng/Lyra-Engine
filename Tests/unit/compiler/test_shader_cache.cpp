@@ -1,38 +1,35 @@
-#include <doctest/doctest.h>
 #include <fstream>
+#include <doctest/doctest.h>
 
-#include <Lyra/Assets/Format/ShaderAsset.h>
 #include <Lyra/Compiler/ShaderCache.h>
+#include <Lyra/Assets/Format/ShaderAsset.h>
 
 using namespace lyra;
 
-namespace
+struct TempDirGuard
 {
-    struct TempDirGuard
+    Path dir;
+
+    explicit TempDirGuard(StringView name)
     {
-        Path dir;
-
-        explicit TempDirGuard(StringView name)
-        {
-            dir = fs::temp_directory_path() / String(name);
-            std::error_code ec;
-            fs::remove_all(dir, ec);
-            fs::create_directories(dir, ec);
-        }
-
-        ~TempDirGuard()
-        {
-            std::error_code ec;
-            fs::remove_all(dir, ec);
-        }
-    };
-
-    void write_text_file(const Path& path, StringView text)
-    {
-        std::ofstream f(path, std::ios::binary | std::ios::trunc);
-        f.write(text.data(), static_cast<std::streamsize>(text.size()));
+        dir = fs::temp_directory_path() / String(name);
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir, ec);
     }
-} // namespace
+
+    ~TempDirGuard()
+    {
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+    }
+};
+
+static void write_text_file(const Path& path, StringView text)
+{
+    std::ofstream f(path, std::ios::binary | std::ios::trunc);
+    f.write(text.data(), static_cast<std::streamsize>(text.size()));
+}
 
 TEST_CASE("ShaderAsset binary serialization round-trip")
 {

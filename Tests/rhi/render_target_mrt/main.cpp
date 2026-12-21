@@ -169,8 +169,8 @@ struct MultiRenderTargetsApp : public TestApp
         auto& device = RHI::get_current_device();
 
         // 1. MRT Scene: Center Slate Card + Center Diamond Emblem
-        Vector<MRTVertex> mrt_verts;
-        Vector<uint16_t>  mrt_indices;
+        Vector<MRTVertex>    mrt_verts;
+        Vector<lyra::ushort> mrt_indices;
 
         const glm::vec4 card_color{0.10f, 0.12f, 0.16f, 1.0f};
         const glm::vec4 ruby{1.00f, 0.15f, 0.25f, 1.0f};
@@ -234,21 +234,21 @@ struct MultiRenderTargetsApp : public TestApp
         ibuffer_mrt = execute([&] {
             auto desc               = GPUBufferDescriptor{};
             desc.label              = "ibuffer_mrt";
-            desc.size               = sizeof(uint16_t) * mrt_indices.size();
+            desc.size               = sizeof(lyra::ushort) * mrt_indices.size();
             desc.usage              = GPUBufferUsage::INDEX | GPUBufferUsage::MAP_WRITE;
             desc.mapped_at_creation = true;
             return device.create_buffer(desc);
         });
 
         std::memcpy(vbuffer_mrt.get_mapped_range<MRTVertex>().data, mrt_verts.data(), sizeof(MRTVertex) * mrt_verts.size());
-        std::memcpy(ibuffer_mrt.get_mapped_range<uint16_t>().data, mrt_indices.data(), sizeof(uint16_t) * mrt_indices.size());
+        std::memcpy(ibuffer_mrt.get_mapped_range<lyra::ushort>().data, mrt_indices.data(), sizeof(lyra::ushort) * mrt_indices.size());
 
         // 2. Composite Geometry: 4 Quadrants
-        Vector<CompVertex> comp_verts;
-        Vector<uint16_t>   comp_indices;
+        Vector<CompVertex>   comp_verts;
+        Vector<lyra::ushort> comp_indices;
 
         auto add_tile = [&](float x0, float y0, float x1, float y1) {
-            uint16_t base = static_cast<uint16_t>(comp_verts.size());
+            lyra::ushort base = static_cast<lyra::ushort>(comp_verts.size());
             comp_verts.push_back({{x0, y0, 0.0f}, {0.0f, 1.0f}});
             comp_verts.push_back({{x1, y0, 0.0f}, {1.0f, 1.0f}});
             comp_verts.push_back({{x1, y1, 0.0f}, {1.0f, 0.0f}});
@@ -285,14 +285,14 @@ struct MultiRenderTargetsApp : public TestApp
         ibuffer_comp = execute([&] {
             auto desc               = GPUBufferDescriptor{};
             desc.label              = "ibuffer_comp";
-            desc.size               = sizeof(uint16_t) * comp_indices.size();
+            desc.size               = sizeof(lyra::ushort) * comp_indices.size();
             desc.usage              = GPUBufferUsage::INDEX | GPUBufferUsage::MAP_WRITE;
             desc.mapped_at_creation = true;
             return device.create_buffer(desc);
         });
 
         std::memcpy(vbuffer_comp.get_mapped_range<CompVertex>().data, comp_verts.data(), sizeof(CompVertex) * comp_verts.size());
-        std::memcpy(ibuffer_comp.get_mapped_range<uint16_t>().data, comp_indices.data(), sizeof(uint16_t) * comp_indices.size());
+        std::memcpy(ibuffer_comp.get_mapped_range<lyra::ushort>().data, comp_indices.data(), sizeof(lyra::ushort) * comp_indices.size());
     }
 
     void setup_pipelines()

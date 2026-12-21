@@ -3,7 +3,7 @@
 
 using namespace lyra;
 
-auto TestContext::get() -> TestContext&
+TestContext& TestContext::get()
 {
     static TestContext instance;
     return instance;
@@ -25,13 +25,13 @@ bool TestContext::acquire(RHIBackend backend, RHIFlags flags, const Vector<GPUFe
     missing_feature_name.clear();
 
     if (!loader) {
-        std::filesystem::path repo_root;
+        fs::path repo_root;
         if (const char* env_root = std::getenv("LYRA_REPO_ROOT")) {
             repo_root = env_root;
         }
-        if (repo_root.empty() || !std::filesystem::exists(repo_root / "Engine" / "Assets")) {
-            repo_root = std::filesystem::current_path();
-            while (!repo_root.empty() && !std::filesystem::exists(repo_root / "Engine" / "Assets")) {
+        if (repo_root.empty() || !fs::exists(repo_root / "Engine" / "Assets")) {
+            repo_root = fs::current_path();
+            while (!repo_root.empty() && !fs::exists(repo_root / "Engine" / "Assets")) {
                 auto parent = repo_root.parent_path();
                 if (parent == repo_root) break;
                 repo_root = parent;

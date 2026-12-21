@@ -14,7 +14,7 @@ namespace lyra::test
      * Prefers the LYRA_REPO_ROOT environment variable (set by testkit), falling
      * back to LYRA_SOURCE_DIR injected by CMake.
      */
-    inline auto repo_root() -> Path
+    inline Path repo_root()
     {
         if (const char* env_root = std::getenv("LYRA_REPO_ROOT"); env_root != nullptr && env_root[0] != '\0') {
             return Path(env_root);
@@ -29,7 +29,7 @@ namespace lyra::test
     /**
      * @brief Return the Engine/Assets directory path.
      */
-    inline auto assets_dir() -> Path
+    inline Path assets_dir()
     {
         return repo_root() / "Engine" / "Assets";
     }

@@ -14,9 +14,7 @@
 using namespace lyra;
 using namespace lyra;
 
-namespace
-{
-    CString fxaa_scene_program = R"""(
+static CString fxaa_scene_program = R"""(
 struct VertexOutput
 {
     float4 position : SV_Position;
@@ -96,11 +94,10 @@ float4 fsmain(VertexOutput input) : SV_Target
 }
 )""";
 
-    struct ScenePassData
-    {
-        FrameGraphHandle<FrameGraphTexture> color;
-    };
-} // namespace
+struct ScenePassData
+{
+    FrameGraphHandle<FrameGraphTexture> color;
+};
 
 struct PostprocessFXAAApp : public TestApp
 {

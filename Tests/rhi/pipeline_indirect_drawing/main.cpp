@@ -140,7 +140,7 @@ struct IndirectDrawingApp : public TestApp
         auto& device = RHI::get_current_device();
 
         Vector<BadgeVertex>             vertices;
-        Vector<uint16_t>                indices;
+        Vector<ushort>                  indices;
         Vector<DrawIndirectArgs>        draw_cmds;
         Vector<DrawIndexedIndirectArgs> draw_indexed_cmds;
 
@@ -171,8 +171,8 @@ struct IndirectDrawingApp : public TestApp
         }
         for (int i = 0; i < 8; ++i) {
             indices.push_back(0); // center (relative to base_vertex = 6)
-            indices.push_back(static_cast<uint16_t>(1 + i));
-            indices.push_back(static_cast<uint16_t>(1 + ((i + 1) % 8)));
+            indices.push_back(static_cast<ushort>(1 + i));
+            indices.push_back(static_cast<ushort>(1 + ((i + 1) % 8)));
         }
 
         // --- Mesh 2 (Vertices 15..20, 6 vertices): Upper Chevron in Quadrant 2 (Bottom-Left, center (-0.50, -0.36))
@@ -205,8 +205,8 @@ struct IndirectDrawingApp : public TestApp
         }
         for (int i = 0; i < 6; ++i) {
             indices.push_back(0); // center (relative to base_vertex = 27)
-            indices.push_back(static_cast<uint16_t>(1 + i));
-            indices.push_back(static_cast<uint16_t>(1 + ((i + 1) % 6)));
+            indices.push_back(static_cast<ushort>(1 + i));
+            indices.push_back(static_cast<ushort>(1 + ((i + 1) % 6)));
         }
 
         // --- Indirect Draw Commands (Non-indexed):
@@ -233,11 +233,11 @@ struct IndirectDrawingApp : public TestApp
         std::memcpy(mapped_v.data, vertices.data(), bdesc_v.size);
 
         auto bdesc_i               = GPUBufferDescriptor{};
-        bdesc_i.size               = sizeof(uint16_t) * indices.size();
+        bdesc_i.size               = sizeof(ushort) * indices.size();
         bdesc_i.usage              = GPUBufferUsage::INDEX | GPUBufferUsage::MAP_WRITE;
         bdesc_i.mapped_at_creation = true;
         geometry_ibuffer           = device.create_buffer(bdesc_i);
-        auto mapped_i              = geometry_ibuffer.get_mapped_range<uint16_t>();
+        auto mapped_i              = geometry_ibuffer.get_mapped_range<ushort>();
         std::memcpy(mapped_i.data, indices.data(), bdesc_i.size);
 
         auto bdesc_iv               = GPUBufferDescriptor{};

@@ -1,8 +1,8 @@
 #include <cmath>
 #include <doctest/doctest.h>
-#include <Lyra/Assets/Format/MeshAsset.h>
-#include <Lyra/Geometry/MeshProcessor.h>
 #include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Geometry/MeshProcessor.h>
+#include <Lyra/Assets/Format/MeshAsset.h>
 
 using namespace lyra;
 
@@ -274,7 +274,7 @@ TEST_CASE("mesh_processor::generate_lods")
     usize prev_tris = indices.size() / 3;
     for (usize i = 1; i < mesh.lods.size(); ++i) {
         const auto& lod     = mesh.lods[i];
-        const auto* indexed = lod.get_indexed();
+        const auto  indexed = lod.get_indexed();
         REQUIRE(indexed != nullptr);
         const usize tri_count = indexed->index_data.size() / (sizeof(uint) * 3);
         CHECK(tri_count < prev_tris);
@@ -285,7 +285,7 @@ TEST_CASE("mesh_processor::generate_lods")
         const usize vcount = lod.attributes[0].element_count;
         CHECK(lod.attributes[1].element_count == vcount);
 
-        const auto* lod_idx = reinterpret_cast<const uint*>(indexed->index_data.data());
+        const auto lod_idx = reinterpret_cast<const uint*>(indexed->index_data.data());
         for (usize k = 0; k < indexed->index_data.size() / sizeof(uint); ++k) {
             CHECK(lod_idx[k] < vcount);
         }

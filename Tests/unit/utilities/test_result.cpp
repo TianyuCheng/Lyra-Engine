@@ -1,32 +1,29 @@
 #include <doctest/doctest.h>
 #include <Lyra/Utilities/Result.h>
 
-namespace
+static lyra::Result<int, lyra::String> divide(int a, int b)
 {
-    auto divide(int a, int b) -> lyra::Result<int, lyra::String>
-    {
-        if (b == 0) {
-            return lyra::make_unexpected("division by zero");
-        }
-        return a / b;
+    if (b == 0) {
+        return lyra::make_unexpected("division by zero");
     }
+    return a / b;
+}
 
-    auto divide_default_error(int a, int b) -> lyra::Result<int>
-    {
-        if (b == 0) {
-            return lyra::make_unexpected("division by zero");
-        }
-        return a / b;
+static lyra::Result<int> divide_default_error(int a, int b)
+{
+    if (b == 0) {
+        return lyra::make_unexpected("division by zero");
     }
+    return a / b;
+}
 
-    auto validate_positive(int a) -> lyra::Result<void, lyra::String>
-    {
-        if (a <= 0) {
-            return lyra::make_unexpected("value must be positive");
-        }
-        return {};
+static lyra::Result<void, lyra::String> validate_positive(int a)
+{
+    if (a <= 0) {
+        return lyra::make_unexpected("value must be positive");
     }
-} // namespace
+    return {};
+}
 
 TEST_CASE("utilities::result" * doctest::description("Lyra Result<T, E> and Expected/Unexpected"))
 {

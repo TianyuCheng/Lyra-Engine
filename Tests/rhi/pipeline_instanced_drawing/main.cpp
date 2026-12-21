@@ -175,7 +175,7 @@ struct InstancedDrawingApp : public TestApp
         auto& device = RHI::get_current_device();
 
         Vector<BaseVertex>   base_vertices;
-        Vector<uint16_t>     indices;
+        Vector<ushort>       indices;
         Vector<InstanceData> instances;
 
         // --- Mesh 0: Diamond (indices 0..5, 6 vertices) for Quadrant 0 non-indexed draw
@@ -200,8 +200,8 @@ struct InstancedDrawingApp : public TestApp
         }
         for (int i = 0; i < 8; ++i) {
             indices.push_back(0); // center
-            indices.push_back(static_cast<uint16_t>(1 + i));
-            indices.push_back(static_cast<uint16_t>(1 + ((i + 1) % 8)));
+            indices.push_back(static_cast<ushort>(1 + i));
+            indices.push_back(static_cast<ushort>(1 + ((i + 1) % 8)));
         }
 
         // --- Mesh 2: Arrow Pennant (base vertex 15, 3 vertices) for Quadrant 2 non-indexed draw
@@ -218,8 +218,8 @@ struct InstancedDrawingApp : public TestApp
         }
         for (int i = 0; i < 6; ++i) {
             indices.push_back(0); // center
-            indices.push_back(static_cast<uint16_t>(1 + i));
-            indices.push_back(static_cast<uint16_t>(1 + ((i + 1) % 6)));
+            indices.push_back(static_cast<ushort>(1 + i));
+            indices.push_back(static_cast<ushort>(1 + ((i + 1) % 6)));
         }
 
         // --- Instance Data:
@@ -256,11 +256,11 @@ struct InstancedDrawingApp : public TestApp
         std::memcpy(mapped_v.data, base_vertices.data(), bdesc_v.size);
 
         auto bdesc_i               = GPUBufferDescriptor{};
-        bdesc_i.size               = sizeof(uint16_t) * indices.size();
+        bdesc_i.size               = sizeof(ushort) * indices.size();
         bdesc_i.usage              = GPUBufferUsage::INDEX | GPUBufferUsage::MAP_WRITE;
         bdesc_i.mapped_at_creation = true;
         index_buffer               = device.create_buffer(bdesc_i);
-        auto mapped_i              = index_buffer.get_mapped_range<uint16_t>();
+        auto mapped_i              = index_buffer.get_mapped_range<ushort>();
         std::memcpy(mapped_i.data, indices.data(), bdesc_i.size);
 
         auto bdesc_inst               = GPUBufferDescriptor{};

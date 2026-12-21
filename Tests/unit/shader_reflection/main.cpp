@@ -1,8 +1,6 @@
+#include <fstream>
 #include "helper.h"
 #include <algorithm>
-#include <cstring>
-#include <filesystem>
-#include <fstream>
 #include <Lyra/FileSystem/VFSTypes.h>
 
 void test_shader_vertex_attribute_reflection(CompileTarget target, CompileFlags flags)
@@ -557,8 +555,8 @@ TEST_CASE("slc::metal::explicit_two_arg_binding_reflection" * doctest::descripti
 }
 #endif
 
-#include <Lyra/Utilities/Plugin.h>
 #include <Lyra/Compiler/SLCAPI.h>
+#include <Lyra/Utilities/Plugin.h>
 
 TEST_CASE("utilities::plugin::load_error_retention" * doctest::description("plugin keeps previously loaded module when load fails"))
 {
@@ -951,9 +949,9 @@ TEST_CASE("shader_library::modules_compilation")
 
 TEST_CASE("shader_compiler::protocol_include_handling" * doctest::description("quoted protocol URI includes and VFS resolution"))
 {
-    auto temp_dir = std::filesystem::temp_directory_path() / "lyra_slc_vfs_test";
-    std::filesystem::remove_all(temp_dir);
-    std::filesystem::create_directories(temp_dir / "sub");
+    auto temp_dir = lyra::fs::temp_directory_path() / "lyra_slc_vfs_test";
+    lyra::fs::remove_all(temp_dir);
+    lyra::fs::create_directories(temp_dir / "sub");
 
     // write a virtual header
     {
@@ -1050,5 +1048,5 @@ TEST_CASE("shader_compiler::protocol_include_handling" * doctest::description("q
         CHECK(!compiler->compile(CompileDescriptor{"vfs_fail", nullptr, code_fail.c_str()}).has_value());
     }
 
-    std::filesystem::remove_all(temp_dir);
+    lyra::fs::remove_all(temp_dir);
 }

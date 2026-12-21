@@ -1,8 +1,8 @@
 #include <doctest/doctest.h>
 #include <Lyra/Rendering/Geometry.h>
-#include <Lyra/Rendering/GeometryBufferPool.h>
 #include <Lyra/Rendering/GeometryCache.h>
 #include <Lyra/Rendering/ResourceRetire.h>
+#include <Lyra/Rendering/GeometryBufferPool.h>
 
 using namespace lyra;
 

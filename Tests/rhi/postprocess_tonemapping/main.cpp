@@ -14,9 +14,7 @@
 using namespace lyra;
 using namespace lyra;
 
-namespace
-{
-    CString tonemap_scene_program = R"""(
+static CString tonemap_scene_program = R"""(
 struct VertexOutput
 {
     float4 position : SV_Position;
@@ -85,11 +83,10 @@ float4 fsmain(VertexOutput input) : SV_Target
 }
 )""";
 
-    struct ScenePassData
-    {
-        FrameGraphHandle<FrameGraphTexture> hdr_color;
-    };
-} // namespace
+struct ScenePassData
+{
+    FrameGraphHandle<FrameGraphTexture> hdr_color;
+};
 
 struct PostprocessTonemapApp : public TestApp
 {

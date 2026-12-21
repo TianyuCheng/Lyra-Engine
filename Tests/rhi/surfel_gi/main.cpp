@@ -1,20 +1,19 @@
 #include "helper.h"
-#include <cstring>
+#include <Lyra/Components/Mesh.h>
+#include <Lyra/Components/Light.h>
 #include <Lyra/Utilities/Logger.h>
+#include <Lyra/Components/Camera.h>
+#include <Lyra/Components/Transform.h>
 #include <Lyra/Rendering/RenderWorld.h>
 #include <Lyra/Rendering/ProceduralMesh.h>
 #include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/ShadingBuffers.h>
-#include <Lyra/Rendering/Passes/ShadowMapPass.h>
-#include <Lyra/Rendering/Passes/LightCullingPass.h>
 #include <Lyra/Rendering/Passes/ForwardPass.h>
 #include <Lyra/Rendering/Passes/GBufferPass.h>
 #include <Lyra/Rendering/Passes/SurfelGIPass.h>
+#include <Lyra/Rendering/Passes/ShadowMapPass.h>
 #include <Lyra/Rendering/Passes/TonemappingPass.h>
-#include <Lyra/Components/Camera.h>
-#include <Lyra/Components/Light.h>
-#include <Lyra/Components/Mesh.h>
-#include <Lyra/Components/Transform.h>
+#include <Lyra/Rendering/Passes/LightCullingPass.h>
 
 using namespace lyra;
 
@@ -213,7 +212,7 @@ struct SurfelGIApp : public TestApp
                 continue;
             }
             const auto&          lod      = ma->lods[0];
-            const auto*          indexed  = lod.get_indexed();
+            const auto           indexed  = lod.get_indexed();
             const MeshAttribute* pos_attr = nullptr;
             for (const auto& attr : lod.attributes) {
                 if (attr.semantics == MeshSemantics::POSITION) {
@@ -233,19 +232,19 @@ struct SurfelGIApp : public TestApp
             info.vertex_count = pos_attr->element_count;
             info.first_index  = static_cast<uint>(all_indices.size());
 
-            const auto* pos_ptr = reinterpret_cast<const Vector3*>(pos_attr->data.data());
+            const auto pos_ptr = reinterpret_cast<const Vector3*>(pos_attr->data.data());
             all_positions.insert(all_positions.end(), pos_ptr, pos_ptr + pos_attr->element_count);
 
             if (indexed->index_format == GPUIndexFormat::UINT16) {
-                const uint  cnt  = static_cast<uint>(indexed->index_data.size() / sizeof(uint16_t));
-                const auto* ptr  = reinterpret_cast<const uint16_t*>(indexed->index_data.data());
+                const uint cnt   = static_cast<uint>(indexed->index_data.size() / sizeof(ushort));
+                const auto ptr   = reinterpret_cast<const ushort*>(indexed->index_data.data());
                 info.index_count = cnt;
                 for (uint k = 0; k < cnt; ++k) {
                     all_indices.push_back(static_cast<uint>(ptr[k]));
                 }
             } else {
-                const uint  cnt  = static_cast<uint>(indexed->index_data.size() / sizeof(uint));
-                const auto* ptr  = reinterpret_cast<const uint*>(indexed->index_data.data());
+                const uint cnt   = static_cast<uint>(indexed->index_data.size() / sizeof(uint));
+                const auto ptr   = reinterpret_cast<const uint*>(indexed->index_data.data());
                 info.index_count = cnt;
                 all_indices.insert(all_indices.end(), ptr, ptr + cnt);
             }
@@ -319,11 +318,11 @@ struct SurfelGIApp : public TestApp
             GPUBlasBuildEntry b_entry{};
             b_entry.blas                 = info.blas;
             b_entry.geometries.type      = GPUBlasType::TRIANGLE;
-            b_entry.geometries.triangles = Span<const GPUBlasTriangleGeometry>(&tri, 1);
+            b_entry.geometries.triangles = View<GPUBlasTriangleGeometry>(&tri, 1);
             blas_entries.push_back(b_entry);
         }
         for (usize i = 0; i < blas_entries.size(); ++i) {
-            as_cmd.build_blases(tlas_scratch, Span<const GPUBlasBuildEntry>(&blas_entries[i], 1));
+            as_cmd.build_blases(tlas_scratch, View<GPUBlasBuildEntry>(&blas_entries[i], 1));
 
             GPUBufferBarrier blas_barrier{};
             blas_barrier.buffer     = tlas_scratch;

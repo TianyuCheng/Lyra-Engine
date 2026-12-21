@@ -1,6 +1,6 @@
 #include "helper.h"
-#include <Lyra/Utilities/Geometry.h>
 #include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Geometry.h>
 
 TEST_CASE("spatial::geometry" * doctest::description("Geometry Shapes Unit Tests"))
 {

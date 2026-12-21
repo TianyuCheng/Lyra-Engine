@@ -1,7 +1,6 @@
 #include "helper.h"
 #include <Lyra/Scene/QuadTree.h>
 #include <Lyra/Utilities/Math.h>
-#include <algorithm>
 
 TEST_CASE("spatial::quadtree" * doctest::description("QuadTree Spatial Partitioning Structure Unit Tests"))
 {

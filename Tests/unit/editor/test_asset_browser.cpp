@@ -7,37 +7,34 @@
 
 using namespace lyra;
 
-namespace
+struct TempAssetDirs
 {
-    struct TempAssetDirs
+    Path root;
+    Path app_root;
+    Path app_sub;
+    Path app_sub2;
+    Path sys_root;
+
+    TempAssetDirs()
     {
-        Path root;
-        Path app_root;
-        Path app_sub;
-        Path app_sub2;
-        Path sys_root;
+        root     = fs::temp_directory_path() / "lyra_editor_asset_browser_test";
+        app_root = root / "app";
+        app_sub  = app_root / "Models";
+        app_sub2 = app_root / "Shaders";
+        sys_root = root / "sys";
 
-        TempAssetDirs()
-        {
-            root     = std::filesystem::temp_directory_path() / "lyra_editor_asset_browser_test";
-            app_root = root / "app";
-            app_sub  = app_root / "Models";
-            app_sub2 = app_root / "Shaders";
-            sys_root = root / "sys";
+        fs::remove_all(root);
+        fs::create_directories(app_sub);
+        fs::create_directories(app_sub2);
+        fs::create_directories(sys_root);
+    }
 
-            std::filesystem::remove_all(root);
-            std::filesystem::create_directories(app_sub);
-            std::filesystem::create_directories(app_sub2);
-            std::filesystem::create_directories(sys_root);
-        }
-
-        ~TempAssetDirs()
-        {
-            std::error_code ec;
-            std::filesystem::remove_all(root, ec);
-        }
-    };
-} // namespace
+    ~TempAssetDirs()
+    {
+        std::error_code ec;
+        fs::remove_all(root, ec);
+    }
+};
 
 TEST_CASE("editor::asset_browser" * doctest::description("Editor AssetBrowserView domain switching and navigation history"))
 {

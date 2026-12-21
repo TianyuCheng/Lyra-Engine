@@ -1,9 +1,9 @@
 #include <doctest/doctest.h>
 #include <Lyra/Rendering/FrameGraph.h>
-#include <Lyra/Rendering/FrameGraphMemory.h>
+#include <Lyra/Rendering/ViewUniforms.h>
 #include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/ShadingBuffers.h>
-#include <Lyra/Rendering/ViewUniforms.h>
+#include <Lyra/Rendering/FrameGraphMemory.h>
 
 using namespace lyra;
 
@@ -252,10 +252,10 @@ TEST_CASE("fg::direct_import" * doctest::description("FrameGraph Direct Builder 
             pb.preserve();
         },
         [&](FrameGraphResources& res, FrameGraphContext*) {
-            auto* t = res.get<FrameGraphTexture>(tex_handle);
+            auto t = res.get<FrameGraphTexture>(tex_handle);
             REQUIRE(t != nullptr);
             CHECK_EQ(t->texture.value, 123);
-            auto* a = res.get<FrameGraphTlas>(tlas_handle);
+            auto a = res.get<FrameGraphTlas>(tlas_handle);
             REQUIRE(a != nullptr);
             CHECK_EQ(a->tlas.value, 456);
             pass_executed = true;

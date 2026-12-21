@@ -60,7 +60,7 @@ def is_owned_path(rel_path: Path) -> bool:
     """Return True if the path belongs to Lyra Engine (not vendored/third-party/build)."""
     if any(part in EXCLUDE_DIRS or part.startswith("cmake-build-") for part in rel_path.parts):
         return False
-    if rel_path.name in EXCLUDE_FILES:
+    if rel_path.name in EXCLUDE_FILES or rel_path.name.endswith((".gen.h", ".gen.cpp")):
         return False
     return True
 

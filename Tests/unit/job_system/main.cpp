@@ -1,8 +1,5 @@
 #include "helper.h"
 
-#include <atomic>
-#include <vector>
-
 #include <Lyra/JobSystem/JobSystem.h>
 
 using namespace lyra;
@@ -62,8 +59,8 @@ TEST_CASE("jobs::job_system" * doctest::description("Job System and Coroutine Te
 
     SUBCASE("parallel_for")
     {
-        constexpr usize  count = 50000;
-        std::vector<int> data(count, 0);
+        constexpr usize count = 50000;
+        Vector<int>     data(count, 0);
 
         auto parallel_job = [&]() -> Task<void> {
             co_await parallel_for(static_cast<usize>(0), count, [&](usize i) {

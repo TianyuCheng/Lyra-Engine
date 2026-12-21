@@ -53,9 +53,9 @@ struct IndexFormatsOffsetsApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        Vector<TopoVertex> vertices;
-        Vector<uint16_t>   indices_u16;
-        Vector<uint32_t>   indices_u32;
+        Vector<TopoVertex>   vertices;
+        Vector<lyra::ushort> indices_u16;
+        Vector<lyra::uint>   indices_u32;
 
         const glm::vec4 card_color{0.10f, 0.12f, 0.16f, 1.0f};
         const glm::vec4 ruby{1.00f, 0.15f, 0.25f, 1.0f};
@@ -64,8 +64,8 @@ struct IndexFormatsOffsetsApp : public TestApp
         const glm::vec4 amber{1.00f, 0.80f, 0.15f, 1.0f};
 
         auto add_quad = [&](float x0, float y0, float x1, float y1, const glm::vec4& color) {
-            uint16_t   base = static_cast<uint16_t>(vertices.size());
-            TopoVertex v0{}, v1{}, v2{}, v3{};
+            lyra::ushort base = static_cast<lyra::ushort>(vertices.size());
+            TopoVertex   v0{}, v1{}, v2{}, v3{};
             v0.position = {x0, y0, 0.0f};
             v0.color    = color;
             v1.position = {x1, y0, 0.0f};
@@ -118,7 +118,7 @@ struct IndexFormatsOffsetsApp : public TestApp
         const float rh = 0.22f;
 
         // 2. Q0 (Top-Left): Ruby Diamond (vertices 16..19)
-        uint16_t q0_base = static_cast<uint16_t>(vertices.size());
+        lyra::ushort q0_base = static_cast<lyra::ushort>(vertices.size());
         add_diamond(-0.5f, 0.5f, rw, rh, ruby);
         indices_u16.push_back(q0_base + 0);
         indices_u16.push_back(q0_base + 1);
@@ -128,7 +128,7 @@ struct IndexFormatsOffsetsApp : public TestApp
         indices_u16.push_back(q0_base + 3);
 
         // 3. Q1 (Top-Right): Emerald Diamond (vertices 20..23)
-        uint32_t q1_base = static_cast<uint32_t>(vertices.size());
+        lyra::uint q1_base = static_cast<lyra::uint>(vertices.size());
         add_diamond(0.5f, 0.5f, rw, rh, emerald);
         // Put 6 dummy indices in ibuffer_u32 first (0..5)
         for (int i = 0; i < 6; ++i) {
@@ -180,7 +180,7 @@ struct IndexFormatsOffsetsApp : public TestApp
         ibuffer_u16 = execute([&]() {
             auto desc               = GPUBufferDescriptor{};
             desc.label              = "index_buffer_u16";
-            desc.size               = sizeof(uint16_t) * indices_u16.size();
+            desc.size               = sizeof(lyra::ushort) * indices_u16.size();
             desc.usage              = GPUBufferUsage::INDEX | GPUBufferUsage::MAP_WRITE;
             desc.mapped_at_creation = true;
             return device.create_buffer(desc);
@@ -189,7 +189,7 @@ struct IndexFormatsOffsetsApp : public TestApp
         ibuffer_u32 = execute([&]() {
             auto desc               = GPUBufferDescriptor{};
             desc.label              = "index_buffer_u32";
-            desc.size               = sizeof(uint32_t) * indices_u32.size();
+            desc.size               = sizeof(lyra::uint) * indices_u32.size();
             desc.usage              = GPUBufferUsage::INDEX | GPUBufferUsage::MAP_WRITE;
             desc.mapped_at_creation = true;
             return device.create_buffer(desc);
@@ -198,11 +198,11 @@ struct IndexFormatsOffsetsApp : public TestApp
         auto mapped_v = vbuffer.get_mapped_range<TopoVertex>();
         std::memcpy(mapped_v.data, vertices.data(), sizeof(TopoVertex) * vertices.size());
 
-        auto mapped_i16 = ibuffer_u16.get_mapped_range<uint16_t>();
-        std::memcpy(mapped_i16.data, indices_u16.data(), sizeof(uint16_t) * indices_u16.size());
+        auto mapped_i16 = ibuffer_u16.get_mapped_range<lyra::ushort>();
+        std::memcpy(mapped_i16.data, indices_u16.data(), sizeof(lyra::ushort) * indices_u16.size());
 
-        auto mapped_i32 = ibuffer_u32.get_mapped_range<uint32_t>();
-        std::memcpy(mapped_i32.data, indices_u32.data(), sizeof(uint32_t) * indices_u32.size());
+        auto mapped_i32 = ibuffer_u32.get_mapped_range<lyra::uint>();
+        std::memcpy(mapped_i32.data, indices_u32.data(), sizeof(lyra::uint) * indices_u32.size());
     }
 
     void setup_pipeline()
@@ -287,7 +287,7 @@ struct IndexFormatsOffsetsApp : public TestApp
         command.draw_indexed(6, 1, 30, 24, 0);
 
         // 5. Q3 (Bottom-Right): UINT16 format with byte offset = 42 * sizeof(uint16_t), base_vertex = 28
-        command.set_index_buffer(ibuffer_u16, GPUIndexFormat::UINT16, 42 * sizeof(uint16_t));
+        command.set_index_buffer(ibuffer_u16, GPUIndexFormat::UINT16, 42 * sizeof(lyra::ushort));
         command.draw_indexed(6, 1, 0, 28, 0);
 
         command.end_render_pass();

@@ -9,11 +9,11 @@
 
 #include "./app.h"
 #include "./camera.h"
+#include "./render.h"
 #include "./vertex.h"
+#include "./texture.h"
 #include "./uniform.h"
 #include "./geometry.h"
-#include "./render.h"
-#include "./texture.h"
 #include "./pipeline.h"
 
 #endif // LYRA_TESTLIB_HELPER_H

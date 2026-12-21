@@ -1,8 +1,7 @@
-#include <cmath>
 
-#include <glm/gtc/matrix_transform.hpp>
 
 #include <Lyra/Graphics/RHIAPI.h>
+
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RenderView.h>
 #include <Lyra/Rendering/RenderScene.h>
