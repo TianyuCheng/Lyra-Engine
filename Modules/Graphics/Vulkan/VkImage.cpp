@@ -116,8 +116,8 @@ VulkanTextureView::VulkanTextureView(const VulkanTexture& texture, const GPUText
     create_info.components.g                    = VK_COMPONENT_SWIZZLE_IDENTITY;
     create_info.components.b                    = VK_COMPONENT_SWIZZLE_IDENTITY;
     create_info.components.a                    = VK_COMPONENT_SWIZZLE_IDENTITY;
-    VkImageAspectFlags req_aspect = vkenum(desc.aspect);
-    VkImageAspectFlags valid_mask = req_aspect & texture.aspects;
+    VkImageAspectFlags req_aspect               = vkenum(desc.aspect);
+    VkImageAspectFlags valid_mask               = req_aspect & texture.aspects;
     create_info.subresourceRange.aspectMask     = valid_mask ? valid_mask : texture.aspects;
     create_info.subresourceRange.baseMipLevel   = desc.base_mip_level;
     create_info.subresourceRange.levelCount     = desc.mip_level_count;

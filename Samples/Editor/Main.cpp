@@ -352,6 +352,14 @@ int main(int argc, const char* argv[])
 
         auto layer = std::make_unique<UILayer>(desc);
         layer->apply_context(); // inlined into executable, sets GImGui in lyra-editor.exe
+
+        // Store per-project ImGui layout under <project>/Caches/imgui.ini to keep project roots clean
+        static std::string imgui_ini_path = (caches_root / "imgui.ini").string();
+        ImGui::GetIO().IniFilename        = imgui_ini_path.c_str();
+        if (fs::exists(caches_root / "imgui.ini")) {
+            ImGui::LoadIniSettingsFromDisk(imgui_ini_path.c_str());
+        }
+
         app->bind(*layer);
         return std::move(layer);
     });
