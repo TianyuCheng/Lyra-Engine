@@ -248,6 +248,7 @@ target_sources(lyra-engine PRIVATE
   # runtime
   Runtime/Application.cpp
   Runtime/AssetLayer.cpp
+  Runtime/Project.cpp
   Runtime/SceneLayer.cpp
   Runtime/RenderLayer.cpp
   Runtime/TimingLayer.cpp

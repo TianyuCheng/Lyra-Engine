@@ -180,6 +180,7 @@ target_sources(lyra-headers INTERFACE
     Lyra/Runtime/AppTypes.h
     Lyra/Runtime/Application.h
     Lyra/Runtime/AssetLayer.h
+    Lyra/Runtime/Project.h
     Lyra/Runtime/RenderLayer.h
     Lyra/Runtime/SceneLayer.h
     Lyra/Runtime/TimingLayer.h

@@ -69,7 +69,7 @@ def collect_owned_files(roots: List[str], extensions: Optional[Set[str]] = None)
     if extensions is None:
         extensions = {".h", ".hpp", ".c", ".cpp", ".inl"}
     try:
-        cmd = ["git", "ls-files", "--"] + [f"{r}/*" for r in roots]
+        cmd = ["git", "ls-files", "--cached", "--others", "--exclude-standard", "--"] + [f"{r}/*" for r in roots]
         res = subprocess.check_output(cmd, cwd=PROJECT_ROOT, text=True)
         candidates = [Path(f) for f in res.splitlines() if f.strip()]
     except Exception:

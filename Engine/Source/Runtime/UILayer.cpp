@@ -1,4 +1,6 @@
 #include <Lyra/Runtime/UILayer.h>
+#include <Lyra/Runtime/InputLayer.h>
+#include <Lyra/UISystem/Widgets/UI.h>
 
 using namespace lyra;
 
@@ -21,6 +23,18 @@ void UILayer::bind(Application& app)
 {
     // save imgui manager into services
     app.get_services().add<GUIRenderer*>(gui.get());
+
+    // layer 1: application chrome & global modals/text inputs
+    if (auto input = app.get_services().try_get<InputLayer*>()) {
+        input->set_filter(InputPriority::EDITOR, []() -> InputFilter {
+            InputFilter filter{};
+            if (ui::is_modal_active() || ui::is_text_input_active()) {
+                filter.block_mouse    = true;
+                filter.block_keyboard = true;
+            }
+            return filter;
+        });
+    }
 
     // bind imgui manager events
     app.bind<AppEvent::INIT, &UILayer::theme>(*this);
