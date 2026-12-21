@@ -1,0 +1,40 @@
+set shell := ["sh", "-cu"]
+set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
+
+PROJECT_DIR := justfile_directory()
+LYRA_PREFIX := env_var_or_default("LYRA_PREFIX", if os() == "windows" { env_var_or_default("LOCALAPPDATA", "") + "/Lyra-Engine" } else { env_var_or_default("HOME", "") + "/.local" })
+LYRA := LYRA_PREFIX + "/bin/" + if os() == "windows" { "lyra.exe" } else { "lyra" }
+
+# Configure project plugin CMake build
+config:
+    @cmake -B Build -S . -DCMAKE_PREFIX_PATH="{{LYRA_PREFIX}}"
+
+# Build project plugin
+build: config
+    @cmake --build Build
+
+# Launch editor (alias: run)
+edit *args="": build
+    @"{{LYRA}}" edit -p "{{PROJECT_DIR}}" {{args}}
+
+# Launch standalone player
+play *args="": build
+    @"{{LYRA}}" play -p "{{PROJECT_DIR}}" {{args}}
+
+# Cook project assets offline (pass --force, --purge, or --file <path>)
+cook *args="":
+    @"{{LYRA}}" cook -p "{{PROJECT_DIR}}" {{args}}
+
+# Cook assets and package a standalone release under Dist/
+pack *args="": build
+    @"{{LYRA}}" pack -p "{{PROJECT_DIR}}" {{args}}
+
+# Remove plugin build directory
+clean:
+    @cmake -E remove_directory Build
+
+# Remove plugin build, cooked caches, and packaged dist directories
+clean-all:
+    @cmake -E remove_directory Build
+    @cmake -E remove_directory Caches
+    @cmake -E remove_directory Dist

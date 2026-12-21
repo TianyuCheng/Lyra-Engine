@@ -1,0 +1,8 @@
+# Generated build, cache, and distribution outputs
+Dist/
+Build/
+Caches/
+imgui.ini
+
+# Keep Wavefront .obj mesh assets tracked (overrides root *.obj rule)
+!Assets/**/*.obj

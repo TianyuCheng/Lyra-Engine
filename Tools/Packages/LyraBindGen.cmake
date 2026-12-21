@@ -78,3 +78,42 @@ endfunction()
 function(lyra_reflect TARGET_NAME)
   lyra_bindgen(${TARGET_NAME} ${ARGN})
 endfunction()
+
+# Define a standalone Lyra project shared library with standard C++20,
+# engine linkage, cross-platform RPATHs, and optional lyra-bindgen reflection.
+function(lyra_project NAME)
+  cmake_parse_arguments(PROJ "NO_BINDGEN" "MODULE;OUTPUT" "HEADERS;SOURCES" ${ARGN})
+
+  add_library(${NAME} SHARED)
+  target_compile_features(${NAME} PUBLIC cxx_std_20)
+  target_link_libraries(${NAME} PRIVATE lyra::engine)
+
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Source")
+    target_include_directories(${NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source")
+  endif()
+
+  set_target_properties(${NAME} PROPERTIES
+    PREFIX ""
+    BUILD_RPATH "${LYRA_LIB_DIR}"
+    INSTALL_RPATH "$<IF:$<PLATFORM_ID:Darwin>,@loader_path,$ORIGIN>;${LYRA_LIB_DIR}"
+  )
+
+  if(NOT PROJ_NO_BINDGEN AND (PROJ_HEADERS OR PROJ_SOURCES))
+    set(_bindgen_args "")
+    if(PROJ_MODULE)
+      list(APPEND _bindgen_args MODULE "${PROJ_MODULE}")
+    endif()
+    if(PROJ_OUTPUT)
+      list(APPEND _bindgen_args OUTPUT "${PROJ_OUTPUT}")
+    endif()
+    if(PROJ_HEADERS)
+      list(APPEND _bindgen_args HEADERS ${PROJ_HEADERS})
+    endif()
+    if(PROJ_SOURCES)
+      list(APPEND _bindgen_args SOURCES ${PROJ_SOURCES})
+    endif()
+    lyra_bindgen(${NAME} ${_bindgen_args})
+  elseif(PROJ_HEADERS OR PROJ_SOURCES)
+    target_sources(${NAME} PRIVATE ${PROJ_HEADERS} ${PROJ_SOURCES})
+  endif()
+endfunction()

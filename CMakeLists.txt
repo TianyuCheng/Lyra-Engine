@@ -132,6 +132,24 @@ install(
   DESTINATION "${LYRA_CMAKE_INSTALL_DIR}"
 )
 
+# Register the installed SDK in the CMake User Package Registry so external
+# projects can simply call find_package(Lyra-Engine REQUIRED) with no flags.
+install(CODE "
+  if(NOT DEFINED ENV{DESTDIR} OR \"\$ENV{DESTDIR}\" STREQUAL \"\")
+    if(WIN32 AND DEFINED ENV{APPDATA})
+      set(_lyra_reg_dir \"\$ENV{APPDATA}/CMake/Packages/Lyra-Engine\")
+    elseif(DEFINED ENV{HOME})
+      set(_lyra_reg_dir \"\$ENV{HOME}/.cmake/packages/Lyra-Engine\")
+    endif()
+    if(_lyra_reg_dir)
+      file(MAKE_DIRECTORY \"\${_lyra_reg_dir}\")
+      string(MD5 _lyra_reg_id \"\${CMAKE_INSTALL_PREFIX}\")
+      file(WRITE \"\${_lyra_reg_dir}/\${_lyra_reg_id}\" \"\${CMAKE_INSTALL_PREFIX}/${LYRA_CMAKE_INSTALL_DIR}\\n\")
+      message(STATUS \"Registered Lyra-Engine SDK in CMake package registry: \${CMAKE_INSTALL_PREFIX}/${LYRA_CMAKE_INSTALL_DIR}\")
+    endif()
+  endif()
+")
+
 # On macOS, also assemble a versioned Lyra.framework bundle under <prefix>/Frameworks/
 # Added as a trailing subdirectory so install(SCRIPT ...) runs AFTER all targets/headers/plugins.
 if(APPLE)
