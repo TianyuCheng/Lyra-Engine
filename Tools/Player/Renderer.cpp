@@ -174,7 +174,12 @@ void PlayerRenderer::render(AppContext& context)
         final_color = clear_data.color;
     }
 
-    if (gui) {
+    // Only composite ImGui when there are draw commands; otherwise ImGui's
+    // begin_render_pass (GPULoadOp::CLEAR) would wipe the rendered scene to black.
+    ImDrawData* draw_data = gui ? ImGui::GetDrawData() : nullptr;
+    bool        has_ui    = gui != nullptr && draw_data != nullptr && draw_data->TotalVtxCount > 0;
+
+    if (has_ui) {
         struct ImGuiPassData
         {
             FrameGraphHandle<FrameGraphTexture> output;

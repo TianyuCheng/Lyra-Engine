@@ -106,12 +106,17 @@ namespace lyra
         static void register_default_assets(AssetServer& ams);
 
         /**
-         * @brief Reads and parses a Project.toml manifest file.
+         * @brief Finds the project manifest under root (prefers Project.toml, falls back to project.toml).
+         */
+        static Path find_manifest(const Path& root);
+
+        /**
+         * @brief Reads and parses a Project.toml / project.toml manifest file.
          */
         static Result<ProjectManifest> read_manifest(const Path& path);
 
         /**
-         * @brief Loads <project_root>/Project.toml if present (or the given path).
+         * @brief Loads <project_root>/Project.toml or project.toml if present (or the given path).
          *        Returns false if the file does not exist or failed to parse.
          */
         bool load_manifest(const Path& path = {});
@@ -184,6 +189,8 @@ namespace lyra
         Path registry_path;
         Path engine_assets_root;
         Path engine_caches_root;
+        Path packed_app_archive; ///< Optional app.zip / app.pak detected in release bundle.
+        Path packed_sys_archive; ///< Optional sys.zip / sys.pak detected in release bundle.
 
         Vector<LYRA_PLUGIN> plugin_handles;
 

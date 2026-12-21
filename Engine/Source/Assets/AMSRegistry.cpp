@@ -275,6 +275,34 @@ void AssetRegistry::parse_toml_entry(const toml::array& e)
     update(guid, path, type, deps, cooked_path);
 }
 
+Result<void> AssetRegistry::load_toml_text(StringView toml_text)
+{
+    try {
+        auto config   = toml::parse(toml_text);
+        auto ver_node = config["version"].as_integer();
+        if (!ver_node || ver_node->get() < REGISTRY_VERSION) {
+            return make_unexpected("AssetRegistry TOML is outdated or missing version");
+        }
+
+        entries.clear();
+        string_table.clear();
+
+        if (auto arr = config["entries"].as_array()) {
+            for (auto& entry_node : *arr) {
+                if (auto e = entry_node.as_array()) {
+                    parse_toml_entry(*e);
+                }
+            }
+        }
+
+        build_lookup_tables();
+        dirty = false;
+        return {};
+    } catch (const std::exception& e) {
+        return make_unexpected(String("Failed to parse TOML registry: ") + e.what());
+    }
+}
+
 bool AssetRegistry::load_toml(const OSPath& toml_path)
 {
     try {

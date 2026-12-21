@@ -1,5 +1,5 @@
 # Player executable
-lyra_sample(player)
+lyra_toolkit(player)
 find_package(cxxopts REQUIRED)
 target_sources(lyra-player PRIVATE
   Main.cpp
@@ -10,11 +10,11 @@ target_link_libraries(lyra-player PRIVATE lyra::engine)
 
 if(APPLE)
   set_target_properties(lyra-player PROPERTIES
-    INSTALL_RPATH "@executable_path;@executable_path/../lib"
+    INSTALL_RPATH "@executable_path;@executable_path/lib;@executable_path/../lib"
   )
 elseif(UNIX)
   set_target_properties(lyra-player PROPERTIES
-    INSTALL_RPATH "$ORIGIN;$ORIGIN/../lib"
+    INSTALL_RPATH "$ORIGIN;$ORIGIN/lib;$ORIGIN/../lib"
   )
 endif()
 

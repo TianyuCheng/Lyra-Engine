@@ -38,7 +38,7 @@ add_library(lyra::editor-core ALIAS lyra-editor-core)
 
 set_target_properties(lyra-editor-core PROPERTIES
   ARCHIVE_OUTPUT_DIRECTORY ${LIBRARY_BIN_DIRECTORY}/
-  FOLDER "Samples"
+  FOLDER "Tools"
 )
 target_include_directories(lyra-editor-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(lyra-editor-core PUBLIC
@@ -48,7 +48,7 @@ target_link_libraries(lyra-editor-core PUBLIC
 )
 
 # Editor executable
-lyra_sample(editor)
+lyra_toolkit(editor)
 find_package(cxxopts REQUIRED)
 target_sources(lyra-editor PRIVATE Main.cpp)
 target_link_libraries(lyra-editor PRIVATE lyra::editor-core)

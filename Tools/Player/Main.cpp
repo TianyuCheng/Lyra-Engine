@@ -65,7 +65,7 @@ int main(int argc, const char* argv[])
     // clang-format off
     cxxopts::Options options("Lyra::Player", "Lyra engine standalone player.");
     options.add_options()
-        ("p,project", "project root directory (required)", cxxopts::value<std::filesystem::path>())
+        ("p,project", "project root directory (defaults to current directory)", cxxopts::value<std::filesystem::path>())
         ("s,scene", "startup scene path (e.g. app://Scenes/Main.scene or relative to Assets/)", cxxopts::value<std::string>()->default_value(""))
         ("gfxapi", "graphics API backend (vulkan, d3d12, metal)", cxxopts::value<std::string>()->default_value(default_gfxapi))
         ("renderer", "renderer backend (forward, deferred, pathtracer)", cxxopts::value<std::string>()->default_value("forward"))
@@ -82,13 +82,14 @@ int main(int argc, const char* argv[])
         return EXIT_SUCCESS;
     }
 
-    if (!args.count("project")) {
-        spdlog::error("Missing required argument: -p/--project <path>\n{}", options.help());
+    Path project_root = args.count("project") ? args["project"].as<Path>() : fs::current_path();
+    if (Project::find_manifest(project_root).empty()) {
+        spdlog::error("Missing Project.toml (or project.toml) in '{}'. Pass -p <project_dir> or run from a Lyra project root.", project_root.string());
         return EXIT_FAILURE;
     }
 
     ProjectConfig config;
-    config.root                = args["project"].as<Path>();
+    config.root                = project_root;
     config.title               = "Lyra Engine :: Player";
     config.window_width        = 1280;
     config.window_height       = 720;

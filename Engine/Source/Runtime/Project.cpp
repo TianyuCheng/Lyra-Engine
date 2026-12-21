@@ -15,6 +15,7 @@
 #include <Lyra/Assets/Format/TextureAsset.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
+#include <Lyra/Assets/Format/MaterialShaderAsset.h>
 
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
@@ -111,17 +112,17 @@ RendererBackend lyra::parse_renderer_backend(StringView name)
 
 Path Project::resolve_engine_assets_dir(const char* argv0)
 {
-    // 1. In-tree development repo (git root)
-    if (auto root = git_root()) {
-        auto in_tree = *root / "Engine" / "Assets";
-        if (fs::exists(in_tree)) {
-            return in_tree;
+    // 1. Portable release bundle next to the running executable (e.g. Dist/<Game>/Engine/Assets)
+    auto exe_path = get_executable_path(argv0);
+    auto exe_dir  = exe_path.parent_path();
+    if (!exe_dir.empty()) {
+        auto bundle_assets = exe_dir / "Engine" / "Assets";
+        if (fs::exists(bundle_assets)) {
+            return bundle_assets;
         }
     }
 
     // 2. Installed SDK relative to the real executable (works even when invoked via PATH)
-    auto exe_path = get_executable_path(argv0);
-    auto exe_dir  = exe_path.parent_path();
     if (!exe_dir.empty()) {
         auto sdk_assets = exe_dir.parent_path() / "share" / "Lyra-Engine" / "Assets";
         if (fs::exists(sdk_assets)) {
@@ -130,6 +131,28 @@ Path Project::resolve_engine_assets_dir(const char* argv0)
         auto fw_assets = exe_dir.parent_path() / "Frameworks" / "Lyra.framework" / "Resources" / "Assets";
         if (fs::exists(fw_assets)) {
             return fw_assets;
+        }
+    }
+
+    // 3. In-tree development repo relative to the executable (works from any CWD)
+    if (!exe_dir.empty()) {
+        Path probe = exe_dir;
+        for (int i = 0; i < 6; ++i) {
+            Path parent = probe.parent_path();
+            if (parent == probe || parent.empty()) break;
+            auto candidate = parent / "Engine" / "Assets";
+            if (fs::exists(candidate)) {
+                return candidate;
+            }
+            probe = parent;
+        }
+    }
+
+    // 4. Fallback: git root of current working directory
+    if (auto root = git_root()) {
+        auto in_tree = *root / "Engine" / "Assets";
+        if (fs::exists(in_tree)) {
+            return in_tree;
         }
     }
 
@@ -157,6 +180,19 @@ void Project::register_default_assets(AssetServer& ams)
     ams.register_asset<ModelAsset, ModelAsset::stl>();
     ams.register_asset<ModelAsset, ModelAsset::obj>();
     ams.register_asset<ModelAsset, ModelAsset::gltf>();
+}
+
+Path Project::find_manifest(const Path& root)
+{
+    Path capitalized = root / "Project.toml";
+    if (fs::exists(capitalized)) {
+        return capitalized;
+    }
+    Path lowercase = root / "project.toml";
+    if (fs::exists(lowercase)) {
+        return lowercase;
+    }
+    return {};
 }
 
 Result<ProjectManifest> Project::read_manifest(const Path& path)
@@ -222,11 +258,11 @@ Result<ProjectManifest> Project::read_manifest(const Path& path)
 
 bool Project::load_manifest(const Path& path)
 {
-    Path target     = path.empty() ? (config.root / "Project.toml") : path;
-    manifest_path   = target;
+    Path target     = path.empty() ? find_manifest(config.root) : path;
+    manifest_path   = target.empty() ? (config.root / "Project.toml") : target;
     manifest_loaded = false;
 
-    if (!fs::exists(target)) {
+    if (target.empty() || !fs::exists(target)) {
         return false;
     }
 
@@ -269,8 +305,6 @@ Project::Project(const ProjectConfig& config)
             fs::create_directories(assets_root);
         if (!fs::exists(caches_root))
             fs::create_directories(caches_root);
-        if (!fs::exists(engine_assets_root))
-            fs::create_directories(engine_assets_root);
         if (!fs::exists(engine_caches_root))
             fs::create_directories(engine_caches_root);
     } else if (!fs::exists(engine_caches_root)) {
@@ -283,6 +317,17 @@ Project::Project(const ProjectConfig& config)
 
     // Automatically parse <project_root>/Project.toml if present
     (void)load_manifest();
+
+    // Detect packed archives for release distributions (packs/app.zip, packs/sys.zip)
+    auto exe_dir = get_executable_path(this->config.argv0).parent_path();
+    auto find_archive = [&](StringView name) -> Path {
+        Path rel = Path("packs") / name;
+        if (fs::exists(this->config.root / rel)) return this->config.root / rel;
+        if (!exe_dir.empty() && fs::exists(exe_dir / rel)) return exe_dir / rel;
+        return {};
+    };
+    packed_app_archive = find_archive("app.zip");
+    packed_sys_archive = find_archive("sys.zip");
 }
 
 Project::~Project()
@@ -308,10 +353,21 @@ void Project::configure_app(AppDescriptor& desc) const
     }
     desc.with_graphics_backend(config.rhi_backend);
     desc.with_graphics_validation(config.graphics_debug, config.graphics_validation);
-    desc.with_mount("sys://", engine_caches_root, 1);
-    desc.with_mount("sys://", engine_assets_root, 0);
-    desc.with_mount("app://", caches_root, 1);
-    desc.with_mount("app://", assets_root, 0);
+    if (!packed_app_archive.empty() || !packed_sys_archive.empty()) {
+        desc.with_filesystem_backend(FSLoader::PHYSFS);
+    }
+    if (!packed_sys_archive.empty()) {
+        desc.with_mount("sys://", packed_sys_archive, 0);
+    } else {
+        desc.with_mount("sys://", engine_caches_root, 1);
+        desc.with_mount("sys://", engine_assets_root, 0);
+    }
+    if (!packed_app_archive.empty()) {
+        desc.with_mount("app://", packed_app_archive, 0);
+    } else {
+        desc.with_mount("app://", caches_root, 1);
+        desc.with_mount("app://", assets_root, 0);
+    }
 }
 
 Own<Application> Project::create_application() const
@@ -350,9 +406,12 @@ void Project::load_plugins()
         return;
     }
 
+    auto exe_dir = get_executable_path(config.argv0).parent_path();
     const Path search_dirs[] = {
         config.root / "Build",
         config.root / "Binaries",
+        exe_dir / "lib",
+        config.root / "lib",
     };
 
 #if defined(_WIN32)
@@ -363,6 +422,7 @@ void Project::load_plugins()
     const char* ext = ".so";
 #endif
 
+    HashSet<String> loaded_paths;
     for (const auto& dir : search_dirs) {
         if (!fs::exists(dir) || !fs::is_directory(dir)) continue;
         std::error_code ec;
@@ -375,6 +435,9 @@ void Project::load_plugins()
             if (name.rfind("lyra-", 0) == 0 || name.rfind("libslang", 0) == 0 || name.rfind("libgfx", 0) == 0) continue;
             // Skip CMake scratch directories
             if (p.string().find("CMakeFiles") != String::npos) continue;
+
+            auto canon = fs::weakly_canonical(p, ec).string();
+            if (!loaded_paths.insert(canon).second) continue;
 
             load_one(p);
         }
@@ -407,7 +470,8 @@ void Project::bind_layers(Application& app)
         desc.app.assets_path = assets_root.c_str();
         desc.app.caches_path = caches_root.c_str();
         desc.loader          = app.get_file_loader();
-        desc.registry        = registry_path.c_str();
+        static String vfs_registry = "app://Assets.toml";
+        desc.registry              = !packed_app_archive.empty() ? vfs_registry.c_str() : registry_path.c_str();
         desc.watch           = config.watch_assets;
 
         asset_layer = std::make_unique<AssetLayer>(desc);
@@ -425,6 +489,36 @@ void Project::bind_layers(Application& app)
     // input layer
     input_layer = std::make_unique<InputLayer>();
     app.bind(*input_layer);
+
+    // When running from a packed release bundle (packs/sys.zip), register built-in
+    // shading models from VFS before RenderLayer / renderers initialize.
+    if (!packed_sys_archive.empty()) {
+        if (auto loader = app.get_file_loader()) {
+            static constexpr const char* k_builtin_models[] = {
+                "sys://Shading/Clearcoat.matshader",
+                "sys://Shading/Standard.matshader",
+                "sys://Shading/Subsurface.matshader",
+                "sys://Shading/Toon.matshader",
+                "sys://Shading/Unlit.matshader",
+            };
+            MaterialValidationOptions opts{};
+            for (const char* vpath : k_builtin_models) {
+                if (!loader->exists(vpath)) continue;
+                auto bytes = loader->read<char>(vpath);
+                if (!bytes) continue;
+                StringView          src(bytes->data(), bytes->size());
+                MaterialShaderAsset parsed{};
+                auto                res = MaterialShaderAsset::validate_source(src, vpath, opts, &parsed);
+                if (!res.ok()) {
+                    spdlog::warn("[Project] Failed to validate shading model '{}'", vpath);
+                    continue;
+                }
+                auto id = ShadingModelRegistry::id_from_shader_id(parsed.shader_id);
+                ShadingModelRegistry::register_matshader(id, parsed);
+            }
+            spdlog::info("[Project] Registered {} shading model(s) from packed sys://", ShadingModelRegistry::all_models().size());
+        }
+    }
 
     // render layer (owns GPU deletion queue + camera ECS systems)
     render_layer = std::make_unique<RenderLayer>();

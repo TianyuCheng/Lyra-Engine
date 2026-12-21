@@ -54,6 +54,11 @@ namespace lyra
         auto load(const OSPath& path) -> Result<void>;
 
         /**
+         * @brief Load a TOML registry directly from an in-memory buffer (e.g. packed VFS).
+         */
+        auto load_toml_text(StringView toml_text) -> Result<void>;
+
+        /**
          * @brief Save the registry to a file (detects format by extension: .bin or .toml).
          * @param path Full path to the target file.
          * @return Result<void> indicating success or error.
