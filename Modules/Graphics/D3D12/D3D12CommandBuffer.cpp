@@ -351,7 +351,7 @@ void cmd::set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index
     auto&       tbl  = fetch_resource(rhi->resource_tables, table);
     const auto& info = cmd.pso.layout->bindgroups.at(index);
     if (info.has_default_root_parameter() && tbl.default_alloc.valid()) {
-        auto handle = rhi->gpu_default_heap.gpu(static_cast<uint>(tbl.default_alloc.offset));
+        auto handle = rhi->gpu_default_heap.gpu(static_cast<uint>(tbl.default_alloc.get_offset()));
         if (cmd.pso.compute) {
             cmd.command_buffer->SetComputeRootDescriptorTable(info.default_root_parameter, handle);
         } else {
@@ -359,7 +359,7 @@ void cmd::set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index
         }
     }
     if (info.has_sampler_root_parameter() && tbl.sampler_alloc.valid()) {
-        auto handle = rhi->gpu_sampler_heap.gpu(static_cast<uint>(tbl.sampler_alloc.offset));
+        auto handle = rhi->gpu_sampler_heap.gpu(static_cast<uint>(tbl.sampler_alloc.get_offset()));
         if (cmd.pso.compute) {
             cmd.command_buffer->SetComputeRootDescriptorTable(info.sampler_root_parameter, handle);
         } else {

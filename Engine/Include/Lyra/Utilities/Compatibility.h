@@ -24,6 +24,7 @@
 #undef OPAQUE
 #undef TRANSPARENT
 #undef DEBUG
+#undef ERROR
 #undef CreateWindow // undefine CreateWindow macro
 #else
 #endif

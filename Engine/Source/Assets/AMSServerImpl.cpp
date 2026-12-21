@@ -145,21 +145,21 @@ static void initialize_registry(AssetRegistry& registry, const AMSDescriptor& de
     }
 
     // Load directly from VFS when given a virtual path (e.g. app://Assets.toml inside app.zip)
-    StringView reg_view(desc.registry);
-    if (reg_view.find("://") != StringView::npos) {
-        if (desc.loader && desc.loader->exists(desc.registry)) {
-            if (auto bytes = desc.loader->read<char>(desc.registry)) {
+    String reg_str = Path(desc.registry).string();
+    if (reg_str.find("://") != String::npos) {
+        if (desc.loader && desc.loader->exists(reg_str.c_str())) {
+            if (auto bytes = desc.loader->read<char>(reg_str.c_str())) {
                 StringView text(bytes->data(), bytes->size());
                 if (auto res = registry.load_toml_text(text); res) {
-                    spdlog::info("Loaded AssetRegistry from VFS: {}", desc.registry);
+                    spdlog::info("Loaded AssetRegistry from VFS: {}", reg_str);
                     return;
                 } else {
-                    spdlog::error("Failed to parse VFS AssetRegistry '{}': {}", desc.registry, res.error());
+                    spdlog::error("Failed to parse VFS AssetRegistry '{}': {}", reg_str, res.error());
                     return;
                 }
             }
         }
-        spdlog::error("VFS AssetRegistry '{}' could not be read from FileLoader", desc.registry);
+        spdlog::error("VFS AssetRegistry '{}' could not be read from FileLoader", reg_str);
         return;
     }
 

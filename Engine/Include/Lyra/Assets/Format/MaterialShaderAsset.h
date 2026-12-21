@@ -15,6 +15,7 @@
 
 // macro collision with Windows GDI
 #undef OPAQUE
+#undef ERROR
 
 namespace lyra
 {

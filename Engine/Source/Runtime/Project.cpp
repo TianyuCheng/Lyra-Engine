@@ -470,8 +470,8 @@ void Project::bind_layers(Application& app)
         desc.app.assets_path = assets_root.c_str();
         desc.app.caches_path = caches_root.c_str();
         desc.loader          = app.get_file_loader();
-        static String vfs_registry = "app://Assets.toml";
-        desc.registry              = !packed_app_archive.empty() ? vfs_registry.c_str() : registry_path.c_str();
+        static const Path vfs_registry = "app://Assets.toml";
+        desc.registry                  = !packed_app_archive.empty() ? vfs_registry.c_str() : registry_path.c_str();
         desc.watch           = config.watch_assets;
 
         asset_layer = std::make_unique<AssetLayer>(desc);
