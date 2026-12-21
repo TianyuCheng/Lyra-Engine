@@ -287,5 +287,29 @@ execute_process(
 target_include_directories(lyra-headers INTERFACE
   $<BUILD_INTERFACE:${GENERATED_HEADER_DIR}>
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
-  $<INSTALL_INTERFACE:include>
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+)
+
+# Export lyra-headers with its HEADERS file set
+install(
+  TARGETS lyra-headers
+  EXPORT Lyra-EngineTargets
+  FILE_SET HEADERS DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+)
+
+# Install public engine headers (full directory) and generated umbrella headers
+install(
+  DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/Lyra"
+  DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+  FILES_MATCHING
+    PATTERN "*.h"
+    PATTERN "*.hpp"
+)
+
+install(
+  DIRECTORY "${GENERATED_HEADER_DIR}/Lyra"
+  DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+  FILES_MATCHING
+    PATTERN "*.h"
+    PATTERN "*.hpp"
 )

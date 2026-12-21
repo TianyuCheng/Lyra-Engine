@@ -52,3 +52,18 @@ lyra_sample(editor)
 find_package(cxxopts REQUIRED)
 target_sources(lyra-editor PRIVATE Main.cpp)
 target_link_libraries(lyra-editor PRIVATE lyra::editor-core)
+
+if(APPLE)
+  set_target_properties(lyra-editor PROPERTIES
+    INSTALL_RPATH "@executable_path;@executable_path/../lib"
+  )
+elseif(UNIX)
+  set_target_properties(lyra-editor PROPERTIES
+    INSTALL_RPATH "$ORIGIN;$ORIGIN/../lib"
+  )
+endif()
+
+install(
+  TARGETS lyra-editor
+  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)

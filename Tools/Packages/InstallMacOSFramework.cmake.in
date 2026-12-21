@@ -1,0 +1,107 @@
+# InstallMacOSFramework.cmake.in
+# Assembles a versioned Lyra.framework bundle under ${CMAKE_INSTALL_PREFIX}/Frameworks/
+# on macOS, reusing the already-installed SDK binaries, headers, plugins, and tools.
+
+if(APPLE)
+  set(_PREFIX "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}")
+  set(_FW_ROOT "${_PREFIX}/Frameworks/Lyra.framework")
+  set(_VER_DIR "${_FW_ROOT}/Versions/A")
+  set(_LIB_DIR "${_PREFIX}/@CMAKE_INSTALL_LIBDIR@")
+  set(_BIN_DIR "${_PREFIX}/@CMAKE_INSTALL_BINDIR@")
+  set(_INC_DIR "${_PREFIX}/@CMAKE_INSTALL_INCLUDEDIR@")
+  set(_CMAKE_DIR "${_LIB_DIR}/cmake/Lyra-Engine")
+
+  message(STATUS "Assembling macOS Framework bundle: ${_FW_ROOT}")
+
+  # Reset previous bundle cleanly
+  file(REMOVE_RECURSE "${_FW_ROOT}")
+  file(MAKE_DIRECTORY
+    "${_VER_DIR}/Headers"
+    "${_VER_DIR}/PlugIns"
+    "${_VER_DIR}/Resources/bin"
+    "${_VER_DIR}/Resources/cmake/Lyra-Engine"
+  )
+
+  # Core dynamic library -> Versions/A/Lyra
+  if(EXISTS "${_LIB_DIR}/lyra-engine.dylib")
+    file(COPY_FILE "${_LIB_DIR}/lyra-engine.dylib" "${_VER_DIR}/Lyra" ONLY_IF_DIFFERENT)
+    execute_process(
+      COMMAND install_name_tool -id "@rpath/Lyra.framework/Versions/A/Lyra" "${_VER_DIR}/Lyra"
+      RESULT_VARIABLE _rc
+    )
+    if(NOT _rc EQUAL 0)
+      message(WARNING "install_name_tool failed to update id on ${_VER_DIR}/Lyra")
+    endif()
+  endif()
+
+  # Headers (Lyra + third_party)
+  if(EXISTS "${_INC_DIR}/Lyra")
+    file(COPY "${_INC_DIR}/Lyra" DESTINATION "${_VER_DIR}/Headers")
+  endif()
+  if(EXISTS "${_INC_DIR}/third_party")
+    file(COPY "${_INC_DIR}/third_party" DESTINATION "${_VER_DIR}/Headers")
+  endif()
+
+  # Dynamic plugins and slang/gfx runtime libraries -> Versions/A/PlugIns/
+  file(GLOB _PLUGINS "${_LIB_DIR}/*.dylib")
+  foreach(_PLUGIN ${_PLUGINS})
+    get_filename_component(_NAME "${_PLUGIN}" NAME)
+    if(NOT _NAME STREQUAL "lyra-engine.dylib")
+      file(COPY_FILE "${_PLUGIN}" "${_VER_DIR}/PlugIns/${_NAME}" ONLY_IF_DIFFERENT)
+      execute_process(
+        COMMAND install_name_tool -change "@rpath/lyra-engine.dylib" "@loader_path/../Lyra" "${_VER_DIR}/PlugIns/${_NAME}"
+        OUTPUT_QUIET ERROR_QUIET
+      )
+      execute_process(
+        COMMAND install_name_tool -add_rpath "@loader_path" "${_VER_DIR}/PlugIns/${_NAME}"
+        OUTPUT_QUIET ERROR_QUIET
+      )
+    endif()
+  endforeach()
+
+  # CLI tools & CMake package metadata -> Versions/A/Resources/
+  if(EXISTS "${_BIN_DIR}/lyra-bindgen")
+    file(COPY_FILE "${_BIN_DIR}/lyra-bindgen" "${_VER_DIR}/Resources/bin/lyra-bindgen" ONLY_IF_DIFFERENT)
+    execute_process(COMMAND chmod +x "${_VER_DIR}/Resources/bin/lyra-bindgen")
+  endif()
+  if(EXISTS "${_CMAKE_DIR}")
+    file(COPY "${_CMAKE_DIR}/" DESTINATION "${_VER_DIR}/Resources/cmake/Lyra-Engine")
+  endif()
+  set(_ASSETS_DIR "${_PREFIX}/@LYRA_ASSETS_INSTALL_DIR@")
+  if(EXISTS "${_ASSETS_DIR}")
+    file(COPY "${_ASSETS_DIR}/" DESTINATION "${_VER_DIR}/Resources/Assets")
+  endif()
+
+  # Minimal Info.plist
+  file(WRITE "${_VER_DIR}/Resources/Info.plist"
+"<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
+<plist version=\"1.0\">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleExecutable</key>
+  <string>Lyra</string>
+  <key>CFBundleIdentifier</key>
+  <string>com.lyraengine.Lyra</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>Lyra</string>
+  <key>CFBundlePackageType</key>
+  <string>FMWK</string>
+  <key>CFBundleShortVersionString</key>
+  <string>@PROJECT_VERSION@</string>
+  <key>CFBundleVersion</key>
+  <string>@PROJECT_VERSION@</string>
+</dict>
+</plist>
+")
+
+  # Standard versioned framework symlinks
+  execute_process(COMMAND ${CMAKE_COMMAND} -E create_symlink "A" "${_FW_ROOT}/Versions/Current")
+  execute_process(COMMAND ${CMAKE_COMMAND} -E create_symlink "Versions/Current/Lyra" "${_FW_ROOT}/Lyra")
+  execute_process(COMMAND ${CMAKE_COMMAND} -E create_symlink "Versions/Current/Headers" "${_FW_ROOT}/Headers")
+  execute_process(COMMAND ${CMAKE_COMMAND} -E create_symlink "Versions/Current/PlugIns" "${_FW_ROOT}/PlugIns")
+  execute_process(COMMAND ${CMAKE_COMMAND} -E create_symlink "Versions/Current/Resources" "${_FW_ROOT}/Resources")
+endif()

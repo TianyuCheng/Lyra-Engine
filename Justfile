@@ -37,6 +37,12 @@ headers-check:
 lint *args="":
     @{{PYTHON}} Tools/Scripts/lint.py {{args}}
 
+install prefix="":
+    @{{PYTHON}} Tools/Scripts/build.py install --prefix "{{prefix}}"
+
+uninstall prefix="":
+    @{{PYTHON}} Tools/Scripts/build.py uninstall --prefix "{{prefix}}"
+
 [confirm("This will clean all build products! (y/n)")]
 clean:
     @{{PYTHON}} Tools/Scripts/build.py run --target clean

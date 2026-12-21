@@ -66,13 +66,94 @@ static void imgui_render(AppContext& context)
     backbuffer.present();
 }
 
+static Path resolve_engine_assets_dir(const char* argv0)
+{
+    // 1. In-tree development repo (git root)
+    if (auto root = git_root()) {
+        auto in_tree = *root / "Engine" / "Assets";
+        if (fs::exists(in_tree)) {
+            return in_tree;
+        }
+    }
+
+    // 2. Installed SDK relative to lyra-editor executable
+    if (argv0 && argv0[0]) {
+        std::error_code ec;
+        auto exe_dir = fs::weakly_canonical(fs::path(argv0), ec).parent_path();
+        if (!ec && !exe_dir.empty()) {
+            auto sdk_assets = exe_dir.parent_path() / "share" / "Lyra-Engine" / "Assets";
+            if (fs::exists(sdk_assets)) {
+                return sdk_assets;
+            }
+            auto fw_assets = exe_dir.parent_path() / "Frameworks" / "Lyra.framework" / "Resources" / "Assets";
+            if (fs::exists(fw_assets)) {
+                return fw_assets;
+            }
+        }
+    }
+
+    return Path("Engine/Assets");
+}
+
+static void load_project_plugins(const Path& project_root, std::vector<LYRA_PLUGIN>& out_handles)
+{
+    const Path search_dirs[] = {
+        project_root / "Build",
+        project_root / "Binaries",
+    };
+
+#if defined(_WIN32)
+    const char* ext = ".dll";
+#elif defined(__APPLE__)
+    const char* ext = ".dylib";
+#else
+    const char* ext = ".so";
+#endif
+
+    for (const auto& dir : search_dirs) {
+        if (!fs::exists(dir) || !fs::is_directory(dir)) continue;
+        std::error_code ec;
+        for (const auto& entry : fs::recursive_directory_iterator(dir, ec)) {
+            if (ec || !entry.is_regular_file()) continue;
+            auto p    = entry.path();
+            auto name = p.filename().string();
+            if (p.extension() != ext) continue;
+            // Skip engine/runtime libraries if any were copied next to the plugin
+            if (name.rfind("lyra-", 0) == 0 || name.rfind("libslang", 0) == 0 || name.rfind("libgfx", 0) == 0) continue;
+            // Skip CMake scratch directories
+            if (p.string().find("CMakeFiles") != std::string::npos) continue;
+
+#if defined(_WIN32)
+            LYRA_PLUGIN handle = LoadLibraryA(p.string().c_str());
+#else
+            LYRA_PLUGIN handle = dlopen(p.string().c_str(), RTLD_NOW | RTLD_GLOBAL);
+#endif
+            if (handle) {
+                spdlog::info("[Editor] Loaded project plugin: {}", p.string());
+                out_handles.push_back(handle);
+            } else {
+                spdlog::warn("[Editor] Failed to load project plugin '{}': {}", p.string(), Plugin<ScriptAPI>::get_error());
+            }
+        }
+    }
+}
+
 int main(int argc, const char* argv[])
 {
+    const char* default_gfxapi =
+#if defined(__APPLE__)
+        "metal";
+#elif defined(_WIN32)
+        "d3d12";
+#else
+        "vulkan";
+#endif
+
     // clang-format off
     cxxopts::Options options("Lyra::Editor", "Lyra engine editor program.");
     options.add_options()
-        ("p,project", "project root directory", cxxopts::value<std::filesystem::path>()->default_value("Scratch/project"))
-        ("gfxapi", "graphics API backend (vulkan, d3d12, metal)", cxxopts::value<std::string>()->default_value("vulkan"))
+        ("p,project", "project root directory (required)", cxxopts::value<std::filesystem::path>())
+        ("gfxapi", "graphics API backend (vulkan, d3d12, metal)", cxxopts::value<std::string>()->default_value(default_gfxapi))
         ("renderer", "renderer backend (forward, deferred, gpudriven, pathtracer)", cxxopts::value<std::string>()->default_value("forward"))
         ("h,help", "print usage")
     ;
@@ -81,8 +162,13 @@ int main(int argc, const char* argv[])
     // parse arguments
     auto args = options.parse(argc, argv);
     if (args.count("help")) {
-        spdlog::error("{}", options.help());
-        exit(0);
+        spdlog::info("{}", options.help());
+        return EXIT_SUCCESS;
+    }
+
+    if (!args.count("project")) {
+        spdlog::error("Missing required argument: -p/--project <path>\n{}", options.help());
+        return EXIT_FAILURE;
     }
 
     auto gfxapi = args["gfxapi"].as<std::string>();
@@ -114,14 +200,21 @@ int main(int argc, const char* argv[])
 
     auto registry = root / "Assets.toml";
 
-    auto engine_root        = git_root().value_or(Path(".")) / "Engine";
-    auto engine_assets_root = engine_root / "Assets";
+    auto engine_assets_root = resolve_engine_assets_dir(argc > 0 ? argv[0] : nullptr);
     if (!fs::exists(engine_assets_root))
         fs::create_directories(engine_assets_root);
 
-    auto engine_caches_root = engine_root / "Caches";
+    // Ensure built-in shading models are registered even when launched outside the repo
+    ShadingModelRegistry::register_directory(engine_assets_root / "Shading");
+    spdlog::info("[Editor] Engine assets: {}", engine_assets_root.string());
+
+    auto engine_caches_root = user_cache_dir("Lyra-Engine") / "Engine";
     if (!fs::exists(engine_caches_root))
         fs::create_directories(engine_caches_root);
+
+    // load project script plugin modules (auto-registers ScriptAPI via lyra-bindgen)
+    std::vector<LYRA_PLUGIN> project_plugins;
+    load_project_plugins(root, project_plugins);
 
     // application
     auto app = lyra::execute([&]() {

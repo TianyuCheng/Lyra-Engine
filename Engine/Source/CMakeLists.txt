@@ -70,8 +70,36 @@ target_link_libraries(lyra-commons INTERFACE
   $<BUILD_INTERFACE:mikktspace::mikktspace>
 
   # common
-  boxer::boxer
+  $<BUILD_INTERFACE:boxer::boxer>
 )
+
+set_target_properties(lyra-commons PROPERTIES EXPORT_NAME commons)
+install(
+  TARGETS lyra-commons
+  EXPORT Lyra-EngineTargets
+)
+
+# Install FetchContent public headers referenced by Engine/Include/Lyra/*
+set(_LYRA_THIRDPARTY_INC_DEST "${CMAKE_INSTALL_INCLUDEDIR}/third_party")
+if(DEFINED apus_SOURCE_DIR AND EXISTS "${apus_SOURCE_DIR}/include/apus")
+  install(
+    DIRECTORY "${apus_SOURCE_DIR}/include/apus"
+    DESTINATION "${_LYRA_THIRDPARTY_INC_DEST}"
+  )
+endif()
+set(_IMGUI_SRC_DIR "${CMAKE_BINARY_DIR}/_deps/imgui-src")
+if(EXISTS "${_IMGUI_SRC_DIR}/imgui.h")
+  install(
+    FILES
+      "${_IMGUI_SRC_DIR}/imgui.h"
+      "${_IMGUI_SRC_DIR}/imconfig.h"
+      "${_IMGUI_SRC_DIR}/imgui_internal.h"
+      "${_IMGUI_SRC_DIR}/imstb_rectpack.h"
+      "${_IMGUI_SRC_DIR}/imstb_textedit.h"
+      "${_IMGUI_SRC_DIR}/imstb_truetype.h"
+    DESTINATION "${_LYRA_THIRDPARTY_INC_DEST}"
+  )
+endif()
 
 # lyra-engine
 lyra_shared(engine)

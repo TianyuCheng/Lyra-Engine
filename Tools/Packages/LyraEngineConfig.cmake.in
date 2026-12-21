@@ -1,62 +1,66 @@
 @PACKAGE_INIT@
 
-# determine correct shared library suffix
-set(LYRA_LIB_SUFFIX "so")
-set(LYRA_DLL_SUFFIX "so")
-
+# Determine the installed SDK prefix from <prefix>/lib/cmake/Lyra-Engine/
+set_and_check(LYRA_INCLUDE_DIR "@PACKAGE_CMAKE_INSTALL_INCLUDEDIR@")
+set_and_check(LYRA_LIB_DIR "@PACKAGE_CMAKE_INSTALL_LIBDIR@")
+set_and_check(LYRA_BIN_DIR "@PACKAGE_CMAKE_INSTALL_BINDIR@")
+set_and_check(LYRA_ASSETS_DIR "@PACKAGE_LYRA_ASSETS_INSTALL_DIR@")
+set(LYRA_PLUGIN_DIR "${LYRA_LIB_DIR}")
 if(WIN32)
-  set(LYRA_LIB_SUFFIX "lib")
-  set(LYRA_DLL_SUFFIX "dll")
+  set(LYRA_PLUGIN_DIR "${LYRA_BIN_DIR}")
 endif()
 
-if(APPLE)
-  set(LYRA_LIB_SUFFIX "dylib")
-  set(LYRA_DLL_SUFFIX "dylib")
+# Include exported CMake targets (lyra::engine, lyra::headers, lyra::commons, lyra::bindgen)
+include("${CMAKE_CURRENT_LIST_DIR}/Lyra-EngineTargets.cmake")
+
+# Provide lyra_bindgen() and lyra_reflect() helpers
+include("${CMAKE_CURRENT_LIST_DIR}/LyraBindGen.cmake")
+
+# Ensure consumers inherit required public compile settings & third-party include paths
+if(TARGET lyra::engine)
+  set_property(TARGET lyra::engine APPEND PROPERTY INTERFACE_INCLUDE_DIRECTORIES
+    "${LYRA_INCLUDE_DIR}"
+    "${LYRA_INCLUDE_DIR}/third_party"
+  )
+  set_property(TARGET lyra::engine APPEND PROPERTY INTERFACE_COMPILE_OPTIONS
+    "$<$<C_COMPILER_ID:MSVC>:/utf-8>"
+    "$<$<CXX_COMPILER_ID:MSVC>:/utf-8>"
+    "$<$<CXX_COMPILER_ID:MSVC>:/wd5030>"
+    "$<$<CXX_COMPILER_ID:AppleClang,Clang>:-Wno-unknown-attributes>"
+    "$<$<CXX_COMPILER_ID:GNU>:-Wno-attributes>"
+  )
+  set_property(TARGET lyra::engine APPEND PROPERTY INTERFACE_COMPILE_DEFINITIONS
+    "FMT_HEADER_ONLY"
+    "$<$<PLATFORM_ID:Windows>:USE_PLATFORM_WINDOWS;NOMINMAX>"
+    "$<$<PLATFORM_ID:Linux>:USE_PLATFORM_LINUX>"
+    "$<$<PLATFORM_ID:Darwin>:USE_PLATFORM_MACOS>"
+  )
 endif()
 
-# include exported target check
-include("${CMAKE_CURRENT_LIST_DIR}/lyra-engine-targets.cmake")
-check_required_components(Lyra-Engine)
-
-# find install prefix
-get_filename_component(LYRA_IMPORT_PREFIX "${CMAKE_CURRENT_LIST_FILE}" PATH)
-cmake_path(GET LYRA_IMPORT_PREFIX PARENT_PATH LYRA_IMPORT_PREFIX)
-cmake_path(GET LYRA_IMPORT_PREFIX PARENT_PATH LYRA_IMPORT_PREFIX)
-cmake_path(GET LYRA_IMPORT_PREFIX PARENT_PATH LYRA_IMPORT_PREFIX)
-
-# lyra-engine dll
-add_library(lyra::engine SHARED IMPORTED)
-target_compile_options(lyra::engine INTERFACE "$<$<C_COMPILER_ID:MSVC>:/utf-8>")
-target_compile_options(lyra::engine INTERFACE "$<$<CXX_COMPILER_ID:MSVC>:/utf-8>")
-target_include_directories(lyra::engine INTERFACE ${LYRA_IMPORT_PREFIX}/include)
-if(WIN32)
-  set_target_properties(lyra::engine PROPERTIES
-    IMPORTED_LOCATION_DEBUG          "${LYRA_IMPORT_PREFIX}/lib/Debug/lyra-engine.${LYRA_DLL_SUFFIX}"
-    IMPORTED_LOCATION_RELEASE        "${LYRA_IMPORT_PREFIX}/lib/Release/lyra-engine.${LYRA_DLL_SUFFIX}"
-    IMPORTED_LOCATION_MINSIZEREL     "${LYRA_IMPORT_PREFIX}/lib/Release/lyra-engine.${LYRA_DLL_SUFFIX}"
-    IMPORTED_LOCATION_RELWITHDEBINFO "${LYRA_IMPORT_PREFIX}/lib/Release/lyra-engine.${LYRA_DLL_SUFFIX}")
-  set_target_properties(lyra::engine PROPERTIES
-    IMPORTED_IMPLIB_DEBUG          "${LYRA_IMPORT_PREFIX}/lib/Debug/lyra-engine.${LYRA_LIB_SUFFIX}"
-    IMPORTED_IMPLIB_RELEASE        "${LYRA_IMPORT_PREFIX}/lib/Release/lyra-engine.${LYRA_LIB_SUFFIX}"
-    IMPORTED_IMPLIB_MINSIZEREL     "${LYRA_IMPORT_PREFIX}/lib/Release/lyra-engine.${LYRA_LIB_SUFFIX}"
-    IMPORTED_IMPLIB_RELWITHDEBINFO "${LYRA_IMPORT_PREFIX}/lib/Release/lyra-engine.${LYRA_LIB_SUFFIX}")
-
-else()
-  set_target_properties(lyra::engine PROPERTIES
-    IMPORTED_LOCATION "${LYRA_IMPORT_PREFIX}/lib/lyra-engine.${LYRA_DLL_SUFFIX}")
-endif()
-
-# lyra engine/plugin dlls
+# Helper to create an executable linked to Lyra Engine with proper RPATH / DLL copying.
 function(add_lyra_executable TARGET_NAME)
-  add_executable(${TARGET_NAME})
+  add_executable(${TARGET_NAME} ${ARGN})
+  target_link_libraries(${TARGET_NAME} PRIVATE lyra::engine)
 
-  # only copy for Windows (MacOS and Linux should be able to find it in /usr/local/lib)
-  if(WIN32)
+  if(APPLE)
+    set_target_properties(${TARGET_NAME} PROPERTIES
+      BUILD_RPATH "${LYRA_LIB_DIR}"
+      INSTALL_RPATH "@executable_path;@executable_path/../lib;${LYRA_LIB_DIR}"
+    )
+  elseif(UNIX)
+    set_target_properties(${TARGET_NAME} PROPERTIES
+      BUILD_RPATH "${LYRA_LIB_DIR}"
+      INSTALL_RPATH "$ORIGIN;$ORIGIN/../lib;${LYRA_LIB_DIR}"
+    )
+  elseif(WIN32)
     add_custom_command(
       TARGET ${TARGET_NAME} POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E copy_directory
-              ${LYRA_IMPORT_PREFIX}/lib/$<IF:$<CONFIG:Debug>,Debug,Release>/
-              $<TARGET_FILE_DIR:${TARGET_NAME}>
-      COMMENT "Copying Lyra Engine DLLs!")
+              "${LYRA_BIN_DIR}"
+              "$<TARGET_FILE_DIR:${TARGET_NAME}>"
+      COMMENT "Copying Lyra Engine runtime DLLs"
+    )
   endif()
 endfunction()
+
+check_required_components(Lyra-Engine)
