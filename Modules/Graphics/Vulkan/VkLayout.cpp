@@ -154,7 +154,7 @@ VkDescriptorSetLayout VulkanRHI::get_or_create_bindless_heap_set_layout()
     Array<VkDescriptorSetLayoutBinding, 2> bindings{};
     bindings[0].binding            = 0; // Slang __slang_resource_heap samplers binding
     bindings[0].descriptorType     = VK_DESCRIPTOR_TYPE_SAMPLER;
-    bindings[0].descriptorCount    = 2048u;
+    bindings[0].descriptorCount    = 256u;
     bindings[0].stageFlags         = VK_SHADER_STAGE_ALL;
     bindings[0].pImmutableSamplers = nullptr;
 
@@ -326,7 +326,7 @@ VkDescriptorSet VulkanResourceTable::get_or_sync_heap_set()
 
         Array<VkDescriptorPoolSize, 2> ps{};
         ps[0].type            = VK_DESCRIPTOR_TYPE_SAMPLER;
-        ps[0].descriptorCount = 2048u;
+        ps[0].descriptorCount = 256u;
         ps[1].type            = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
         ps[1].descriptorCount = tex_capacity;
 
@@ -382,7 +382,7 @@ VkDescriptorSet VulkanResourceTable::get_or_sync_heap_set()
             w.pImageInfo      = &img_info;
             writes.push_back(w);
         } else if (entry.type == GPUResourceType::SAMPLER) {
-            if (!entry.sampler.valid() || slot >= 2048u) continue;
+            if (!entry.sampler.valid() || slot >= 256u) continue;
             auto& smp = fetch_resource(rhi->samplers, entry.sampler);
             if (smp.sampler == VK_NULL_HANDLE) continue;
 

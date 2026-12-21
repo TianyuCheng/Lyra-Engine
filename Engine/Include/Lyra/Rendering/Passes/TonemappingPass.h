@@ -86,6 +86,8 @@ namespace lyra
 
         // non-owning fallback 1x1 views and samplers from SystemResources
         SystemResources      cached_system_resources{};
+        ShaderCache*         cached_shader_cache = nullptr;
+        FileLoader*          cached_file_loader  = nullptr;
         GPUTextureViewHandle default_exposure_view{};
 
         GPUTextureFormat cached_output_format = GPUTextureFormat::RGBA8UNORM;

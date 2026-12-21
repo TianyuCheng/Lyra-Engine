@@ -134,16 +134,31 @@ RenderFrameOutputs ForwardRenderer::render(const RenderFrameContext& ctx)
         return {.color = ctx.color_target, .depth = ctx.depth_target};
     }
 
-    // lazy-init if created without active RHI or if formats changed
-    if ((!is_initialized() || cached_color_format != ctx.color_format || cached_depth_format != ctx.depth_format) && RHI::api()) {
+    // lazy-init if created without active RHI or if depth format changed.
+    // Note: TonemappingPass handles color_format changes internally without tearing down the renderer.
+    if ((!is_initialized() || cached_depth_format != ctx.depth_format) && RHI::api()) {
         auto dev  = RHI::get_current_device();
         auto comp = compiler.handle.valid() ? compiler : (ctx.services ? *ctx.services->try_get<Compiler*>() : Compiler{});
         if (comp.handle.valid()) {
             const SystemTextures* sys_tex = cached_system_textures
                                                 ? cached_system_textures
                                                 : (ctx.services ? ctx.services->try_get<SystemTextures*>() : nullptr);
-            init(dev, comp, sys_tex, ctx.color_format, ctx.depth_format);
+            const SystemSamplers* sys_smp = cached_system_samplers
+                                                ? cached_system_samplers
+                                                : (ctx.services ? ctx.services->try_get<SystemSamplers*>() : nullptr);
+            const MaterialTextureTable* mat_tex = cached_material_textures
+                                                      ? cached_material_textures
+                                                      : (ctx.services ? ctx.services->try_get<MaterialTextureTable*>() : nullptr);
+            ShaderCache* s_cache = cached_shader_cache
+                                       ? cached_shader_cache
+                                       : (ctx.services ? ctx.services->try_get<ShaderCache*>() : nullptr);
+            FileLoader* f_loader = cached_file_loader
+                                       ? cached_file_loader
+                                       : (ctx.services ? ctx.services->try_get<FileLoader*>() : nullptr);
+            init(dev, comp, sys_tex, ctx.color_format, ctx.depth_format, s_cache, f_loader, sys_smp, mat_tex);
         }
+    } else if (cached_color_format != ctx.color_format) {
+        cached_color_format = ctx.color_format;
     }
 
     if (!is_initialized()) {

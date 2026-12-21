@@ -37,6 +37,8 @@ bool TonemappingPass::init(const RenderInitContext& ctx, const TonemappingPassDe
     device                  = ctx.device;
     compiler                = ctx.compiler;
     cached_system_resources = sys_res;
+    cached_shader_cache     = ctx.shader_cache;
+    cached_file_loader      = ctx.file_loader;
     cached_output_format    = desc.output_format;
     cached_operator         = desc.op;
 
@@ -101,7 +103,7 @@ TonemappingData TonemappingPass::add(
         if (device.valid()) {
             device.wait();
         }
-        init({.device = device, .compiler = compiler, .system_resources = &cached_system_resources}, {.output_format = output_format, .op = requested_op});
+        init({.device = device, .compiler = compiler, .system_resources = &cached_system_resources, .shader_cache = cached_shader_cache, .file_loader = cached_file_loader}, {.output_format = output_format, .op = requested_op});
     }
 
     return builder.add_pass<TonemappingData>(

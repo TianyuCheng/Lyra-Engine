@@ -58,7 +58,7 @@ void lyra::ui::workspace::dockspace(DockSpaceFlags flags, const WorkspaceLayout&
     ImGui::DockSpaceOverViewport(dockspace_id, ImGui::GetMainViewport(), im_flags);
 
     auto node        = ImGui::DockBuilderGetNode(dockspace_id);
-    bool needs_build = s_pending_reset || node == nullptr || (node->ChildNodes[0] == nullptr && node->ChildNodes[1] == nullptr && !node->IsCentralNode());
+    bool needs_build = s_pending_reset || node == nullptr || (node->ChildNodes[0] == nullptr && node->ChildNodes[1] == nullptr);
 
     if (needs_build) {
         s_is_building_default_layout = true;

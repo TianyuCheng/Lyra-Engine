@@ -105,11 +105,17 @@ EditorGridData EditorGridPass::add(
             command.set_scissor_rect(0, 0, extent.width, extent.height);
             command.set_pipeline(pipeline);
             const auto& blayouts = pipeline.layout.bind_group_layouts;
-            if (ctx->view_uniforms && ctx->arena && !blayouts.empty()) {
-                auto camera_bg = ctx->view_uniforms->bind_group(blayouts[0], *ctx->arena, ctx->device);
-                if (camera_bg.valid()) {
-                    command.set_bind_group(0, camera_bg);
+            if (!blayouts.empty()) {
+                if (!ctx->view_uniforms || !ctx->arena) {
+                    command.end_render_pass();
+                    return;
                 }
+                auto camera_bg = ctx->view_uniforms->bind_group(blayouts[0], *ctx->arena, ctx->device);
+                if (!camera_bg.valid()) {
+                    command.end_render_pass();
+                    return;
+                }
+                command.set_bind_group(0, camera_bg);
             }
             command.draw(6, 1, 0, 0);
             command.end_render_pass();

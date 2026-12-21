@@ -103,7 +103,10 @@ struct VulkanDeviceFeatureChain
         dynamic_rendering.dynamicRendering = VK_TRUE;
         append(reinterpret_cast<VulkanBase*>(&dynamic_rendering));
 
-        if (rhi->features.bindless) {
+        if (rhi->features.bindless ||
+            supported.descriptor_indexing.descriptorBindingPartiallyBound ||
+            supported.descriptor_indexing.descriptorBindingSampledImageUpdateAfterBind ||
+            supported.descriptor_indexing.descriptorBindingVariableDescriptorCount) {
             descriptor_indexing.sType                                         = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES;
             descriptor_indexing.shaderSampledImageArrayNonUniformIndexing     = supported.descriptor_indexing.shaderSampledImageArrayNonUniformIndexing;
             descriptor_indexing.runtimeDescriptorArray                        = supported.descriptor_indexing.runtimeDescriptorArray;

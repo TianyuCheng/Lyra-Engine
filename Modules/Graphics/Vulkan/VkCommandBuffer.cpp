@@ -74,6 +74,9 @@ void VulkanCommandBuffer::submit()
     submit_info.pSignalSemaphoreInfos    = signal_semaphores.data();
 
     VkFence fence_to_signal = fence.fence != VK_NULL_HANDLE ? fence.fence : (pool ? pool->fence : VK_NULL_HANDLE);
+    if (fence_to_signal != VK_NULL_HANDLE && rhi->vtable.vkGetFenceStatus(rhi->device, fence_to_signal) == VK_SUCCESS) {
+        rhi->vtable.vkResetFences(rhi->device, 1, &fence_to_signal);
+    }
 
     {
         LockGuard lock(rhi->queue_mutex);
@@ -198,7 +201,9 @@ void cmd::begin_render_pass(GPUCommandEncoderHandle cmdbuffer, const GPURenderPa
         has_depth_attachment   = view.aspects & VK_IMAGE_ASPECT_DEPTH_BIT;
         has_stencil_attachment = view.aspects & VK_IMAGE_ASPECT_STENCIL_BIT;
 
-        auto layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        auto layout = descriptor.depth_stencil_attachment.depth_read_only
+                          ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                          : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
         // depth attachment
         depth_attachment.sType                         = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;

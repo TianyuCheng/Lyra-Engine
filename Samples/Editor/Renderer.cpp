@@ -32,6 +32,12 @@ void EditorRenderer::init(AppContext& context)
         spdlog::error("EditorRenderer: failed to initialize render features: {}", res.error());
     }
 
+    uint frames_in_flight = 3;
+    if (auto surface = context.services.try_get<GPUSurface*>()) {
+        frames_in_flight = std::max(1u, surface->get_image_count());
+    }
+    frame_arena.init(*device, frames_in_flight);
+
     // load forward renderer if none active
     if (auto rm = context.services.try_get<RendererManager*>()) {
         if (!rm->has_active_renderer()) {
@@ -59,6 +65,7 @@ void EditorRenderer::destroy(AppContext& context)
     }
 
     features.shutdown();
+    frame_arena.destroy();
 
     if (depth_texture.handle.valid()) {
         depth_texture.destroy();
@@ -243,6 +250,24 @@ void EditorRenderer::render(const GPUSurfaceTexture& swapchain, AppContext& cont
         } else {
             final_scene_color = current_color;
         }
+    } else if (scene_backbuffer.texture.valid() && scene_backbuffer.texview.valid() &&
+               scene_backbuffer.extent.width > 0 && scene_backbuffer.extent.height > 0) {
+        // Ensure the viewport texture is always initialized/cleared even when no camera is active
+        FrameGraphTexture imported_color{};
+        imported_color.texture = scene_backbuffer.texture;
+        imported_color.view    = scene_backbuffer.texview;
+        imported_color.format  = scene_backbuffer.format;
+        imported_color.state   = undefined_texture_state();
+        auto color_target      = builder.import(imported_color);
+
+        auto clear_data = ClearPass::add(
+            builder,
+            color_target,
+            {},
+            scene_backbuffer.extent,
+            GPUColor{0.12f, 0.12f, 0.14f, 1.0f},
+            1.0f);
+        final_scene_color = clear_data.color;
     }
 
     // pass 3: ImGui pass (renders UI to swapchain target and samples the scene color output if available)
@@ -287,9 +312,11 @@ void EditorRenderer::render(const GPUSurfaceTexture& swapchain, AppContext& cont
     auto graph     = builder.build();
     auto allocator = context.services.try_get<FrameGraphAllocator*>();
     if (graph && allocator) {
+        frame_arena.tick();
         FrameGraphContext fg_context{};
         fg_context.device  = *device;
         fg_context.cmdlist = command;
+        fg_context.arena   = &frame_arena;
         graph->execute(&fg_context, allocator);
     }
 }
