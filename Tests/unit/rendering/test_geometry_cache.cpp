@@ -1,10 +1,126 @@
+#include <chrono>
 #include <doctest/doctest.h>
+#include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Rendering/Geometry.h>
 #include <Lyra/Rendering/GeometryCache.h>
 #include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/GeometryBufferPool.h>
 
 using namespace lyra;
+
+struct RHIUploadProbe
+{
+    RenderAPI* api               = nullptr;
+    void (*orig_wait_idle)()     = nullptr;
+    bool (*orig_submit)(GPUCommandEncoderHandle) = nullptr;
+    void (*orig_copy)(GPUCommandEncoderHandle, GPUBufferHandle, GPUSize64, GPUBufferHandle, GPUSize64, GPUSize64) = nullptr;
+
+    static inline uint            wait_idle_calls = 0;
+    static inline uint            submit_calls    = 0;
+    static inline uint            copy_calls      = 0;
+    static inline GPUSize64       copy_bytes      = 0;
+    static inline RHIUploadProbe* active          = nullptr;
+
+    static void hook_wait_idle()
+    {
+        ++wait_idle_calls;
+        if (active && active->orig_wait_idle) active->orig_wait_idle();
+    }
+
+    static bool hook_submit(GPUCommandEncoderHandle cmd)
+    {
+        ++submit_calls;
+        return (active && active->orig_submit) ? active->orig_submit(cmd) : true;
+    }
+
+    static void hook_copy(GPUCommandEncoderHandle cmd, GPUBufferHandle src, GPUSize64 src_off, GPUBufferHandle dst, GPUSize64 dst_off, GPUSize64 size)
+    {
+        ++copy_calls;
+        copy_bytes += size;
+        if (active && active->orig_copy) active->orig_copy(cmd, src, src_off, dst, dst_off, size);
+    }
+
+    RHIUploadProbe()
+    {
+        api             = RHI::api();
+        wait_idle_calls = 0;
+        submit_calls    = 0;
+        copy_calls      = 0;
+        copy_bytes      = 0;
+        active          = this;
+        if (api) {
+            orig_wait_idle                 = api->wait_idle;
+            orig_submit                    = api->submit_command_buffer;
+            orig_copy                      = api->cmd_copy_buffer_to_buffer;
+            api->wait_idle                 = &hook_wait_idle;
+            api->submit_command_buffer     = &hook_submit;
+            api->cmd_copy_buffer_to_buffer = &hook_copy;
+        }
+    }
+
+    ~RHIUploadProbe()
+    {
+        if (api) {
+            api->wait_idle                 = orig_wait_idle;
+            api->submit_command_buffer     = orig_submit;
+            api->cmd_copy_buffer_to_buffer = orig_copy;
+        }
+        active = nullptr;
+    }
+};
+
+struct MapFailProbe
+{
+    RenderAPI* api                                              = nullptr;
+    void (*orig_get_mapped)(GPUBufferHandle, MappedBufferRange&) = nullptr;
+    bool (*orig_submit)(GPUCommandEncoderHandle)                = nullptr;
+
+    static inline bool          fail_next_map = false;
+    static inline uint          submit_calls  = 0;
+    static inline MapFailProbe* active        = nullptr;
+
+    static void hook_get_mapped(GPUBufferHandle buf, MappedBufferRange& range)
+    {
+        if (fail_next_map) {
+            fail_next_map = false;
+            range.data    = nullptr;
+            range.size    = 0;
+            return;
+        }
+        if (active && active->orig_get_mapped) {
+            active->orig_get_mapped(buf, range);
+        }
+    }
+
+    static bool hook_submit(GPUCommandEncoderHandle cmd)
+    {
+        ++submit_calls;
+        return (active && active->orig_submit) ? active->orig_submit(cmd) : true;
+    }
+
+    MapFailProbe()
+    {
+        api           = RHI::api();
+        fail_next_map = true;
+        submit_calls  = 0;
+        active        = this;
+        if (api) {
+            orig_get_mapped            = api->get_mapped_range;
+            orig_submit                = api->submit_command_buffer;
+            api->get_mapped_range      = &hook_get_mapped;
+            api->submit_command_buffer = &hook_submit;
+        }
+    }
+
+    ~MapFailProbe()
+    {
+        if (api) {
+            api->get_mapped_range      = orig_get_mapped;
+            api->submit_command_buffer = orig_submit;
+        }
+        active = nullptr;
+    }
+};
 
 TEST_CASE("rendering::geometry_types" * doctest::description("Geometry types, bitflags, and slices"))
 {
@@ -238,5 +354,106 @@ TEST_CASE("rendering::geometry_cache" * doctest::description("GeometryCache resi
         // tick under budget pressure should evict standby mesh
         cache.tick(1);
         CHECK(cache.standby_count() == 0);
+    }
+
+    SUBCASE("batched upload of 100 uncached meshes")
+    {
+        RHIUploadProbe probe;
+        cache.reset_upload_stats();
+
+        constexpr usize mesh_count = 100;
+        Vector<MeshAssetHandle> handles;
+        handles.reserve(mesh_count);
+        for (usize i = 0; i < mesh_count; ++i) {
+            handles.push_back(MeshAssetHandle{random_guid()});
+        }
+
+        const auto t0 = std::chrono::steady_clock::now();
+        cache.begin_upload_batch();
+        for (usize i = 0; i < mesh_count; ++i) {
+            auto entry = cache.acquire(handles[i], mock_asset, GeometryForm::INDEXED);
+            REQUIRE(entry != nullptr);
+            CHECK(cache.has_pending_uploads());
+        }
+        const bool batch_ok = cache.end_upload_batch();
+        const auto t1       = std::chrono::steady_clock::now();
+
+        const double elapsed_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+        const auto&  stats      = cache.get_upload_stats();
+
+        CHECK(batch_ok);
+        CHECK(!cache.has_pending_uploads());
+        CHECK(RHIUploadProbe::wait_idle_calls == 0);
+        CHECK(stats.device_waits == 0);
+
+        if (RHI::api()) {
+            const GPUSize64 expected_per_mesh = (24 * 3 * sizeof(float)) + (36 * sizeof(uint));
+            const GPUSize64 expected_bytes    = expected_per_mesh * mesh_count;
+            CHECK(RHIUploadProbe::submit_calls == 1);
+            CHECK(RHIUploadProbe::copy_calls == mesh_count * 2);
+            CHECK(RHIUploadProbe::copy_bytes == expected_bytes);
+            CHECK(stats.submissions == 1);
+            CHECK(stats.staging_allocs == 1);
+            CHECK(stats.retired_buffers == 1);
+            CHECK(stats.uploaded_bytes == expected_bytes);
+            CHECK(stats.forms_published == mesh_count);
+            CHECK(!retire.empty()); // staging is deferred until completion ticks
+        }
+
+        for (usize i = 0; i < mesh_count; ++i) {
+            const auto entry = cache.get(handles[i]);
+            REQUIRE(entry != nullptr);
+            CHECK(entry->loaded_forms.contains(GeometryForm::INDEXED));
+            CHECK(entry->lods[0].indexed.has_value());
+        }
+
+        MESSAGE("100 uncached meshes batch: waits=", RHIUploadProbe::wait_idle_calls,
+            " submits=", RHIUploadProbe::submit_calls,
+            " staging_allocs=", stats.staging_allocs,
+            " bytes=", RHIUploadProbe::copy_bytes,
+            " elapsed_ms=", elapsed_ms);
+
+        // retire staging after frames_in_flight ticks
+        for (uint f = 0; f < 3; ++f) {
+            retire.tick();
+        }
+        CHECK(retire.get_queue<GPUBuffer>().empty());
+    }
+
+    SUBCASE("failed staging map rolls back and requires retry")
+    {
+        if (RHI::api()) {
+            MapFailProbe probe;
+            cache.reset_upload_stats();
+
+            // First attempt: injected mapping failure must not submit a copy or publish the form.
+            cache.begin_upload_batch();
+            auto entry = cache.acquire(handle1, mock_asset, GeometryForm::INDEXED);
+            REQUIRE(entry != nullptr);
+            const bool first_ok = cache.end_upload_batch();
+
+            CHECK(!first_ok);
+            CHECK(MapFailProbe::submit_calls == 0);
+            CHECK(cache.get_upload_stats().failed_maps == 1);
+            CHECK(cache.get_upload_stats().forms_failed == 1);
+            CHECK(!entry->loaded_forms.contains(GeometryForm::INDEXED));
+            CHECK(!entry->lods[0].indexed.has_value());
+            CHECK(cache.get_vram_used() == 0);
+
+            // Second attempt (retry): mapping succeeds and publishes the form.
+            cache.begin_upload_batch();
+            auto retried = cache.acquire(handle1, mock_asset, GeometryForm::INDEXED);
+            REQUIRE(retried == entry);
+            const bool retry_ok = cache.end_upload_batch();
+
+            CHECK(retry_ok);
+            CHECK(MapFailProbe::submit_calls == 1);
+            CHECK(retried->loaded_forms.contains(GeometryForm::INDEXED));
+            CHECK(retried->lods[0].indexed.has_value());
+            CHECK(cache.get_vram_used() > 0);
+            CHECK(cache.get_upload_stats().device_waits == 0);
+
+            cache.release(handle1);
+        }
     }
 }

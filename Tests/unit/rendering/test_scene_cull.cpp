@@ -3,9 +3,9 @@
 #include <Lyra/Components/Mesh.h>
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Components/Camera.h>
+#include <Lyra/Rendering/MeshPass.h>
 #include <Lyra/Rendering/SceneCull.h>
 #include <Lyra/Components/Transform.h>
-#include <Lyra/Rendering/MeshPass.h>
 #include <Lyra/Rendering/RenderWorld.h>
 #include <Lyra/Rendering/GeometryCache.h>
 #include <Lyra/Rendering/ProceduralMesh.h>

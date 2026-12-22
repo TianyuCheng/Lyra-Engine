@@ -694,7 +694,58 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         return {model_id, params, pipe};
     };
 
-    // 5. Incrementally update only dirty entities.
+    // 5. Batch all first-use geometry uploads for dirty entities into one shared upload pass.
+    HashSet<MeshAssetHandle> batched_mesh_handles;
+    geometry_cache.begin_upload_batch();
+    for (Entity entity : dirty_list) {
+        auto rec_it = entity_to_retained_idx.find(entity);
+        if (rec_it == entity_to_retained_idx.end()) {
+            continue;
+        }
+        auto& rec = retained_meshes[rec_it->second];
+        if (!rec.alive || (!rec.dirty_assets && rec.geometry_entry)) {
+            continue;
+        }
+
+        MeshAssetHandle mesh_handle     = {};
+        GeometryForms   preferred_forms = GeometryForm::INDEXED;
+        if (auto mesh_comp = ecs_world.registry.try_get<Mesh>(entity)) {
+            mesh_handle     = mesh_comp->mesh;
+            preferred_forms = mesh_comp->preferred_forms;
+        } else if (auto sk_comp = ecs_world.registry.try_get<SkinnedMesh>(entity)) {
+            mesh_handle     = sk_comp->mesh;
+            preferred_forms = sk_comp->preferred_forms;
+        }
+        if (!mesh_handle.valid() || !batched_mesh_handles.insert(mesh_handle).second) {
+            continue;
+        }
+
+        const auto               needed = (requested | preferred_forms);
+        const MeshGeometryEntry* entry  = geometry_cache.get(mesh_handle);
+        if (!entry || (entry->loaded_forms & needed) != needed) {
+            if (const auto proc = find_procedural_mesh(mesh_handle.guid)) {
+                geometry_cache.acquire(mesh_handle, *proc, needed);
+            } else if (asset_server) {
+                if (rec.requested_mesh_guid != 0 && rec.requested_mesh_guid != mesh_handle.guid) {
+                    asset_server->unload_asset(MeshAssetHandle(rec.requested_mesh_guid));
+                    rec.requested_mesh_guid = 0;
+                }
+                auto mesh_asset = asset_server->get_asset(mesh_handle);
+                if (!mesh_asset && rec.requested_mesh_guid != mesh_handle.guid) {
+                    if (auto req = asset_server->load_asset<MeshAsset>(mesh_handle.guid)) {
+                        rec.requested_mesh_guid = req->guid;
+                    }
+                    mesh_asset = asset_server->get_asset(mesh_handle);
+                }
+                if (mesh_asset) {
+                    geometry_cache.acquire(mesh_handle, *mesh_asset, needed);
+                }
+            }
+        }
+    }
+    const bool upload_batch_ok = geometry_cache.end_upload_batch();
+
+    // Incrementally update only dirty entities.
     Vector<Entity> pending_mesh_entities;
     for (Entity entity : dirty_list) {
         auto rec_it = entity_to_retained_idx.find(entity);
@@ -776,43 +827,12 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             moved_last_frame_entities.push_back(entity);
         }
 
-        // Resolve geometry & default material only when assets are dirty or unresolved
+        // Resolve geometry & default material only when assets are dirty or unresolved.
+        // Geometry was already batched and flushed above.
         if (rec.dirty_assets || !rec.geometry_entry) {
             const MeshGeometryEntry* entry = geometry_cache.get(mesh_handle);
-            if (!entry) {
-                if (const auto proc = find_procedural_mesh(mesh_handle.guid)) {
-                    entry = geometry_cache.acquire(mesh_handle, *proc, requested | preferred_forms);
-                } else if (asset_server) {
-                    if (rec.requested_mesh_guid != 0 && rec.requested_mesh_guid != mesh_handle.guid) {
-                        asset_server->unload_asset(MeshAssetHandle(rec.requested_mesh_guid));
-                        rec.requested_mesh_guid = 0;
-                    }
-                    auto mesh_asset = asset_server->get_asset(mesh_handle);
-                    if (!mesh_asset && rec.requested_mesh_guid != mesh_handle.guid) {
-                        if (auto req = asset_server->load_asset<MeshAsset>(mesh_handle.guid)) {
-                            rec.requested_mesh_guid = req->guid;
-                        }
-                        mesh_asset = asset_server->get_asset(mesh_handle);
-                    }
-                    if (mesh_asset) {
-                        entry = geometry_cache.acquire(mesh_handle, *mesh_asset, requested | preferred_forms);
-                    }
-                }
-            } else {
-                auto needed = (requested | preferred_forms);
-                if ((entry->loaded_forms & needed) != needed) {
-                    if (const auto proc = find_procedural_mesh(mesh_handle.guid)) {
-                        entry = geometry_cache.acquire(mesh_handle, *proc, needed);
-                    } else if (asset_server) {
-                        if (auto mesh_asset = asset_server->get_asset(mesh_handle)) {
-                            entry = geometry_cache.acquire(mesh_handle, *mesh_asset, needed);
-                        }
-                    }
-                }
-            }
-
-            rec.geometry_entry   = entry;
-            rec.default_material = mat_handle;
+            rec.geometry_entry             = entry;
+            rec.default_material           = mat_handle;
             if (entry) {
                 rec.local_bounds = entry->local_bounds;
             }
@@ -823,7 +843,11 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         }
 
         const MeshGeometryEntry* entry = rec.geometry_entry;
-        if (!entry || entry->lods.empty()) {
+        const bool               needs_retry =
+            !upload_batch_ok && entry &&
+            (!entry->loaded_forms.contains(GeometryForm::INDEXED) ||
+                (requested.contains(GeometryForm::MESHLET) && !entry->loaded_forms.contains(GeometryForm::MESHLET)));
+        if (!entry || entry->lods.empty() || needs_retry) {
             remove_octree_entity(entity);
             if (rec.mesh_count > 0 || rec.meshlet_count > 0 || rec.bvh_count > 0) {
                 needs_compaction = true;
@@ -831,7 +855,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             rec.mesh_count      = 0;
             rec.meshlet_count   = 0;
             rec.bvh_count       = 0;
-            bool mesh_pending   = asset_server && mesh_handle.valid() && !find_procedural_mesh(mesh_handle.guid) && rec.requested_mesh_guid == mesh_handle.guid;
+            bool mesh_pending   = needs_retry || (asset_server && mesh_handle.valid() && !find_procedural_mesh(mesh_handle.guid) && rec.requested_mesh_guid == mesh_handle.guid);
             rec.dirty_assets    = mesh_pending;
             rec.dirty_transform = false;
             if (mesh_pending) {

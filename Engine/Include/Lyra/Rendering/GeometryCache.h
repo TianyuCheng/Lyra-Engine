@@ -40,6 +40,23 @@ namespace lyra
     };
 
     /**
+     * @brief Telemetry for GeometryCache staging uploads and batching.
+     */
+    struct GeometryUploadStats
+    {
+        uint      submissions     = 0; ///< Number of upload command buffers submitted.
+        uint      device_waits    = 0; ///< Number of synchronous device.wait() calls performed.
+        uint      staging_allocs  = 0; ///< Number of staging buffers allocated.
+        uint      failed_allocs   = 0; ///< Number of staging or pool allocations that failed.
+        uint      failed_maps     = 0; ///< Number of staging mappings that returned null.
+        uint      retired_buffers = 0; ///< Number of staging/build buffers retired asynchronously.
+        uint      copy_count      = 0; ///< Number of copy_buffer_to_buffer operations recorded.
+        GPUSize64 uploaded_bytes  = 0; ///< Total bytes staged and copied to GPU memory.
+        uint      forms_published = 0; ///< Number of form uploads successfully published.
+        uint      forms_failed    = 0; ///< Number of form uploads rolled back due to failure.
+    };
+
+    /**
      * @brief GeometryCache manages GPU memory residency, sub-allocation, multi-presentation,
      * and two-tier LRU caching for MeshAssets and GaussianSplatAssets.
      */
@@ -156,6 +173,39 @@ namespace lyra
          */
         auto get_buffer_pool() -> GeometryBufferPool&;
         auto get_buffer_pool() const -> const GeometryBufferPool&;
+
+        /**
+         * @brief Begin batching geometry uploads into a single staging buffer and command submission.
+         * Nested calls are supported; the batch flushes when the outermost scope calls end_upload_batch().
+         */
+        void begin_upload_batch();
+
+        /**
+         * @brief End the current upload batch scope and flush pending copies when depth reaches zero.
+         */
+        bool end_upload_batch();
+
+        /**
+         * @brief Flush all currently queued staging copies into one shared GPU upload pass.
+         * Staging buffers are retired asynchronously via ResourceRetire rather than calling device.wait().
+         * Returns true if all pending copies succeeded and were published (or if nothing was pending).
+         */
+        bool flush_uploads();
+
+        /**
+         * @brief Check whether there are staged geometry uploads waiting to be flushed.
+         */
+        bool has_pending_uploads() const;
+
+        /**
+         * @brief Read cumulative upload telemetry counters.
+         */
+        auto get_upload_stats() const -> const GeometryUploadStats&;
+
+        /**
+         * @brief Reset cumulative upload telemetry counters.
+         */
+        void reset_upload_stats();
 
     private:
         struct Impl;

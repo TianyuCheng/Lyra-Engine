@@ -110,3 +110,33 @@ const GeometryBufferPool& GeometryCache::get_buffer_pool() const
 {
     return impl->buffer_pool;
 }
+
+void GeometryCache::begin_upload_batch()
+{
+    impl->begin_upload_batch();
+}
+
+bool GeometryCache::end_upload_batch()
+{
+    return impl->end_upload_batch();
+}
+
+bool GeometryCache::flush_uploads()
+{
+    return impl->flush_uploads();
+}
+
+bool GeometryCache::has_pending_uploads() const
+{
+    return !impl->pending_entries.empty() || !impl->pending_copy_ops.empty();
+}
+
+const GeometryUploadStats& GeometryCache::get_upload_stats() const
+{
+    return impl->upload_stats;
+}
+
+void GeometryCache::reset_upload_stats()
+{
+    impl->upload_stats = {};
+}

@@ -170,6 +170,11 @@ void GeometryCache::Impl::tick(uint current_frame_idx)
 
 void GeometryCache::Impl::clear()
 {
+    pending_copy_ops.clear();
+    pending_cpu_staging.clear();
+    pending_entries.clear();
+    upload_batch_depth = 0;
+
     for (auto& [_, entry] : active_cache) {
         free_entry_geometry(*entry);
     }
@@ -261,17 +266,153 @@ usize GeometryCache::Impl::total_references() const
     return total;
 }
 
+void GeometryCache::Impl::begin_upload_batch()
+{
+    ++upload_batch_depth;
+}
+
+bool GeometryCache::Impl::end_upload_batch()
+{
+    if (upload_batch_depth > 0) {
+        --upload_batch_depth;
+    }
+    if (upload_batch_depth == 0) {
+        return flush_uploads();
+    }
+    return true;
+}
+
+bool GeometryCache::Impl::flush_uploads()
+{
+    if (pending_entries.empty() && pending_copy_ops.empty() && pending_cpu_staging.empty()) {
+        return true;
+    }
+
+    if (RHI::api() && !pending_cpu_staging.empty() && !pending_copy_ops.empty()) {
+        auto& device = RHI::get_current_device();
+
+        auto staging_desc               = GPUBufferDescriptor{};
+        staging_desc.label              = "geometry_staging_upload";
+        staging_desc.size               = pending_cpu_staging.size();
+        staging_desc.usage              = GPUBufferUsage::MAP_WRITE | GPUBufferUsage::COPY_SRC;
+        staging_desc.mapped_at_creation = true;
+
+        auto staging = device.create_buffer(staging_desc);
+        if (!staging.valid()) {
+            ++upload_stats.failed_allocs;
+            rollback_pending_uploads();
+            return false;
+        }
+        ++upload_stats.staging_allocs;
+
+        auto mapped = staging.get_mapped_range();
+        if (!mapped.data || mapped.size < pending_cpu_staging.size()) {
+            ++upload_stats.failed_maps;
+            staging.unmap();
+            staging.destroy();
+            rollback_pending_uploads();
+            return false;
+        }
+
+        std::memcpy(mapped.data, pending_cpu_staging.data(), pending_cpu_staging.size());
+        staging.unmap();
+
+        auto cmd_desc  = GPUCommandBufferDescriptor{};
+        cmd_desc.label = "geometry_upload_copy_cmd";
+        auto cmd       = device.create_command_buffer(cmd_desc);
+        if (!cmd.valid()) {
+            staging.destroy();
+            rollback_pending_uploads();
+            return false;
+        }
+
+        uint      valid_copies = 0;
+        GPUSize64 copied_bytes = 0;
+        for (const auto& op : pending_copy_ops) {
+            if (op.dst_buffer.valid() && op.size > 0) {
+                GPUBuffer dst_buf;
+                dst_buf.handle = op.dst_buffer;
+                cmd.copy_buffer_to_buffer(staging, op.src_offset, dst_buf, op.dst_offset, op.size);
+                ++valid_copies;
+                copied_bytes += op.size;
+            }
+        }
+
+        if (valid_copies > 0) {
+            cmd.submit();
+            ++upload_stats.submissions;
+            upload_stats.copy_count += valid_copies;
+            upload_stats.uploaded_bytes += copied_bytes;
+            if (retire.get_queue<GPUBuffer>().get_frames_in_flight() > 0) {
+                retire.retire(staging);
+                ++upload_stats.retired_buffers;
+            } else {
+                device.wait();
+                ++upload_stats.device_waits;
+                staging.destroy();
+            }
+        } else {
+            staging.destroy();
+        }
+    }
+
+    for (auto& pending : pending_entries) {
+        if (pending.entry) {
+            pending.entry->loaded_forms |= pending.attempted_forms;
+            ++upload_stats.forms_published;
+        }
+    }
+
+    pending_copy_ops.clear();
+    pending_cpu_staging.clear();
+    pending_entries.clear();
+    return true;
+}
+
+void GeometryCache::Impl::rollback_pending_uploads()
+{
+    for (auto& pending : pending_entries) {
+        if (!pending.entry) {
+            continue;
+        }
+        for (const auto& lu : pending.lod_uploads) {
+            if (lu.lod_index >= pending.entry->lods.size()) {
+                continue;
+            }
+            auto& gpu_lod = pending.entry->lods[lu.lod_index];
+            if (lu.staged_indexed) {
+                free_indexed_lod(gpu_lod);
+            }
+            if (lu.staged_meshlet) {
+                free_meshlet_lod(gpu_lod);
+            }
+        }
+        if (pending.attempted_forms.contains(GeometryForm::INDEXED) ||
+            pending.attempted_forms.contains(GeometryForm::MESHLET) ||
+            pending.attempted_forms.contains(GeometryForm::RAY_TRACING)) {
+            ++upload_stats.forms_failed;
+        }
+    }
+
+    pending_copy_ops.clear();
+    pending_cpu_staging.clear();
+    pending_entries.clear();
+}
+
 void GeometryCache::Impl::upload_forms(
     MeshGeometryEntry& entry,
     const MeshAsset&   asset,
     GeometryForms      requested)
 {
-    Vector<GeometryCopy> copy_ops;
-    Vector<ubyte>        cpu_staging;
-
     if (entry.lods.size() < asset.lods.size()) {
         entry.lods.resize(asset.lods.size());
     }
+
+    PendingEntryUpload pending_entry{};
+    pending_entry.entry = &entry;
+
+    bool indexed_ok = true;
+    bool meshlet_ok = true;
 
     for (uint i = 0; i < asset.lods.size(); ++i) {
         auto&       gpu_lod = entry.lods[i];
@@ -279,73 +420,71 @@ void GeometryCache::Impl::upload_forms(
         gpu_lod.surfaces    = lod.surfaces;
         gpu_lod.screen_size = lod.screen_size;
 
+        PendingLodUpload lod_upload{};
+        lod_upload.lod_index = i;
+
         // 1. Indexed Presentation
         if (requested.contains(GeometryForm::INDEXED) && !gpu_lod.indexed.has_value()) {
-            upload_indexed_lod(gpu_lod, lod, copy_ops, cpu_staging);
+            if (upload_indexed_lod(gpu_lod, lod, pending_copy_ops, pending_cpu_staging)) {
+                lod_upload.staged_indexed = true;
+            } else {
+                indexed_ok = false;
+            }
         }
 
         // 2. Meshlet Presentation
         if (requested.contains(GeometryForm::MESHLET) && !gpu_lod.meshlet.has_value()) {
-            upload_meshlet_lod(gpu_lod, lod, copy_ops, cpu_staging);
+            if (upload_meshlet_lod(gpu_lod, lod, pending_copy_ops, pending_cpu_staging)) {
+                lod_upload.staged_meshlet = true;
+            } else {
+                meshlet_ok = false;
+            }
         }
 
         // 3. Ray Tracing (BLAS) Presentation
         if (requested.contains(GeometryForm::RAY_TRACING) && !gpu_lod.ray_tracing.has_value()) {
             if (!gpu_lod.indexed.has_value()) {
-                upload_indexed_lod(gpu_lod, lod, copy_ops, cpu_staging);
+                if (upload_indexed_lod(gpu_lod, lod, pending_copy_ops, pending_cpu_staging)) {
+                    lod_upload.staged_indexed = true;
+                } else {
+                    indexed_ok = false;
+                }
             }
             upload_ray_tracing_lod(gpu_lod, lod);
         }
-    }
 
-    // execute staging upload to device-local VRAM
-    if (RHI::api() && !cpu_staging.empty() && !copy_ops.empty()) {
-        auto& device = RHI::get_current_device();
-
-        auto staging_desc               = GPUBufferDescriptor{};
-        staging_desc.label              = "geometry_staging_upload";
-        staging_desc.size               = cpu_staging.size();
-        staging_desc.usage              = GPUBufferUsage::MAP_WRITE | GPUBufferUsage::COPY_SRC;
-        staging_desc.mapped_at_creation = true;
-
-        auto staging = device.create_buffer(staging_desc);
-        if (staging.valid()) {
-            auto mapped = staging.get_mapped_range();
-            if (mapped.data) {
-                std::memcpy(mapped.data, cpu_staging.data(), cpu_staging.size());
-            }
-            staging.unmap();
-
-            auto cmd_desc  = GPUCommandBufferDescriptor{};
-            cmd_desc.label = "geometry_upload_copy_cmd";
-            auto cmd       = device.create_command_buffer(cmd_desc);
-
-            for (const auto& op : copy_ops) {
-                if (op.dst_buffer.valid() && op.size > 0) {
-                    GPUBuffer dst_buf;
-                    dst_buf.handle = op.dst_buffer;
-                    cmd.copy_buffer_to_buffer(staging, op.src_offset, dst_buf, op.dst_offset, op.size);
-                }
-            }
-
-            cmd.submit();
-            device.wait();
-            staging.destroy();
+        if (lod_upload.staged_indexed || lod_upload.staged_meshlet) {
+            pending_entry.lod_uploads.push_back(lod_upload);
         }
     }
 
-    if (requested.contains(GeometryForm::RAY_TRACING)) {
+    GeometryForms publish_forms = requested;
+    if (!indexed_ok) {
+        publish_forms.unset(GeometryForm::INDEXED);
+        ++upload_stats.forms_failed;
+    }
+    if (!meshlet_ok) {
+        publish_forms.unset(GeometryForm::MESHLET);
+        ++upload_stats.forms_failed;
+    }
+    if (publish_forms.contains(GeometryForm::RAY_TRACING)) {
         for (const auto& lod : entry.lods) {
             if (!lod.ray_tracing || !lod.ray_tracing->is_built) {
-                requested.unset(GeometryForm::RAY_TRACING);
+                publish_forms.unset(GeometryForm::RAY_TRACING);
                 break;
             }
         }
     }
-    entry.loaded_forms |= requested;
+
+    pending_entry.attempted_forms = publish_forms;
+    pending_entries.push_back(std::move(pending_entry));
+
+    if (upload_batch_depth == 0) {
+        flush_uploads();
+    }
 }
 
-void GeometryCache::Impl::upload_indexed_lod(
+bool GeometryCache::Impl::upload_indexed_lod(
     GeometryLOD&          gpu_lod,
     const MeshLOD&        lod,
     Vector<GeometryCopy>& copy_ops,
@@ -465,9 +604,17 @@ void GeometryCache::Impl::upload_indexed_lod(
 
     geom.stream_offsets = stream_offsets;
 
+    const usize staging_base = cpu_staging.size();
+    const usize copies_base  = copy_ops.size();
+
     if (vertex_count > 0 && current_offset > 0) {
         GPUSize64 total_vb_size = current_offset;
         geom.vertex_slice       = buffer_pool.allocate(total_vb_size, 16);
+        if (RHI::api() && !geom.vertex_slice.buffer.valid()) {
+            buffer_pool.free(geom.vertex_slice);
+            ++upload_stats.failed_allocs;
+            return false;
+        }
 
         GPUSize64 vb_staging_offset = cpu_staging.size();
         cpu_staging.resize(vb_staging_offset + total_vb_size, 0);
@@ -528,6 +675,16 @@ void GeometryCache::Impl::upload_indexed_lod(
         uint index_stride = get_index_format_size(indexed->index_format);
         geom.index_count  = (index_stride > 0) ? static_cast<uint>(indexed->index_data.size() / index_stride) : 0;
         geom.index_slice  = buffer_pool.allocate(indexed->index_data.size(), 4);
+        if (RHI::api() && !geom.index_slice.buffer.valid()) {
+            buffer_pool.free(geom.index_slice);
+            if (geom.vertex_slice.valid()) {
+                buffer_pool.free(geom.vertex_slice);
+            }
+            cpu_staging.resize(staging_base);
+            copy_ops.resize(copies_base);
+            ++upload_stats.failed_allocs;
+            return false;
+        }
 
         GPUSize64 ib_staging_offset = cpu_staging.size();
         cpu_staging.insert(cpu_staging.end(), indexed->index_data.begin(), indexed->index_data.end());
@@ -541,17 +698,18 @@ void GeometryCache::Impl::upload_indexed_lod(
     }
 
     gpu_lod.indexed = std::move(geom);
+    return true;
 }
 
-void GeometryCache::Impl::upload_ray_tracing_lod(GeometryLOD& gpu_lod, const MeshLOD& lod)
+bool GeometryCache::Impl::upload_ray_tracing_lod(GeometryLOD& gpu_lod, const MeshLOD& lod)
 {
     if (!RHI::api()) {
-        return;
+        return false;
     }
 
     auto& device = RHI::get_current_device();
     if (!device.features.acceleration_structure) {
-        return;
+        return false;
     }
 
     RayTracingGeometry rt;
@@ -563,7 +721,7 @@ void GeometryCache::Impl::upload_ray_tracing_lod(GeometryLOD& gpu_lod, const Mes
         stream.resize(attr.element_count);
         if (!stream.empty()) std::memcpy(stream.data(), attr.data.data(), attr.data.size());
     }
-    if (rt.positions.empty()) return;
+    if (rt.positions.empty()) return false;
     if (rt.normals.size() != rt.positions.size()) rt.normals.clear();
 
     auto            indexed = lod.get_indexed();
@@ -573,16 +731,16 @@ void GeometryCache::Impl::upload_ray_tracing_lod(GeometryLOD& gpu_lod, const Mes
         indexed   = &flattened;
     }
     if (!indexed || (indexed->index_format != GPUIndexFormat::UINT16 &&
-                        indexed->index_format != GPUIndexFormat::UINT32)) return;
+                        indexed->index_format != GPUIndexFormat::UINT32)) return false;
 
     const uint  stride = get_index_format_size(indexed->index_format);
     const auto& bytes  = indexed->index_data;
-    if (bytes.empty() || bytes.size() % (3 * stride) != 0) return;
+    if (bytes.empty() || bytes.size() % (3 * stride) != 0) return false;
     rt.indices.resize(bytes.size() / stride);
     for (usize i = 0; i < rt.indices.size(); ++i) {
         uint index = 0;
         std::memcpy(&index, bytes.data() + i * stride, stride);
-        if (index >= rt.positions.size()) return;
+        if (index >= rt.positions.size()) return false;
         rt.indices[i] = index;
     }
 
@@ -596,10 +754,10 @@ void GeometryCache::Impl::upload_ray_tracing_lod(GeometryLOD& gpu_lod, const Mes
     desc.label = "mesh_geometry_blas";
     desc.flags = GPUBVHFlag::PREFER_FAST_TRACE;
     rt.blas    = device.create_blas(desc, {size});
-    if (!rt.blas.valid()) return;
+    if (!rt.blas.valid()) return false;
 
-    // Build once per cached LOD. Complete this submission before releasing
-    // the temporary inputs or letting a world reference the BLAS in a TLAS.
+    // Build once per cached LOD and retire temporary input/scratch buffers
+    // by completion instead of serializing the device.
     auto                vertices = device.create_mapped_buffer("blas_positions", GPUBufferUsage::BLAS_INPUT, rt.positions.data(), rt.positions.size());
     auto                indices  = device.create_mapped_buffer("blas_indices", GPUBufferUsage::BLAS_INPUT, rt.indices.data(), rt.indices.size());
     GPUBufferDescriptor scratch_desc{};
@@ -622,21 +780,34 @@ void GeometryCache::Impl::upload_ray_tracing_lod(GeometryLOD& gpu_lod, const Mes
             build.geometries.triangles = triangle;
             cmd.build_blases(scratch, build);
             cmd.submit();
-            device.wait();
+            ++upload_stats.submissions;
             rt.is_built = true;
+            if (retire.get_queue<GPUBuffer>().get_frames_in_flight() > 0) {
+                retire.retire(scratch);
+                retire.retire(indices);
+                retire.retire(vertices);
+                upload_stats.retired_buffers += 3;
+            } else {
+                device.wait();
+                ++upload_stats.device_waits;
+                scratch.destroy();
+                indices.destroy();
+                vertices.destroy();
+            }
         }
     }
-    scratch.destroy();
-    indices.destroy();
-    vertices.destroy();
     if (rt.is_built) {
         gpu_lod.ray_tracing = std::move(rt);
-    } else {
-        rt.blas.destroy();
+        return true;
     }
+    if (scratch.valid()) scratch.destroy();
+    if (indices.valid()) indices.destroy();
+    if (vertices.valid()) vertices.destroy();
+    rt.blas.destroy();
+    return false;
 }
 
-void GeometryCache::Impl::upload_meshlet_lod(
+bool GeometryCache::Impl::upload_meshlet_lod(
     GeometryLOD&          gpu_lod,
     const MeshLOD&        lod,
     Vector<GeometryCopy>& copy_ops,
@@ -644,6 +815,17 @@ void GeometryCache::Impl::upload_meshlet_lod(
 {
     MeshletGeometry meshlet_geom;
     const auto      meshlet_topo = lod.get_meshlets();
+    const usize     staging_base = cpu_staging.size();
+    const usize     copies_base  = copy_ops.size();
+
+    auto rollback_meshlet = [&]() {
+        buffer_pool.free(meshlet_geom.meshlet_slice);
+        buffer_pool.free(meshlet_geom.meshlet_vertex_slice);
+        buffer_pool.free(meshlet_geom.meshlet_triangle_slice);
+        cpu_staging.resize(staging_base);
+        copy_ops.resize(copies_base);
+        ++upload_stats.failed_allocs;
+    };
 
     if (meshlet_topo && !meshlet_topo->meshlets.empty()) {
         uint total_meshlets        = static_cast<uint>(meshlet_topo->meshlets.size());
@@ -652,6 +834,10 @@ void GeometryCache::Impl::upload_meshlet_lod(
         // 1. descriptors
         GPUSize64 desc_size        = sizeof(MeshletDesc) * total_meshlets;
         meshlet_geom.meshlet_slice = buffer_pool.allocate(desc_size, 64);
+        if (RHI::api() && !meshlet_geom.meshlet_slice.buffer.valid()) {
+            rollback_meshlet();
+            return false;
+        }
 
         GPUSize64 desc_staging_offset = cpu_staging.size();
         cpu_staging.resize(desc_staging_offset + desc_size);
@@ -668,6 +854,10 @@ void GeometryCache::Impl::upload_meshlet_lod(
         if (!meshlet_topo->meshlet_vertices.empty()) {
             GPUSize64 vert_size               = sizeof(uint) * meshlet_topo->meshlet_vertices.size();
             meshlet_geom.meshlet_vertex_slice = buffer_pool.allocate(vert_size, 16);
+            if (RHI::api() && !meshlet_geom.meshlet_vertex_slice.buffer.valid()) {
+                rollback_meshlet();
+                return false;
+            }
 
             GPUSize64 vert_staging_offset = cpu_staging.size();
             cpu_staging.resize(vert_staging_offset + vert_size);
@@ -685,6 +875,10 @@ void GeometryCache::Impl::upload_meshlet_lod(
         if (!meshlet_topo->meshlet_triangles.empty()) {
             GPUSize64 tri_size                  = meshlet_topo->meshlet_triangles.size();
             meshlet_geom.meshlet_triangle_slice = buffer_pool.allocate(tri_size, 16);
+            if (RHI::api() && !meshlet_geom.meshlet_triangle_slice.buffer.valid()) {
+                rollback_meshlet();
+                return false;
+            }
 
             GPUSize64 tri_staging_offset = cpu_staging.size();
             cpu_staging.resize(tri_staging_offset + tri_size);
@@ -707,31 +901,45 @@ void GeometryCache::Impl::upload_meshlet_lod(
         if (total_meshlets > 0) {
             GPUSize64 desc_size        = sizeof(MeshletDesc) * total_meshlets;
             meshlet_geom.meshlet_slice = buffer_pool.allocate(desc_size, 64);
+            if (RHI::api() && !meshlet_geom.meshlet_slice.buffer.valid()) {
+                rollback_meshlet();
+                return false;
+            }
         }
     }
 
     gpu_lod.meshlet = std::move(meshlet_geom);
+    return true;
+}
+
+void GeometryCache::Impl::free_indexed_lod(GeometryLOD& lod)
+{
+    if (lod.indexed.has_value()) {
+        buffer_pool.free(lod.indexed->vertex_slice);
+        if (lod.indexed->position_slice.valid() && lod.indexed->position_slice.buffer != lod.indexed->vertex_slice.buffer) {
+            buffer_pool.free(lod.indexed->position_slice);
+        }
+        buffer_pool.free(lod.indexed->index_slice);
+        lod.indexed.reset();
+    }
+}
+
+void GeometryCache::Impl::free_meshlet_lod(GeometryLOD& lod)
+{
+    if (lod.meshlet.has_value()) {
+        buffer_pool.free(lod.meshlet->meshlet_slice);
+        buffer_pool.free(lod.meshlet->meshlet_vertex_slice);
+        buffer_pool.free(lod.meshlet->meshlet_triangle_slice);
+        buffer_pool.free(lod.meshlet->vertex_storage_slice);
+        lod.meshlet.reset();
+    }
 }
 
 void GeometryCache::Impl::free_entry_geometry(MeshGeometryEntry& entry)
 {
     for (auto& lod : entry.lods) {
-        if (lod.indexed.has_value()) {
-            buffer_pool.free(lod.indexed->vertex_slice);
-            if (lod.indexed->position_slice.valid() && lod.indexed->position_slice.buffer != lod.indexed->vertex_slice.buffer) {
-                buffer_pool.free(lod.indexed->position_slice);
-            }
-            buffer_pool.free(lod.indexed->index_slice);
-            lod.indexed.reset();
-        }
-
-        if (lod.meshlet.has_value()) {
-            buffer_pool.free(lod.meshlet->meshlet_slice);
-            buffer_pool.free(lod.meshlet->meshlet_vertex_slice);
-            buffer_pool.free(lod.meshlet->meshlet_triangle_slice);
-            buffer_pool.free(lod.meshlet->vertex_storage_slice);
-            lod.meshlet.reset();
-        }
+        free_indexed_lod(lod);
+        free_meshlet_lod(lod);
 
         if (lod.ray_tracing.has_value()) {
             if (lod.ray_tracing->blas.valid()) {
