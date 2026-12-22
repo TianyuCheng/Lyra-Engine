@@ -164,12 +164,16 @@ namespace lyra
         }
 
         /**
-         * @brief Get the raw asset pointer. Returns nullptr if not loaded.
+         * @brief Get a pinned, read-only reference to a loaded asset version.
+         *        Returns nullptr if not loaded. The referenced data remains valid
+         *        across hot reloads, deletes, and purges for as long as the Ref is held.
          */
         template <typename AssetType>
-        AssetType* get_asset(AssetHandle<AssetType> handle)
+        Ref<const AssetType> get_asset(AssetHandle<AssetType> handle)
         {
-            return reinterpret_cast<AssetType*>(get_asset(AssetType::type, handle));
+            auto ref = get_asset(AssetType::type, handle);
+            if (!ref) return nullptr;
+            return std::static_pointer_cast<const AssetType>(ref);
         }
 
         /**
@@ -228,7 +232,7 @@ namespace lyra
                 spdlog::error("Cannot save asset: handle not loaded or invalid");
                 return make_unexpected("Cannot save asset: handle not loaded or invalid");
             }
-            return save_asset(AssetType::type, asset, path);
+            return save_asset(AssetType::type, asset.get(), path);
         }
 
         /**
@@ -248,7 +252,7 @@ namespace lyra
         /**
          * @brief Get the virtual asset path associated with a GUID.
          */
-        auto get_path(AssetID guid) const -> StringView;
+        auto get_path(AssetID guid) const -> String;
 
         /**
          * @brief Register or update an asset entry in the registry.
@@ -356,7 +360,7 @@ namespace lyra
         void register_cooker_api(AssetTypeID type_id, StringView type_name, AssetCookerAPI cooker, AssetConfigContext context);
         void register_saver_api(AssetTypeID type_id, StringView type_name, AssetSaverAPI saver, AssetConfigContext context);
 
-        void* get_asset(AssetTypeID type_id, RawAssetHandle handle);
+        auto  get_asset(AssetTypeID type_id, RawAssetHandle handle) -> Ref<const void>;
         auto  load_asset(AssetTypeID type_id, FSPath path) -> Result<RawAssetHandle>;
         auto  load_asset(AssetTypeID type_id, AssetID guid) -> Result<RawAssetHandle>;
         void  unload_asset(AssetTypeID type_id, RawAssetHandle handle);

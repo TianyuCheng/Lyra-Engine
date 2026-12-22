@@ -321,16 +321,18 @@ void SceneView::handle_picking(AppContext& context)
         bool     has_bounds = false;
 
         if (world->registry.any_of<Mesh>(entity)) {
-            auto&            mesh_comp = world->registry.get<Mesh>(entity);
-            const MeshAsset* asset     = nullptr;
+            auto&                mesh_comp = world->registry.get<Mesh>(entity);
+            const MeshAsset*     asset     = nullptr;
+            Ref<const MeshAsset> asset_pin;
             if (const auto proc = find_procedural_mesh(mesh_comp.mesh.guid)) {
                 asset = proc;
             } else if (ams) {
-                asset = ams->get_asset(mesh_comp.mesh);
-                if (!asset && mesh_comp.mesh.valid()) {
+                asset_pin = ams->get_asset(mesh_comp.mesh);
+                if (!asset_pin && mesh_comp.mesh.valid()) {
                     (void)ams->load_asset<MeshAsset>(mesh_comp.mesh.guid);
-                    asset = ams->get_asset(mesh_comp.mesh);
+                    asset_pin = ams->get_asset(mesh_comp.mesh);
                 }
+                asset = asset_pin.get();
             }
 
             if (asset) {

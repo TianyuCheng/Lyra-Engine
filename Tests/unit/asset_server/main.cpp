@@ -904,3 +904,188 @@ TEST_CASE("ams::asset_registry_binary")
 
     fs::remove_all(temp_dir);
 }
+
+struct VersionedAsset
+{
+    static constexpr AssetTypeID type = 9998;
+    static constexpr CString     name = "VersionedAsset";
+
+    int value = 0;
+
+    static Atomic<int> next_value;
+    static Atomic<int> unload_count;
+
+    static AssetLoaderAPI loader()
+    {
+        return AssetLoaderAPI{
+            .configure                = nullptr,
+            .load                     = [](FileLoader*, FSPath) -> void* {
+                auto a   = new VersionedAsset();
+                a->value = next_value.fetch_add(1) + 1;
+                return a;
+            },
+            .unload                   = [](void* data) {
+                unload_count.fetch_add(1);
+                delete reinterpret_cast<VersionedAsset*>(data);
+            },
+            .get_supported_extensions = [](CString* exts) -> uint {
+                if (exts) exts[0] = ".ver";
+                return 1;
+            }};
+    }
+
+    static AssetCookerAPI cooker()
+    {
+        return AssetCookerAPI{
+            .configure                = nullptr,
+            .process                  = [](JSON& metadata, OSPath, OSPath) -> bool {
+                metadata["cooked"] = true;
+                return true;
+            },
+            .get_supported_extensions = [](CString* exts) -> uint {
+                if (exts) exts[0] = ".ver";
+                return 1;
+            }};
+    }
+};
+
+Atomic<int> VersionedAsset::next_value{0};
+Atomic<int> VersionedAsset::unload_count{0};
+
+TEST_CASE("ams::pinned_reload_and_concurrent_registry")
+{
+    struct ScopedJobSystem
+    {
+        ScopedJobSystem() { JobScheduler::init(); }
+        ~ScopedJobSystem() { JobScheduler::shutdown(); }
+    } job_system_scope;
+
+    auto temp_dir = fs::temp_directory_path() / "lyra_ams_pinned_reload_test";
+    fs::remove_all(temp_dir);
+    fs::create_directories(temp_dir);
+    auto registry_path = temp_dir / "Assets.toml";
+
+    VersionedAsset::next_value.store(0);
+    VersionedAsset::unload_count.store(0);
+
+    auto write_asset_file = [&](const String& name, AssetID guid) {
+        std::ofstream f(temp_dir / name);
+        f << "data";
+        JSON meta;
+        meta["guid"]    = guid;
+        meta["version"] = "1";
+        meta["type"]    = to_string(VersionedAsset::type);
+        meta["time"]    = 1;
+        std::ofstream mf(temp_dir / (name + ".import"));
+        mf << meta.dump();
+    };
+
+    write_asset_file("mat.ver", 5001);
+    write_asset_file("move_a.ver", 5002);
+    write_asset_file("import_b.ver", 5003);
+
+    FileLoader loader(FSLoader::NATIVE);
+    (void)loader.mount("app://", temp_dir.string().c_str(), 0);
+
+    AMSDescriptor desc   = {};
+    desc.registry        = registry_path.c_str();
+    desc.loader          = &loader;
+    desc.app.assets_path = temp_dir.c_str();
+    desc.app.caches_path = temp_dir.c_str();
+
+    AssetServer ams(desc);
+    ams.register_asset<VersionedAsset>();
+
+    SUBCASE("Pinned read stays valid across reload and purge")
+    {
+        auto handle = ams.load_asset<VersionedAsset>("app://mat.ver");
+        REQUIRE(handle.has_value());
+
+        Ref<const VersionedAsset> old_pin;
+        int                       timeout = 200;
+        while (!old_pin && timeout-- > 0) {
+            old_pin = ams.get_asset(*handle);
+            if (!old_pin) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        REQUIRE(old_pin != nullptr);
+        const int old_value = old_pin->value;
+
+        std::atomic<bool> reload_notified{false};
+        ams.set_on_asset_reloaded([&](AssetID guid, AssetTypeID) {
+            if (guid == handle->guid) reload_notified.store(true);
+        });
+
+        ams.reload_asset(handle->guid);
+
+        timeout = 200;
+        while (!reload_notified.load() && timeout-- > 0) {
+            ams.poll_events();
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        CHECK(reload_notified.load());
+
+        // Advance retirement twice so any unpinned old version would have been unloaded
+        ams.purge();
+        ams.purge();
+
+        // Pinned reader must still see the intact old version and it must not be unloaded yet
+        CHECK_EQ(old_pin->value, old_value);
+        CHECK_EQ(VersionedAsset::unload_count.load(), 0);
+
+        auto new_pin = ams.get_asset(*handle);
+        REQUIRE(new_pin != nullptr);
+        CHECK_NE(new_pin->value, old_value);
+
+        // Dropping the old pin should now unload the old version
+        old_pin.reset();
+        CHECK_EQ(VersionedAsset::unload_count.load(), 1);
+    }
+
+    SUBCASE("Concurrent import, rename, read, and flush produce consistent registry")
+    {
+        std::atomic<bool> stop{false};
+
+        std::thread importer([&]() {
+            auto fut = ams.import_asset("app://import_b.ver", true);
+            (void)fut.get();
+        });
+
+        std::thread mover([&]() {
+            auto res = ams.move_asset("app://move_a.ver", "app://move_a_renamed.ver");
+            CHECK(res.has_value());
+        });
+
+        std::thread flusher([&]() {
+            for (int i = 0; i < 20; ++i) {
+                ams.flush();
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        });
+
+        std::thread reader([&]() {
+            while (!stop.load()) {
+                (void)ams.get_path(5001);
+                (void)ams.get_path(5002);
+                (void)ams.get_path(5003);
+                (void)ams.get_guid("app://mat.ver");
+            }
+        });
+
+        importer.join();
+        mover.join();
+        flusher.join();
+        stop.store(true);
+        reader.join();
+
+        ams.poll_events();
+        ams.flush();
+
+        AssetRegistry saved;
+        REQUIRE(saved.load(registry_path.c_str()).has_value());
+        CHECK_EQ(saved.get_path(5002), "app://move_a_renamed.ver");
+        CHECK_EQ(saved.get_guid("app://move_a_renamed.ver"), 5002);
+        CHECK_EQ(saved.get_path(5003), "app://import_b.ver");
+    }
+
+    fs::remove_all(temp_dir);
+}

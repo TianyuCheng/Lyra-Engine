@@ -62,7 +62,7 @@ AssetID AssetServer::get_guid(FSPath path) const
     return impl->get_guid(path);
 }
 
-StringView AssetServer::get_path(AssetID guid) const
+String AssetServer::get_path(AssetID guid) const
 {
     return impl->get_path(guid);
 }
@@ -72,7 +72,7 @@ void AssetServer::register_asset_entry(AssetID guid, const Path& path, AssetType
     impl->register_asset_entry(guid, path, type_id, dependencies, cooked_path);
 }
 
-void* AssetServer::get_asset(AssetTypeID type_id, RawAssetHandle handle)
+Ref<const void> AssetServer::get_asset(AssetTypeID type_id, RawAssetHandle handle)
 {
     return impl->get_asset(type_id, handle);
 }

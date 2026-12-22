@@ -233,11 +233,11 @@ static void register_cooked_dependencies(
 }
 
 static void cleanup_orphaned_dependencies(
-    const Optional<JSON>&      prev_meta,
-    const HashSet<AssetID>&    current_guids,
-    OSPath                     caches_path,
-    AssetRegistry&             registry,
-    FunctionRef<void(AssetID)> unload_fn)
+    const Optional<JSON>&   prev_meta,
+    const HashSet<AssetID>& current_guids,
+    OSPath                  caches_path,
+    AssetRegistry&          registry,
+    Vector<AssetID>&        out_orphaned_guids)
 {
     if (!prev_meta || !prev_meta->contains("dependencies") || !(*prev_meta)["dependencies"].is_array()) {
         return;
@@ -257,16 +257,16 @@ static void cleanup_orphaned_dependencies(
             Path old_cache = Path(caches_path) / item["path"].get<String>();
             fs::remove(old_cache, ec);
         }
-        unload_fn(prev_guid);
+        out_orphaned_guids.push_back(prev_guid);
         registry.remove(prev_guid);
     }
 }
 
 static void remove_metadata_cache_files(
-    const JSON&                meta,
-    OSPath                     caches_path,
-    AssetRegistry&             registry,
-    FunctionRef<void(AssetID)> unload_fn)
+    const JSON&      meta,
+    OSPath           caches_path,
+    AssetRegistry&   registry,
+    Vector<AssetID>& out_removed_guids)
 {
     if (!caches_path) return;
 
@@ -287,18 +287,15 @@ static void remove_metadata_cache_files(
         if (dep.contains("path") && dep["path"].is_string()) {
             fs::remove(Path(caches_path) / dep["path"].get<String>(), ec);
         }
-        unload_fn(dep_guid);
+        out_removed_guids.push_back(dep_guid);
         registry.remove(dep_guid);
     }
 }
 
 static auto try_resolve_from_sidecar(
     const VFSPath& vp,
-    const String&  raw_path,
-    AssetTypeID    type_id,
     AssetID        guid,
-    OSPath         assets_path,
-    AssetRegistry& registry) -> Optional<String>
+    OSPath         assets_path) -> Optional<String>
 {
     if (!assets_path) return std::nullopt;
 
@@ -313,7 +310,6 @@ static auto try_resolve_from_sidecar(
     if (hash_pos == String::npos && meta->contains("path") && (*meta)["path"].is_string()) {
         String cooked_path      = (*meta)["path"].get<String>();
         String canonical_cooked = VFSPath::has_protocol(cooked_path) ? cooked_path : VFSPath(vp.scheme, cooked_path).to_string();
-        registry.update(guid, raw_path, type_id, registry.get_dependencies(guid), canonical_cooked);
         return canonical_cooked;
     }
 
@@ -330,7 +326,6 @@ static auto try_resolve_from_sidecar(
         if (match) {
             String dep_cooked    = item["path"].get<String>();
             String canonical_dep = VFSPath::has_protocol(dep_cooked) ? dep_cooked : VFSPath(vp.scheme, dep_cooked).to_string();
-            registry.update(guid, raw_path, type_id, {}, canonical_dep);
             return canonical_dep;
         }
     }
@@ -340,11 +335,9 @@ static auto try_resolve_from_sidecar(
 
 static auto try_resolve_from_convention(
     const VFSPath& vp,
-    const String&  raw_path,
     AssetTypeID    type_id,
     AssetID        guid,
-    OSPath         caches_path,
-    AssetRegistry& registry) -> Optional<String>
+    OSPath         caches_path) -> Optional<String>
 {
     if (!caches_path) return std::nullopt;
 
@@ -363,7 +356,6 @@ static auto try_resolve_from_convention(
     String candidate_rel = String(it->second.first) + "/" + std::to_string(guid) + it->second.second;
     if (fs::exists(Path(caches_path) / candidate_rel)) {
         String candidate = VFSPath(vp.scheme, candidate_rel).to_string();
-        registry.update(guid, raw_path, type_id, registry.get_dependencies(guid), candidate);
         return candidate;
     }
 
@@ -490,15 +482,24 @@ AssetServer::Impl::~Impl()
         watcher->stop();
     }
     JobScheduler::wait_idle();
+
+    {
+        Vector<CompletedVersion> pending_versions;
+        with_lock(pipeline_mutex, [&] {
+            pending_versions = std::move(queued_completed_versions);
+        });
+    }
+
     // unload all existing assets regardless of ref count
     for (auto& kv_processor : processors) {
         auto& processor = kv_processor.second;
 
+        Vector<Ref<AssetVersion>> to_drop;
         with_lock(*processor->mutex, [&] {
             for (auto& kv : processor->assets) {
                 auto record = kv.second;
-                if (record->data) {
-                    processor->loader.unload(record->data);
+                if (record->current) {
+                    to_drop.push_back(std::move(record->current));
                 }
                 delete record;
             }
@@ -511,15 +512,17 @@ AssetServer::Impl::~Impl()
 
 void AssetServer::Impl::purge()
 {
+    Vector<Ref<AssetVersion>> to_destroy;
+
     for (auto& kv_processor : processors) {
         auto& processor = kv_processor.second;
 
         with_lock(*processor->mutex, [&] {
             for (auto it = processor->assets.begin(); it != processor->assets.end();) {
                 auto record = it->second;
-                // only purge if refcnt is 0 and it's not currently loading (data != nullptr)
-                if (record->refcnt == 0 && record->data != nullptr) {
-                    processor->loader.unload(record->data);
+                // only purge if refcnt is 0 and it's not currently loading (current != nullptr)
+                if (record->refcnt == 0 && record->current != nullptr) {
+                    to_destroy.push_back(std::move(record->current));
                     delete record;
                     processor->assets.erase(it++);
                 } else {
@@ -528,6 +531,7 @@ void AssetServer::Impl::purge()
             }
         });
     }
+    // to_destroy drops outside all locks; pinned Ref<const T> readers stay alive until released
 }
 
 void AssetServer::Impl::flush()
@@ -535,26 +539,32 @@ void AssetServer::Impl::flush()
     if (preview_api().flush) {
         preview_api().flush();
     }
-    (void)registry.flush(descriptor.registry);
+    with_lock(registry_mutex, [&] {
+        (void)registry.flush(descriptor.registry);
+    });
 }
 
 AssetID AssetServer::Impl::get_guid(FSPath path) const
 {
     if (!path || path[0] == '\0') return 0;
 
-    AssetID guid = registry.get_guid(path);
-    if (guid != 0) return guid;
+    return with_shared_lock(registry_mutex, [&]() -> AssetID {
+        AssetID guid = registry.get_guid(path);
+        if (guid != 0) return guid;
 
-    VFSPath vp = VFSPath::parse(path);
-    if (vp.is_valid()) {
-        return registry.get_guid(vp.to_string());
-    }
-    return 0;
+        VFSPath vp = VFSPath::parse(path);
+        if (vp.is_valid()) {
+            return registry.get_guid(vp.to_string());
+        }
+        return 0;
+    });
 }
 
-StringView AssetServer::Impl::get_path(AssetID guid) const
+String AssetServer::Impl::get_path(AssetID guid) const
 {
-    return registry.get_path(guid);
+    return with_shared_lock(registry_mutex, [&]() -> String {
+        return String(registry.get_path(guid));
+    });
 }
 
 void AssetServer::Impl::register_asset_entry(AssetID guid, const Path& path, AssetTypeID type_id, const Vector<AssetID>& dependencies, const Path& cooked_path)
@@ -562,23 +572,24 @@ void AssetServer::Impl::register_asset_entry(AssetID guid, const Path& path, Ass
     VFSPath vp = VFSPath::parse(path.generic_string());
     if (!vp.is_valid()) return;
 
-    static Mutex reg_mut;
-    with_lock(reg_mut, [&] {
+    with_lock(registry_mutex, [&] {
         registry.update(guid, vp.to_string(), type_id, dependencies, cooked_path.generic_string());
     });
 }
 
-void* AssetServer::Impl::get_asset(AssetTypeID type_id, RawAssetHandle handle)
+Ref<const void> AssetServer::Impl::get_asset(AssetTypeID type_id, RawAssetHandle handle)
 {
     auto it = processors.find(type_id);
     if (it == processors.end()) return nullptr;
     const auto& processor = it->second;
 
-    return with_shared_lock(*processor->mutex, [&]() -> void* {
+    Ref<AssetVersion> version = with_shared_lock(*processor->mutex, [&]() -> Ref<AssetVersion> {
         const auto it2 = processor->assets.find(handle.guid);
         if (it2 == processor->assets.end()) return nullptr;
-        return it2->second->data;
+        return it2->second->current;
     });
+    if (!version || !version->data) return nullptr;
+    return Ref<const void>(version, version->data);
 }
 
 Result<RawAssetHandle> AssetServer::Impl::load_asset(AssetTypeID type_id, FSPath path)
@@ -597,15 +608,17 @@ Result<RawAssetHandle> AssetServer::Impl::load_asset(AssetTypeID type_id, AssetI
     if (it == processors.end()) return make_unexpected("No processor registered for asset type: " + to_string(type_id));
     AssetProcessor* processor_ptr = it->second.get();
 
-    bool should_load_deps = false;
-    bool is_new_entry     = false;
+    bool   should_load_deps = false;
+    bool   is_new_entry     = false;
+    ulong load_generation = 0;
 
     with_lock(*processor_ptr->mutex, [&] {
         auto it2 = processor_ptr->assets.find(guid);
         if (it2 == processor_ptr->assets.end()) {
             auto record                 = new AssetRecord();
-            record->data                = nullptr;
+            record->generation          = 1;
             record->refcnt              = 1;
+            load_generation             = record->generation;
             processor_ptr->assets[guid] = record;
             should_load_deps            = true;
             is_new_entry                = true;
@@ -621,19 +634,25 @@ Result<RawAssetHandle> AssetServer::Impl::load_asset(AssetTypeID type_id, AssetI
 
     if (is_new_entry) {
         String path = resolve_load_path(type_id, guid);
-        JobScheduler::schedule(JobPriority::BACKGROUND, [this, processor_ptr, path, guid]() {
-            void* loaded_data = processor_ptr->loader.load(descriptor.loader, path.c_str());
-            bool  assigned    = with_lock(*processor_ptr->mutex, [&]() -> bool {
+        JobScheduler::schedule(JobPriority::BACKGROUND, [this, processor_ptr, path, guid, load_generation]() {
+            void*             loaded_data = processor_ptr->loader.load(descriptor.loader, path.c_str());
+            Ref<AssetVersion> version;
+            if (loaded_data) {
+                version = make_ref<AssetVersion>(loaded_data, processor_ptr->loader.unload, load_generation);
+            }
+            bool assigned = with_lock(*processor_ptr->mutex, [&]() -> bool {
                 auto it2 = processor_ptr->assets.find(guid);
                 if (it2 == processor_ptr->assets.end()) {
                     return false;
                 }
-                it2->second->data = loaded_data;
+                if (it2->second->current != nullptr || it2->second->generation != load_generation) {
+                    return false;
+                }
+                it2->second->current = std::move(version);
                 return true;
             });
-            if (!assigned && loaded_data) {
-                processor_ptr->loader.unload(loaded_data);
-            }
+            // If not assigned, version drops here outside the lock and calls unload
+            (void)assigned;
         });
     }
 
@@ -642,23 +661,39 @@ Result<RawAssetHandle> AssetServer::Impl::load_asset(AssetTypeID type_id, AssetI
 
 void AssetServer::Impl::load_dependencies(AssetID guid)
 {
-    const auto& deps = registry.get_dependencies(guid);
-    for (auto dep_guid : deps) {
-        AssetTypeID dep_type = registry.get_type(dep_guid);
-        if (dep_type != 0) {
-            (void)load_asset(dep_type, dep_guid);
+    Vector<std::pair<AssetTypeID, AssetID>> dep_loads;
+    with_shared_lock(registry_mutex, [&] {
+        auto deps = registry.get_dependencies(guid);
+        dep_loads.reserve(deps.size());
+        for (auto dep_guid : deps) {
+            AssetTypeID dep_type = registry.get_type(dep_guid);
+            if (dep_type != 0) {
+                dep_loads.emplace_back(dep_type, dep_guid);
+            }
         }
+    });
+
+    for (const auto& [dep_type, dep_guid] : dep_loads) {
+        (void)load_asset(dep_type, dep_guid);
     }
 }
 
 void AssetServer::Impl::unload_dependencies(AssetID guid)
 {
-    const auto& deps = registry.get_dependencies(guid);
-    for (auto dep_guid : deps) {
-        AssetTypeID dep_type = registry.get_type(dep_guid);
-        if (dep_type != 0) {
-            unload_asset(dep_type, RawAssetHandle{dep_guid});
+    Vector<std::pair<AssetTypeID, AssetID>> dep_unloads;
+    with_shared_lock(registry_mutex, [&] {
+        auto deps = registry.get_dependencies(guid);
+        dep_unloads.reserve(deps.size());
+        for (auto dep_guid : deps) {
+            AssetTypeID dep_type = registry.get_type(dep_guid);
+            if (dep_type != 0) {
+                dep_unloads.emplace_back(dep_type, dep_guid);
+            }
         }
+    });
+
+    for (const auto& [dep_type, dep_guid] : dep_unloads) {
+        unload_asset(dep_type, RawAssetHandle{dep_guid});
     }
 }
 
@@ -723,12 +758,16 @@ bool AssetServer::Impl::is_cook_up_to_date(const Path& source_path, const Path& 
 
 AssetID AssetServer::Impl::resolve_or_create_guid(const Path& rel_path, const Path& import_path)
 {
-    AssetID guid = registry.get_guid(rel_path.generic_string());
+    AssetID guid = with_shared_lock(registry_mutex, [&] {
+        return registry.get_guid(rel_path.generic_string());
+    });
     if (guid == 0 && fs::exists(import_path)) {
         guid = load_guid(import_path);
     }
     if (guid == 0) {
-        guid = registry.generate_guid();
+        guid = with_lock(registry_mutex, [&] {
+            return registry.generate_guid();
+        });
     }
     return guid;
 }
@@ -753,16 +792,14 @@ void AssetServer::Impl::commit_cooked_asset(const Path& import_path, const Path&
 
     HashSet<AssetID> current_dep_guids;
     Vector<AssetID>  dependency_guids;
+    Vector<AssetID>  orphaned_guids;
 
-    static Mutex registry_mutex;
     with_lock(registry_mutex, [&] {
         VFSPath vp          = VFSPath::parse(rel_path.generic_string());
         OSPath  caches_path = get_caches_path(descriptor, vp.scheme);
 
         register_cooked_dependencies(metadata, rel_path, vp.scheme, registry, dependency_guids, current_dep_guids);
-        cleanup_orphaned_dependencies(prev_meta, current_dep_guids, caches_path, registry, [this](AssetID id) {
-            unload_record(id);
-        });
+        cleanup_orphaned_dependencies(prev_meta, current_dep_guids, caches_path, registry, orphaned_guids);
 
         String cooked_path;
         if (metadata.contains("path") && metadata["path"].is_string()) {
@@ -772,6 +809,10 @@ void AssetServer::Impl::commit_cooked_asset(const Path& import_path, const Path&
 
         registry.update(guid, rel_path.generic_string(), type_id, dependency_guids, cooked_path);
     });
+
+    for (AssetID orphan_id : orphaned_guids) {
+        unload_record(orphan_id);
+    }
 
     reload_asset(guid);
 }
@@ -954,19 +995,21 @@ void AssetServer::Impl::unload_record(AssetID guid)
 {
     if (guid == 0) return;
 
+    Vector<Ref<AssetVersion>> removed;
     for (auto& [type_id, processor] : processors) {
         with_lock(*processor->mutex, [&] {
             auto it = processor->assets.find(guid);
             if (it != processor->assets.end()) {
                 auto record = it->second;
-                if (record->data) {
-                    processor->loader.unload(record->data);
+                if (record->current) {
+                    removed.push_back(std::move(record->current));
                 }
                 delete record;
                 processor->assets.erase(it);
             }
         });
     }
+    // removed drops outside all locks; pinned Ref<const T> readers stay alive until released
 }
 
 void AssetServer::Impl::delete_metadata_and_caches(const Path& import_path, OSPath caches_path, AssetID guid)
@@ -979,7 +1022,6 @@ void AssetServer::Impl::delete_metadata_and_caches(const Path& import_path, OSPa
 
     if (guid != 0) {
         unload_record(guid);
-        static Mutex registry_mutex;
         with_lock(registry_mutex, [&] {
             registry.remove(guid);
         });
@@ -987,12 +1029,13 @@ void AssetServer::Impl::delete_metadata_and_caches(const Path& import_path, OSPa
 
     auto meta = load_json_file(import_path);
     if (meta) {
-        static Mutex registry_mutex;
+        Vector<AssetID> removed_deps;
         with_lock(registry_mutex, [&] {
-            remove_metadata_cache_files(*meta, caches_path, registry, [this](AssetID id) {
-                unload_record(id);
-            });
+            remove_metadata_cache_files(*meta, caches_path, registry, removed_deps);
         });
+        for (AssetID dep_id : removed_deps) {
+            unload_record(dep_id);
+        }
 
         fs::remove(import_path, ec);
     }
@@ -1034,13 +1077,14 @@ bool AssetServer::Impl::delete_single_asset(const Path& full_path, const Path& r
         guid = load_guid(import_path);
     }
     if (guid == 0) {
-        guid = registry.get_guid(rel_path.generic_string());
+        guid = with_shared_lock(registry_mutex, [&] {
+            return registry.get_guid(rel_path.generic_string());
+        });
     }
 
     delete_metadata_and_caches(import_path, caches_path, guid);
 
     if (guid == 0) {
-        static Mutex registry_mutex;
         with_lock(registry_mutex, [&] {
             registry.remove(rel_path.generic_string());
         });
@@ -1082,14 +1126,15 @@ Result<void> AssetServer::Impl::delete_asset(const Path& path)
 
 Result<void> AssetServer::Impl::delete_asset(AssetID guid)
 {
-    StringView p = registry.get_path(guid);
+    String p = with_shared_lock(registry_mutex, [&] {
+        return String(registry.get_path(guid));
+    });
     if (!p.empty()) {
-        return delete_asset(Path(String(p)));
+        return delete_asset(Path(p));
     }
 
     unload_record(guid);
 
-    static Mutex registry_mutex;
     with_lock(registry_mutex, [&] {
         registry.remove(guid);
     });
@@ -1156,8 +1201,7 @@ bool AssetServer::Impl::move_directory_assets(const Path& src_full, const Path& 
         fs::rename(src_dir_import, dst_dir_import, ec);
     }
 
-    static Mutex reg_mut;
-    with_lock(reg_mut, [&] {
+    with_lock(registry_mutex, [&] {
         for (const auto& item : moved_entries) {
             registry.update(item.guid, item.new_rel_path, registry.get_type(item.guid), registry.get_dependencies(item.guid));
         }
@@ -1178,7 +1222,9 @@ bool AssetServer::Impl::move_single_asset(const Path& src_full, const Path& src_
         guid = load_guid(src_import);
     }
     if (guid == 0) {
-        guid = registry.get_guid(src_rel.generic_string());
+        guid = with_shared_lock(registry_mutex, [&] {
+            return registry.get_guid(src_rel.generic_string());
+        });
     }
 
     fs::rename(src_full, dst_full, ec);
@@ -1192,8 +1238,7 @@ bool AssetServer::Impl::move_single_asset(const Path& src_full, const Path& src_
     }
 
     if (guid != 0) {
-        static Mutex reg_mut;
-        with_lock(reg_mut, [&] {
+        with_lock(registry_mutex, [&] {
             registry.update(guid, dst_rel.generic_string(), registry.get_type(guid), registry.get_dependencies(guid));
         });
     }
@@ -1250,54 +1295,47 @@ Result<void> AssetServer::Impl::move_asset(const Path& source_path, const Path& 
 
 Result<void> AssetServer::Impl::move_asset(AssetID guid, const Path& destination_path)
 {
-    StringView p = registry.get_path(guid);
+    String p = with_shared_lock(registry_mutex, [&] {
+        return String(registry.get_path(guid));
+    });
     if (p.empty()) {
         spdlog::error("AssetServer: Cannot move asset with GUID {:#x}: not found in registry", guid);
         return make_unexpected("AssetServer: Cannot move asset with GUID " + std::to_string(guid) + ": not found in registry");
     }
-    return move_asset(Path(String(p)), destination_path);
+    return move_asset(Path(p), destination_path);
 }
 
 void AssetServer::Impl::reload_asset(AssetID guid)
 {
-    AssetTypeID type_id = registry.get_type(guid);
+    AssetTypeID type_id = with_shared_lock(registry_mutex, [&] {
+        return registry.get_type(guid);
+    });
     if (type_id == 0) return;
 
     auto it = processors.find(type_id);
     if (it == processors.end()) return;
     AssetProcessor* proc_ptr = it->second.get();
 
-    AssetRecord* record = with_shared_lock(*proc_ptr->mutex, [&]() -> AssetRecord* {
+    ulong reload_generation = with_lock(*proc_ptr->mutex, [&]() -> ulong {
         auto it2 = proc_ptr->assets.find(guid);
-        if (it2 != proc_ptr->assets.end() && it2->second->data != nullptr && it2->second->refcnt > 0) {
-            return it2->second;
+        if (it2 != proc_ptr->assets.end() && it2->second->current != nullptr && it2->second->refcnt > 0) {
+            return ++it2->second->generation;
         }
-        return nullptr;
+        return 0;
     });
 
-    if (!record) return;
+    if (reload_generation == 0) return;
 
     String path = resolve_load_path(type_id, guid);
-    JobScheduler::schedule(JobPriority::BACKGROUND, [this, proc_ptr, path, guid, type_id]() {
+    JobScheduler::schedule(JobPriority::BACKGROUND, [this, proc_ptr, path, guid, type_id, reload_generation]() {
         try {
             void* new_data = proc_ptr->loader.load(descriptor.loader, path.c_str());
             if (new_data) {
-                void* old_data = with_lock(*proc_ptr->mutex, [&]() -> void* {
-                    auto it2 = proc_ptr->assets.find(guid);
-                    if (it2 == proc_ptr->assets.end()) {
-                        return new_data;
-                    }
-                    void* old         = it2->second->data;
-                    it2->second->data = new_data;
-                    return old;
-                });
-                if (old_data) {
-                    proc_ptr->loader.unload(old_data);
-                }
-                spdlog::info("AssetServer: Hot-reloaded asset {} (GUID: {:#x})", path, guid);
+                auto new_version = make_ref<AssetVersion>(new_data, proc_ptr->loader.unload, reload_generation);
+                spdlog::info("AssetServer: Loaded hot-reload version {} for asset {} (GUID: {:#x})", reload_generation, path, guid);
 
                 with_lock(pipeline_mutex, [&] {
-                    queued_reloaded_assets.emplace_back(guid, type_id);
+                    queued_completed_versions.push_back(CompletedVersion{guid, type_id, reload_generation, std::move(new_version)});
                 });
             }
         } catch (const std::exception& e) {
@@ -1310,26 +1348,36 @@ void AssetServer::Impl::reload_asset(AssetID guid)
 
 String AssetServer::Impl::resolve_load_path(AssetTypeID type_id, AssetID guid)
 {
-    StringView cooked = registry.get_cooked_path(guid);
-    if (!cooked.empty()) {
-        return String(cooked);
-    }
+    String raw_path;
+    {
+        SharedLock lock(registry_mutex);
+        StringView cooked = registry.get_cooked_path(guid);
+        if (!cooked.empty()) {
+            return String(cooked);
+        }
 
-    StringView raw_path_sv = registry.get_path(guid);
-    if (raw_path_sv.empty()) {
-        return "";
+        StringView raw_path_sv = registry.get_path(guid);
+        if (raw_path_sv.empty()) {
+            return "";
+        }
+        raw_path = String(raw_path_sv);
     }
-    String raw_path(raw_path_sv);
 
     VFSPath vp          = VFSPath::parse(raw_path);
     OSPath  assets_path = get_assets_path(descriptor, vp.scheme);
     OSPath  caches_path = get_caches_path(descriptor, vp.scheme);
 
-    if (auto resolved = try_resolve_from_sidecar(vp, raw_path, type_id, guid, assets_path, registry)) {
+    if (auto resolved = try_resolve_from_sidecar(vp, guid, assets_path)) {
+        with_lock(registry_mutex, [&] {
+            registry.update(guid, raw_path, type_id, registry.get_dependencies(guid), *resolved);
+        });
         return *resolved;
     }
 
-    if (auto resolved = try_resolve_from_convention(vp, raw_path, type_id, guid, caches_path, registry)) {
+    if (auto resolved = try_resolve_from_convention(vp, type_id, guid, caches_path)) {
+        with_lock(registry_mutex, [&] {
+            registry.update(guid, raw_path, type_id, registry.get_dependencies(guid), *resolved);
+        });
         return *resolved;
     }
 
@@ -1402,19 +1450,75 @@ bool AssetServer::Impl::has_cooker_for(const Path& path) const
 
 void AssetServer::Impl::poll_events()
 {
-    Vector<std::pair<AssetID, AssetTypeID>> reloads;
+    Vector<CompletedVersion> completed;
+    Deque<AssetWatchEvent>   fs_events;
 
-    bool has_fs_changes = false;
     with_lock(pipeline_mutex, [&] {
-        if (!queued_reloaded_assets.empty()) {
-            reloads = std::move(queued_reloaded_assets);
-            queued_reloaded_assets.clear();
+        if (!queued_completed_versions.empty()) {
+            completed = std::move(queued_completed_versions);
+            queued_completed_versions.clear();
         }
         if (!queued_fs_events.empty()) {
-            has_fs_changes = true;
+            fs_events = std::move(queued_fs_events);
             queued_fs_events.clear();
         }
     });
+
+    // 1. Process deferred filesystem watcher events on the main thread
+    bool has_fs_changes = false;
+    for (const auto& evt : fs_events) {
+        if (evt.action == AssetWatchAction::Added || evt.action == AssetWatchAction::Modified) {
+            if (has_cooker_for(evt.path)) {
+                String vpath = VFSPath(vfs::SchemeApp, evt.path.generic_string()).to_string();
+                spdlog::info("AssetServer: Watcher detected {} file {}, queuing cook...",
+                    evt.action == AssetWatchAction::Added ? "added" : "modified",
+                    vpath);
+                (void)import_asset(Path(vpath), false);
+            }
+            has_fs_changes = true;
+        } else if (evt.action == AssetWatchAction::Renamed) {
+            handle_watch_rename(evt);
+            has_fs_changes = true;
+        } else if (evt.action == AssetWatchAction::Removed) {
+            spdlog::info("AssetServer: Watcher detected file removed: {}", evt.path.string());
+            has_fs_changes = true;
+        }
+    }
+
+    // 2. Publish completed hot-reload versions at this single main-thread boundary
+    Vector<std::pair<AssetID, AssetTypeID>> reloads;
+    Vector<Ref<AssetVersion>>               displaced;
+
+    for (auto& item : completed) {
+        auto it = processors.find(item.type_id);
+        if (it == processors.end()) continue;
+        AssetProcessor* proc_ptr = it->second.get();
+
+        Ref<AssetVersion> old_version;
+        bool              published = with_lock(*proc_ptr->mutex, [&]() -> bool {
+            auto it2 = proc_ptr->assets.find(item.guid);
+            if (it2 == proc_ptr->assets.end()) {
+                return false;
+            }
+            if (item.generation != it2->second->generation) {
+                return false;
+            }
+            old_version          = std::move(it2->second->current);
+            it2->second->current = std::move(item.version);
+            return true;
+        });
+
+        if (published) {
+            if (old_version) {
+                displaced.push_back(std::move(old_version));
+            }
+            reloads.emplace_back(item.guid, item.type_id);
+        }
+        // If not published (deleted or stale generation), item.version drops here outside locks
+    }
+
+    // displaced drops outside all locks; pinned Ref<const T> readers stay alive until released
+    displaced.clear();
 
     for (const auto& [guid, type_id] : reloads) {
         if (on_asset_reloaded) {
@@ -1456,13 +1560,13 @@ void AssetServer::Impl::handle_watch_rename(const AssetWatchEvent& evt)
     String old_vpath = VFSPath(vfs::SchemeApp, evt.old_path.generic_string()).to_string();
     String new_vpath = VFSPath(vfs::SchemeApp, evt.path.generic_string()).to_string();
 
-    AssetID guid = registry.get_guid(old_vpath);
-    if (guid == 0) return;
-
-    static Mutex reg_mut;
-    with_lock(reg_mut, [&] {
+    bool updated = with_lock(registry_mutex, [&]() -> bool {
+        AssetID guid = registry.get_guid(old_vpath);
+        if (guid == 0) return false;
         registry.update(guid, new_vpath, registry.get_type(guid), registry.get_dependencies(guid));
+        return true;
     });
+    if (!updated) return;
 
     // rename .import sidecar if it exists
     Path old_import = get_metadata_path(Path(descriptor.app.assets_path) / evt.old_path);
@@ -1476,34 +1580,14 @@ void AssetServer::Impl::handle_watch_rename(const AssetWatchEvent& evt)
 
 void AssetServer::Impl::handle_watch_events(const Vector<AssetWatchEvent>& events)
 {
-    bool fs_changed = false;
+    if (events.empty()) return;
 
-    for (const auto& evt : events) {
-        if (evt.action == AssetWatchAction::Added || evt.action == AssetWatchAction::Modified) {
-            if (has_cooker_for(evt.path)) {
-                String vpath = VFSPath(vfs::SchemeApp, evt.path.generic_string()).to_string();
-                spdlog::info("AssetServer: Watcher detected {} file {}, queuing cook...",
-                    evt.action == AssetWatchAction::Added ? "added" : "modified",
-                    vpath);
-                (void)import_asset(Path(vpath), false);
-            }
-            fs_changed = true;
-        } else if (evt.action == AssetWatchAction::Renamed) {
-            handle_watch_rename(evt);
-            fs_changed = true;
-        } else if (evt.action == AssetWatchAction::Removed) {
-            spdlog::info("AssetServer: Watcher detected file removed: {}", evt.path.string());
-            fs_changed = true;
+    // Only enqueue on the watcher debounce thread; all mutations run on the main thread in poll_events().
+    with_lock(pipeline_mutex, [&] {
+        for (const auto& e : events) {
+            queued_fs_events.push_back(e);
         }
-    }
-
-    if (fs_changed) {
-        with_lock(pipeline_mutex, [&] {
-            for (const auto& e : events) {
-                queued_fs_events.push_back(e);
-            }
-        });
-    }
+    });
 }
 
 Result<void> AssetServer::Impl::save_asset(AssetTypeID type_id, const void* asset, OSPath path)

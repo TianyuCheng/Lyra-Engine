@@ -60,6 +60,17 @@ static Vector<AssetID> parse_toml_deps(const toml::node* node)
 }
 static constexpr CString REGISTRY_MAGIC = "LYRA";
 
+static bool atomic_rename(const Path& tmp_path, const Path& target_path)
+{
+    std::error_code ec;
+    fs::rename(tmp_path, target_path, ec);
+    if (!ec) {
+        return true;
+    }
+    fs::remove(tmp_path, ec);
+    return false;
+}
+
 Result<void> AssetRegistry::load(const OSPath& path)
 {
     if (!path) {
@@ -211,7 +222,11 @@ bool AssetRegistry::load_binary(const OSPath& bin_path)
 
 bool AssetRegistry::save_binary(const OSPath& bin_path)
 {
-    std::ofstream f(bin_path, std::ios::binary);
+    Path target_path(bin_path);
+    Path tmp_path = target_path;
+    tmp_path += ".tmp";
+
+    std::ofstream f(tmp_path, std::ios::binary | std::ios::trunc);
     if (!f.good()) return false;
 
     f.write(REGISTRY_MAGIC, 4);
@@ -241,8 +256,15 @@ bool AssetRegistry::save_binary(const OSPath& bin_path)
         f.write(str.data(), length);
     }
 
+    f.flush();
+    bool ok = f.good();
     f.close();
-    return true;
+    if (!ok) {
+        std::error_code ec;
+        fs::remove(tmp_path, ec);
+        return false;
+    }
+    return atomic_rename(tmp_path, target_path);
 }
 
 void AssetRegistry::parse_toml_entry(const toml::array& e)
@@ -359,7 +381,11 @@ toml::array AssetRegistry::serialize_toml_entry(const AssetEntry& entry) const
 
 bool AssetRegistry::save_toml(const OSPath& toml_path)
 {
-    std::ofstream f(toml_path);
+    Path target_path(toml_path);
+    Path tmp_path = target_path;
+    tmp_path += ".tmp";
+
+    std::ofstream f(tmp_path, std::ios::trunc);
     if (!f.good()) return false;
 
     toml::array entries_arr;
@@ -372,8 +398,15 @@ bool AssetRegistry::save_toml(const OSPath& toml_path)
     root.insert("entries", entries_arr);
 
     f << root;
+    f.flush();
+    bool ok = f.good();
     f.close();
-    return true;
+    if (!ok) {
+        std::error_code ec;
+        fs::remove(tmp_path, ec);
+        return false;
+    }
+    return atomic_rename(tmp_path, target_path);
 }
 
 void AssetRegistry::parse_import_dependency(const JSON& item, StringView canonical_parent, StringView scheme, Vector<AssetID>& out_dependencies)
@@ -658,15 +691,13 @@ AssetTypeID AssetRegistry::get_type(AssetID guid) const
     return 0;
 }
 
-const Vector<AssetID>& AssetRegistry::get_dependencies(AssetID guid) const
+Vector<AssetID> AssetRegistry::get_dependencies(AssetID guid) const
 {
-    static const Vector<AssetID> empty;
-
     auto it = guid_to_entry_index.find(guid);
     if (it != guid_to_entry_index.end()) {
         return entries[it->second].dependencies;
     }
-    return empty;
+    return {};
 }
 
 AssetID AssetRegistry::generate_guid()

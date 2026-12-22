@@ -13,10 +13,41 @@ namespace lyra
 {
     struct AssetServer::Impl
     {
+        struct AssetVersion
+        {
+            void*  data       = nullptr;
+            void   (*unload_fn)(void*) = nullptr;
+            ulong generation = 0;
+
+            AssetVersion(void* in_data, void (*in_unload)(void*), ulong in_gen)
+                : data(in_data), unload_fn(in_unload), generation(in_gen) {}
+
+            ~AssetVersion()
+            {
+                if (data && unload_fn) {
+                    unload_fn(data);
+                }
+            }
+
+            AssetVersion(const AssetVersion&)            = delete;
+            AssetVersion& operator=(const AssetVersion&) = delete;
+            AssetVersion(AssetVersion&&)                 = delete;
+            AssetVersion& operator=(AssetVersion&&)      = delete;
+        };
+
         struct AssetRecord
         {
-            void*        data   = nullptr;
-            Atomic<uint> refcnt = 0;
+            Ref<AssetVersion> current;
+            ulong             generation = 0;
+            Atomic<uint>      refcnt     = 0;
+        };
+
+        struct CompletedVersion
+        {
+            AssetID           guid       = 0;
+            AssetTypeID       type_id    = 0;
+            ulong             generation = 0;
+            Ref<AssetVersion> version;
         };
 
         struct AssetProcessor
@@ -46,9 +77,9 @@ namespace lyra
         void  purge();
         void  flush();
         auto  get_guid(FSPath path) const -> AssetID;
-        auto  get_path(AssetID guid) const -> StringView;
+        auto  get_path(AssetID guid) const -> String;
         void  register_asset_entry(AssetID guid, const Path& path, AssetTypeID type_id, const Vector<AssetID>& dependencies, const Path& cooked_path);
-        void* get_asset(AssetTypeID type_id, RawAssetHandle handle);
+        auto  get_asset(AssetTypeID type_id, RawAssetHandle handle) -> Ref<const void>;
         auto  load_asset(AssetTypeID type_id, FSPath path) -> Result<RawAssetHandle>;
         auto  load_asset(AssetTypeID type_id, AssetID guid) -> Result<RawAssetHandle>;
         void  unload_asset(AssetTypeID type_id, RawAssetHandle handle);
@@ -100,22 +131,23 @@ namespace lyra
 
         AssetServer*                              owner = nullptr;
         AMSDescriptor                             descriptor;
+        mutable SharedMutex                       registry_mutex;
         AssetRegistry                             registry;
         HashMap<AssetTypeID, Own<AssetProcessor>> processors;
         HashMap<String, AssetProcessor*>          saver_extensions;
         HashMap<String, AssetProcessor*>          loader_extensions;
         HashMap<String, AssetCookerAPI*>          cooker_extensions;
 
-        Own<AssetWatcher>                       watcher;
-        Atomic<uint>                            pending_cooks   = 0;
-        Atomic<uint>                            completed_cooks = 0;
-        Atomic<uint>                            failed_cooks    = 0;
-        mutable Mutex                           pipeline_mutex;
-        String                                  current_cooking_asset;
-        Deque<AssetWatchEvent>                  queued_fs_events;
-        Vector<std::pair<AssetID, AssetTypeID>> queued_reloaded_assets;
-        AssetReloadCallback                     on_asset_reloaded;
-        FileSystemChangeCallback                on_fs_changed;
+        Own<AssetWatcher>        watcher;
+        Atomic<uint>             pending_cooks   = 0;
+        Atomic<uint>             completed_cooks = 0;
+        Atomic<uint>             failed_cooks    = 0;
+        mutable Mutex            pipeline_mutex;
+        String                   current_cooking_asset;
+        Deque<AssetWatchEvent>   queued_fs_events;
+        Vector<CompletedVersion> queued_completed_versions;
+        AssetReloadCallback      on_asset_reloaded;
+        FileSystemChangeCallback on_fs_changed;
     };
 } // namespace lyra
 

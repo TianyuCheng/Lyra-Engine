@@ -658,7 +658,8 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         CustomPipelineID pipe     = CustomPipelineID::standard();
 
         if (handle.valid()) {
-            const MaterialAsset* mat_ptr = nullptr;
+            const MaterialAsset*      mat_ptr = nullptr;
+            Ref<const MaterialAsset>  mat_pin;
 
             auto it = registered_materials.find(handle.guid);
             if (it != registered_materials.end()) {
@@ -666,11 +667,12 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             } else if (auto proc_mat = find_procedural_material(handle.guid)) {
                 mat_ptr = proc_mat;
             } else if (asset_server) {
-                mat_ptr = asset_server->get_asset(handle);
-                if (!mat_ptr) {
+                mat_pin = asset_server->get_asset(handle);
+                if (!mat_pin) {
                     (void)asset_server->load_asset<MaterialAsset>(handle.guid);
-                    mat_ptr = asset_server->get_asset(handle);
+                    mat_pin = asset_server->get_asset(handle);
                 }
+                mat_ptr = mat_pin.get();
             }
 
             if (mat_ptr) {
@@ -1078,12 +1080,12 @@ void RenderWorld::Impl::extract_sdfs(const World& ecs_world)
         prim.material_params    = MaterialParams{};
 
         if (sdf_comp.material.valid() && asset_server) {
-            auto mat_ptr = asset_server->get_asset(sdf_comp.material);
-            if (!mat_ptr) {
+            auto mat_pin = asset_server->get_asset(sdf_comp.material);
+            if (!mat_pin) {
                 (void)asset_server->load_asset<MaterialAsset>(sdf_comp.material.guid);
-                mat_ptr = asset_server->get_asset(sdf_comp.material);
+                mat_pin = asset_server->get_asset(sdf_comp.material);
             }
-            if (mat_ptr) {
+            if (const MaterialAsset* mat_ptr = mat_pin.get()) {
                 if (mat_ptr->matshader.valid()) {
                     prim.shading_model_id = mat_ptr->matshader.guid;
                 } else if (auto resolved = ShadingModelRegistry::resolve_id(mat_ptr->shader_id)) {

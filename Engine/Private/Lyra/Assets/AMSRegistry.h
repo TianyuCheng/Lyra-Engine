@@ -139,9 +139,9 @@ namespace lyra
         auto get_type(AssetID guid) const -> AssetTypeID;
 
         /**
-         * @brief Get the list of dependencies for an asset.
+         * @brief Get a copy of the list of dependencies for an asset.
          */
-        auto get_dependencies(AssetID guid) const -> const Vector<AssetID>&;
+        auto get_dependencies(AssetID guid) const -> Vector<AssetID>;
 
         /**
          * @brief Generate a new random GUID that is guaranteed to be unique within this registry.

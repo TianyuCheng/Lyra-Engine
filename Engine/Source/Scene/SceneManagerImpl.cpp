@@ -119,14 +119,13 @@ SceneNode SceneManager::Impl::spawn(ModelAssetHandle model, const SpawnParams& p
         if (asset->root < asset->nodes.size() && !asset->nodes[asset->root].name.empty()) {
             effective_params.name = asset->nodes[asset->root].name;
         } else {
-            StringView asset_path = ams.get_path(model.guid);
+            String asset_path = ams.get_path(model.guid);
             if (!asset_path.empty()) {
-                String s(asset_path);
-                auto   hash_pos = s.find('#');
+                auto hash_pos = asset_path.find('#');
                 if (hash_pos != String::npos) {
-                    s = s.substr(0, hash_pos);
+                    asset_path = asset_path.substr(0, hash_pos);
                 }
-                effective_params.name = Path(s).stem().string();
+                effective_params.name = Path(asset_path).stem().string();
             }
         }
     }
