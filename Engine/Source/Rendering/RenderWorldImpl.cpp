@@ -695,6 +695,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
     };
 
     // 5. Incrementally update only dirty entities.
+    Vector<Entity> pending_mesh_entities;
     for (Entity entity : dirty_list) {
         auto rec_it = entity_to_retained_idx.find(entity);
         if (rec_it == entity_to_retained_idx.end()) {
@@ -725,6 +726,10 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             skinned_comp    = sk_comp;
             rec.is_skinned  = true;
         } else {
+            if (asset_server && rec.requested_mesh_guid != 0) {
+                asset_server->unload_asset(MeshAssetHandle(rec.requested_mesh_guid));
+                rec.requested_mesh_guid = 0;
+            }
             remove_octree_entity(entity);
             rec.alive        = false;
             needs_compaction = true;
@@ -733,6 +738,10 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         }
 
         if (!mesh_handle.valid()) {
+            if (asset_server && rec.requested_mesh_guid != 0) {
+                asset_server->unload_asset(MeshAssetHandle(rec.requested_mesh_guid));
+                rec.requested_mesh_guid = 0;
+            }
             remove_octree_entity(entity);
             if (rec.mesh_count > 0 || rec.meshlet_count > 0 || rec.bvh_count > 0) {
                 needs_compaction = true;
@@ -774,9 +783,15 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
                 if (const auto proc = find_procedural_mesh(mesh_handle.guid)) {
                     entry = geometry_cache.acquire(mesh_handle, *proc, requested | preferred_forms);
                 } else if (asset_server) {
+                    if (rec.requested_mesh_guid != 0 && rec.requested_mesh_guid != mesh_handle.guid) {
+                        asset_server->unload_asset(MeshAssetHandle(rec.requested_mesh_guid));
+                        rec.requested_mesh_guid = 0;
+                    }
                     auto mesh_asset = asset_server->get_asset(mesh_handle);
-                    if (!mesh_asset) {
-                        (void)asset_server->load_asset<MeshAsset>(mesh_handle.guid);
+                    if (!mesh_asset && rec.requested_mesh_guid != mesh_handle.guid) {
+                        if (auto req = asset_server->load_asset<MeshAsset>(mesh_handle.guid)) {
+                            rec.requested_mesh_guid = req->guid;
+                        }
                         mesh_asset = asset_server->get_asset(mesh_handle);
                     }
                     if (mesh_asset) {
@@ -816,8 +831,12 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             rec.mesh_count      = 0;
             rec.meshlet_count   = 0;
             rec.bvh_count       = 0;
-            rec.dirty_assets    = false;
+            bool mesh_pending   = asset_server && mesh_handle.valid() && !find_procedural_mesh(mesh_handle.guid) && rec.requested_mesh_guid == mesh_handle.guid;
+            rec.dirty_assets    = mesh_pending;
             rec.dirty_transform = false;
+            if (mesh_pending) {
+                pending_mesh_entities.push_back(entity);
+            }
             continue;
         }
 
@@ -960,6 +979,12 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
 
         rec.dirty_assets    = false;
         rec.dirty_transform = false;
+    }
+
+    // Re-queue entities whose async mesh loads are still pending so stationary entities
+    // become visible as soon as the asset finishes loading.
+    for (Entity entity : pending_mesh_entities) {
+        dirty_asset_entities.insert(entity);
     }
 
     // 6. Compact retained records & scene slices only when entities were removed or changed submesh counts.

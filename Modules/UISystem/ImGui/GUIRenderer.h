@@ -129,7 +129,7 @@ namespace lyra::imgui
         auto create_texture(GPUTextureHandle texture, GPUTextureViewHandle view) -> GUITextureHandle;
         void delete_texture(GUITextureHandle texid);
 
-        void begin_render_pass(GPUCommandBuffer cmdbuffer, GPUTextureViewHandle backbuffer) const;
+        void begin_render_pass(GPUCommandBuffer cmdbuffer, GPUTextureViewHandle backbuffer, GPULoadOp load_op = GPULoadOp::CLEAR) const;
         void end_render_pass(GPUCommandBuffer cmdbuffer) const;
 
         // imgui context is initialized inside engine DLLs.

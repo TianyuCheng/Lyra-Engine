@@ -3,6 +3,7 @@
 #include <sstream>
 
 #include <Lyra/FileSystem.hpp>
+#include <Lyra/Utilities/Hash.h>
 
 #include "SlangCompiler.h"
 
@@ -411,6 +412,23 @@ void CompilerWrapper::init_builtin_module()
         builtin_module_source,   // shader source code
         diagnostics.writeRef()); // optional diagnostic container
     diagnose_if_needed(diagnostics, builtin != nullptr ? SLANG_OK : SLANG_FAIL);
+}
+
+auto CompilerWrapper::cache_tag() -> CString
+{
+    static constexpr uint32_t kPreprocessVersion = 1u;
+    static String             tag                = []() {
+        Hash128 hasher;
+        hasher.mix_u32(kPreprocessVersion);
+        if (auto global = get_global_session()) {
+            if (CString build_tag = global->getBuildTagString()) {
+                hasher.mix_str(build_tag);
+            }
+        }
+        hasher.mix_str(builtin_module_source ? builtin_module_source : "");
+        return String("Slang-") + hasher.hex();
+    }();
+    return tag.c_str();
 }
 
 bool CompilerWrapper::compile(const CompileDescriptor& desc, CompileResultInternal& result)

@@ -35,11 +35,19 @@ namespace lyra
             AssetVersion& operator=(AssetVersion&&)      = delete;
         };
 
+        enum class AssetLoadState : uint8_t
+        {
+            Pending,
+            Ready,
+            Failed,
+        };
+
         struct AssetRecord
         {
             Ref<AssetVersion> current;
             ulong             generation = 0;
             Atomic<uint>      refcnt     = 0;
+            AssetLoadState    state      = AssetLoadState::Pending;
         };
 
         struct CompletedVersion

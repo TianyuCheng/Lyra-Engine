@@ -132,11 +132,19 @@ public float evaluate_shadow(float3 world_pos)
 
 public VertexOutput forward_vsmain_material<TMat : IMaterialShader>(uint vertex_id : SV_VertexID)
 {
+    const uint INVALID_STREAM_OFFSET = 0xFFFFFFFFu;
+
     VertexAttributes v;
-    v.position = vertex_buffer.Load<float3>(instance_data.position_offset + vertex_id * 12);
-    v.normal   = vertex_buffer.Load<float3>(instance_data.normal_offset + vertex_id * 12);
+    v.position = (instance_data.position_offset != INVALID_STREAM_OFFSET)
+                     ? vertex_buffer.Load<float3>(instance_data.position_offset + vertex_id * 12)
+                     : float3(0.0, 0.0, 0.0);
+    v.normal   = (instance_data.normal_offset != INVALID_STREAM_OFFSET)
+                     ? vertex_buffer.Load<float3>(instance_data.normal_offset + vertex_id * 12)
+                     : float3(0.0, 1.0, 0.0);
     v.tangent  = float4(1.0, 0.0, 0.0, 1.0);
-    v.uv       = vertex_buffer.Load<float2>(instance_data.uv_offset + vertex_id * 8);
+    v.uv       = (instance_data.uv_offset != INVALID_STREAM_OFFSET)
+                     ? vertex_buffer.Load<float2>(instance_data.uv_offset + vertex_id * 8)
+                     : float2(0.0, 0.0);
 
     GeometryContext ctx;
     ctx.model       = instance_data.model;

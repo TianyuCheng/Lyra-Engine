@@ -66,15 +66,15 @@ static void delete_renderer(RendererHandle handle)
 static void resize(RendererHandle handle, uint width, uint height)
 {
     if (auto ptr = handle.as_type<PathTracerRenderer>()) {
-        ptr->descriptor.initial_extent = {width, height};
         if (ptr->accumulation_extent.width != width || ptr->accumulation_extent.height != height) {
+            ptr->descriptor.initial_extent = {width, height};
             if (ptr->accumulation_view.valid()) ptr->accumulation_view.destroy();
             if (ptr->accumulation_tex.valid()) ptr->accumulation_tex.destroy();
             ptr->accumulation_extent = {0, 0};
             ptr->destroy_restir_resources();
+            ptr->accumulated_frames = 0;
+            ptr->features.resize(width, height);
         }
-        ptr->accumulated_frames = 0;
-        ptr->features.resize(width, height);
     }
 }
 

@@ -50,7 +50,7 @@ namespace lyra
         auto (*create_texture)(GUIHandle gui, GPUTextureHandle texture, GPUTextureViewHandle view) -> GUITextureHandle;
         void (*delete_texture)(GUIHandle gui, GUITextureHandle texid);
 
-        void (*render_main_viewport)(GUIHandle gui, GPUCommandEncoderHandle cmdbuffer, GPUTextureViewHandle backbuffer);
+        void (*render_main_viewport)(GUIHandle gui, GPUCommandEncoderHandle cmdbuffer, GPUTextureViewHandle backbuffer, GPULoadOp load_op);
         void (*render_side_viewports)(GUIHandle gui);
     };
 

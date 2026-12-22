@@ -155,6 +155,7 @@ void PlayerRenderer::render(AppContext& context)
             .depth_format   = GPUTextureFormat::DEPTH32FLOAT,
             .render_extent  = extent,
             .display_extent = extent,
+            .time           = scene.time,
             .services       = &context.services,
         };
 
@@ -171,8 +172,7 @@ void PlayerRenderer::render(AppContext& context)
         final_color = clear_data.color;
     }
 
-    // Only composite ImGui when there are draw commands; otherwise ImGui's
-    // begin_render_pass (GPULoadOp::CLEAR) would wipe the rendered scene to black.
+    // Composite ImGui over the rendered scene using GPULoadOp::LOAD so existing pixels are preserved.
     ImDrawData* draw_data = gui ? ImGui::GetDrawData() : nullptr;
     bool        has_ui    = gui != nullptr && draw_data != nullptr && draw_data->TotalVtxCount > 0;
 
@@ -195,7 +195,7 @@ void PlayerRenderer::render(AppContext& context)
                 if (!out_tex) {
                     return;
                 }
-                gui->render_main_viewport(ctx->cmdlist, out_tex->view);
+                gui->render_main_viewport(ctx->cmdlist, out_tex->view, GPULoadOp::LOAD);
             });
         final_color = imgui_data.output;
     }

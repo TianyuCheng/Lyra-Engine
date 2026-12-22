@@ -292,12 +292,12 @@ static void imgui_setup_render_state(GPUCommandBuffer cmdbuffer, ImGuiPipelineDa
     }
 }
 
-static void imgui_begin_render_pass(GPUCommandBuffer cmdbuffer, GPUTextureViewHandle backbuffer)
+static void imgui_begin_render_pass(GPUCommandBuffer cmdbuffer, GPUTextureViewHandle backbuffer, GPULoadOp load_op = GPULoadOp::CLEAR)
 {
     // color attachments
     auto color_attachment        = GPURenderPassColorAttachment{};
     color_attachment.clear_value = GPUColor{0.0f, 0.0f, 0.0f, 0.0f};
-    color_attachment.load_op     = GPULoadOp::CLEAR;
+    color_attachment.load_op     = load_op;
     color_attachment.store_op    = GPUStoreOp::STORE;
     color_attachment.view        = backbuffer;
 
@@ -913,9 +913,9 @@ void ImGuiRenderer::end_frame()
     ImGui::Render();
 }
 
-void ImGuiRenderer::begin_render_pass(GPUCommandBuffer cmdbuffer, GPUTextureViewHandle backbuffer) const
+void ImGuiRenderer::begin_render_pass(GPUCommandBuffer cmdbuffer, GPUTextureViewHandle backbuffer, GPULoadOp load_op) const
 {
-    imgui_begin_render_pass(cmdbuffer, backbuffer);
+    imgui_begin_render_pass(cmdbuffer, backbuffer, load_op);
 }
 
 void ImGuiRenderer::end_render_pass(GPUCommandBuffer cmdbuffer) const

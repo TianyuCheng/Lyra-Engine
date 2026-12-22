@@ -257,6 +257,63 @@ SceneNode SceneManager::Impl::spawn_scene_internal(const SceneAsset& scene, cons
             world.registry.emplace_or_replace<Camera>(entity);
         }
 
+        if (src_node.fly_camera) {
+            const auto& fc = *src_node.fly_camera;
+            world.registry.emplace_or_replace<FlyCamera>(entity,
+                FlyCamera{
+                    .move_speed       = fc.move_speed,
+                    .boost_multiplier = fc.boost_multiplier,
+                    .look_sensitivity = fc.look_sensitivity,
+                    .move_damping     = fc.move_damping,
+                    .look_damping     = fc.look_damping,
+                    .yaw              = fc.yaw,
+                    .pitch            = fc.pitch,
+                    .target_yaw       = fc.target_yaw,
+                    .target_pitch     = fc.target_pitch,
+                });
+        }
+
+        if (src_node.camera_exposure) {
+            const auto& ce = *src_node.camera_exposure;
+            world.registry.emplace_or_replace<CameraExposure>(entity,
+                CameraExposure{
+                    .exposure_mode         = static_cast<ExposureMode>(ce.exposure_mode),
+                    .aperture              = ce.aperture,
+                    .shutter_speed         = ce.shutter_speed,
+                    .iso                   = ce.iso,
+                    .manual_ev100          = ce.manual_ev100,
+                    .exposure_compensation = ce.exposure_compensation,
+                    .min_ev                = ce.min_ev,
+                    .max_ev                = ce.max_ev,
+                    .speed_up              = ce.speed_up,
+                    .speed_down            = ce.speed_down,
+                    .low_percent           = ce.low_percent,
+                    .high_percent          = ce.high_percent,
+                });
+        }
+
+        if (src_node.directional_light) {
+            const auto& dl = *src_node.directional_light;
+            world.registry.emplace_or_replace<DirectionalLight>(entity,
+                DirectionalLight{
+                    .direction = dl.direction,
+                    .color     = dl.color,
+                    .intensity = dl.intensity,
+                    .profile   = dl.profile,
+                });
+        }
+
+        if (src_node.sun) {
+            const auto& sun = *src_node.sun;
+            world.registry.emplace_or_replace<Sun>(entity,
+                Sun{
+                    .angular_radius = sun.angular_radius,
+                    .halo_size      = sun.halo_size,
+                    .halo_falloff   = sun.halo_falloff,
+                    .limb_darkening = sun.limb_darkening,
+                });
+        }
+
         // if this node references a model asset prefab, instantiate it as a child
         if (src_node.model.valid()) {
             const auto model_asset = ams.get_asset(src_node.model);
@@ -421,45 +478,51 @@ Result<SceneInstanceID> SceneManager::Impl::load(SceneAssetHandle handle, const 
 Result<SceneInstanceID> SceneManager::Impl::load(const Path& path, LoadMode mode)
 {
     auto [full_path, vpath] = ams.resolve_asset_path(path);
-    if (full_path.empty() || !fs::exists(full_path)) {
-        return make_unexpected("Scene path does not exist: " + path.string());
-    }
 
-    // check for .import file to read GUID
-    Path    import_path = full_path.string() + ".import";
-    AssetID guid        = 0;
-
-    if (fs::exists(import_path)) {
-        std::ifstream f(import_path);
-        if (f.is_open()) {
-            try {
-                JSON meta = JSON::parse(f);
-                if (meta.contains("guid")) {
-                    guid = meta["guid"].get<AssetID>();
-                }
-            } catch (...) {
-            }
-        }
-    }
-
-    if (guid == 0) {
+    // Check mounted registry first so packed/VFS scenes load without loose source files.
+    AssetID guid = 0;
+    if (!vpath.empty()) {
         guid = ams.get_guid(vpath.generic_string().c_str());
     }
-
     if (guid == 0) {
-        guid = random_guid();
-        JSON meta;
-        meta["guid"] = guid;
-        meta["type"] = to_string(SceneAsset::type);
-
-        std::ofstream f(import_path);
-        if (f.is_open()) {
-            f << meta.dump(4);
-            f.close();
-        }
+        guid = ams.get_guid(path.generic_string().c_str());
     }
 
-    ams.register_asset_entry(guid, vpath, SceneAsset::type);
+    if (guid == 0) {
+        if (full_path.empty() || !fs::exists(full_path)) {
+            return make_unexpected("Scene path does not exist: " + path.string());
+        }
+
+        // check for .import file to read GUID in authoring mode
+        Path import_path = full_path.string() + ".import";
+        if (fs::exists(import_path)) {
+            std::ifstream f(import_path);
+            if (f.is_open()) {
+                try {
+                    JSON meta = JSON::parse(f);
+                    if (meta.contains("guid")) {
+                        guid = meta["guid"].get<AssetID>();
+                    }
+                } catch (...) {
+                }
+            }
+        }
+
+        if (guid == 0) {
+            guid = random_guid();
+            JSON meta;
+            meta["guid"] = guid;
+            meta["type"] = to_string(SceneAsset::type);
+
+            std::ofstream f(import_path);
+            if (f.is_open()) {
+                f << meta.dump(4);
+                f.close();
+            }
+        }
+
+        ams.register_asset_entry(guid, vpath, SceneAsset::type);
+    }
 
     auto handle_res = ams.load_asset<SceneAsset>(guid);
     if (!handle_res) {
@@ -475,6 +538,7 @@ Result<SceneInstanceID> SceneManager::Impl::load(const Path& path, LoadMode mode
     }
 
     auto id_res = load(handle, mode);
+    ams.unload_asset(handle);
     if (!id_res) {
         return id_res;
     }
@@ -581,6 +645,55 @@ SceneAsset SceneManager::Impl::serialize() const
         // camera component
         if (world.registry.any_of<Camera>(entity)) {
             sn.has_camera = true;
+        }
+
+        if (auto fc = world.registry.try_get<FlyCamera>(entity)) {
+            sn.fly_camera = SceneAsset::FlyCameraData{
+                .move_speed       = fc->move_speed,
+                .boost_multiplier = fc->boost_multiplier,
+                .look_sensitivity = fc->look_sensitivity,
+                .move_damping     = fc->move_damping,
+                .look_damping     = fc->look_damping,
+                .yaw              = fc->yaw,
+                .pitch            = fc->pitch,
+                .target_yaw       = fc->target_yaw,
+                .target_pitch     = fc->target_pitch,
+            };
+        }
+
+        if (auto ce = world.registry.try_get<CameraExposure>(entity)) {
+            sn.camera_exposure = SceneAsset::CameraExposureData{
+                .exposure_mode         = static_cast<uint>(ce->exposure_mode),
+                .aperture              = ce->aperture,
+                .shutter_speed         = ce->shutter_speed,
+                .iso                   = ce->iso,
+                .manual_ev100          = ce->manual_ev100,
+                .exposure_compensation = ce->exposure_compensation,
+                .min_ev                = ce->min_ev,
+                .max_ev                = ce->max_ev,
+                .speed_up              = ce->speed_up,
+                .speed_down            = ce->speed_down,
+                .low_percent           = ce->low_percent,
+                .high_percent          = ce->high_percent,
+            };
+        }
+
+        if (auto dl = world.registry.try_get<DirectionalLight>(entity)) {
+            sn.directional_light = SceneAsset::DirectionalLightData{
+                .direction = dl->direction,
+                .color     = dl->color,
+                .intensity = dl->intensity,
+                .profile   = dl->profile,
+            };
+        }
+
+        if (auto sun = world.registry.try_get<Sun>(entity)) {
+            sn.sun = SceneAsset::SunData{
+                .angular_radius = sun->angular_radius,
+                .halo_size      = sun->halo_size,
+                .halo_falloff   = sun->halo_falloff,
+                .limb_darkening = sun->limb_darkening,
+            };
         }
 
         scene.nodes.push_back(sn);

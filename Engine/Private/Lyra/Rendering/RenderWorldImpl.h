@@ -39,9 +39,10 @@ namespace lyra
             uint                     meshlet_count      = 0;
             uint                     bvh_first          = 0;
             uint                     bvh_count          = 0;
-            bool                     dirty_assets       = true;
-            bool                     dirty_transform    = true;
-            bool                     alive              = true;
+            bool                     dirty_assets        = true;
+            bool                     dirty_transform     = true;
+            bool                     alive               = true;
+            AssetID                  requested_mesh_guid = 0;
         };
 
         Impl(RenderScene& in_scene, GeometryCache& in_geometry_cache, AssetServer* in_ams)

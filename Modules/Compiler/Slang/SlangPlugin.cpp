@@ -8,6 +8,7 @@
 using namespace lyra;
 
 CString get_api_name() { return "Slang"; }
+CString get_cache_tag() { return CompilerWrapper::cache_tag(); }
 
 bool create_compiler(CompilerHandle& compiler, const CompilerDescriptor& descriptor)
 {
@@ -119,6 +120,7 @@ LYRA_EXPORT auto create() -> ShaderAPI
 {
     auto api                    = ShaderAPI{};
     api.get_api_name            = get_api_name;
+    api.get_cache_tag           = get_cache_tag;
     api.create_compiler         = create_compiler;
     api.delete_compiler         = delete_compiler;
     api.create_module           = create_module;

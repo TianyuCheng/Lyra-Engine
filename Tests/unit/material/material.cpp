@@ -1,5 +1,6 @@
 #include <fstream>
 #include "helper.h"
+#include "../common/paths.h"
 #include <Lyra/Assets/AMSServer.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/JobSystem/JobSystem.h>
@@ -590,14 +591,9 @@ def MaterialShader "Dup"
 TEST_CASE("mat::matshader_slang_contract_pbr_npr_and_cooker")
 {
     // Locate Engine/Assets directory relative to repo root
-    Path engine_assets;
-    for (const auto& candidate : {Path("Engine/Assets"), Path("../Engine/Assets"), Path("../../Engine/Assets"), Path("../../../Engine/Assets")}) {
-        if (fs::exists(candidate / "Shading" / "Standard.matshader")) {
-            engine_assets = fs::canonical(candidate);
-            break;
-        }
-    }
-    REQUIRE_FALSE(engine_assets.empty());
+    Path engine_assets = test::assets_dir();
+    REQUIRE(fs::exists(engine_assets / "Shading" / "Standard.matshader"));
+    ShadingModelRegistry::register_directory(engine_assets / "Shading");
 
     auto temp_dir   = fs::temp_directory_path() / "lyra_matshader_slang_test";
     auto app_dir    = temp_dir / "App";

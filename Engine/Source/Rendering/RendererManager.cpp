@@ -148,6 +148,10 @@ Result<void> RendererManager::switch_renderer(AppContext& context, RendererBacke
 
 void RendererManager::resize(uint width, uint height)
 {
+    if (descriptor.initial_extent.width == width && descriptor.initial_extent.height == height) {
+        return;
+    }
+
     descriptor.initial_extent = {width, height};
 
     if (has_active_renderer() && current_plugin.get_api()->resize) {

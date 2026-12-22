@@ -224,6 +224,7 @@ void EditorRenderer::render(const GPUSurfaceTexture& swapchain, AppContext& cont
             .depth_format   = GPUTextureFormat::DEPTH32FLOAT,
             .render_extent  = scene_backbuffer.extent,
             .display_extent = scene_backbuffer.extent,
+            .time           = scene.time,
             .services       = &context.services,
         };
 

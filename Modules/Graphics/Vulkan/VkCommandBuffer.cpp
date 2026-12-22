@@ -527,20 +527,27 @@ void cmd::copy_texture_to_buffer(GPUCommandEncoderHandle cmdbuffer, const GPUTex
     auto& src = fetch_resource(rhi->textures, source.texture);
     auto& dst = fetch_resource(rhi->buffers, destination.buffer);
 
-    auto copy                            = VkBufferImageCopy{};
-    copy.bufferOffset                    = destination.offset;
-    copy.bufferRowLength                 = infer_texture_row_length(src.format, destination.bytes_per_row);
-    copy.bufferImageHeight               = destination.rows_per_image;
-    copy.imageOffset.x                   = source.origin.x;
-    copy.imageOffset.y                   = source.origin.y;
-    copy.imageOffset.z                   = source.origin.z;
-    copy.imageExtent.width               = copy_size.width;
-    copy.imageExtent.height              = copy_size.height;
-    copy.imageExtent.depth               = copy_size.depth;
-    copy.imageSubresource.aspectMask     = vkenum(source.aspect);
-    copy.imageSubresource.mipLevel       = source.mip_level;
-    copy.imageSubresource.baseArrayLayer = 0; // TODO: Is WebGPU able to set this?
-    copy.imageSubresource.layerCount     = 1; // TODO: Is WebGPU able to set this?
+    const bool src_is_array = (src.image_type == VK_IMAGE_TYPE_2D && src.array_layers > 1);
+
+    auto copy                        = VkBufferImageCopy{};
+    copy.bufferOffset                = destination.offset;
+    copy.bufferRowLength             = infer_texture_row_length(src.format, destination.bytes_per_row);
+    copy.bufferImageHeight           = destination.rows_per_image;
+    copy.imageOffset.x               = source.origin.x;
+    copy.imageOffset.y               = source.origin.y;
+    copy.imageOffset.z               = src_is_array ? 0 : source.origin.z;
+    copy.imageExtent.width           = copy_size.width;
+    copy.imageExtent.height          = copy_size.height;
+    copy.imageExtent.depth           = src_is_array ? 1u : copy_size.depth;
+    copy.imageSubresource.aspectMask = vkenum(source.aspect);
+    copy.imageSubresource.mipLevel   = source.mip_level;
+    if (src_is_array) {
+        copy.imageSubresource.baseArrayLayer = source.origin.z;
+        copy.imageSubresource.layerCount     = std::max(copy_size.depth, 1u);
+    } else {
+        copy.imageSubresource.baseArrayLayer = 0;
+        copy.imageSubresource.layerCount     = 1;
+    }
 
     auto layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     rhi->vtable.vkCmdCopyImageToBuffer(cmd.command_buffer, src.image, layout, dst.buffer, 1, &copy);
@@ -553,24 +560,37 @@ void cmd::copy_texture_to_texture(GPUCommandEncoderHandle cmdbuffer, const GPUTe
     auto& src = fetch_resource(rhi->textures, source.texture);
     auto& dst = fetch_resource(rhi->textures, destination.texture);
 
-    auto copy                          = VkImageCopy{};
-    copy.extent.width                  = copy_size.width;
-    copy.extent.height                 = copy_size.height;
-    copy.extent.depth                  = copy_size.depth;
-    copy.srcOffset.x                   = source.origin.x;
-    copy.srcOffset.y                   = source.origin.y;
-    copy.srcOffset.z                   = source.origin.z;
-    copy.dstOffset.x                   = destination.origin.x;
-    copy.dstOffset.y                   = destination.origin.y;
-    copy.dstOffset.z                   = destination.origin.z;
-    copy.srcSubresource.aspectMask     = vkenum(source.aspect);
-    copy.srcSubresource.mipLevel       = source.mip_level;
-    copy.srcSubresource.baseArrayLayer = 0; // TODO: Is WebGPU able to set this?
-    copy.srcSubresource.layerCount     = 1; // TODO: Is WebGPU able to set this?
-    copy.dstSubresource.aspectMask     = vkenum(destination.aspect);
-    copy.dstSubresource.mipLevel       = destination.mip_level;
-    copy.dstSubresource.baseArrayLayer = 0; // TODO: Is WebGPU able to set this?
-    copy.dstSubresource.layerCount     = 1; // TODO: Is WebGPU able to set this?
+    const bool src_is_array = (src.image_type == VK_IMAGE_TYPE_2D && src.array_layers > 1);
+    const bool dst_is_array = (dst.image_type == VK_IMAGE_TYPE_2D && dst.array_layers > 1);
+
+    auto copy                      = VkImageCopy{};
+    copy.extent.width              = copy_size.width;
+    copy.extent.height             = copy_size.height;
+    copy.extent.depth              = (src_is_array || dst_is_array) ? 1u : copy_size.depth;
+    copy.srcOffset.x               = source.origin.x;
+    copy.srcOffset.y               = source.origin.y;
+    copy.srcOffset.z               = src_is_array ? 0 : source.origin.z;
+    copy.dstOffset.x               = destination.origin.x;
+    copy.dstOffset.y               = destination.origin.y;
+    copy.dstOffset.z               = dst_is_array ? 0 : destination.origin.z;
+    copy.srcSubresource.aspectMask = vkenum(source.aspect);
+    copy.srcSubresource.mipLevel   = source.mip_level;
+    if (src_is_array) {
+        copy.srcSubresource.baseArrayLayer = source.origin.z;
+        copy.srcSubresource.layerCount     = std::max(copy_size.depth, 1u);
+    } else {
+        copy.srcSubresource.baseArrayLayer = 0;
+        copy.srcSubresource.layerCount     = 1;
+    }
+    copy.dstSubresource.aspectMask = vkenum(destination.aspect);
+    copy.dstSubresource.mipLevel   = destination.mip_level;
+    if (dst_is_array) {
+        copy.dstSubresource.baseArrayLayer = destination.origin.z;
+        copy.dstSubresource.layerCount     = std::max(copy_size.depth, 1u);
+    } else {
+        copy.dstSubresource.baseArrayLayer = 0;
+        copy.dstSubresource.layerCount     = 1;
+    }
 
     auto src_layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     auto dst_layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;

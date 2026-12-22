@@ -67,6 +67,42 @@ static uint extract_scene_nodes(SceneAsset& scene, const tinyusdz::Prim& prim)
             if (attr.get_value(&s) && s == "1") {
                 node.has_camera = true;
             }
+        } else if (prop_name == "lyra:fly_camera") {
+            String s;
+            if (attr.get_value(&s) && !s.empty()) {
+                std::istringstream                  iss(s);
+                SceneAsset::FlyCameraData           fc{};
+                if (iss >> fc.move_speed >> fc.boost_multiplier >> fc.look_sensitivity >> fc.move_damping >> fc.look_damping >> fc.yaw >> fc.pitch >> fc.target_yaw >> fc.target_pitch) {
+                    node.fly_camera = fc;
+                }
+            }
+        } else if (prop_name == "lyra:camera_exposure") {
+            String s;
+            if (attr.get_value(&s) && !s.empty()) {
+                std::istringstream              iss(s);
+                SceneAsset::CameraExposureData  ce{};
+                if (iss >> ce.exposure_mode >> ce.aperture >> ce.shutter_speed >> ce.iso >> ce.manual_ev100 >> ce.exposure_compensation >> ce.min_ev >> ce.max_ev >> ce.speed_up >> ce.speed_down >> ce.low_percent >> ce.high_percent) {
+                    node.camera_exposure = ce;
+                }
+            }
+        } else if (prop_name == "lyra:directional_light") {
+            String s;
+            if (attr.get_value(&s) && !s.empty()) {
+                std::istringstream                iss(s);
+                SceneAsset::DirectionalLightData  dl{};
+                if (iss >> dl.direction.x >> dl.direction.y >> dl.direction.z >> dl.color.x >> dl.color.y >> dl.color.z >> dl.intensity >> dl.profile) {
+                    node.directional_light = dl;
+                }
+            }
+        } else if (prop_name == "lyra:sun") {
+            String s;
+            if (attr.get_value(&s) && !s.empty()) {
+                std::istringstream   iss(s);
+                SceneAsset::SunData  sun{};
+                if (iss >> sun.angular_radius >> sun.halo_size >> sun.halo_falloff >> sun.limb_darkening) {
+                    node.sun = sun;
+                }
+            }
         }
     }
 
@@ -147,6 +183,7 @@ static bool save_scene_asset(const void* raw_asset, OSPath path)
          << "(\n"
          << "    defaultPrim = \"" << default_prim << "\"\n"
          << "    customLayerData = {\n"
+         << "        string lyra_version = \"" << asset->version << "\"\n"
          << "        string lyra_root = \"" << asset->root << "\"\n"
          << "    }\n"
          << ")\n\n";
@@ -170,6 +207,34 @@ static bool save_scene_asset(const void* raw_asset, OSPath path)
             file << child_pad << "custom string lyra:material = \"" << std::to_string(node.material.guid) << "\"\n";
         if (node.has_camera)
             file << child_pad << "custom string lyra:camera = \"1\"\n";
+        if (node.fly_camera) {
+            const auto& fc = *node.fly_camera;
+            file << child_pad << "custom string lyra:fly_camera = \""
+                 << fc.move_speed << " " << fc.boost_multiplier << " " << fc.look_sensitivity << " "
+                 << fc.move_damping << " " << fc.look_damping << " " << fc.yaw << " "
+                 << fc.pitch << " " << fc.target_yaw << " " << fc.target_pitch << "\"\n";
+        }
+        if (node.camera_exposure) {
+            const auto& ce = *node.camera_exposure;
+            file << child_pad << "custom string lyra:camera_exposure = \""
+                 << ce.exposure_mode << " " << ce.aperture << " " << ce.shutter_speed << " "
+                 << ce.iso << " " << ce.manual_ev100 << " " << ce.exposure_compensation << " "
+                 << ce.min_ev << " " << ce.max_ev << " " << ce.speed_up << " "
+                 << ce.speed_down << " " << ce.low_percent << " " << ce.high_percent << "\"\n";
+        }
+        if (node.directional_light) {
+            const auto& dl = *node.directional_light;
+            file << child_pad << "custom string lyra:directional_light = \""
+                 << dl.direction.x << " " << dl.direction.y << " " << dl.direction.z << " "
+                 << dl.color.x << " " << dl.color.y << " " << dl.color.z << " "
+                 << dl.intensity << " " << dl.profile << "\"\n";
+        }
+        if (node.sun) {
+            const auto& sun = *node.sun;
+            file << child_pad << "custom string lyra:sun = \""
+                 << sun.angular_radius << " " << sun.halo_size << " "
+                 << sun.halo_falloff << " " << sun.limb_darkening << "\"\n";
+        }
         file << child_pad << "matrix4d xformOp:transform = ( ";
         for (int r = 0; r < 4; ++r) {
             file << "(";

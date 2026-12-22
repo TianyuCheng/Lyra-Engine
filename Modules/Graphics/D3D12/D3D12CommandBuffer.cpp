@@ -703,29 +703,40 @@ void cmd::copy_texture_to_texture(GPUCommandEncoderHandle cmdbuffer, const GPUTe
     auto& src = fetch_resource(rhi->textures, source.texture);
     auto& dst = fetch_resource(rhi->textures, destination.texture);
 
-    // setup texture copy location for source (texture)
-    D3D12_TEXTURE_COPY_LOCATION src_location = {};
-    src_location.pResource                   = src.texture;
-    src_location.Type                        = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-    src_location.SubresourceIndex            = source.mip_level;
+    const bool src_is_3d       = (src.dimension == GPUTextureDimension::x3D);
+    const uint src_array_slice = src_is_3d ? 0u : source.origin.z;
+    const uint src_z           = src_is_3d ? source.origin.z : 0u;
 
-    // setup texture copy location for destination (texture)
-    D3D12_TEXTURE_COPY_LOCATION dst_location = {};
-    dst_location.pResource                   = dst.texture;
-    dst_location.Type                        = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-    dst_location.SubresourceIndex            = destination.mip_level;
+    const bool dst_is_3d       = (dst.dimension == GPUTextureDimension::x3D);
+    const uint dst_array_slice = dst_is_3d ? 0u : destination.origin.z;
+    const uint dst_z           = dst_is_3d ? destination.origin.z : 0u;
 
-    // setup box for the copy region
-    D3D12_BOX src_box = {};
-    src_box.left      = source.origin.x;
-    src_box.top       = source.origin.y;
-    src_box.front     = source.origin.z;
-    src_box.right     = source.origin.x + copy_size.width;
-    src_box.bottom    = source.origin.y + copy_size.height;
-    src_box.back      = source.origin.z + copy_size.depth;
+    const uint slice_count = (!src_is_3d && !dst_is_3d) ? std::max(copy_size.depth, 1u) : 1u;
+    for (uint s = 0; s < slice_count; ++s) {
+        // setup texture copy location for source (texture)
+        D3D12_TEXTURE_COPY_LOCATION src_location = {};
+        src_location.pResource                   = src.texture;
+        src_location.Type                        = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        src_location.SubresourceIndex            = source.mip_level + (src_array_slice + s) * src.mip_levels;
 
-    // copy texture to texture
-    cmd.command_buffer->CopyTextureRegion(&dst_location, destination.origin.x, destination.origin.y, destination.origin.z, &src_location, &src_box);
+        // setup texture copy location for destination (texture)
+        D3D12_TEXTURE_COPY_LOCATION dst_location = {};
+        dst_location.pResource                   = dst.texture;
+        dst_location.Type                        = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        dst_location.SubresourceIndex            = destination.mip_level + (dst_array_slice + s) * dst.mip_levels;
+
+        // setup box for the copy region
+        D3D12_BOX src_box = {};
+        src_box.left      = source.origin.x;
+        src_box.top       = source.origin.y;
+        src_box.front     = src_z;
+        src_box.right     = source.origin.x + copy_size.width;
+        src_box.bottom    = source.origin.y + copy_size.height;
+        src_box.back      = src_z + (src_is_3d ? copy_size.depth : 1u);
+
+        // copy texture to texture
+        cmd.command_buffer->CopyTextureRegion(&dst_location, destination.origin.x, destination.origin.y, dst_z, &src_location, &src_box);
+    }
 }
 
 void cmd::clear_buffer(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle buffer, GPUSize64 offset, GPUSize64 size)

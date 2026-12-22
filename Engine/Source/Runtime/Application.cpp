@@ -1,3 +1,4 @@
+#include <Lyra/Compiler/SLCAPI.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Runtime/Application.h>
 #include <Lyra/JobSystem/JobScheduler.h>
@@ -274,6 +275,15 @@ void Application::init_compiler()
         }
         desc.includes = includes;
 
+        auto compiler = Compiler::init(desc);
+
+        String compiler_tag = "Slang";
+        if (auto api = Compiler::api(); api && api->get_cache_tag) {
+            if (CString tag = api->get_cache_tag(); tag && tag[0] != '\0') {
+                compiler_tag = tag;
+            }
+        }
+
         Vector<String> cache_dirs;
         cache_dirs.reserve(includes.size());
         for (auto inc : includes) {
@@ -281,10 +291,11 @@ void Application::init_compiler()
         }
         cache = make_own<ShaderCache>(ShaderCacheDescriptor{
             .search_dirs   = std::move(cache_dirs),
+            .compiler_tag  = std::move(compiler_tag),
             .compile_flags = desc.flags,
         });
 
-        return Compiler::init(desc);
+        return compiler;
     });
 }
 

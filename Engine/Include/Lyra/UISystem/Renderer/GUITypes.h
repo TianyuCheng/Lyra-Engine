@@ -57,9 +57,9 @@ namespace lyra
             return GUIRenderer::api()->delete_texture(handle, texture.texid);
         }
 
-        void render_main_viewport(GPUCommandBuffer cmdbuffer, GPUTextureViewHandle backbuffer) const
+        void render_main_viewport(GPUCommandBuffer cmdbuffer, GPUTextureViewHandle backbuffer, GPULoadOp load_op = GPULoadOp::CLEAR) const
         {
-            GUIRenderer::api()->render_main_viewport(handle, cmdbuffer, backbuffer);
+            GUIRenderer::api()->render_main_viewport(handle, cmdbuffer, backbuffer, load_op);
         }
 
         void render_side_viewports() const

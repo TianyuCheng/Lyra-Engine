@@ -60,13 +60,13 @@ static void delete_texture(GUIHandle gui, GUITextureHandle texid)
     return gui.as_type<ImGuiRenderer>()->delete_texture(texid);
 }
 
-static void render_main_viewport(GUIHandle gui, GPUCommandEncoderHandle encoder, GPUTextureViewHandle backbuffer)
+static void render_main_viewport(GUIHandle gui, GPUCommandEncoderHandle encoder, GPUTextureViewHandle backbuffer, GPULoadOp load_op)
 {
     auto cmdbuffer = GPUCommandBuffer(encoder);
     auto renderer  = gui.as_type<ImGuiRenderer>();
     renderer->reset();
     renderer->prepare(cmdbuffer);
-    renderer->begin_render_pass(cmdbuffer, backbuffer);
+    renderer->begin_render_pass(cmdbuffer, backbuffer, load_op);
     renderer->render(cmdbuffer, backbuffer);
     renderer->end_render_pass(cmdbuffer);
 }

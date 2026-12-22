@@ -541,8 +541,8 @@ void AssetServer::Impl::purge()
         with_lock(*processor->mutex, [&] {
             for (auto it = processor->assets.begin(); it != processor->assets.end();) {
                 auto record = it->second;
-                // only purge if refcnt is 0 and it's not currently loading (current != nullptr)
-                if (record->refcnt == 0 && record->current != nullptr) {
+                // only purge if refcnt is 0 and it's not currently pending load
+                if (record->refcnt == 0 && record->state != AssetLoadState::Pending) {
                     to_destroy.push_back(std::move(record->current));
                     delete record;
                     processor->assets.erase(it++);
@@ -631,7 +631,7 @@ Result<RawAssetHandle> AssetServer::Impl::load_asset(AssetTypeID type_id, AssetI
     AssetProcessor* processor_ptr = it->second.get();
 
     bool  should_load_deps = false;
-    bool  is_new_entry     = false;
+    bool  should_schedule  = false;
     ulong load_generation  = 0;
 
     with_lock(*processor_ptr->mutex, [&] {
@@ -640,13 +640,21 @@ Result<RawAssetHandle> AssetServer::Impl::load_asset(AssetTypeID type_id, AssetI
             auto record                 = new AssetRecord();
             record->generation          = 1;
             record->refcnt              = 1;
+            record->state               = AssetLoadState::Pending;
             load_generation             = record->generation;
             processor_ptr->assets[guid] = record;
             should_load_deps            = true;
-            is_new_entry                = true;
+            should_schedule             = true;
         } else {
-            if (it2->second->refcnt == 0) should_load_deps = true;
-            it2->second->refcnt++;
+            auto record = it2->second;
+            if (record->refcnt == 0) should_load_deps = true;
+            record->refcnt++;
+            if (record->state == AssetLoadState::Failed) {
+                record->generation++;
+                record->state   = AssetLoadState::Pending;
+                load_generation = record->generation;
+                should_schedule = true;
+            }
         }
     });
 
@@ -654,7 +662,7 @@ Result<RawAssetHandle> AssetServer::Impl::load_asset(AssetTypeID type_id, AssetI
         load_dependencies(guid);
     }
 
-    if (is_new_entry) {
+    if (should_schedule) {
         String path = resolve_load_path(type_id, guid);
         JobScheduler::schedule(JobPriority::BACKGROUND, [this, processor_ptr, path, guid, load_generation]() {
             void*             loaded_data = processor_ptr->loader.load(descriptor.loader, path.c_str());
@@ -670,6 +678,7 @@ Result<RawAssetHandle> AssetServer::Impl::load_asset(AssetTypeID type_id, AssetI
                 if (it2->second->current != nullptr || it2->second->generation != load_generation) {
                     return false;
                 }
+                it2->second->state   = version ? AssetLoadState::Ready : AssetLoadState::Failed;
                 it2->second->current = std::move(version);
                 return true;
             });

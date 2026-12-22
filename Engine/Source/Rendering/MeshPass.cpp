@@ -123,6 +123,8 @@ void MeshPass::prepare(
         const auto& offsets     = mesh.geometry.stream_offsets;
         GPUSize64   base_offset = mesh.geometry.vertex_slice.offset;
 
+        static constexpr uint INVALID_STREAM_OFFSET = ~0u;
+
         MeshDrawInstance inst{};
         inst.model           = mesh.transform;
         inst.base_color      = mesh.material_params.base_color;
@@ -130,9 +132,9 @@ void MeshPass::prepare(
         inst.metallic        = mesh.material_params.metallic;
         inst.clear_coat      = mesh.material_params.clear_coat;
         inst.material_id     = mesh.material_id;
-        inst.position_offset = static_cast<uint>(base_offset + (offsets.has_position() ? offsets.position : 0));
-        inst.normal_offset   = static_cast<uint>(base_offset + (offsets.has_normal() ? offsets.normal : inst.position_offset));
-        inst.uv_offset       = static_cast<uint>(base_offset + (offsets.has_texcoord0() ? offsets.texcoord0 : inst.position_offset));
+        inst.position_offset = offsets.has_position() ? static_cast<uint>(base_offset + offsets.position) : INVALID_STREAM_OFFSET;
+        inst.normal_offset   = offsets.has_normal() ? static_cast<uint>(base_offset + offsets.normal) : INVALID_STREAM_OFFSET;
+        inst.uv_offset       = offsets.has_texcoord0() ? static_cast<uint>(base_offset + offsets.texcoord0) : INVALID_STREAM_OFFSET;
         inst.params_offset   = mesh.material_params.custom_params_offset;
 
         MeshDrawCommand cmd{};

@@ -197,9 +197,18 @@ Result<String> ShaderCache::compute_key(
         return a.value < b.value;
     });
 
+    String effective_tag = compiler_tag;
+    if (effective_tag.empty() || effective_tag == "Slang") {
+        if (auto api = Compiler::api(); api && api->get_cache_tag) {
+            if (CString tag = api->get_cache_tag(); tag && tag[0] != '\0') {
+                effective_tag = tag;
+            }
+        }
+    }
+
     Hash128 hasher;
     hasher.mix_u32(ShaderAsset::VERSION);
-    hasher.mix_str(compiler_tag);
+    hasher.mix_str(effective_tag);
     hasher.mix_u32(compile_flags.value);
     hasher.mix_u32(static_cast<uint>(target));
 

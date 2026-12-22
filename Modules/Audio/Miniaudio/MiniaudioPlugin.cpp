@@ -26,14 +26,26 @@ static Logger get_logger()
     return LOGGER;
 }
 
+struct MiniPcmBuffer
+{
+    void* pcm = nullptr;
+    explicit MiniPcmBuffer(void* p) : pcm(p) {}
+    ~MiniPcmBuffer()
+    {
+        if (pcm) ma_free(pcm, nullptr);
+    }
+    MiniPcmBuffer(const MiniPcmBuffer&)            = delete;
+    MiniPcmBuffer& operator=(const MiniPcmBuffer&) = delete;
+};
+
 struct MiniClip
 {
-    float  sample_rate = 0.0f;
-    ulong  frames      = 0;
-    uint   channels    = 0;
-    void*  pcm         = nullptr; ///< decoded interleaved float32 (nullptr when streamed)
-    String stream_path;           ///< native path when streamed from disk
-    bool   streamed = false;
+    float              sample_rate = 0.0f;
+    ulong              frames      = 0;
+    uint               channels    = 0;
+    Ref<MiniPcmBuffer> pcm_data; ///< shared decoded interleaved float32 (null when streamed)
+    String             stream_path;
+    bool               streamed = false;
 };
 
 struct MiniBus
@@ -45,13 +57,14 @@ struct MiniBus
 
 struct MiniSound
 {
-    ma_sound        sound{};
-    ma_audio_buffer buffer{};
-    bool            has_buffer = false;
-    AudioPlayState  state      = AudioPlayState::Stopped;
-    float           volume     = 1.0f;
-    float           pitch      = 1.0f;
-    bool            one_shot   = false;
+    ma_sound           sound{};
+    ma_audio_buffer    buffer{};
+    Ref<MiniPcmBuffer> pcm_data; ///< keeps non-streamed clip samples alive while sound exists
+    bool               has_buffer = false;
+    AudioPlayState     state      = AudioPlayState::Stopped;
+    float              volume     = 1.0f;
+    float              pitch      = 1.0f;
+    bool               one_shot   = false;
 };
 
 struct MiniState
@@ -148,9 +161,6 @@ void lyra::miniaudio::delete_device()
         ma_sound_group_uninit(&g_state.buses[id]->group);
     g_state.buses.clear();
 
-    for (auto& [id, clip] : g_state.clips) {
-        if (clip.pcm) ma_free(clip.pcm, nullptr);
-    }
     g_state.clips.clear();
 
     ma_engine_uninit(&g_state.engine);
@@ -220,7 +230,7 @@ bool lyra::miniaudio::create_clip(const AudioClipDescriptor& desc, AudioClipHand
         clip.sample_rate = static_cast<float>(rate);
         clip.channels    = config.channels;
         clip.frames      = frames;
-        clip.pcm         = pcm;
+        clip.pcm_data    = make_ref<MiniPcmBuffer>(pcm);
     }
 
     out_clip                      = make_handle<AudioClipHandle>();
@@ -233,7 +243,6 @@ void lyra::miniaudio::delete_clip(AudioClipHandle clip)
     LockGuard<Mutex> lock(g_mutex);
     auto             it = g_state.clips.find(clip.value);
     if (it == g_state.clips.end()) return;
-    if (it->second.pcm) ma_free(it->second.pcm, nullptr);
     g_state.clips.erase(it);
 }
 
@@ -325,11 +334,14 @@ bool lyra::miniaudio::create_sound(const SoundDescriptor& desc, SoundHandle& out
             return false;
         }
     } else {
-        ma_audio_buffer_config config = ma_audio_buffer_config_init(ma_format_f32, clip.channels, clip.frames, clip.pcm, nullptr);
+        if (!clip.pcm_data || !clip.pcm_data->pcm) return false;
+        sound->pcm_data               = clip.pcm_data;
+        ma_audio_buffer_config config = ma_audio_buffer_config_init(ma_format_f32, clip.channels, clip.frames, clip.pcm_data->pcm, nullptr);
         if (ma_audio_buffer_init(&config, &sound->buffer) != MA_SUCCESS) return false;
         sound->has_buffer = true;
         if (ma_sound_init_from_data_source(&g_state.engine, &sound->buffer, flags, group, &sound->sound) != MA_SUCCESS) {
             ma_audio_buffer_uninit(&sound->buffer);
+            sound->has_buffer = false;
             return false;
         }
     }

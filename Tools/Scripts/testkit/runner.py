@@ -304,6 +304,7 @@ def run_rhi_tests(args, buckets, on_progress=None, results=None, results_lock=No
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     text=True,
+                    encoding="utf-8",
                     bufsize=1,
                 )
             except Exception as e:
@@ -326,10 +327,12 @@ def run_rhi_tests(args, buckets, on_progress=None, results=None, results_lock=No
                 timer.start()
 
             current_test_name = None
+            last_completed_item = None
             current_test_output = []
             current_test_start = None
             executed_in_chunk = set()
             pre_start_output = []
+            stream_error = None
 
             try:
                 for raw_line in iter(proc.stdout.readline, ""):
@@ -344,6 +347,7 @@ def run_rhi_tests(args, buckets, on_progress=None, results=None, results_lock=No
                         duration = (time.perf_counter() - current_test_start) if current_test_start is not None else 0.0
                         if current_test_name in task_map:
                             item = task_map[current_test_name]
+                            last_completed_item = (item, duration)
                             handle_test_finished(item, test_success, "\n".join(current_test_output), duration)
                             executed_in_chunk.add(current_test_name)
                         current_test_name = None
@@ -354,6 +358,8 @@ def run_rhi_tests(args, buckets, on_progress=None, results=None, results_lock=No
                             current_test_output.append(line)
                         else:
                             pre_start_output.append(line)
+            except Exception as e:
+                stream_error = str(e)
             finally:
                 if timer is not None:
                     timer.cancel()
@@ -362,6 +368,21 @@ def run_rhi_tests(args, buckets, on_progress=None, results=None, results_lock=No
                 except Exception:
                     pass
                 ret_code = proc.wait()
+
+            if stream_error is not None:
+                err_msg = f"Failed reading child process output: {stream_error}"
+                if current_test_name and current_test_name in task_map:
+                    item = task_map[current_test_name]
+                    duration = (time.perf_counter() - current_test_start) if current_test_start is not None else 0.0
+                    handle_test_finished(item, False, err_msg, duration)
+                    executed_in_chunk.add(current_test_name)
+                elif last_completed_item is not None:
+                    item, duration = last_completed_item
+                    handle_test_finished(item, False, err_msg, duration)
+                unexecuted = [item for item in current_batch if item[1]["name"] not in executed_in_chunk]
+                for item in unexecuted:
+                    handle_test_finished(item, False, err_msg, 0.0)
+                break
 
             if current_test_name and current_test_name in task_map:
                 item = task_map[current_test_name]
@@ -374,6 +395,17 @@ def run_rhi_tests(args, buckets, on_progress=None, results=None, results_lock=No
                 duration = (time.perf_counter() - current_test_start) if current_test_start is not None else 0.0
                 handle_test_finished(item, False, crash_output, duration)
                 executed_in_chunk.add(current_test_name)
+            elif ret_code != 0 and executed_in_chunk:
+                # Child exited abnormally even after emitting its last TEST_END marker.
+                reason = f"Process exited abnormally with code {ret_code} after completing test"
+                if timed_out.is_set():
+                    reason = f"Process timed out after {timeout_sec}s after completing test"
+                if last_completed_item is not None:
+                    item, duration = last_completed_item
+                    handle_test_finished(item, False, reason, duration)
+                else:
+                    all_passed = False
+                    print(f"  -> [FAIL] {reason}")
 
             unexecuted = [item for item in current_batch if item[1]["name"] not in executed_in_chunk]
             if unexecuted:
@@ -438,10 +470,34 @@ def run_rhi_tests(args, buckets, on_progress=None, results=None, results_lock=No
                     batches.append(backend_chunks[backend][i])
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-            futures = [
-                executor.submit(run_backend_chunk, backend, chunk)
+            futures = {
+                executor.submit(run_backend_chunk, backend, chunk): chunk
                 for backend, chunk in batches
-            ]
-            concurrent.futures.wait(futures)
+            }
+            for fut in concurrent.futures.as_completed(futures):
+                chunk = futures[fut]
+                try:
+                    fut.result()
+                except Exception as e:
+                    err_msg = f"Worker failed with unexpected exception: {e}"
+                    for item in chunk:
+                        test_name, variant = item[0], item[1]
+                        backend = variant["components"][1]
+                        with results_lock:
+                            already_recorded = backend in results.get(test_name, {}).get("_metrics", {})
+                        if not already_recorded:
+                            handle_test_finished(item, False, err_msg, 0.0)
+                    all_passed = False
+
+    # Reconcile all scheduled variants against terminal results
+    for tier_int in sorted_tiers:
+        _, stage_tasks = staged_tasks[tier_int]
+        for item in stage_tasks:
+            test_name, variant = item[0], item[1]
+            backend = variant["components"][1]
+            with results_lock:
+                has_terminal = backend in results.get(test_name, {}).get("_metrics", {})
+            if not has_terminal:
+                handle_test_finished(item, False, "No terminal result recorded for scheduled variant", 0.0)
 
     return results, all_passed

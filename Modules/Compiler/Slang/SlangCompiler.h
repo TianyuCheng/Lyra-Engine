@@ -50,6 +50,7 @@ struct CompilerWrapper
     HashMap<String, CachedModule> module_cache;
 
     static void init();
+    static auto cache_tag() -> CString;
 
     explicit CompilerWrapper(const CompilerDescriptor& descriptor);
 

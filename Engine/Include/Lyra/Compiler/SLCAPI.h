@@ -18,6 +18,8 @@ namespace lyra
     {
         // backend api name for shader compiler
         CString (*get_api_name)();
+        // optional cache fingerprint combining compiler build tag, built-in module digest, and preprocess version
+        CString (*get_cache_tag)();
 
         bool (*create_compiler)(CompilerHandle& compiler, const CompilerDescriptor& descriptor);
         void (*delete_compiler)(CompilerHandle compiler);

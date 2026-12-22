@@ -384,6 +384,10 @@ int main(int argc, const char* argv[])
     }
 
     if (do_pack) {
+        if (pack_fmt != "zip" && pack_fmt != "dir") {
+            spdlog::error("[Pack] Unsupported archive format '{}'. Supported formats are 'zip' and 'dir'.", pack_fmt);
+            return EXIT_FAILURE;
+        }
         Path self_dir = get_self_dir(argc > 0 ? argv[0] : nullptr);
         if (!pack_project(project, self_dir, out_dir, pack_fmt)) {
             return EXIT_FAILURE;
