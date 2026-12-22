@@ -238,7 +238,7 @@ void cs_restir_initial(uint3 dispatch_id : SV_DispatchThreadID)
     }
 
     float  hit_t   = q.CommittedRayT();
-    uint   prim_id = q.CommittedPrimitiveIndex();
+    uint   prim_id = q.CommittedInstanceID() + q.CommittedPrimitiveIndex();
     float3 hit_pos = ray.origin + ray.direction * hit_t;
     float3 V       = -ray.direction;
 

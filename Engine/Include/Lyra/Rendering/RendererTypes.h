@@ -109,6 +109,11 @@ namespace lyra
         Vector<GPUFeatureName> required_gpu_features = {};
     };
 
+    inline RendererRequirements path_tracer_requirements()
+    {
+        return {{GPUFeatureName::ACCELERATION_STRUCTURE, GPUFeatureName::RAY_QUERY}};
+    }
+
     /**
      * @brief Check whether a GPU device satisfies all hard renderer requirements.
      */

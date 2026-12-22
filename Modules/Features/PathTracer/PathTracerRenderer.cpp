@@ -11,105 +11,6 @@ static Logger get_logger()
     return logger;
 }
 
-void PathTracerRenderer::setup_sbt(GPUDevice dev)
-{
-    if (sbt_buffer.handle.valid()) {
-        sbt_buffer.destroy();
-    }
-
-    // construct shader binding table buffer for raygen, miss, and hitgroup records
-    GPUBufferDescriptor sbt_desc{};
-    sbt_desc.label = "path_tracer_sbt";
-    sbt_desc.size  = 4096;
-    sbt_desc.usage = GPUBufferUsage::STORAGE | GPUBufferUsage::UNIFORM;
-    sbt_buffer     = dev.create_buffer(sbt_desc);
-}
-
-void PathTracerRenderer::setup_fallback_as(GPUDevice dev)
-{
-    if (fallback_tlas.handle.valid()) return;
-
-    PathTracerVertex vertices[3] = {
-        {Vector3(-1.0f, -1.0f, 0.0f), Vector3(0.0f, 0.0f, 1.0f), Vector3(1.0f), Vector3(0.0f)},
-        {Vector3(1.0f, -1.0f, 0.0f), Vector3(0.0f, 0.0f, 1.0f), Vector3(1.0f), Vector3(0.0f)},
-        {Vector3(0.0f, 1.0f, 0.0f), Vector3(0.0f, 0.0f, 1.0f), Vector3(1.0f), Vector3(0.0f)}};
-    uint             indices[3] = {0, 1, 2};
-    EmissiveTriangle dummy_emissive{};
-    MaterialParams   default_mat{};
-    default_mat.base_color  = Vector4(1.0f);
-    default_mat.metallic    = 0.0f;
-    default_mat.roughness   = 0.5f;
-    default_mat.custom_data = Vector4(0.0f, 1.5f, 0.0f, 0.0f);
-
-    fallback_vbuffer = dev.create_mapped_buffer("path_tracer_fallback_vbuffer", GPUBufferUsage::STORAGE | GPUBufferUsage::BLAS_INPUT, vertices, 3);
-    fallback_ibuffer = dev.create_mapped_buffer("path_tracer_fallback_ibuffer", GPUBufferUsage::STORAGE | GPUBufferUsage::BLAS_INPUT, indices, 3);
-    fallback_ebuffer = dev.create_mapped_buffer("path_tracer_fallback_ebuffer", GPUBufferUsage::STORAGE, &dummy_emissive, 1);
-    fallback_mbuffer = dev.create_mapped_buffer("path_tracer_fallback_mbuffer", GPUBufferUsage::STORAGE, &default_mat, 1);
-
-    GPUBlasDescriptor bdesc{};
-    bdesc.label = "path_tracer_fallback_blas";
-    bdesc.flags = GPUBVHFlag::PREFER_FAST_TRACE;
-
-    GPUBlasGeometrySizeDescriptor size{};
-    size.type                    = GPUBlasType::TRIANGLE;
-    size.triangles.flags         = GPUBVHGeometryFlag::BVH_OPAQUE;
-    size.triangles.vertex_format = GPUVertexFormat::FLOAT32x3;
-    size.triangles.vertex_count  = 3;
-    fallback_blas                = dev.create_blas(bdesc, {size});
-
-    GPUTlasDescriptor tdesc{};
-    tdesc.label         = "path_tracer_fallback_tlas";
-    tdesc.flags         = GPUBVHFlag::PREFER_FAST_TRACE;
-    tdesc.max_instances = 1;
-    fallback_tlas       = dev.create_tlas(tdesc);
-
-    auto blas_sizes   = dev.get_blas_sizes(fallback_blas);
-    auto tlas_sizes   = dev.get_tlas_sizes(fallback_tlas);
-    auto scratch_size = std::max(blas_sizes.build_size, tlas_sizes.build_size);
-
-    GPUBufferDescriptor sdesc{};
-    sdesc.label           = "path_tracer_fallback_scratch";
-    sdesc.size            = scratch_size > 0 ? scratch_size : 4096;
-    sdesc.usage           = GPUBufferUsage::STORAGE;
-    sdesc.virtual_address = true;
-    fallback_scratch      = dev.create_buffer(sdesc);
-
-    GPUCommandBufferDescriptor cdesc{};
-    cdesc.queue = GPUQueueType::DEFAULT;
-    auto cmd    = dev.create_command_buffer(cdesc);
-
-    GPUBlasTriangleGeometry tri{};
-    tri.size.flags         = GPUBVHGeometryFlag::BVH_OPAQUE;
-    tri.size.vertex_format = GPUVertexFormat::FLOAT32x3;
-    tri.size.vertex_count  = 3;
-    tri.vertex_buffer      = fallback_vbuffer;
-    tri.vertex_stride      = sizeof(PathTracerVertex);
-
-    GPUBlasBuildEntry b_entry{};
-    b_entry.blas                 = fallback_blas;
-    b_entry.geometries.type      = GPUBlasType::TRIANGLE;
-    b_entry.geometries.triangles = tri;
-    cmd.build_blases(fallback_scratch, b_entry);
-
-    GPUTlasInstance inst{};
-    std::memset(inst.transform, 0, sizeof(inst.transform));
-    inst.transform[0][0] = 1.0f;
-    inst.transform[1][1] = 1.0f;
-    inst.transform[2][2] = 1.0f;
-    inst.mask            = 0xFF;
-    inst.blas            = fallback_blas;
-
-    Vector<GPUTlasInstance> insts;
-    insts.push_back(inst);
-
-    GPUTlasBuildEntry t_entry{};
-    t_entry.tlas      = fallback_tlas;
-    t_entry.instances = insts;
-    cmd.build_tlases(fallback_scratch, t_entry);
-    cmd.submit();
-    dev.wait();
-}
-
 static auto build_compute_bundle(
     GPUDevice  device,
     Compiler   compiler,
@@ -137,13 +38,6 @@ bool PathTracerRenderer::init_path_tracer_pipelines()
         return false;
     }
 
-    GPURayTracingPipelineDescriptor rt_desc{};
-    rt_desc.label               = "path_tracer_rt_pipeline";
-    rt_desc.layout              = path_trace_pipeline.layout.layout;
-    rt_desc.max_recursion_depth = settings.max_bounces;
-    rt_pipeline                 = device.create_raytracing_pipeline(rt_desc);
-
-    setup_sbt(device);
     return true;
 }
 
@@ -189,6 +83,10 @@ bool PathTracerRenderer::init(const RenderInitContext& ctx)
     device   = ctx.device;
     compiler = ctx.compiler;
 
+    if (auto result = check_renderer_requirements(path_tracer_requirements(), device); !result) {
+        get_logger()->error("PathTracer unavailable: {}", result.error());
+        return false;
+    }
     if (!init_path_tracer_pipelines()) return false;
     init_atrous_pipeline();
     init_restir_pipelines();
@@ -395,16 +293,7 @@ void PathTracerRenderer::cleanup()
     fallback_env_view = {};
     if (accumulation_view.valid()) accumulation_view.destroy();
     if (accumulation_tex.valid()) accumulation_tex.destroy();
-    if (sbt_buffer.valid()) sbt_buffer.destroy();
-    if (rt_pipeline.valid()) rt_pipeline.destroy();
     path_trace_pipeline.destroy();
-    if (fallback_tlas.valid()) fallback_tlas.destroy();
-    if (fallback_blas.valid()) fallback_blas.destroy();
-    if (fallback_scratch.valid()) fallback_scratch.destroy();
-    if (fallback_vbuffer.valid()) fallback_vbuffer.destroy();
-    if (fallback_ibuffer.valid()) fallback_ibuffer.destroy();
-    if (fallback_ebuffer.valid()) fallback_ebuffer.destroy();
-    if (fallback_mbuffer.valid()) fallback_mbuffer.destroy();
 }
 
 void PathTracerRenderer::ensure_accumulation_texture(GPUExtent2D extent)
@@ -457,8 +346,6 @@ void PathTracerRenderer::add_restir_di_pass(
             (void)resources;
             if (!fg_ctx || !fg_ctx->cmdlist.handle.valid()) return;
 
-            setup_fallback_as(device);
-
             uint cur_idx  = restir_history_index;
             uint prev_idx = 1u - cur_idx;
 
@@ -476,10 +363,10 @@ void PathTracerRenderer::add_restir_di_pass(
             auto cam_uniforms = CameraUniforms::from_view(view);
             auto cam_slice    = fg_ctx->create_uniform(cam_uniforms, 256);
 
-            BufferSlice vbuf = scene.scene_vbuffer.valid() ? scene.scene_vbuffer : BufferSlice{fallback_vbuffer, 0, sizeof(PathTracerVertex) * 3};
-            BufferSlice ibuf = scene.scene_ibuffer.valid() ? scene.scene_ibuffer : BufferSlice{fallback_ibuffer, 0, sizeof(uint) * 3};
-            BufferSlice ebuf = scene.emissive_triangles.valid() ? scene.emissive_triangles : BufferSlice{fallback_ebuffer, 0, sizeof(EmissiveTriangle)};
-            BufferSlice mbuf = scene.scene_materials.valid() ? scene.scene_materials : BufferSlice{fallback_mbuffer, 0, sizeof(MaterialParams)};
+            BufferSlice vbuf = scene.scene_vbuffer;
+            BufferSlice ibuf = scene.scene_ibuffer;
+            BufferSlice ebuf = scene.emissive_triangles;
+            BufferSlice mbuf = scene.scene_materials;
 
             GPUSize64 surf_size = static_cast<GPUSize64>(data.extent.width) * static_cast<GPUSize64>(data.extent.height) * RESTIR_SURFACE_SAMPLE_SIZE;
             GPUSize64 res_size  = static_cast<GPUSize64>(data.extent.width) * static_cast<GPUSize64>(data.extent.height) * RESTIR_DI_RESERVOIR_SIZE;
@@ -629,8 +516,6 @@ void PathTracerRenderer::add_restir_gi_pass(
             (void)resources;
             if (!fg_ctx || !fg_ctx->cmdlist.handle.valid()) return;
 
-            setup_fallback_as(device);
-
             uint cur_idx  = restir_history_index;
             uint prev_idx = 1u - cur_idx;
 
@@ -650,10 +535,10 @@ void PathTracerRenderer::add_restir_gi_pass(
             auto cam_uniforms = CameraUniforms::from_view(view);
             auto cam_slice    = fg_ctx->create_uniform(cam_uniforms, 256);
 
-            BufferSlice vbuf = scene.scene_vbuffer.valid() ? scene.scene_vbuffer : BufferSlice{fallback_vbuffer, 0, sizeof(PathTracerVertex) * 3};
-            BufferSlice ibuf = scene.scene_ibuffer.valid() ? scene.scene_ibuffer : BufferSlice{fallback_ibuffer, 0, sizeof(uint) * 3};
-            BufferSlice ebuf = scene.emissive_triangles.valid() ? scene.emissive_triangles : BufferSlice{fallback_ebuffer, 0, sizeof(EmissiveTriangle)};
-            BufferSlice mbuf = scene.scene_materials.valid() ? scene.scene_materials : BufferSlice{fallback_mbuffer, 0, sizeof(MaterialParams)};
+            BufferSlice vbuf = scene.scene_vbuffer;
+            BufferSlice ibuf = scene.scene_ibuffer;
+            BufferSlice ebuf = scene.emissive_triangles;
+            BufferSlice mbuf = scene.scene_materials;
 
             GPUSize64 surf_size = static_cast<GPUSize64>(data.extent.width) * static_cast<GPUSize64>(data.extent.height) * RESTIR_SURFACE_SAMPLE_SIZE;
             GPUSize64 res_size  = static_cast<GPUSize64>(data.extent.width) * static_cast<GPUSize64>(data.extent.height) * RESTIR_GI_RESERVOIR_SIZE;
@@ -805,8 +690,6 @@ void PathTracerRenderer::add_restir_pt_pass(
             (void)resources;
             if (!fg_ctx || !fg_ctx->cmdlist.handle.valid()) return;
 
-            setup_fallback_as(device);
-
             uint cur_idx  = restir_history_index;
             uint prev_idx = 1u - cur_idx;
 
@@ -830,10 +713,10 @@ void PathTracerRenderer::add_restir_pt_pass(
             auto cam_uniforms = CameraUniforms::from_view(view);
             auto cam_slice    = fg_ctx->create_uniform(cam_uniforms, 256);
 
-            BufferSlice vbuf = scene.scene_vbuffer.valid() ? scene.scene_vbuffer : BufferSlice{fallback_vbuffer, 0, sizeof(PathTracerVertex) * 3};
-            BufferSlice ibuf = scene.scene_ibuffer.valid() ? scene.scene_ibuffer : BufferSlice{fallback_ibuffer, 0, sizeof(uint) * 3};
-            BufferSlice ebuf = scene.emissive_triangles.valid() ? scene.emissive_triangles : BufferSlice{fallback_ebuffer, 0, sizeof(EmissiveTriangle)};
-            BufferSlice mbuf = scene.scene_materials.valid() ? scene.scene_materials : BufferSlice{fallback_mbuffer, 0, sizeof(MaterialParams)};
+            BufferSlice vbuf = scene.scene_vbuffer;
+            BufferSlice ibuf = scene.scene_ibuffer;
+            BufferSlice ebuf = scene.emissive_triangles;
+            BufferSlice mbuf = scene.scene_materials;
 
             GPUSize64 surf_size = static_cast<GPUSize64>(data.extent.width) * static_cast<GPUSize64>(data.extent.height) * RESTIR_SURFACE_SAMPLE_SIZE;
             GPUSize64 res_size  = static_cast<GPUSize64>(data.extent.width) * static_cast<GPUSize64>(data.extent.height) * RESTIR_PT_RESERVOIR_SIZE;
@@ -1007,8 +890,6 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
             auto bg_tex  = resources.get<FrameGraphTexture>(data.background);
             if (!out_tex || !bg_tex) return;
 
-            setup_fallback_as(device);
-
             uint flags = 0u;
             if (settings.enable_vndf_sampling) flags |= 1u;
             if (settings.enable_mis) flags |= 2u;
@@ -1045,10 +926,10 @@ FrameGraphHandle<FrameGraphTexture> PathTracerRenderer::add_path_tracer_pass(
             auto cam_uniforms = CameraUniforms::from_view(view);
             auto cam_slice    = fg_ctx->create_uniform(cam_uniforms, 256);
 
-            BufferSlice vbuf = scene.scene_vbuffer.valid() ? scene.scene_vbuffer : BufferSlice{fallback_vbuffer, 0, sizeof(PathTracerVertex) * 3};
-            BufferSlice ibuf = scene.scene_ibuffer.valid() ? scene.scene_ibuffer : BufferSlice{fallback_ibuffer, 0, sizeof(uint) * 3};
-            BufferSlice ebuf = scene.emissive_triangles.valid() ? scene.emissive_triangles : BufferSlice{fallback_ebuffer, 0, sizeof(EmissiveTriangle)};
-            BufferSlice mbuf = scene.scene_materials.valid() ? scene.scene_materials : BufferSlice{fallback_mbuffer, 0, sizeof(MaterialParams)};
+            BufferSlice vbuf = scene.scene_vbuffer;
+            BufferSlice ibuf = scene.scene_ibuffer;
+            BufferSlice ebuf = scene.emissive_triangles;
+            BufferSlice mbuf = scene.scene_materials;
 
             Array<GPUBindGroupEntry, 17> entries{};
             entries[0].type          = GPUResourceType::BUFFER;

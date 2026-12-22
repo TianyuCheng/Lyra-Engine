@@ -12,7 +12,7 @@ static CString get_name()
 
 static RendererRequirements get_requirements()
 {
-    return {};
+    return path_tracer_requirements();
 }
 
 static RendererCapabilities get_capabilities()
@@ -40,7 +40,10 @@ static bool create_renderer(RendererHandle& out_handle, const RendererDescriptor
     if (RHI::api() && descriptor.compiler.handle.valid() && descriptor.device.valid()) {
         SystemResources   sys_res  = descriptor.get_system_resources();
         RenderInitContext init_ctx = RenderInitContext::from(descriptor, sys_res);
-        instance->init(init_ctx);
+        if (!instance->init(init_ctx)) {
+            instance->cleanup();
+            return false;
+        }
         if (auto res = instance->features.init(init_ctx); !res) {
             spdlog::error("PathTracerRenderer: failed to initialize render features: {}", res.error());
             return false;
@@ -139,13 +142,16 @@ static RenderFrameOutputs build_frame(RendererHandle handle, const RenderFrameCo
 
     // reset temporal accumulation if camera moved
     Matrix4x4 cur_view_proj = ctx.view.projection * ctx.view.view;
-    if (cur_view_proj != renderer->prev_view_proj) {
-        renderer->accumulated_frames = 0;
-        renderer->prev_view_proj     = cur_view_proj;
+    if (cur_view_proj != renderer->prev_view_proj || renderer->scene_revision != ctx.scene.ray_tracing_revision) {
+        renderer->scene_revision             = ctx.scene.ray_tracing_revision;
+        renderer->radiance_cache_needs_clear = true;
+        renderer->restir_direct_init = renderer->restir_gi_init = renderer->restir_pt_init = false;
+        renderer->accumulated_frames                                                       = 0;
+        renderer->prev_view_proj                                                           = cur_view_proj;
     }
 
     // lazy initialization if needed (or if output color format changed)
-    if ((!renderer->path_trace_pipeline.valid() && !renderer->rt_pipeline.valid()) ||
+    if ((!renderer->path_trace_pipeline.valid()) ||
         renderer->cached_color_format != ctx.color_format) {
         auto comp = renderer->compiler.handle.valid()
                         ? renderer->compiler
@@ -160,7 +166,7 @@ static RenderFrameOutputs build_frame(RendererHandle handle, const RenderFrameCo
                 .shader_cache     = renderer->descriptor.shader_cache,
                 .file_loader      = renderer->descriptor.file_loader,
             };
-            if (!renderer->path_trace_pipeline.valid() && !renderer->rt_pipeline.valid()) {
+            if (!renderer->path_trace_pipeline.valid()) {
                 renderer->init(init_ctx);
             } else {
                 if (sys_res.valid()) {
@@ -174,9 +180,12 @@ static RenderFrameOutputs build_frame(RendererHandle handle, const RenderFrameCo
 
     // resolve active tlas
     GPUTlasHandle active_tlas = ctx.scene.scene_tlas;
-    if (!active_tlas.valid()) {
-        renderer->setup_fallback_as(renderer->device);
-        active_tlas = renderer->fallback_tlas;
+    if (!ctx.scene.has_ray_tracing_scene()) {
+        renderer->accumulated_frames = 0;
+        const auto cc                = renderer->settings.background.clear_color;
+        auto       cleared           = ClearPass::add(ctx.builder, ctx.color_target, ctx.depth_target, extent,
+            GPUColor{cc.x, cc.y, cc.z, cc.w}, 1.0f);
+        return {.color = cleared.color, .depth = cleared.depth};
     }
 
     bool use_denoiser = renderer->settings.enable_denoiser &&

@@ -68,17 +68,20 @@ void PathTracerFeature::execute(const RenderFrameContext& ctx)
     }
 
     Matrix4x4 cur_view_proj = ctx.view.projection * ctx.view.view;
-    if (cur_view_proj != renderer.prev_view_proj) {
-        renderer.accumulated_frames = 0;
-        renderer.prev_view_proj     = cur_view_proj;
+    if (cur_view_proj != renderer.prev_view_proj || renderer.scene_revision != ctx.scene.ray_tracing_revision) {
+        renderer.scene_revision             = ctx.scene.ray_tracing_revision;
+        renderer.radiance_cache_needs_clear = true;
+        renderer.restir_direct_init = renderer.restir_gi_init = renderer.restir_pt_init = false;
+        renderer.accumulated_frames                                                     = 0;
+        renderer.prev_view_proj                                                         = cur_view_proj;
     }
 
     renderer.ensure_accumulation_texture(extent);
 
     GPUTlasHandle active_tlas = ctx.scene.scene_tlas;
-    if (!active_tlas.valid()) {
-        renderer.setup_fallback_as(renderer.device);
-        active_tlas = renderer.fallback_tlas;
+    if (!ctx.scene.has_ray_tracing_scene()) {
+        renderer.accumulated_frames = 0;
+        return;
     }
 
     bool use_denoiser = renderer.settings.enable_denoiser &&
@@ -164,5 +167,5 @@ void PathTracerFeature::get_statistics(RendererStats& out_stats) const
 
 bool PathTracerFeature::valid() const
 {
-    return renderer.path_trace_pipeline.valid() || renderer.rt_pipeline.valid();
+    return renderer.path_trace_pipeline.valid();
 }

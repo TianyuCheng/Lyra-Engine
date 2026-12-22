@@ -225,7 +225,7 @@ void closesthit_main(inout RayPayload payload, in BuiltInTriangleIntersectionAtt
 {
     float3 hit_pos = WorldRayOrigin() + WorldRayDirection() * RayTCurrent();
     float3 V       = -WorldRayDirection();
-    uint   prim_id = PrimitiveIndex();
+    uint   prim_id = InstanceID() + PrimitiveIndex();
 
     uint i0 = scene_indices[prim_id * 3 + 0];
     uint i1 = scene_indices[prim_id * 3 + 1];
@@ -337,7 +337,7 @@ float3 trace_shadow_transmittance(float3 origin, float3 normal, float3 dir, floa
             return float3(0.0);
         }
 
-        uint             prim_id = sq.CommittedPrimitiveIndex();
+        uint             prim_id = sq.CommittedInstanceID() + sq.CommittedPrimitiveIndex();
         uint             i0      = scene_indices[prim_id * 3 + 0];
         PathTracerVertex v0      = scene_vertices[i0];
         MaterialParams   mp      = scene_materials[v0.material_id];
@@ -624,7 +624,7 @@ float4 trace_path(uint2 pixel, inout uint rng_state, out float3 out_primary_norm
         out_bounces = bounce + 1;
 
         float  hit_t   = q.CommittedRayT();
-        uint   prim_id = q.CommittedPrimitiveIndex();
+        uint   prim_id = q.CommittedInstanceID() + q.CommittedPrimitiveIndex();
         float3 hit_pos = ray.origin + ray.direction * hit_t;
         float3 V       = -ray.direction;
 

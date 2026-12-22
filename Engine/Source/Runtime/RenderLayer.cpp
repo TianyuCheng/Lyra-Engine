@@ -161,6 +161,7 @@ void RenderLayer::destroy(AppContext& context)
     material_texture_table.destroy();
     system_samplers.shutdown();
     system_textures.shutdown();
+    render_world.invalidate_cache();
     geometry_cache.clear();
 
     scheduler.shutdown();

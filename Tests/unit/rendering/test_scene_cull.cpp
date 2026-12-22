@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 #include <Lyra/Scene/World.h>
 #include <Lyra/Components/Mesh.h>
+#include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Components/Camera.h>
 #include <Lyra/Rendering/SceneCull.h>
 #include <Lyra/Components/Transform.h>
@@ -8,6 +9,7 @@
 #include <Lyra/Rendering/GeometryCache.h>
 #include <Lyra/Rendering/ProceduralMesh.h>
 #include <Lyra/Rendering/ResourceRetire.h>
+#include <Lyra/Rendering/Passes/PathTracerTypes.h>
 
 using namespace lyra;
 
@@ -239,4 +241,99 @@ TEST_CASE("rendering::octree_cull_matches_bruteforce")
     std::sort(actual.begin(), actual.end());
     CHECK_EQ(actual.size(), expected.size());
     CHECK(actual == expected);
+}
+
+TEST_CASE("rendering::ray_tracing_scene_extraction")
+{
+    // Observe the real extraction and submission paths on MockGPU.
+    auto& features = RHI::get_current_device().features;
+    auto  api      = RHI::api();
+    struct Restore
+    {
+        GPUSupportedFeatures                  features;
+        decltype(RenderAPI::cmd_build_blases) blas;
+        decltype(RenderAPI::cmd_build_tlases) tlas;
+        ~Restore()
+        {
+            RHI::get_current_device().features = features;
+            RHI::api()->cmd_build_blases       = blas;
+            RHI::api()->cmd_build_tlases       = tlas;
+        }
+    } restore{features, api->cmd_build_blases, api->cmd_build_tlases};
+    features.acceleration_structure = features.ray_query = true;
+    static uint                    builds;
+    static Vector<GPUTlasInstance> submitted;
+    builds = 0;
+    submitted.clear();
+    api->cmd_build_blases = [](GPUCommandEncoderHandle, GPUBufferHandle, GPUBlasBuildEntries entries) {
+        builds += entries.size();
+    };
+    api->cmd_build_tlases = [](GPUCommandEncoderHandle, GPUBufferHandle, GPUTlasBuildEntries entries) {
+        REQUIRE_EQ(builds, 2u);
+        REQUIRE_EQ(entries.size(), 1u);
+        submitted.assign(entries[0].instances.begin(), entries[0].instances.end());
+    };
+
+    ResourceRetire retire;
+    retire.init(3);
+    GeometryCache        cache(retire, 65536);
+    RenderWorld          rw(cache);
+    World                world;
+    RendererCapabilities caps{};
+    caps.features             = RendererCapabilityFlag::HARDWARE_RAYTRACING;
+    caps.supported_primitives = PrimitiveSupport::MESH | PrimitiveSupport::BVH;
+    auto cube                 = world.create();
+    auto sphere               = world.create();
+    world.registry.emplace<Mesh>(cube, Mesh{.mesh = MeshAssetHandle(PROCEDURAL_CUBE_GUID), .material = MaterialAssetHandle(PROCEDURAL_MATERIAL_CUBE_GUID)});
+    world.registry.emplace<Mesh>(sphere, Mesh{.mesh = MeshAssetHandle(PROCEDURAL_SPHERE_GUID), .material = MaterialAssetHandle(PROCEDURAL_MATERIAL_SPHERE_GUID)});
+    const auto& scene = rw.get_scene();
+    rw.extract(world, caps);
+    REQUIRE(scene.has_ray_tracing_scene());
+    REQUIRE_EQ(submitted.size(), 2u);
+    REQUIRE_NE(submitted[0].custom_data, submitted[1].custom_data);
+    REQUIRE_EQ(scene.scene_materials.size, 2 * sizeof(MaterialParams));
+    const auto revision = scene.ray_tracing_revision;
+    rw.extract(world, caps);
+    CHECK_EQ(scene.ray_tracing_revision, revision);
+
+    world.registry.patch<TransformWorld>(cube, [](TransformWorld& tw) {
+        tw.xform = glm::translate(Matrix4x4(1), Vector3(4, 0, 0));
+    });
+    rw.extract(world, caps);
+    REQUIRE(scene.has_ray_tracing_scene());
+    CHECK_GT(scene.ray_tracing_revision, revision);
+    CHECK_EQ(builds, 2u);
+    REQUIRE_EQ(submitted.size(), 2u);
+    MappedBufferRange vb{}, ib{}, mb{};
+    api->get_mapped_range(scene.scene_vbuffer.buffer.raw(), vb);
+    api->get_mapped_range(scene.scene_ibuffer.buffer.raw(), ib);
+    api->get_mapped_range(scene.scene_materials.buffer.raw(), mb);
+    REQUIRE(vb.data);
+    REQUIRE(ib.data);
+    REQUIRE(mb.data);
+    uint moved = 0;
+    for (const auto& inst : submitted) {
+        const auto  idx    = reinterpret_cast<const uint*>(ib.data)[3 * inst.custom_data];
+        const auto& vertex = reinterpret_cast<const PathTracerVertex*>(vb.data)[idx];
+        const auto  mat    = std::bit_cast<uint>(vertex.position_mat.w);
+        REQUIRE_LT(mat, 2u);
+        const auto& params = reinterpret_cast<const MaterialParams*>(mb.data)[mat];
+        if (inst.transform[0][3] == 4) {
+            ++moved;
+            CHECK_GT(vertex.position_mat.x, 3.0f);
+            CHECK_EQ(params.metallic, 0.0f);
+        } else {
+            CHECK_LT(vertex.position_mat.x, 1.0f);
+            CHECK_GT(params.metallic, 0.9f);
+        }
+    }
+    CHECK_EQ(moved, 1u);
+    world.registry.remove<Mesh>(cube);
+    rw.extract(world, caps);
+    REQUIRE_EQ(submitted.size(), 1u);
+    CHECK_EQ(submitted[0].custom_data, 0u);
+    world.registry.remove<Mesh>(sphere);
+    rw.extract(world, caps);
+    CHECK_FALSE(scene.has_ray_tracing_scene());
+    CHECK_FALSE(scene.scene_tlas.valid());
 }

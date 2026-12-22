@@ -39,8 +39,8 @@ namespace lyra
 
         ResourceRetire&                                       retire;
         GeometryBufferPool                                    buffer_pool;
-        HashMap<MeshAssetHandle, MeshGeometryEntry>           active_cache;
-        HashMap<MeshAssetHandle, MeshGeometryEntry>           standby_cache;
+        HashMap<MeshAssetHandle, Own<MeshGeometryEntry>>      active_cache;
+        HashMap<MeshAssetHandle, Own<MeshGeometryEntry>>      standby_cache;
         HashMap<GaussianSplatAssetHandle, GaussianSplatEntry> gaussian_splat_cache;
         usize                                                 vram_budget        = GeometryCache::DEFAULT_VRAM_BUDGET;
         uint                                                  standby_ttl_frames = GeometryCache::DEFAULT_STANDBY_TTL;

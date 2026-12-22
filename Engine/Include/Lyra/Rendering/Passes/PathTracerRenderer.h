@@ -145,7 +145,6 @@ namespace lyra
         // device, compiler & pipelines
         GPUDevice             device;
         Compiler              compiler;
-        GPURayTracingPipeline rt_pipeline;
         ComputePipelineBundle path_trace_pipeline;
 
         // atrous denoising, sky & tonemapping passes
@@ -198,24 +197,15 @@ namespace lyra
         uint                  radiance_cache_alloc_capacity = 0;
         bool                  radiance_cache_needs_clear    = false;
 
-        // shader binding table & accumulation buffers
-        GPUBuffer      sbt_buffer;
+        // accumulation buffers
         GPUTexture     accumulation_tex;
         GPUTextureView accumulation_view;
         GPUExtent2D    accumulation_extent{0, 0};
 
-        // fallback acceleration structure if scene lacks tlas
-        GPUTlas   fallback_tlas;
-        GPUBlas   fallback_blas;
-        GPUBuffer fallback_scratch;
-        GPUBuffer fallback_vbuffer;
-        GPUBuffer fallback_ibuffer;
-        GPUBuffer fallback_ebuffer;
-        GPUBuffer fallback_mbuffer;
-
         // temporal accumulation state
         uint      accumulated_frames       = 0;
         bool      accumulation_initialized = false;
+        ulong     scene_revision           = 0;
         Matrix4x4 prev_view_proj{0.0f};
 
         bool init(const RenderInitContext& ctx);
@@ -225,8 +215,6 @@ namespace lyra
         bool init_restir_gi_pipelines();
         bool init_restir_pt_pipelines();
         bool init_radiance_cache_pipeline();
-        void setup_sbt(GPUDevice dev);
-        void setup_fallback_as(GPUDevice dev);
         void ensure_accumulation_texture(GPUExtent2D extent);
         void ensure_restir_resources(GPUExtent2D extent, bool need_di, bool need_gi, bool need_pt = false);
         void ensure_radiance_cache_resources(bool need_cache);

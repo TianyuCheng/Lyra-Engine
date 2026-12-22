@@ -432,7 +432,7 @@ void trace_candidate_path(
 
         path_len       = bounce + 1u;
         float  hit_t   = q.CommittedRayT();
-        uint   prim_id = q.CommittedPrimitiveIndex();
+        uint   prim_id = q.CommittedInstanceID() + q.CommittedPrimitiveIndex();
         float3 hit_pos = ray.origin + ray.direction * hit_t;
         float3 V_hit   = -ray.direction;
 
@@ -644,7 +644,7 @@ bool shift_pt_reservoir(
         if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return false;
 
         float  hit_t   = q.CommittedRayT();
-        uint   prim_id = q.CommittedPrimitiveIndex();
+        uint   prim_id = q.CommittedInstanceID() + q.CommittedPrimitiveIndex();
         cur_pos        = rdesc.Origin + rdesc.Direction * hit_t;
         cur_V          = -next_L;
 
@@ -737,7 +737,7 @@ void cs_restir_pt_initial(uint3 dispatch_id : SV_DispatchThreadID)
 
     if (q.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
         float  hit_t   = q.CommittedRayT();
-        uint   prim_id = q.CommittedPrimitiveIndex();
+        uint   prim_id = q.CommittedInstanceID() + q.CommittedPrimitiveIndex();
         float3 hit_pos = ray.origin + ray.direction * hit_t;
         float3 V       = -ray.direction;
 

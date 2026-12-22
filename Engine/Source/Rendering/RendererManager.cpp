@@ -73,42 +73,43 @@ void RendererManager::shutdown(AppContext& context)
 
 Result<void> RendererManager::load_renderer(AppContext& context, StringView plugin_name)
 {
-    if (has_active_renderer()) {
-        current_plugin.get_api()->delete_renderer(active_handle);
-        active_handle = {};
-        current_plugin.unload();
-        active_name.clear();
-        active_backend.reset();
-    }
-
-    String name_str(plugin_name);
-    auto   loaded = current_plugin.load(name_str.c_str());
+    RendererPlugin candidate;
+    RendererHandle handle{};
+    String         name_str(plugin_name);
+    auto           loaded = candidate.load(name_str.c_str());
     if (!loaded) {
         spdlog::error("failed to load renderer plugin '{}': {}", name_str, loaded.error());
         return make_unexpected("failed to load renderer plugin '" + name_str + "': " + loaded.error());
     }
 
-    auto api = current_plugin.get_api();
+    auto api = candidate.get_api();
     if (!api || !api->create_renderer) {
         spdlog::error("renderer plugin '{}' missing create_renderer entry point", name_str);
-        current_plugin.unload();
+        candidate.unload();
         return make_unexpected("renderer plugin '" + name_str + "' missing create_renderer entry point");
     }
 
     if (api->get_requirements) {
         if (auto res = check_renderer_requirements(api->get_requirements(), descriptor.device); !res) {
             spdlog::error("renderer plugin '{}' requirements not satisfied: {}", name_str, res.error());
-            current_plugin.unload();
+            candidate.unload();
             return make_unexpected("renderer plugin '" + name_str + "' requirements not satisfied: " + res.error());
         }
     }
 
-    if (!api->create_renderer(active_handle, descriptor)) {
+    if (!api->create_renderer(handle, descriptor)) {
         spdlog::error("failed to create renderer instance from plugin '{}'", name_str);
-        current_plugin.unload();
+        candidate.unload();
         return make_unexpected("failed to create renderer instance from plugin '" + name_str + "'");
     }
 
+    if (has_active_renderer()) {
+        if (descriptor.device.valid()) descriptor.device.wait();
+        current_plugin.get_api()->delete_renderer(active_handle);
+    }
+    current_plugin = std::move(candidate);
+    active_handle  = handle;
+    api            = current_plugin.get_api();
     active_name    = name_str;
     active_backend = to_renderer_backend(plugin_name);
 
@@ -136,27 +137,7 @@ Result<void> RendererManager::switch_renderer(AppContext& context, StringView pl
         return {};
     }
 
-    const bool                      had_previous     = has_active_renderer();
-    const String                    previous_plugin  = active_name;
-    const Optional<RendererBackend> previous_backend = active_backend;
-
-    // synchronize gpu device before dismantling active pipelines
-    if (auto dev = context.services.try_get<GPUDevice*>()) {
-        dev->wait();
-    }
-
-    auto res = load_renderer(context, plugin_name);
-    if (!res && had_previous && !previous_plugin.empty() && previous_plugin != plugin_name) {
-        spdlog::warn("switch_renderer('{}') failed; attempting rollback to '{}'", plugin_name, previous_plugin);
-        auto rollback = load_renderer(context, previous_plugin);
-        if (rollback) {
-            active_backend = previous_backend;
-            spdlog::info("rollback to renderer '{}' succeeded", previous_plugin);
-        } else {
-            spdlog::error("rollback to renderer '{}' also failed: {}", previous_plugin, rollback.error());
-        }
-    }
-    return res;
+    return load_renderer(context, plugin_name);
 }
 
 Result<void> RendererManager::switch_renderer(AppContext& context, RendererBackend backend)

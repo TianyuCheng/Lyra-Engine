@@ -35,6 +35,13 @@ namespace lyra
 
         // hardware acceleration structure (built when ray tracing is active)
         GPUTlasHandle scene_tlas;
+        ulong         ray_tracing_revision = 0;
+
+        bool has_ray_tracing_scene() const
+        {
+            return scene_tlas.valid() && scene_vbuffer.valid() && scene_ibuffer.valid() &&
+                   scene_materials.valid() && emissive_triangles.valid();
+        }
 
         // consolidated geometry views for ray tracing / path tracing
         BufferSlice      scene_vbuffer{};

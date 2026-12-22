@@ -52,6 +52,7 @@ namespace lyra
 
         ~Impl()
         {
+            release_ray_tracing_scene();
             unbind_world_observers();
         }
 
@@ -90,8 +91,10 @@ namespace lyra
         HashMap<AssetID, MaterialAsset> registered_materials;
         HashMap<Entity, Matrix4x4>      prev_entity_transforms;
         HashMap<Entity, Matrix4x4>      scratch_entity_transforms;
-        GPUTlasHandle                   persistent_tlas          = {};
-        uint                            persistent_tlas_capacity = 0;
+        void                            release_ray_tracing_scene();
+        GPUTlas                         persistent_tlas;
+        GPUBuffer                       rt_vertices, rt_indices, rt_materials, rt_lights;
+        bool                            rt_dirty = true;
 
         // retained incremental mesh cache & ECS dirty tracking
         Vector<RetainedMeshRecord> retained_meshes;

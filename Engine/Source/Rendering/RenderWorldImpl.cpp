@@ -24,6 +24,7 @@
 #include <Lyra/Rendering/RenderWorldImpl.h>
 #include <Lyra/Rendering/Passes/SkinningPass.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
+#include <Lyra/Rendering/Passes/PathTracerTypes.h>
 
 using namespace lyra;
 
@@ -83,6 +84,7 @@ void RenderWorld::Impl::unbind_world_observers()
 
 void RenderWorld::Impl::invalidate_cache()
 {
+    release_ray_tracing_scene();
     retained_meshes.clear();
     entity_to_retained_idx.clear();
     retained_skinned_indices.clear();
@@ -207,12 +209,6 @@ void RenderWorld::Impl::extract_scene(const World& ecs_world, const RendererCapa
     scene.gaussian_splats.clear();
     scene.directional_lights.clear();
     scene.local_lights.clear();
-    scene.scene_tlas              = {};
-    scene.scene_vbuffer           = {};
-    scene.scene_ibuffer           = {};
-    scene.scene_materials         = {};
-    scene.emissive_triangles      = {};
-    scene.emissive_triangle_count = 0;
     scene.material_textures_table = {};
     scene.environment_map         = {};
     scene.env_sh.fill(Vector4(0.0f));
@@ -756,6 +752,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         } else {
             rec.prev_xform = rec.world_xform;
         }
+        rt_dirty |= rec.dirty_assets || rec.world_xform != new_world_xform;
         rec.world_xform  = new_world_xform;
         rec.cast_shadows = cast_shadows;
         if (auto tl = ecs_world.registry.try_get<TransformLocal>(entity)) {
@@ -827,9 +824,11 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         const RenderView* default_v = view_registry.get_view(default_view_id);
         const RenderView  fallback_v{};
         const RenderView& lod_view = default_v ? *default_v : fallback_v;
-        rec.selected_lod           = MeshLODSelector::select(*entry, rec.world_bounds, lod_view);
-        const auto& sel_lod        = entry->lods[rec.selected_lod];
-        const uint  ent_id         = static_cast<uint>(entt::to_integral(entity));
+        const uint        lod      = MeshLODSelector::select(*entry, rec.world_bounds, lod_view);
+        rt_dirty |= lod != rec.selected_lod;
+        rec.selected_lod    = lod;
+        const auto& sel_lod = entry->lods[rec.selected_lod];
+        const uint  ent_id  = static_cast<uint>(entt::to_integral(entity));
 
         // 1. Indexed trimesh primitives (patch in-place if count unchanged)
         if (capabilities.supported_primitives.contains(PrimitiveSupport::MESH) && sel_lod.indexed.has_value()) {
@@ -940,10 +939,13 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
                 scene.bvh_instances.resize(rec.bvh_first + 1u);
             }
 
-            auto& prim                 = scene.bvh_instances[rec.bvh_first];
+            auto&      prim            = scene.bvh_instances[rec.bvh_first];
+            const uint triangle_offset = prim.instance_custom_index;
             prim                       = BVHPrimitive{};
             prim.blas                  = sel_lod.ray_tracing->blas.handle;
-            prim.instance_custom_index = ent_id;
+            // Set the triangle offset when packing the TLAS. An unchanged
+            // instance retains its offset even on a previous-transform patch.
+            prim.instance_custom_index = triangle_offset;
             prim.mask                  = 0xFF;
             prim.transform             = rec.world_xform;
             prim.world_bounds          = rec.world_bounds;
@@ -960,6 +962,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
 
     // 6. Compact retained records & scene slices only when entities were removed or changed submesh counts.
     if (needs_compaction) {
+        rt_dirty = true;
         Vector<RetainedMeshRecord> new_records;
         Vector<MeshPrimitive>      new_meshes;
         Vector<MeshletPrimitive>   new_meshlets;
@@ -1097,33 +1100,151 @@ void RenderWorld::Impl::extract_sdfs(const World& ecs_world)
     }
 }
 
+void RenderWorld::Impl::release_ray_tracing_scene()
+{
+    if (persistent_tlas.valid() || rt_vertices.valid() || rt_indices.valid() || rt_materials.valid() || rt_lights.valid()) {
+        RHI::get_current_device().wait();
+        persistent_tlas.destroy();
+        rt_vertices.destroy();
+        rt_indices.destroy();
+        rt_materials.destroy();
+        rt_lights.destroy();
+    }
+    scene.scene_tlas              = {};
+    scene.scene_vbuffer           = {};
+    scene.scene_ibuffer           = {};
+    scene.scene_materials         = {};
+    scene.emissive_triangles      = {};
+    scene.emissive_triangle_count = 0;
+    rt_dirty                      = true;
+}
+
 void RenderWorld::Impl::build_acceleration_structures(const RendererCapabilities& capabilities)
 {
-    if (!capabilities.features.contains(RendererCapabilityFlag::HARDWARE_RAYTRACING) || scene.bvh_instances.empty()) {
+    if (!capabilities.features.contains(RendererCapabilityFlag::HARDWARE_RAYTRACING) ||
+        scene.bvh_instances.empty() || !RHI::api() || !RHI::get_current_device().features.acceleration_structure) {
+        release_ray_tracing_scene();
+        return;
+    }
+    if (!rt_dirty && scene.has_ray_tracing_scene()) return;
+    release_ray_tracing_scene();
+
+    Vector<GPUTlasInstance>  instances;
+    Vector<PathTracerVertex> vertices;
+    Vector<uint>             indices;
+    Vector<MaterialParams>   materials;
+    Vector<EmissiveTriangle> lights;
+    for (const auto& rec : retained_meshes) {
+        if (!rec.alive || !rec.mesh_count) continue;
+        if (!rec.bvh_count || !rec.geometry_entry || rec.is_skinned) {
+            spdlog::error("Ray tracing scene unavailable: mesh lacks a built static BLAS");
+            return;
+        }
+        const auto& rt = *rec.geometry_entry->lods[rec.selected_lod].ray_tracing;
+        if (!rt.is_built || !rt.blas.valid()) return;
+
+        // A BLAS contains one indexed geometry. Encode its first global triangle
+        // in the 24-bit instance ID, so local primitive IDs can address the
+        // packed shading data without an extra descriptor in every query pass.
+        if (indices.size() / 3 > 0xffffff) {
+            spdlog::error("Ray tracing scene exceeds the 24-bit instance triangle offset");
+            return;
+        }
+        auto& prim                 = scene.bvh_instances[rec.bvh_first];
+        prim.instance_custom_index = static_cast<uint>(indices.size() / 3);
+        GPUTlasInstance instance{};
+        instance.custom_data = prim.instance_custom_index;
+        instance.blas        = prim.blas;
+        instance.mask        = static_cast<ubyte>(prim.mask);
+        for (uint row = 0; row < 3; ++row) {
+            for (uint col = 0; col < 4; ++col)
+                instance.transform[row][col] = prim.transform[col][row];
+        }
+        instances.push_back(instance);
+
+        const auto  normal_matrix = glm::transpose(glm::inverse(Matrix3x3(prim.transform)));
+        const usize base          = indices.size();
+        indices.resize(base + rt.indices.size(), UINT32_MAX);
+        // A shared vertex may have different materials on adjacent surfaces.
+        // Preserve BLAS triangle order even when surfaces are listed out of order.
+        for (uint s = 0; s < rec.mesh_count; ++s) {
+            const auto& mesh = scene.meshes[rec.mesh_first + s];
+            const usize end  = usize(mesh.first_index) + mesh.index_count;
+            if (end > rt.indices.size() || mesh.first_index % 3 || mesh.index_count % 3) return;
+            const uint material = static_cast<uint>(materials.size());
+            materials.push_back(mesh.material_params);
+            const Vector3 emission(mesh.material_params.emissive);
+            for (usize i = mesh.first_index; i < end; i += 3) {
+                Vector3 p[3];
+                for (uint j = 0; j < 3; ++j) {
+                    p[j] = Vector3(prim.transform * Vector4(rt.positions[rt.indices[i + j]], 1.0f));
+                }
+                const auto    cross  = glm::cross(p[1] - p[0], p[2] - p[0]);
+                const float   length = glm::length(cross);
+                const Vector3 face   = length > 0 ? cross / length : Vector3(0, 1, 0);
+                if (length > 0 && glm::any(glm::greaterThan(emission, Vector3(0)))) {
+                    lights.push_back({p[0], p[1], p[2], face, emission, length * 0.5f});
+                }
+                for (uint j = 0; j < 3; ++j) {
+                    const uint    v       = rt.indices[i + j];
+                    const Vector3 n       = rt.normals.empty() ? face : normal_matrix * rt.normals[v];
+                    indices[base + i + j] = static_cast<uint>(vertices.size());
+                    vertices.emplace_back(p[j], glm::length2(n) > 0 ? glm::normalize(n) : face, Vector3(1), emission, material);
+                }
+            }
+        }
+    }
+    if (instances.size() != scene.bvh_instances.size() || vertices.empty() ||
+        std::find(indices.begin(), indices.end(), UINT32_MAX) != indices.end()) {
+        spdlog::error("Ray tracing scene unavailable: incomplete triangle or instance mapping");
         return;
     }
 
-    if (!RHI::api()) {
+    auto&      device      = RHI::get_current_device();
+    const uint light_count = static_cast<uint>(lights.size());
+    if (lights.empty()) lights.emplace_back(); // non-null binding with a zero logical count
+    rt_vertices  = device.create_mapped_buffer("rt_vertices", GPUBufferUsage::STORAGE, vertices.data(), vertices.size());
+    rt_indices   = device.create_mapped_buffer("rt_indices", GPUBufferUsage::STORAGE, indices.data(), indices.size());
+    rt_materials = device.create_mapped_buffer("rt_materials", GPUBufferUsage::STORAGE, materials.data(), materials.size());
+    rt_lights    = device.create_mapped_buffer("rt_lights", GPUBufferUsage::STORAGE, lights.data(), lights.size());
+    if (!rt_vertices.valid() || !rt_indices.valid() || !rt_materials.valid() || !rt_lights.valid()) return;
+
+    GPUTlasDescriptor desc{};
+    desc.label         = "render_world_scene_tlas";
+    desc.flags         = GPUBVHFlag::PREFER_FAST_TRACE;
+    desc.max_instances = static_cast<uint>(instances.size());
+    persistent_tlas    = device.create_tlas(desc);
+    if (!persistent_tlas.valid()) return;
+    GPUBufferDescriptor scratch_desc{};
+    scratch_desc.label           = "tlas_scratch";
+    scratch_desc.size            = std::max<GPUSize64>(device.get_tlas_sizes(persistent_tlas).build_size, 256);
+    scratch_desc.usage           = GPUBufferUsage::STORAGE;
+    scratch_desc.virtual_address = true;
+    auto scratch                 = device.create_buffer(scratch_desc);
+    if (!scratch.valid()) return;
+    auto cmd = device.create_command_buffer({});
+    if (!cmd.valid()) {
+        scratch.destroy();
         return;
     }
+    GPUTlasBuildEntry build{};
+    build.tlas      = persistent_tlas;
+    build.instances = instances;
+    cmd.build_tlases(scratch, build);
+    cmd.submit();
+    // As with the geometry cache upload, finish before publishing to any
+    // frame graph, including consumers on another queue.
+    device.wait();
+    scratch.destroy();
 
-    auto& device = RHI::get_current_device();
-    if (!device.features.acceleration_structure) {
-        return;
-    }
-
-    // allocate / resize persistent TLAS if needed
-    const uint needed_instances = static_cast<uint>(std::max<usize>(scene.bvh_instances.size(), 64));
-    if (!persistent_tlas.valid() || needed_instances > persistent_tlas_capacity) {
-        auto tlas_desc           = GPUTlasDescriptor{};
-        tlas_desc.label          = "render_world_scene_tlas";
-        tlas_desc.flags          = GPUBVHFlag::PREFER_FAST_TRACE;
-        tlas_desc.max_instances  = needed_instances;
-        auto tlas                = device.create_tlas(tlas_desc);
-        persistent_tlas          = tlas.handle;
-        persistent_tlas_capacity = needed_instances;
-    }
-    scene.scene_tlas = persistent_tlas;
+    scene.scene_vbuffer           = {rt_vertices, 0, rt_vertices.size};
+    scene.scene_ibuffer           = {rt_indices, 0, rt_indices.size};
+    scene.scene_materials         = {rt_materials, 0, rt_materials.size};
+    scene.emissive_triangles      = {rt_lights, 0, rt_lights.size};
+    scene.emissive_triangle_count = light_count;
+    scene.scene_tlas              = persistent_tlas;
+    ++scene.ray_tracing_revision;
+    rt_dirty = false;
 }
 
 void RenderWorld::Impl::extract_volumes(const World& ecs_world)

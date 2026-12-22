@@ -1,9 +1,14 @@
 #include "helper.h"
+#include <Lyra/Scene/World.h>
+#include <Lyra/Components/Mesh.h>
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Graphics/RHIInits.h>
+#include <Lyra/Components/Transform.h>
 #include <Lyra/Rendering/RendererAPI.h>
+#include <Lyra/Rendering/RenderWorld.h>
 #include <Lyra/Rendering/FrameScheduler.h>
+#include <Lyra/Rendering/ProceduralMesh.h>
 #include <Lyra/Rendering/ShadingBuffers.h>
 #include <Lyra/Rendering/Passes/PathTracerTypes.h>
 
@@ -21,6 +26,7 @@ struct PathTracerApp : public TestApp
     GPUBuffer cornell_vbuffer;
     GPUBuffer cornell_ibuffer;
     GPUBuffer cornell_ebuffer;
+    GPUBuffer cornell_materials;
     GPUBlas   cornell_blas;
     GPUTlas   cornell_tlas;
     GPUBuffer cornell_scratch;
@@ -131,6 +137,8 @@ struct PathTracerApp : public TestApp
             std::memcpy(emapped.data, emissive_triangles.data(), sizeof(EmissiveTriangle) * emissive_triangles.size());
         }
         cornell_ebuffer.unmap();
+        MaterialParams material{};
+        cornell_materials = current_device.create_mapped_buffer("cornell_materials", GPUBufferUsage::STORAGE, &material, 1);
 
         // Camera view setup
         view.render_extent        = {desc.width, desc.height};
@@ -267,7 +275,13 @@ struct PathTracerApp : public TestApp
         scheduler.init(current_device, 1);
     }
 
-    explicit PathTracerApp(const TestAppDescriptor& desc) : TestApp(desc)
+    enum struct Fixture
+    {
+        Cornell,
+        Extracted
+    };
+    Fixture fixture;
+    explicit PathTracerApp(const TestAppDescriptor& desc, Fixture mode = Fixture::Cornell) : TestApp(desc), fixture(mode)
     {
         if (desc.backend == RHIBackend::SOFTGPU) {
             skipped     = true;
@@ -275,9 +289,11 @@ struct PathTracerApp : public TestApp
             return;
         }
         if (skipped) return;
-        setup_buffers();
-        setup_as();
-        build_as();
+        if (fixture == Fixture::Cornell) {
+            setup_buffers();
+            setup_as();
+            build_as();
+        }
         setup_renderer();
     }
 
@@ -292,6 +308,8 @@ struct PathTracerApp : public TestApp
             if (cornell_scratch.valid()) cornell_scratch.destroy();
             if (cornell_tlas.valid()) cornell_tlas.destroy();
             if (cornell_blas.valid()) cornell_blas.destroy();
+            if (cornell_materials.valid()) cornell_materials.destroy();
+            if (cornell_ebuffer.valid()) cornell_ebuffer.destroy();
             if (cornell_ibuffer.valid()) cornell_ibuffer.destroy();
             if (cornell_vbuffer.valid()) cornell_vbuffer.destroy();
             scheduler.shutdown();
@@ -300,12 +318,73 @@ struct PathTracerApp : public TestApp
 
     void render(const GPUSurfaceTexture& backbuffer) override
     {
+        if (fixture == Fixture::Extracted) {
+            render_extracted(backbuffer);
+            return;
+        }
+        RenderScene scene{};
+        scene.scene_materials         = BufferSlice{cornell_materials, 0, sizeof(MaterialParams)};
+        scene.scene_tlas              = cornell_tlas;
+        scene.scene_vbuffer           = BufferSlice{cornell_vbuffer, 0, sizeof(PathTracerVertex) * cornell_vertices.size()};
+        scene.scene_ibuffer           = BufferSlice{cornell_ibuffer, 0, sizeof(uint) * cornell_indices.size()};
+        scene.emissive_triangles      = BufferSlice{cornell_ebuffer, 0, sizeof(EmissiveTriangle) * emissive_triangles.size()};
+        scene.emissive_triangle_count = static_cast<uint>(emissive_triangles.size());
+        render_scene(backbuffer, scene, 16);
+    }
+
+    void render_extracted(const GPUSurfaceTexture& backbuffer)
+    {
+        auto api = plugin.get_api();
+        REQUIRE(api->configure(renderer_handle, toml::parse("debug_mode = 2\nenable_denoiser = false\nmax_bounces = 1\n")));
+        view.render_extent        = {desc.width, desc.height};
+        view.camera_position      = Vector3(0, 0, 3);
+        view.view                 = glm::lookAt(view.camera_position, Vector3(0), Vector3(0, 1, 0));
+        view.projection           = glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, 100.0f);
+        view.view_projection      = view.projection * view.view;
+        view.prev_view_projection = view.view_projection;
+        view.inv_projection       = glm::inverse(view.projection);
+        view.inv_view             = glm::inverse(view.view);
+        view.inv_view_projection  = glm::inverse(view.view_projection);
+
+        GeometryCache geometry(resource_retire, 65536);
+        RenderWorld   rw(geometry);
+        World         world;
+        auto          cube   = world.create();
+        auto          sphere = world.create();
+        world.registry.emplace<Mesh>(cube, Mesh{.mesh = MeshAssetHandle(PROCEDURAL_CUBE_GUID), .material = MaterialAssetHandle(PROCEDURAL_MATERIAL_CUBE_GUID)});
+        world.registry.emplace<Mesh>(sphere, Mesh{.mesh = MeshAssetHandle(PROCEDURAL_SPHERE_GUID), .material = MaterialAssetHandle(PROCEDURAL_MATERIAL_SPHERE_GUID)});
+        world.registry.get<TransformWorld>(sphere).xform = glm::translate(Matrix4x4(1), Vector3(1.5f, 0, 0));
+
+        // With a fixed 90-degree camera, the object centers project to
+        // quarter-width intervals. Probe well inside each silhouette.
+        for (uint frame = 0; frame < 2; ++frame) {
+            world.registry.patch<TransformWorld>(cube, [&](TransformWorld& t) {
+                t.xform = glm::translate(Matrix4x4(1), Vector3(frame ? 0.0f : -1.5f, 0, 0));
+            });
+            rw.extract(world, api->get_capabilities());
+            REQUIRE(rw.get_scene().has_ray_tracing_scene());
+            REQUIRE_EQ(rw.get_scene().bvh_instances.size(), 2u);
+            render_scene(backbuffer, rw.get_scene(), 1);
+            render_target.buffer.map(GPUMapMode::READ);
+            auto pixels = render_target.buffer.get_mapped_range<uint8_t>();
+            REQUIRE(pixels.data != nullptr);
+            auto red = [&](uint quarter) {
+                return pixels.data[4 * ((desc.height / 2) * desc.width + quarter * desc.width / 4)];
+            };
+            CHECK_GT(red(frame ? 2 : 1), 64);
+            CHECK_LT(red(frame ? 1 : 2), 16);
+            CHECK_GT(red(3), 64);
+            render_target.buffer.unmap();
+        }
+    }
+
+    void render_scene(const GPUSurfaceTexture& backbuffer, const RenderScene& scene, uint accumulation_samples)
+    {
         auto api = plugin.get_api();
         REQUIRE(api != nullptr);
 
         // Multiple sample graphs belong to one headless frame.
         scheduler.begin_frame();
-        const uint accumulation_samples = 16;
         for (uint i = 0; i < accumulation_samples; ++i) {
             auto cmd = execute([&]() {
                 GPUCommandBufferDescriptor cdesc{};
@@ -322,12 +401,6 @@ struct PathTracerApp : public TestApp
             backbuffer_tex.state   = undefined_texture_state();
             auto color_target      = builder.import(backbuffer_tex);
 
-            RenderScene scene{};
-            scene.scene_tlas              = cornell_tlas;
-            scene.scene_vbuffer           = BufferSlice{cornell_vbuffer, 0, sizeof(PathTracerVertex) * cornell_vertices.size()};
-            scene.scene_ibuffer           = BufferSlice{cornell_ibuffer, 0, sizeof(uint) * cornell_indices.size()};
-            scene.emissive_triangles      = BufferSlice{cornell_ebuffer, 0, sizeof(EmissiveTriangle) * emissive_triangles.size()};
-            scene.emissive_triangle_count = static_cast<uint>(emissive_triangles.size());
             RenderFrameContext ctx{
                 .builder        = builder,
                 .view           = view,
@@ -427,3 +500,21 @@ TEST_CASE("rhi::softgpu::path_tracer" * doctest::description("Reference Path Tra
     desc.features      = {GPUFeatureName::ACCELERATION_STRUCTURE, GPUFeatureName::RAY_QUERY};
     PathTracerApp(desc).run();
 }
+
+#if defined(__APPLE__) || defined(WIN32) || defined(LYRA_VULKAN_SUPPORT)
+TEST_CASE("rhi::path_tracer_extracted_meshes")
+{
+    TestAppDescriptor desc{};
+    desc.name = "extracted_meshes";
+#ifdef __APPLE__
+    desc.backend = RHIBackend::METAL;
+#elif defined(WIN32)
+    desc.backend = RHIBackend::D3D12;
+#else
+    desc.backend = RHIBackend::VULKAN;
+#endif
+    desc.width = desc.height = 128;
+    desc.features            = path_tracer_requirements().required_gpu_features;
+    PathTracerApp(desc, PathTracerApp::Fixture::Extracted).run();
+}
+#endif

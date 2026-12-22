@@ -120,7 +120,11 @@ namespace lyra
     struct RayTracingGeometry
     {
         GPUBlas blas;
-        bool    is_built = false;
+        // Retain object-space streams for packing per-instance shading data.
+        Vector<Vector3> positions;
+        Vector<Vector3> normals;
+        Vector<uint>    indices;
+        bool            is_built = false;
 
         bool valid() const { return blas.valid(); }
     };

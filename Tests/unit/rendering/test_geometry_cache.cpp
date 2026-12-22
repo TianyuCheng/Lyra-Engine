@@ -201,8 +201,9 @@ TEST_CASE("rendering::geometry_cache" * doctest::description("GeometryCache resi
 
         // acquire ray tracing presentation on demand
         bool rt_ok = cache.acquire_ray_tracing(handle1, mock_asset);
-        CHECK(rt_ok);
-        CHECK(entry->loaded_forms.contains(GeometryForm::RAY_TRACING));
+        CHECK_EQ(rt_ok, RHI::get_current_device().features.acceleration_structure);
+        CHECK_EQ(entry->loaded_forms.contains(GeometryForm::RAY_TRACING), rt_ok);
+        CHECK_EQ(entry->lods[0].ray_tracing.has_value(), rt_ok);
 
         cache.release(handle1);
     }

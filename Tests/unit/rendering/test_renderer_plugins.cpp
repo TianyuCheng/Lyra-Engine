@@ -208,6 +208,16 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
 
         REQUIRE(api->get_requirements != nullptr);
         REQUIRE(api->get_capabilities != nullptr);
+        auto reqs       = api->get_requirements();
+        auto device     = RHI::get_current_device();
+        device.features = {};
+        CHECK_FALSE(check_renderer_requirements(reqs, device));
+        device.features.acceleration_structure = true;
+        auto missing_query                     = check_renderer_requirements(reqs, device);
+        REQUIRE_FALSE(missing_query);
+        CHECK(missing_query.error().find(to_string(GPUFeatureName::RAY_QUERY)) != String::npos);
+        device.features.ray_query = true;
+        CHECK(check_renderer_requirements(reqs, device));
         auto caps = api->get_capabilities();
         CHECK(caps.features.contains(RendererCapabilityFlag::ACCUMULATION));
         CHECK(caps.supported_primitives.contains(PrimitiveSupport::BVH));
@@ -302,6 +312,25 @@ TEST_CASE("rendering::renderer_plugins" * doctest::description("Renderer plugin 
         CHECK_FALSE(rm.has_active_renderer());
         CHECK_FALSE(rm.get_active_backend().has_value());
     }
+}
+
+TEST_CASE("rendering::unsupported_path_tracer_preserves_active_renderer")
+{
+    AppContext         context;
+    RendererManager    manager;
+    RendererDescriptor desc{};
+    desc.device                                 = RHI::get_current_device();
+    desc.device.features.acceleration_structure = true;
+    desc.device.features.ray_query              = false;
+    manager.init(context, desc);
+    REQUIRE(manager.load_renderer(context, RendererBackend::FORWARD));
+    const auto original = manager.get_active_handle();
+    auto       result   = manager.switch_renderer(context, RendererBackend::PATH_TRACER);
+    REQUIRE_FALSE(result);
+    CHECK(result.error().find(to_string(GPUFeatureName::RAY_QUERY)) != String::npos);
+    CHECK_EQ(manager.get_active_handle().pointer, original.pointer);
+    CHECK_EQ(manager.get_active_backend(), RendererBackend::FORWARD);
+    manager.shutdown(context);
 }
 
 TEST_CASE("rendering::procedural_mesh" * doctest::description("Verify generation of procedural mesh primitives including icosphere"))

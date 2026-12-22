@@ -1,6 +1,7 @@
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Runtime/Application.h>
 #include <Lyra/JobSystem/JobScheduler.h>
+#include <Lyra/Rendering/RendererTypes.h>
 
 using namespace lyra;
 
@@ -204,6 +205,15 @@ void Application::init_graphics()
     device = lyra::execute([&]() {
         auto desc  = GPUDeviceDescriptor{};
         desc.label = "main_device";
+        // Renderers can be switched after startup. Enable the entire query
+        // feature set together, leaving raster-only adapters usable.
+        auto  requirements = path_tracer_requirements();
+        auto& features     = requirements.required_gpu_features;
+        if (std::all_of(features.begin(), features.end(), [&](auto f) {
+                return adapter.has_feature(f);
+            })) {
+            desc.features = features;
+        }
         return adapter.request_device(desc);
     });
 

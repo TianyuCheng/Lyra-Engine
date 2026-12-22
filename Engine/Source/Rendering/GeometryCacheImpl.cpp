@@ -17,43 +17,43 @@ const MeshGeometryEntry* GeometryCache::Impl::acquire(
     // 1. check active cache
     auto active_it = active_cache.find(handle);
     if (active_it != active_cache.end()) {
-        ++active_it->second.ref_count;
-        active_it->second.last_used_frame = current_frame;
+        ++active_it->second->ref_count;
+        active_it->second->last_used_frame = current_frame;
 
-        if ((active_it->second.loaded_forms & forms) != forms) {
-            upload_forms(active_it->second, asset, forms);
+        if ((active_it->second->loaded_forms & forms) != forms) {
+            upload_forms(*active_it->second, asset, forms);
         }
-        return &active_it->second;
+        return active_it->second.get();
     }
 
     // 2. check standby cache (hit without re-allocation)
     auto standby_it = standby_cache.find(handle);
     if (standby_it != standby_cache.end()) {
-        MeshGeometryEntry entry = std::move(standby_it->second);
+        Own<MeshGeometryEntry> entry = std::move(standby_it->second);
         standby_cache.erase(standby_it);
 
-        entry.ref_count       = 1;
-        entry.last_used_frame = current_frame;
+        entry->ref_count       = 1;
+        entry->last_used_frame = current_frame;
 
-        if ((entry.loaded_forms & forms) != forms) {
-            upload_forms(entry, asset, forms);
+        if ((entry->loaded_forms & forms) != forms) {
+            upload_forms(*entry, asset, forms);
         }
 
         auto [inserted_it, _] = active_cache.emplace(handle, std::move(entry));
-        return &inserted_it->second;
+        return inserted_it->second.get();
     }
 
     // 3. new entry
-    MeshGeometryEntry entry;
-    entry.ref_count       = 1;
-    entry.last_used_frame = current_frame;
-    entry.local_bounds    = Bounds3D(asset.min_bounds, asset.max_bounds);
-    entry.lods.resize(asset.lods.size());
+    auto entry             = std::make_unique<MeshGeometryEntry>();
+    entry->ref_count       = 1;
+    entry->last_used_frame = current_frame;
+    entry->local_bounds    = Bounds3D(asset.min_bounds, asset.max_bounds);
+    entry->lods.resize(asset.lods.size());
 
-    upload_forms(entry, asset, forms);
+    upload_forms(*entry, asset, forms);
 
     auto [inserted_it, _] = active_cache.emplace(handle, std::move(entry));
-    return &inserted_it->second;
+    return inserted_it->second.get();
 }
 
 bool GeometryCache::Impl::acquire_meshlet(const MeshAssetHandle& handle, const MeshAsset& asset)
@@ -63,12 +63,12 @@ bool GeometryCache::Impl::acquire_meshlet(const MeshAssetHandle& handle, const M
         return false;
     }
 
-    if (it->second.loaded_forms.contains(GeometryForm::MESHLET)) {
+    if (it->second->loaded_forms.contains(GeometryForm::MESHLET)) {
         return true;
     }
 
-    upload_forms(it->second, asset, GeometryForm::MESHLET);
-    return it->second.loaded_forms.contains(GeometryForm::MESHLET);
+    upload_forms(*it->second, asset, GeometryForm::MESHLET);
+    return it->second->loaded_forms.contains(GeometryForm::MESHLET);
 }
 
 bool GeometryCache::Impl::acquire_ray_tracing(const MeshAssetHandle& handle, const MeshAsset& asset)
@@ -78,12 +78,12 @@ bool GeometryCache::Impl::acquire_ray_tracing(const MeshAssetHandle& handle, con
         return false;
     }
 
-    if (it->second.loaded_forms.contains(GeometryForm::RAY_TRACING)) {
+    if (it->second->loaded_forms.contains(GeometryForm::RAY_TRACING)) {
         return true;
     }
 
-    upload_forms(it->second, asset, GeometryForm::RAY_TRACING);
-    return it->second.loaded_forms.contains(GeometryForm::RAY_TRACING);
+    upload_forms(*it->second, asset, GeometryForm::RAY_TRACING);
+    return it->second->loaded_forms.contains(GeometryForm::RAY_TRACING);
 }
 
 void GeometryCache::Impl::release(const MeshAssetHandle& handle)
@@ -93,14 +93,14 @@ void GeometryCache::Impl::release(const MeshAssetHandle& handle)
         return;
     }
 
-    if (it->second.ref_count > 1) {
-        --it->second.ref_count;
+    if (it->second->ref_count > 1) {
+        --it->second->ref_count;
         return;
     }
 
     // ref count drops to zero: move to standby LRU cache
-    it->second.ref_count       = 0;
-    it->second.last_used_frame = current_frame;
+    it->second->ref_count       = 0;
+    it->second->last_used_frame = current_frame;
 
     standby_cache.emplace(handle, std::move(it->second));
     active_cache.erase(it);
@@ -110,12 +110,12 @@ const MeshGeometryEntry* GeometryCache::Impl::get(const MeshAssetHandle& handle)
 {
     auto it = active_cache.find(handle);
     if (it != active_cache.end()) {
-        return &it->second;
+        return it->second.get();
     }
 
     auto standby_it = standby_cache.find(handle);
     if (standby_it != standby_cache.end()) {
-        return &standby_it->second;
+        return standby_it->second.get();
     }
 
     return nullptr;
@@ -133,8 +133,8 @@ void GeometryCache::Impl::tick(uint current_frame_idx)
 
     // 1. evict expired standby meshes based on TTL
     for (auto it = standby_cache.begin(); it != standby_cache.end();) {
-        if (standby_ttl_frames > 0 && current_frame >= it->second.last_used_frame + standby_ttl_frames) {
-            free_entry_geometry(it->second);
+        if (standby_ttl_frames > 0 && current_frame >= it->second->last_used_frame + standby_ttl_frames) {
+            free_entry_geometry(*it->second);
             standby_cache.erase(it++);
         } else {
             ++it;
@@ -147,7 +147,7 @@ void GeometryCache::Impl::tick(uint current_frame_idx)
         lru_candidates.reserve(standby_cache.size());
 
         for (const auto& [handle, entry] : standby_cache) {
-            lru_candidates.emplace_back(handle, entry.last_used_frame);
+            lru_candidates.emplace_back(handle, entry->last_used_frame);
         }
 
         std::sort(lru_candidates.begin(), lru_candidates.end(), [](const auto& a, const auto& b) {
@@ -161,7 +161,7 @@ void GeometryCache::Impl::tick(uint current_frame_idx)
 
             auto it = standby_cache.find(handle);
             if (it != standby_cache.end()) {
-                free_entry_geometry(it->second);
+                free_entry_geometry(*it->second);
                 standby_cache.erase(it);
             }
         }
@@ -171,12 +171,12 @@ void GeometryCache::Impl::tick(uint current_frame_idx)
 void GeometryCache::Impl::clear()
 {
     for (auto& [_, entry] : active_cache) {
-        free_entry_geometry(entry);
+        free_entry_geometry(*entry);
     }
     active_cache.clear();
 
     for (auto& [_, entry] : standby_cache) {
-        free_entry_geometry(entry);
+        free_entry_geometry(*entry);
     }
     standby_cache.clear();
 
@@ -256,7 +256,7 @@ usize GeometryCache::Impl::total_references() const
 {
     usize total = 0;
     for (const auto& [_, entry] : active_cache) {
-        total += entry.ref_count;
+        total += entry->ref_count;
     }
     return total;
 }
@@ -334,6 +334,14 @@ void GeometryCache::Impl::upload_forms(
         }
     }
 
+    if (requested.contains(GeometryForm::RAY_TRACING)) {
+        for (const auto& lod : entry.lods) {
+            if (!lod.ray_tracing || !lod.ray_tracing->is_built) {
+                requested.unset(GeometryForm::RAY_TRACING);
+                break;
+            }
+        }
+    }
     entry.loaded_forms |= requested;
 }
 
@@ -546,50 +554,86 @@ void GeometryCache::Impl::upload_ray_tracing_lod(GeometryLOD& gpu_lod, const Mes
         return;
     }
 
-    uint vertex_count = 0;
+    RayTracingGeometry rt;
     for (const auto& attr : lod.attributes) {
-        if (attr.element_count > 0) {
-            vertex_count = std::max(vertex_count, attr.element_count);
-        }
+        if (attr.format != GPUVertexFormat::FLOAT32x3 ||
+            attr.data.size() != sizeof(Vector3) * attr.element_count) continue;
+        if (attr.semantics != MeshSemantics::POSITION && attr.semantics != MeshSemantics::NORMAL) continue;
+        auto& stream = attr.semantics == MeshSemantics::POSITION ? rt.positions : rt.normals;
+        stream.resize(attr.element_count);
+        if (!stream.empty()) std::memcpy(stream.data(), attr.data.data(), attr.data.size());
     }
+    if (rt.positions.empty()) return;
+    if (rt.normals.size() != rt.positions.size()) rt.normals.clear();
 
     auto            indexed = lod.get_indexed();
-    IndexedTopology flattened_topo;
-    if (!indexed) {
-        if (const auto meshlets = lod.get_meshlets()) {
-            flattened_topo = MeshProcessor::flatten_meshlets_to_indexed(*meshlets);
-            indexed        = &flattened_topo;
-        }
+    IndexedTopology flattened;
+    if (!indexed && lod.get_meshlets()) {
+        flattened = MeshProcessor::flatten_meshlets_to_indexed(*lod.get_meshlets());
+        indexed   = &flattened;
+    }
+    if (!indexed || (indexed->index_format != GPUIndexFormat::UINT16 &&
+                        indexed->index_format != GPUIndexFormat::UINT32)) return;
+
+    const uint  stride = get_index_format_size(indexed->index_format);
+    const auto& bytes  = indexed->index_data;
+    if (bytes.empty() || bytes.size() % (3 * stride) != 0) return;
+    rt.indices.resize(bytes.size() / stride);
+    for (usize i = 0; i < rt.indices.size(); ++i) {
+        uint index = 0;
+        std::memcpy(&index, bytes.data() + i * stride, stride);
+        if (index >= rt.positions.size()) return;
+        rt.indices[i] = index;
     }
 
-    if (!indexed) return;
-
-    uint index_stride = get_index_format_size(indexed->index_format);
-    uint index_count  = (index_stride > 0) ? static_cast<uint>(indexed->index_data.size() / index_stride) : 0;
-
-    if (vertex_count == 0 || index_count == 0) {
-        return;
-    }
-
-    auto desc  = GPUBlasDescriptor{};
-    desc.label = "mesh_geometry_blas";
-    desc.flags = GPUBVHFlag::PREFER_FAST_TRACE;
-
-    auto size                    = GPUBlasGeometrySizeDescriptor{};
-    size.type                    = GPUBlasType::TRIANGLE;
+    GPUBlasGeometrySizeDescriptor size{};
     size.triangles.flags         = GPUBVHGeometryFlag::BVH_OPAQUE;
     size.triangles.vertex_format = GPUVertexFormat::FLOAT32x3;
-    size.triangles.vertex_count  = vertex_count;
-    size.triangles.index_count   = index_count;
-    size.triangles.index_format  = indexed->index_format;
+    size.triangles.vertex_count  = static_cast<uint>(rt.positions.size());
+    size.triangles.index_count   = static_cast<uint>(rt.indices.size());
+    size.triangles.index_format  = GPUIndexFormat::UINT32;
+    GPUBlasDescriptor desc{};
+    desc.label = "mesh_geometry_blas";
+    desc.flags = GPUBVHFlag::PREFER_FAST_TRACE;
+    rt.blas    = device.create_blas(desc, {size});
+    if (!rt.blas.valid()) return;
 
-    Vector<GPUBlasGeometrySizeDescriptor> sizes = {size};
-
-    RayTracingGeometry rt_geom;
-    rt_geom.blas     = device.create_blas(desc, sizes);
-    rt_geom.is_built = false;
-
-    gpu_lod.ray_tracing = std::move(rt_geom);
+    // Build once per cached LOD. Complete this submission before releasing
+    // the temporary inputs or letting a world reference the BLAS in a TLAS.
+    auto                vertices = device.create_mapped_buffer("blas_positions", GPUBufferUsage::BLAS_INPUT, rt.positions.data(), rt.positions.size());
+    auto                indices  = device.create_mapped_buffer("blas_indices", GPUBufferUsage::BLAS_INPUT, rt.indices.data(), rt.indices.size());
+    GPUBufferDescriptor scratch_desc{};
+    scratch_desc.label           = "blas_scratch";
+    scratch_desc.size            = std::max<GPUSize64>(device.get_blas_sizes(rt.blas).build_size, 256);
+    scratch_desc.usage           = GPUBufferUsage::STORAGE;
+    scratch_desc.virtual_address = true;
+    auto scratch                 = device.create_buffer(scratch_desc);
+    if (vertices.valid() && indices.valid() && scratch.valid()) {
+        auto cmd = device.create_command_buffer({});
+        if (cmd.valid()) {
+            GPUBlasTriangleGeometry triangle{};
+            triangle.size          = size.triangles;
+            triangle.vertex_buffer = vertices;
+            triangle.vertex_stride = sizeof(Vector3);
+            triangle.index_buffer  = indices;
+            GPUBlasBuildEntry build{};
+            build.blas                 = rt.blas;
+            build.geometries.type      = GPUBlasType::TRIANGLE;
+            build.geometries.triangles = triangle;
+            cmd.build_blases(scratch, build);
+            cmd.submit();
+            device.wait();
+            rt.is_built = true;
+        }
+    }
+    scratch.destroy();
+    indices.destroy();
+    vertices.destroy();
+    if (rt.is_built) {
+        gpu_lod.ray_tracing = std::move(rt);
+    } else {
+        rt.blas.destroy();
+    }
 }
 
 void GeometryCache::Impl::upload_meshlet_lod(

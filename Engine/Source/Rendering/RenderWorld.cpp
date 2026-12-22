@@ -179,9 +179,17 @@ uint RenderWorld::get_last_extracted_entity_count() const
 void RenderWorld::register_material(AssetID guid, const MaterialAsset& mat)
 {
     impl->registered_materials[guid] = mat;
+    for (const auto& rec : impl->retained_meshes) {
+        for (uint s = 0; s < rec.mesh_count; ++s) {
+            if (scene.meshes[rec.mesh_first + s].material.guid == guid) {
+                impl->dirty_asset_entities.insert(rec.entity);
+                break;
+            }
+        }
+    }
 }
 
 void RenderWorld::register_material(MaterialAssetHandle handle, const MaterialAsset& mat)
 {
-    impl->registered_materials[handle.guid] = mat;
+    register_material(handle.guid, mat);
 }
