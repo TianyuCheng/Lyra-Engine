@@ -48,6 +48,24 @@ void GPUTimeline::poll()
     });
 }
 
+void GPUTimeline::wait_until(GPUDevice device, GPUQueueType queue, ulong value)
+{
+    assert(value <= submitted(queue));
+    if (is_completed(queue, value)) return;
+
+    for (const auto& cp : checkpoints) {
+        if (cp.queue == queue && cp.value == value && cp.fence.valid()) {
+            cp.fence.wait();
+            completed_values[queue_index(queue)] = value;
+            return;
+        }
+    }
+
+    // A submission without a fence (creation failed) still owns its allocations.
+    device.wait();
+    completed_values[queue_index(queue)] = value;
+}
+
 void GPUTimeline::wait_all()
 {
     for (auto& cp : checkpoints) {

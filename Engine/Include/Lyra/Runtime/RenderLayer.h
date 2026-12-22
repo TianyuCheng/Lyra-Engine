@@ -9,7 +9,7 @@
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/RenderWorld.h>
 #include <Lyra/Rendering/GeometryCache.h>
-#include <Lyra/Rendering/ResourceRetire.h>
+#include <Lyra/Rendering/FrameScheduler.h>
 #include <Lyra/Rendering/SystemSamplers.h>
 #include <Lyra/Rendering/SystemTextures.h>
 #include <Lyra/Rendering/RendererManager.h>
@@ -27,11 +27,11 @@ namespace lyra
      * @brief The RenderLayer manages GPU rendering infrastructure and camera ECS systems.
      *
      * Responsibilities:
-     *  - Owns ResourceRetire to manage deferred retirement of GPU resources.
+     *  - Owns the shared GPU frame scheduler and its retirement queues.
      *  - Exposes convenience template method retire() to defer GPU resource destruction.
-     *  - Ticks ResourceRetire at RENDER_PRE (safe deferred GPU resource retirement).
+     *  - Brackets all views and skinning with RENDER_PRE and RENDER_POST.
      *  - Flushes all pending retirements at DESTROY after device idle.
-     *  - Drives perspective and orthographic camera projection updates at UPDATE_PRE.
+     *  - Drives perspective and orthographic camera projection updates at UPDATE_POST.
      *  - Registers RenderLayer*, ResourceRetire*, and GeometryCache* on the Services.
      *
      * Resources can be retired via:
@@ -48,12 +48,12 @@ namespace lyra
 
         /**
          * @brief Register this layer on the services and bind lifecycle events.
-         *        Sizes ResourceRetire from GPUSurface::get_image_count().
+         *        Sizes retirement and GPU arenas from the configured frames in flight.
          */
         void bind(Application& app);
 
         /**
-         * @brief Called at UPDATE_PRE: update camera projection matrices for all cameras.
+         * @brief Called at UPDATE_POST: update camera projection matrices for all cameras.
          */
         void update(AppContext& context);
 
@@ -68,9 +68,12 @@ namespace lyra
         static void update_camera_projection(Camera& camera);
 
         /**
-         * @brief Called at RENDER_PRE: advance ResourceRetire by one frame.
+         * @brief Begin the GPU frame and recycle completed slots before extraction and skinning.
          */
         void pre_render(AppContext&);
+        void post_render(AppContext&);
+
+        FrameScheduler& get_frame_scheduler() { return scheduler; }
 
         /**
          * @brief Called at DESTROY: device idle, then drain all pending retirements.
@@ -139,8 +142,8 @@ namespace lyra
         /**
          * @brief Access the composite ResourceRetire manager.
          */
-        ResourceRetire&       get_resource_retire() { return resource_retire; }
-        const ResourceRetire& get_resource_retire() const { return resource_retire; }
+        ResourceRetire&       get_resource_retire() { return scheduler.get_resource_retire(); }
+        const ResourceRetire& get_resource_retire() const { return scheduler.get_resource_retire(); }
 
         /**
          * @brief Retire a GPU resource when in-flight GPU frames complete.
@@ -148,7 +151,7 @@ namespace lyra
         template <typename... Args>
         void retire(Args&&... args)
         {
-            resource_retire.retire(std::forward<Args>(args)...);
+            get_resource_retire().retire(std::forward<Args>(args)...);
         }
 
         /**
@@ -157,12 +160,12 @@ namespace lyra
         template <typename T>
         auto& get_queue()
         {
-            return resource_retire.get_queue<T>();
+            return get_resource_retire().get_queue<T>();
         }
 
     private:
-        // -- GPU resource deferred retirement manager --
-        ResourceRetire resource_retire;
+        // The scheduler must outlive users of its retirement queues.
+        FrameScheduler scheduler;
 
         // -- GPU geometry residency cache --
         GeometryCache geometry_cache;

@@ -22,7 +22,6 @@ namespace lyra
 
     private:
         RenderFeatureSet features;
-        FrameArena       frame_arena;
 
         GPUTexture     depth_texture;
         GPUTextureView depth_view;

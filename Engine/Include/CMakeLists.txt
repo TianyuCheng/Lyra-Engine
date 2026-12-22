@@ -72,6 +72,7 @@ target_sources(lyra-headers INTERFACE
     Lyra/Rendering/GeometryCache.h
     Lyra/Rendering/GPUTimeline.h
     Lyra/Rendering/ResourceRetire.h
+    Lyra/Rendering/FrameScheduler.h
     Lyra/Rendering/RendererTypes.h
     Lyra/Rendering/RendererSettings.h
     Lyra/Rendering/RenderEvent.h

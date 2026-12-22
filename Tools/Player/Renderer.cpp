@@ -4,6 +4,7 @@
 #include <Lyra/Components/Transform.h>
 #include <Lyra/Rendering/RenderWorld.h>
 #include <Lyra/Rendering/RendererManager.h>
+#include <Lyra/Rendering/FrameScheduler.h>
 #include <Lyra/Rendering/Passes/ClearPass.h>
 
 using namespace lyra;
@@ -87,7 +88,6 @@ void PlayerRenderer::render(AppContext& context)
     auto world          = context.services.try_get<World>();
     auto render_world   = context.services.try_get<RenderWorld*>();
     auto render_manager = context.services.try_get<RendererManager*>();
-    auto allocator      = context.services.try_get<FrameGraphAllocator*>();
 
     auto command = lyra::execute([&]() {
         auto desc  = GPUCommandBufferDescriptor{};
@@ -213,14 +213,7 @@ void PlayerRenderer::render(AppContext& context)
             // transition to PRESENT_SRC handled automatically by FrameGraph pre_read
         });
 
-    auto graph = builder.build();
-    if (graph && allocator && render_manager) {
-        FrameGraphContext fg_context{};
-        fg_context.device  = *device;
-        fg_context.cmdlist = command;
-        fg_context.arena   = &render_manager->get_arena();
-        graph->execute(&fg_context, allocator);
-    }
+    context.services.get<FrameScheduler*>()->execute(builder, command);
 
     command.submit();
     swapchain.present();

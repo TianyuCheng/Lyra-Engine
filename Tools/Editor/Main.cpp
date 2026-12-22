@@ -50,6 +50,10 @@ static void imgui_render(AppContext& context)
 
     // current backbuffer
     auto backbuffer = surface->get_current_texture();
+    if (!backbuffer.texture.valid() || !backbuffer.view.valid()) {
+        command.submit();
+        return;
+    }
 
     // synchronization
     command.wait(backbuffer.available, GPUBarrierSync::PIXEL_SHADING);

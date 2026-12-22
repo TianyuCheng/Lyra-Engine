@@ -91,8 +91,16 @@ Lyra supports multiple geometric presentation paths adapted to different renderi
 - **`GeometryCache` & `GeometryBufferPool`**: Manage GPU vertex/index/meshlet buffer residency and sub-allocation.
 - **`GeometryBindGroupCache`**: Caches bind groups for geometry buffers across passes.
 - **`SystemTextures`, `SystemSamplers`, `SystemResources`**: Centralized engine-wide fallback textures (white, flat normal, black) and standard samplers.
-- **`GPUTimeline` & `ResourceRetire`**: Track monotonic fence checkpoints across `GRAPHICS`, `COMPUTE`, and `TRANSFER` queues so transient and deleted GPU resources are safely reclaimed only after GPU completion.
-- **`FrameArena`**: Per-frame linear CPU allocator passed via `RenderFrameContext` for zero-churn transient pass data.
+- **`FrameScheduler`** owns the GPU `FrameArena`, `FrameGraphAllocator` and `ResourceRetire` for a device. The allocator owns the queue timeline. Renderer plugins can change without resetting these shared resources.
+- **`FrameArena`** stores transient GPU bind groups and mapped uniform pages. Feature CPU scratch allocations use the separate `MemoryArena` in `RenderFrameContext`.
+
+### GPU frame lifecycle
+
+`RenderLayer` registers `FrameScheduler*` as a service. It calls `begin_frame()` at `RENDER_PRE`, after the RHI slot wait and before skinning. The scheduler waits for the previous uses of the incoming slot on all queues, advances deferred deletion, polls completed checkpoints, ages unused allocations and resets the slot. Slot count follows the configured frames in flight.
+
+Each host can compose zero or more graphs per frame. Call `scheduler.execute(builder, command)` for each graph and submit the caller's command before frame end. For independent work that uses the arena, such as skinning, use `scheduler.submit(command, queue)` to record a checkpoint and submit together. The graph already signals its own checkpoints.
+
+At `RENDER_POST`, `end_frame()` saves the last submitted value on each queue, including frames without a drawable. A standalone host can initialize the scheduler with a device and slot count and call the same pair once per logical frame without a renderer plugin or swapchain. Shut it down before destroying the device.
 
 ---
 

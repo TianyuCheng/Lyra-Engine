@@ -25,59 +25,53 @@ static void update_camera_projection(Camera& camera)
 }
 
 RenderLayer::RenderLayer()
-    : resource_retire(), geometry_cache(resource_retire), renderer_manager(), system_textures(), system_samplers(), render_world(geometry_cache)
+    : geometry_cache(scheduler.get_resource_retire()), render_world(geometry_cache)
 {
 }
 
 void RenderLayer::bind(Application& app)
 {
-    // query frame count from the surface already registered on the services
     auto surface = app.get_services().get<GPUSurface*>();
     assert(surface != nullptr && "RenderLayer requires a valid GPUSurface registered on the services");
 
-    // initialize deferred resource retirement system
-    resource_retire.init(surface->get_image_count());
-
     // query device and compiler to initialize renderer manager and engine resources
     auto p_assets   = app.get_services().try_get<AssetServer*>();
-    auto p_device   = app.get_services().try_get<GPUDevice*>();
+    auto device     = app.get_services().get<GPUDevice*>();
     auto p_compiler = app.get_services().try_get<Compiler*>();
 
     if (p_assets) {
         render_world.set_asset_server(p_assets);
     }
 
-    if (p_device) {
-        GPUDevice device   = *p_device;
-        Compiler  compiler = p_compiler ? *p_compiler : Compiler{};
-        system_textures.init(device, compiler, p_assets);
-        system_samplers.init(device);
-        material_texture_table.init(
-            device,
-            SystemResources{&system_textures, &system_samplers},
-            MaterialTextureTable::DEFAULT_MAX_TEXTURES,
-            &resource_retire);
+    // Logical flight slots can differ from the number of swapchain images.
+    scheduler.init(*device, app.get_graphics_descriptor().frames);
+    auto& resource_retire = scheduler.get_resource_retire();
 
-        auto desc   = RendererDescriptor{};
-        desc.device = device;
-        if (p_compiler) {
-            desc.compiler = *p_compiler;
-        }
-        desc.shader_cache      = app.get_services().try_get<ShaderCache*>();
-        desc.file_loader       = app.get_services().try_get<FileLoader*>();
-        desc.system_textures   = &system_textures;
-        desc.system_samplers   = &system_samplers;
-        desc.material_textures = &material_texture_table;
+    Compiler compiler = p_compiler ? *p_compiler : Compiler{};
+    system_textures.init(*device, compiler, p_assets);
+    system_samplers.init(*device);
+    material_texture_table.init(
+        *device,
+        SystemResources{&system_textures, &system_samplers},
+        MaterialTextureTable::DEFAULT_MAX_TEXTURES,
+        &resource_retire);
 
-        desc.color_format   = surface->get_current_format();
-        desc.initial_extent = surface->get_current_extent();
+    auto desc              = RendererDescriptor{};
+    desc.device            = *device;
+    desc.compiler          = compiler;
+    desc.shader_cache      = app.get_services().try_get<ShaderCache*>();
+    desc.file_loader       = app.get_services().try_get<FileLoader*>();
+    desc.system_textures   = &system_textures;
+    desc.system_samplers   = &system_samplers;
+    desc.material_textures = &material_texture_table;
 
-        renderer_manager.init(app.get_context(), desc);
-        renderer_manager.get_allocator().set_retire(&resource_retire);
-        skinning_pass.init({.device = device, .compiler = compiler, .shader_cache = desc.shader_cache, .file_loader = desc.file_loader}, {.retire = &resource_retire});
-        render_world.set_skinning_pass(&skinning_pass);
-        init_procedural_meshes(geometry_cache);
-    }
+    desc.color_format   = surface->get_current_format();
+    desc.initial_extent = surface->get_current_extent();
+
+    renderer_manager.init(app.get_context(), desc);
+    skinning_pass.init({.device = *device, .compiler = compiler, .shader_cache = desc.shader_cache, .file_loader = desc.file_loader}, {.retire = &resource_retire});
+    render_world.set_skinning_pass(&skinning_pass);
+    init_procedural_meshes(geometry_cache);
 
     // register on services so passes, renderers, and systems can resolve them
     app.get_services().add<RenderLayer*>(this);
@@ -88,13 +82,15 @@ void RenderLayer::bind(Application& app)
     app.get_services().add<SystemTextures*>(&system_textures);
     app.get_services().add<SystemSamplers*>(&system_samplers);
     app.get_services().add<MaterialTextureTable*>(&material_texture_table);
-    app.get_services().add<FrameGraphAllocator*>(&renderer_manager.get_allocator());
+    app.get_services().add<FrameScheduler*>(&scheduler);
+    app.get_services().add<FrameGraphAllocator*>(&scheduler.get_allocator());
 
     // camera projection and animation: run after TimingLayer and gameplay updates
     app.bind<AppEvent::UPDATE_POST, &RenderLayer::update>(*this);
 
-    // retirement tick: advance retirement queues once per frame before rendering
+    // One frame per RHI slot, regardless of how many views are rendered.
     app.bind<AppEvent::RENDER_PRE, &RenderLayer::pre_render>(*this);
+    app.bind<AppEvent::RENDER_POST, &RenderLayer::post_render>(*this);
 
     // on shutdown: device idle + flush all remaining retirements
     app.bind<AppEvent::DESTROY, &RenderLayer::destroy>(*this);
@@ -113,7 +109,7 @@ void RenderLayer::update(AppContext& context)
 
 void RenderLayer::pre_render(AppContext& context)
 {
-    resource_retire.tick();
+    scheduler.begin_frame();
     material_texture_table.tick();
     geometry_cache.tick();
 
@@ -140,16 +136,22 @@ void RenderLayer::pre_render(AppContext& context)
                 auto cmd_desc  = GPUCommandBufferDescriptor{};
                 cmd_desc.label = "compute_skinning_cmd";
                 auto cmd       = device->create_command_buffer(cmd_desc);
-                skinning_pass.execute(cmd, render_world.get_skinning_jobs(), renderer_manager.get_arena());
-                cmd.submit();
+                skinning_pass.execute(cmd, render_world.get_skinning_jobs(), scheduler.get_arena());
+                // Acquisition can fail later, leaving this as the slot's only submission.
+                scheduler.submit(cmd);
             }
         }
     }
 }
 
+void RenderLayer::post_render(AppContext&)
+{
+    scheduler.end_frame();
+}
+
 void RenderLayer::drain()
 {
-    resource_retire.drain();
+    get_resource_retire().drain();
 }
 
 void RenderLayer::destroy(AppContext& context)
@@ -161,10 +163,7 @@ void RenderLayer::destroy(AppContext& context)
     system_textures.shutdown();
     geometry_cache.clear();
 
-    if (auto device = context.services.get<GPUDevice*>())
-        device->wait();
-
-    drain();
+    scheduler.shutdown();
 }
 
 void RenderLayer::update_camera_projection(World& world)

@@ -7,7 +7,7 @@
 
 #include <Lyra/Rendering/RenderWorld.h>
 #include <Lyra/Rendering/SceneLighting.h>
-#include <Lyra/Rendering/ResourceRetire.h>
+#include <Lyra/Rendering/FrameScheduler.h>
 #include <Lyra/Rendering/RendererManager.h>
 
 using namespace lyra;
@@ -62,10 +62,6 @@ void RendererManager::shutdown(AppContext& context)
         dev->wait();
     }
 
-    if (auto retire = context.services.try_get<ResourceRetire*>()) {
-        retire->drain();
-    }
-
     if (has_active_renderer()) {
         current_plugin.get_api()->delete_renderer(active_handle);
         active_handle = {};
@@ -73,9 +69,6 @@ void RendererManager::shutdown(AppContext& context)
         active_name.clear();
         active_backend.reset();
     }
-
-    allocator.clear();
-    arena.destroy();
 }
 
 Result<void> RendererManager::load_renderer(AppContext& context, StringView plugin_name)
@@ -152,12 +145,6 @@ Result<void> RendererManager::switch_renderer(AppContext& context, StringView pl
         dev->wait();
     }
 
-    // flush pending deferred retirements
-    if (auto retire = context.services.try_get<ResourceRetire*>()) {
-        retire->drain();
-    }
-
-    allocator.clear();
     auto res = load_renderer(context, plugin_name);
     if (!res && had_previous && !previous_plugin.empty() && previous_plugin != plugin_name) {
         spdlog::warn("switch_renderer('{}') failed; attempting rollback to '{}'", plugin_name, previous_plugin);
@@ -215,6 +202,8 @@ void RendererManager::render(
         return;
     }
 
+    auto              scheduler = context.services.get<FrameScheduler*>();
+    auto&             arena     = scheduler->get_arena();
     FrameGraphBuilder builder;
 
     // import target render target
@@ -228,7 +217,7 @@ void RendererManager::render(
     view_uniforms.init(view, arena);
 
     SceneLighting scene_lighting{};
-    scene_lighting.init(scene, arena, context.services.get<GPUDevice>());
+    scene_lighting.init(scene, arena, descriptor.device);
 
     FrameTimeContext frame_time = scene.time;
     if (frame_time.frame_index == 0 && frame_time.delta_time == 0.0f && frame_time.total_time == 0.0f) {
@@ -256,19 +245,7 @@ void RendererManager::render(
 
     render(ctx);
 
-    auto graph = builder.build();
-    if (graph) {
-        FrameGraphContext fg_context{};
-        fg_context.device         = context.services.get<GPUDevice>();
-        fg_context.cmdlist        = GPUCommandBuffer(command_encoder);
-        fg_context.arena          = &arena;
-        fg_context.view_uniforms  = ctx.view_uniforms;
-        fg_context.scene_lighting = ctx.scene_lighting;
-        graph->execute(&fg_context, &allocator);
-    }
-
-    allocator.tick();
-    arena.tick();
+    scheduler->execute(builder, GPUCommandBuffer(command_encoder), &view_uniforms, &scene_lighting);
 }
 
 void RendererManager::inspect()

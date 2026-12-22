@@ -2,19 +2,17 @@
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Graphics/RHIInits.h>
-#include <Lyra/Rendering/FrameArena.h>
-#include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RendererAPI.h>
+#include <Lyra/Rendering/FrameScheduler.h>
 #include <Lyra/Rendering/ShadingBuffers.h>
 #include <Lyra/Rendering/Passes/PathTracerTypes.h>
 
 struct PathTracerApp : public TestApp
 {
-    RendererPlugin        plugin;
-    RendererHandle        renderer_handle;
-    FrameGraph::Allocator fg_allocator{&resource_retire};
-    FrameArena            arena;
-    RenderView            view{};
+    RendererPlugin plugin;
+    RendererHandle renderer_handle;
+    FrameScheduler scheduler;
+    RenderView     view{};
 
     Vector<PathTracerVertex> cornell_vertices;
     Vector<uint>             cornell_indices;
@@ -266,7 +264,7 @@ struct PathTracerApp : public TestApp
 
         api->configure(renderer_handle, toml::parse("max_bounces = 4\nsamples_per_pixel = 1\nexposure = 0.95\ndebug_mode = 0\nenable_denoiser = true\ndenoiser_iterations = 4\n"));
 
-        arena.init(current_device);
+        scheduler.init(current_device, 1);
     }
 
     explicit PathTracerApp(const TestAppDescriptor& desc) : TestApp(desc)
@@ -296,7 +294,7 @@ struct PathTracerApp : public TestApp
             if (cornell_blas.valid()) cornell_blas.destroy();
             if (cornell_ibuffer.valid()) cornell_ibuffer.destroy();
             if (cornell_vbuffer.valid()) cornell_vbuffer.destroy();
-            arena.destroy();
+            scheduler.shutdown();
         }
     }
 
@@ -305,6 +303,8 @@ struct PathTracerApp : public TestApp
         auto api = plugin.get_api();
         REQUIRE(api != nullptr);
 
+        // Multiple sample graphs belong to one headless frame.
+        scheduler.begin_frame();
         const uint accumulation_samples = 16;
         for (uint i = 0; i < accumulation_samples; ++i) {
             auto cmd = execute([&]() {
@@ -358,14 +358,11 @@ struct PathTracerApp : public TestApp
                     });
             }
 
-            auto graph  = builder.build();
-            auto fg_ctx = FrameGraphContext{device, swp, cmd, &arena, nullptr, nullptr};
-            graph->execute(&fg_ctx, &fg_allocator);
+            scheduler.execute(builder, cmd);
             cmd.submit();
             device.wait();
-
-            arena.tick();
         }
+        scheduler.end_frame();
     }
 };
 

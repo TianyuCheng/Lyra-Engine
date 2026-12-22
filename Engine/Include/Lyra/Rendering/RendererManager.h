@@ -6,7 +6,6 @@
 #include <Lyra/Runtime/AppTypes.h>
 #include <Lyra/Graphics/RHITypes.h>
 
-#include <Lyra/Rendering/FrameArena.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/RendererAPI.h>
 #include <Lyra/Rendering/RendererTypes.h>
@@ -78,7 +77,7 @@ namespace lyra
         auto render(const RenderFrameContext& ctx) -> RenderFrameOutputs;
 
         /**
-         * @brief execute the active renderer for the current frame using its managed FrameGraph.
+         * @brief execute the active renderer for the current frame using the active FrameScheduler.
          */
         void render(
             AppContext&             context,
@@ -86,18 +85,6 @@ namespace lyra
             const RenderScene&      scene,
             const Backbuffer&       target,
             GPUCommandEncoderHandle command_encoder);
-
-        /**
-         * @brief access the shared FrameGraph allocator.
-         */
-        FrameGraphAllocator&       get_allocator() { return allocator; }
-        const FrameGraphAllocator& get_allocator() const { return allocator; }
-
-        /**
-         * @brief access the shared per-frame transient arena.
-         */
-        FrameArena&       get_arena() { return arena; }
-        const FrameArena& get_arena() const { return arena; }
 
         /**
          * @brief render inspector controls for the active renderer.
@@ -156,8 +143,6 @@ namespace lyra
         Optional<RendererBackend> active_backend;
         RendererDescriptor        descriptor = {};
         RendererStats             stats      = {};
-        FrameGraphAllocator       allocator;
-        FrameArena                arena;
     };
 
 } // namespace lyra

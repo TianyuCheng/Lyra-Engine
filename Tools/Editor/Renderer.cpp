@@ -4,6 +4,7 @@
 #include <Lyra/Components/Camera.h>
 #include <Lyra/Components/Transform.h>
 #include <Lyra/Rendering/RendererManager.h>
+#include <Lyra/Rendering/FrameScheduler.h>
 #include <Lyra/Rendering/RenderWorld.h>
 #include <Lyra/Rendering/Features/EditorGridFeature.h>
 
@@ -32,12 +33,6 @@ void EditorRenderer::init(AppContext& context)
         spdlog::error("EditorRenderer: failed to initialize render features: {}", res.error());
     }
 
-    uint frames_in_flight = 3;
-    if (auto surface = context.services.try_get<GPUSurface*>()) {
-        frames_in_flight = std::max(1u, surface->get_image_count());
-    }
-    frame_arena.init(*device, frames_in_flight);
-
     // load forward renderer if none active
     if (auto rm = context.services.try_get<RendererManager*>()) {
         if (!rm->has_active_renderer()) {
@@ -65,7 +60,6 @@ void EditorRenderer::destroy(AppContext& context)
     }
 
     features.shutdown();
-    frame_arena.destroy();
 
     if (depth_texture.handle.valid()) {
         depth_texture.destroy();
@@ -152,7 +146,6 @@ void EditorRenderer::render(const GPUSurfaceTexture& swapchain, AppContext& cont
         return;
     }
 
-    auto device         = context.services.get<GPUDevice*>();
     auto surface        = context.services.try_get<GPUSurface*>();
     auto gui            = context.services.try_get<GUIRenderer*>();
     auto world          = context.services.try_get<World>();
@@ -309,14 +302,5 @@ void EditorRenderer::render(const GPUSurfaceTexture& swapchain, AppContext& cont
             // transition to PRESENT_SRC handled automatically by FrameGraph pre_read
         });
 
-    auto graph     = builder.build();
-    auto allocator = context.services.try_get<FrameGraphAllocator*>();
-    if (graph && allocator) {
-        frame_arena.tick();
-        FrameGraphContext fg_context{};
-        fg_context.device  = *device;
-        fg_context.cmdlist = command;
-        fg_context.arena   = &frame_arena;
-        graph->execute(&fg_context, allocator);
-    }
+    context.services.get<FrameScheduler*>()->execute(builder, command);
 }

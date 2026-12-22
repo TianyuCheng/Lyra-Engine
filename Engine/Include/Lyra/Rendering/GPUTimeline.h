@@ -43,6 +43,9 @@ namespace lyra
          */
         void poll();
 
+        /// Wait for a specific submitted value without blocking on newer frames.
+        void wait_until(GPUDevice device, GPUQueueType queue, ulong value);
+
         /**
          * @brief Wait for all pending checkpoints across all queues to complete and destroy their fences.
          */
