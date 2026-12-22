@@ -18,6 +18,11 @@ ShaderAPI* Compiler::api()
     return SHADER_PLUGIN->get_api();
 }
 
+bool Compiler::is_initialized()
+{
+    return SHADER_PLUGIN != nullptr;
+}
+
 OwnedResource<Compiler> Compiler::init(const CompilerDescriptor& descriptor)
 {
     if (!SHADER_PLUGIN)

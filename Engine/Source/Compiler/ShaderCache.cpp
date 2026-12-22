@@ -198,7 +198,7 @@ Result<String> ShaderCache::compute_key(
     });
 
     String effective_tag = compiler_tag;
-    if (effective_tag.empty() || effective_tag == "Slang") {
+    if ((effective_tag.empty() || effective_tag == "Slang") && Compiler::is_initialized()) {
         if (auto api = Compiler::api(); api && api->get_cache_tag) {
             if (CString tag = api->get_cache_tag(); tag && tag[0] != '\0') {
                 effective_tag = tag;

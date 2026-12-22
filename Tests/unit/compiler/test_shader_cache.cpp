@@ -244,4 +244,15 @@ float4 fsmain() : SV_Target
     CHECK(second->entries[0].bytecode == first->entries[0].bytecode);
     CHECK(second->entries[1].bytecode == first->entries[1].bytecode);
     CHECK(second->bind_group_layouts.size() == first->bind_group_layouts.size());
+
+    // 3. changing compiler_tag invalidates the cache key even when source/defines/target are identical
+    ShaderCache cache_different_tag(ShaderCacheDescriptor{
+        .cache_dir     = cache_dir,
+        .compiler_tag  = "Slang-different-build-tag",
+        .compile_flags = cdesc.flags,
+        .enabled       = true,
+    });
+    auto key_different_tag = cache_different_tag.compute_key(nullptr, CompileTarget::SPIRV, shader_path.string(), {}, entries);
+    REQUIRE(key_different_tag.has_value());
+    CHECK_NE(*key_different_tag, *key);
 }

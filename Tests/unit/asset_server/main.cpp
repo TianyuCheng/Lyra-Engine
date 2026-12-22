@@ -1223,3 +1223,111 @@ TEST_CASE("ams::shutdown_with_blocked_worker_queued_import_and_watcher_event")
 
     fs::remove_all(temp_dir);
 }
+
+struct FlakyAsset
+{
+    static constexpr CString     name = "FlakyAsset";
+    static constexpr AssetTypeID type = 0x99887766u;
+    int                          value = 0;
+
+    static inline Atomic<bool> should_fail{true};
+    static inline Atomic<int>  load_attempts{0};
+
+    static void* load(FileLoader*, FSPath)
+    {
+        load_attempts.fetch_add(1, std::memory_order_relaxed);
+        if (should_fail.load(std::memory_order_acquire)) {
+            return nullptr;
+        }
+        auto asset   = new FlakyAsset();
+        asset->value = 777;
+        return asset;
+    }
+    static void unload(void* data) { delete static_cast<FlakyAsset*>(data); }
+    static uint extensions(CString* exts)
+    {
+        if (exts) exts[0] = ".flaky";
+        return 1;
+    }
+    static AssetLoaderAPI loader() { return {nullptr, load, unload, extensions}; }
+};
+
+TEST_CASE("ams::failed_load_purge_and_retry")
+{
+
+    auto temp_dir = fs::temp_directory_path() / "lyra_ams_flaky_retry_test";
+    fs::remove_all(temp_dir);
+    fs::create_directories(temp_dir);
+
+    auto asset_file = temp_dir / "item.flaky";
+    {
+        std::ofstream f(asset_file);
+        f << "flaky";
+    }
+
+    if (!JobScheduler::is_initialized()) {
+        JobScheduler::init({.max_workers = 2});
+    }
+
+    FileLoader loader(FSLoader::NATIVE);
+    (void)loader.mount("app://", temp_dir.c_str(), 0);
+
+    auto          reg_file = temp_dir / "Assets.toml";
+    AMSDescriptor desc{};
+    desc.registry        = reg_file.c_str();
+    desc.loader          = &loader;
+    desc.app.assets_path = temp_dir.c_str();
+
+    AssetServer ams(desc);
+    ams.register_asset<FlakyAsset>();
+
+    constexpr AssetID guid = 0x12340099ull;
+    ams.register_asset_entry(guid, "app://item.flaky", FlakyAsset::type);
+
+    FlakyAsset::should_fail.store(true, std::memory_order_release);
+    FlakyAsset::load_attempts.store(0, std::memory_order_relaxed);
+
+    // 1. Initial load fails cleanly.
+    auto h1 = ams.load_asset<FlakyAsset>(guid);
+    REQUIRE(h1.has_value());
+    JobScheduler::wait_idle();
+    CHECK_EQ(ams.get_asset(*h1), nullptr);
+    CHECK_EQ(FlakyAsset::load_attempts.load(), 1);
+
+    // 2. Unload + purge removes the failed record (previously stuck forever).
+    ams.unload_asset(*h1);
+    ams.purge();
+
+    // 3. Re-request after fixing failure condition retries and succeeds.
+    FlakyAsset::should_fail.store(false, std::memory_order_release);
+    auto h2 = ams.load_asset<FlakyAsset>(guid);
+    REQUIRE(h2.has_value());
+    JobScheduler::wait_idle();
+    auto loaded = ams.get_asset(*h2);
+    REQUIRE_NE(loaded, nullptr);
+    CHECK_EQ(loaded->value, 777);
+    CHECK_EQ(FlakyAsset::load_attempts.load(), 2);
+
+    // 4. Also verify retry without purge when record is already in Failed state.
+    ams.unload_asset(*h2);
+    ams.purge();
+    FlakyAsset::should_fail.store(true, std::memory_order_release);
+    auto h3 = ams.load_asset<FlakyAsset>(guid);
+    REQUIRE(h3.has_value());
+    JobScheduler::wait_idle();
+    CHECK_EQ(ams.get_asset(*h3), nullptr);
+
+    FlakyAsset::should_fail.store(false, std::memory_order_release);
+    auto h4 = ams.load_asset<FlakyAsset>(guid);
+    REQUIRE(h4.has_value());
+    JobScheduler::wait_idle();
+    auto retried = ams.get_asset(*h4);
+    REQUIRE_NE(retried, nullptr);
+    CHECK_EQ(retried->value, 777);
+
+    ams.unload_asset(*h3);
+    ams.unload_asset(*h4);
+    ams.purge();
+    JobScheduler::shutdown();
+    fs::remove_all(temp_dir);
+}
