@@ -630,9 +630,9 @@ Result<RawAssetHandle> AssetServer::Impl::load_asset(AssetTypeID type_id, AssetI
     if (it == processors.end()) return make_unexpected("No processor registered for asset type: " + to_string(type_id));
     AssetProcessor* processor_ptr = it->second.get();
 
-    bool   should_load_deps = false;
-    bool   is_new_entry     = false;
-    ulong load_generation = 0;
+    bool  should_load_deps = false;
+    bool  is_new_entry     = false;
+    ulong load_generation  = 0;
 
     with_lock(*processor_ptr->mutex, [&] {
         auto it2 = processor_ptr->assets.find(guid);

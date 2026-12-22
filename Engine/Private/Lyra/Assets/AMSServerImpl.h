@@ -15,9 +15,9 @@ namespace lyra
     {
         struct AssetVersion
         {
-            void*  data       = nullptr;
-            void   (*unload_fn)(void*) = nullptr;
-            ulong generation = 0;
+            void* data               = nullptr;
+            void (*unload_fn)(void*) = nullptr;
+            ulong generation         = 0;
 
             AssetVersion(void* in_data, void (*in_unload)(void*), ulong in_gen)
                 : data(in_data), unload_fn(in_unload), generation(in_gen) {}
@@ -74,35 +74,35 @@ namespace lyra
         void register_cooker_api(AssetTypeID type_id, StringView type_name, AssetCookerAPI cooker, AssetConfigContext context);
         void register_saver_api(AssetTypeID type_id, StringView type_name, AssetSaverAPI saver, AssetConfigContext context);
 
-        void  purge();
-        void  flush();
-        void  shutdown();
-        auto  get_guid(FSPath path) const -> AssetID;
-        auto  get_path(AssetID guid) const -> String;
-        void  register_asset_entry(AssetID guid, const Path& path, AssetTypeID type_id, const Vector<AssetID>& dependencies, const Path& cooked_path);
-        auto  get_asset(AssetTypeID type_id, RawAssetHandle handle) -> Ref<const void>;
-        auto  load_asset(AssetTypeID type_id, FSPath path) -> Result<RawAssetHandle>;
-        auto  load_asset(AssetTypeID type_id, AssetID guid) -> Result<RawAssetHandle>;
-        void  unload_asset(AssetTypeID type_id, RawAssetHandle handle);
-        void  clone_asset(AssetTypeID type_id, RawAssetHandle handle);
-        auto  save_asset(AssetTypeID type_id, const void* asset, OSPath path) -> Result<void>;
-        void  reload_asset(AssetID guid);
-        auto  resolve_load_path(AssetTypeID type_id, AssetID guid) -> String;
-        auto  import_asset(const Path& path, bool force) -> Future<Result<AssetID>>;
-        void  reimport_all(bool force);
-        auto  delete_asset(const Path& path) -> Result<void>;
-        auto  delete_asset(AssetID guid) -> Result<void>;
-        auto  move_asset(const Path& source_path, const Path& destination_path) -> Result<void>;
-        auto  move_asset(AssetID guid, const Path& destination_path) -> Result<void>;
-        void  set_watching(bool enable);
-        bool  is_watching() const;
-        auto  get_pipeline_stats() const -> AssetPipelineStats;
-        bool  has_cooker_for(const Path& path) const;
-        auto  resolve_asset_path(const Path& path) const -> std::pair<Path, Path>;
-        void  poll_events();
-        auto  preview(const PreviewScene& scene, JSON& metadata) -> Future<Path>;
-        void  set_on_asset_reloaded(AssetReloadCallback callback);
-        void  set_on_filesystem_changed(FileSystemChangeCallback callback);
+        void purge();
+        void flush();
+        void shutdown();
+        auto get_guid(FSPath path) const -> AssetID;
+        auto get_path(AssetID guid) const -> String;
+        void register_asset_entry(AssetID guid, const Path& path, AssetTypeID type_id, const Vector<AssetID>& dependencies, const Path& cooked_path);
+        auto get_asset(AssetTypeID type_id, RawAssetHandle handle) -> Ref<const void>;
+        auto load_asset(AssetTypeID type_id, FSPath path) -> Result<RawAssetHandle>;
+        auto load_asset(AssetTypeID type_id, AssetID guid) -> Result<RawAssetHandle>;
+        void unload_asset(AssetTypeID type_id, RawAssetHandle handle);
+        void clone_asset(AssetTypeID type_id, RawAssetHandle handle);
+        auto save_asset(AssetTypeID type_id, const void* asset, OSPath path) -> Result<void>;
+        void reload_asset(AssetID guid);
+        auto resolve_load_path(AssetTypeID type_id, AssetID guid) -> String;
+        auto import_asset(const Path& path, bool force) -> Future<Result<AssetID>>;
+        void reimport_all(bool force);
+        auto delete_asset(const Path& path) -> Result<void>;
+        auto delete_asset(AssetID guid) -> Result<void>;
+        auto move_asset(const Path& source_path, const Path& destination_path) -> Result<void>;
+        auto move_asset(AssetID guid, const Path& destination_path) -> Result<void>;
+        void set_watching(bool enable);
+        bool is_watching() const;
+        auto get_pipeline_stats() const -> AssetPipelineStats;
+        bool has_cooker_for(const Path& path) const;
+        auto resolve_asset_path(const Path& path) const -> std::pair<Path, Path>;
+        void poll_events();
+        auto preview(const PreviewScene& scene, JSON& metadata) -> Future<Path>;
+        void set_on_asset_reloaded(AssetReloadCallback callback);
+        void set_on_filesystem_changed(FileSystemChangeCallback callback);
 
         void handle_watch_events(const Vector<AssetWatchEvent>& events);
         void handle_watch_rename(const AssetWatchEvent& evt);

@@ -367,12 +367,12 @@ namespace lyra
         void register_cooker_api(AssetTypeID type_id, StringView type_name, AssetCookerAPI cooker, AssetConfigContext context);
         void register_saver_api(AssetTypeID type_id, StringView type_name, AssetSaverAPI saver, AssetConfigContext context);
 
-        auto  get_asset(AssetTypeID type_id, RawAssetHandle handle) -> Ref<const void>;
-        auto  load_asset(AssetTypeID type_id, FSPath path) -> Result<RawAssetHandle>;
-        auto  load_asset(AssetTypeID type_id, AssetID guid) -> Result<RawAssetHandle>;
-        void  unload_asset(AssetTypeID type_id, RawAssetHandle handle);
-        void  clone_asset(AssetTypeID type_id, RawAssetHandle handle);
-        auto  save_asset(AssetTypeID type_id, const void* asset, OSPath path) -> Result<void>;
+        auto get_asset(AssetTypeID type_id, RawAssetHandle handle) -> Ref<const void>;
+        auto load_asset(AssetTypeID type_id, FSPath path) -> Result<RawAssetHandle>;
+        auto load_asset(AssetTypeID type_id, AssetID guid) -> Result<RawAssetHandle>;
+        void unload_asset(AssetTypeID type_id, RawAssetHandle handle);
+        void clone_asset(AssetTypeID type_id, RawAssetHandle handle);
+        auto save_asset(AssetTypeID type_id, const void* asset, OSPath path) -> Result<void>;
 
     private:
         struct Impl;

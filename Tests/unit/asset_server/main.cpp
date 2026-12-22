@@ -918,13 +918,13 @@ struct VersionedAsset
     static AssetLoaderAPI loader()
     {
         return AssetLoaderAPI{
-            .configure                = nullptr,
-            .load                     = [](FileLoader*, FSPath) -> void* {
+            .configure = nullptr,
+            .load      = [](FileLoader*, FSPath) -> void* {
                 auto a   = new VersionedAsset();
                 a->value = next_value.fetch_add(1) + 1;
                 return a;
             },
-            .unload                   = [](void* data) {
+            .unload = [](void* data) {
                 unload_count.fetch_add(1);
                 delete reinterpret_cast<VersionedAsset*>(data);
             },
@@ -937,8 +937,8 @@ struct VersionedAsset
     static AssetCookerAPI cooker()
     {
         return AssetCookerAPI{
-            .configure                = nullptr,
-            .process                  = [](JSON& metadata, OSPath, OSPath) -> bool {
+            .configure = nullptr,
+            .process   = [](JSON& metadata, OSPath, OSPath) -> bool {
                 metadata["cooked"] = true;
                 return true;
             },
@@ -1102,9 +1102,13 @@ struct BlockingCookAsset
     static AssetLoaderAPI loader()
     {
         return AssetLoaderAPI{
-            .configure                = nullptr,
-            .load                     = [](FileLoader*, FSPath) -> void* { return new BlockingCookAsset(); },
-            .unload                   = [](void* data) { delete reinterpret_cast<BlockingCookAsset*>(data); },
+            .configure = nullptr,
+            .load      = [](FileLoader*, FSPath) -> void* {
+                return new BlockingCookAsset();
+            },
+            .unload = [](void* data) {
+                delete reinterpret_cast<BlockingCookAsset*>(data);
+            },
             .get_supported_extensions = [](CString* exts) -> uint {
                 if (exts) exts[0] = ".blk";
                 return 1;
@@ -1114,8 +1118,8 @@ struct BlockingCookAsset
     static AssetCookerAPI cooker()
     {
         return AssetCookerAPI{
-            .configure                = nullptr,
-            .process                  = [](JSON& metadata, OSPath, OSPath) -> bool {
+            .configure = nullptr,
+            .process   = [](JSON& metadata, OSPath, OSPath) -> bool {
                 int idx = cook_count.fetch_add(1, std::memory_order_acq_rel);
                 if (idx == 0) {
                     first_entered.store(true, std::memory_order_release);

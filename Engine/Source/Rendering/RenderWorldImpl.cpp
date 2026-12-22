@@ -658,8 +658,8 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         CustomPipelineID pipe     = CustomPipelineID::standard();
 
         if (handle.valid()) {
-            const MaterialAsset*      mat_ptr = nullptr;
-            Ref<const MaterialAsset>  mat_pin;
+            const MaterialAsset*     mat_ptr = nullptr;
+            Ref<const MaterialAsset> mat_pin;
 
             auto it = registered_materials.find(handle.guid);
             if (it != registered_materials.end()) {
