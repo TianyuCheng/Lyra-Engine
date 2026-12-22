@@ -1,7 +1,9 @@
+#include <chrono>
 #include <doctest/doctest.h>
 #include <Lyra/Scene/World.h>
 #include <Lyra/Components/Mesh.h>
 #include <Lyra/Graphics/RHIAPI.h>
+#include <Lyra/Scene/SceneTree.h>
 #include <Lyra/Components/Camera.h>
 #include <Lyra/Rendering/MeshPass.h>
 #include <Lyra/Rendering/SceneCull.h>
@@ -428,4 +430,134 @@ TEST_CASE("rendering::mesh_pass_visibility_culling_one_percent")
     bgl.destroy();
     ib.destroy();
     vb.destroy();
+}
+
+TEST_CASE("rendering::render_world_transform_sync_and_validation")
+{
+    ResourceRetire retire;
+    GeometryCache  cache(retire);
+    init_procedural_meshes(cache);
+    RenderWorld rw(cache);
+
+    World                ecs_world;
+    SceneTree            tree(ecs_world);
+    RendererCapabilities caps{};
+    caps.supported_primitives = PrimitiveSupport::MESH;
+    const MeshAssetHandle cube_handle(PROCEDURAL_CUBE_GUID);
+
+    auto e0 = ecs_world.create();
+    auto e1 = ecs_world.create();
+    ecs_world.registry.emplace<Mesh>(e0, Mesh{.mesh = cube_handle});
+    ecs_world.registry.emplace<Mesh>(e1, Mesh{.mesh = cube_handle});
+    tree.update();
+
+    // Initial full build
+    rw.extract(ecs_world, caps);
+    REQUIRE_EQ(rw.get_scene().meshes.size(), 2u);
+    CHECK_EQ(rw.get_last_extracted_entity_count(), 2u);
+
+    // Static frame (validation off by default): 0 inspected, 0 rebuilt
+    CHECK_FALSE(rw.is_validate_transform_sync_enabled());
+    rw.extract(ecs_world, caps);
+    CHECK_EQ(rw.get_last_inspected_record_count(), 0u);
+    CHECK_EQ(rw.get_last_lod_inspected_count(), 0u);
+    CHECK_EQ(rw.get_last_extracted_entity_count(), 0u);
+
+    // Camera move with single-LOD meshes: 0 LOD records inspected
+    rw.extract_scene(ecs_world, caps, {}, Vector3(10.0f, 5.0f, 20.0f));
+    CHECK_EQ(rw.get_last_lod_inspected_count(), 0u);
+    CHECK_EQ(rw.get_last_inspected_record_count(), 0u);
+    CHECK_EQ(rw.get_last_extracted_entity_count(), 0u);
+
+    // World::translate + SceneTree::update notifies via patch -> only e0 inspected & rebuilt
+    ecs_world.translate(SceneNode(e0), Vector3(3.0f, 0.0f, 0.0f));
+    tree.update();
+    rw.extract(ecs_world, caps);
+    CHECK_EQ(rw.get_last_inspected_record_count(), 1u);
+    CHECK_EQ(rw.get_last_extracted_entity_count(), 1u);
+
+    auto find_mesh_x = [&](Entity e) -> float {
+        const uint id = static_cast<uint>(entt::to_integral(e));
+        for (const auto& m : rw.get_scene().meshes) {
+            if (m.instance_id == id) {
+                return m.transform[3][0];
+            }
+        }
+        return -999.0f;
+    };
+    CHECK_EQ(find_mesh_x(e0), doctest::Approx(3.0f));
+
+    // Direct mutation bypassing patch is missed when validation is off
+    tree.update(); // clears WORLD_DIRTY from e0's previous update
+    ecs_world.registry.get<TransformWorld>(e1).xform = glm::translate(Matrix4x4(1.0f), Vector3(7.0f, 0.0f, 0.0f));
+    rw.extract(ecs_world, caps);
+    CHECK_EQ(rw.get_last_inspected_record_count(), 0u);
+    CHECK_EQ(rw.get_last_extracted_entity_count(), 0u);
+    CHECK_EQ(find_mesh_x(e1), doctest::Approx(0.0f));
+
+    // Enabling the optional consistency check catches the direct mutation
+    rw.set_validate_transform_sync(true);
+    rw.extract(ecs_world, caps);
+    CHECK_EQ(rw.get_last_inspected_record_count(), 3u); // 2 scanned + 1 dirty
+    CHECK_EQ(rw.get_last_extracted_entity_count(), 1u);
+    CHECK_EQ(find_mesh_x(e1), doctest::Approx(7.0f));
+}
+
+TEST_CASE("rendering::render_world_static_sync_benchmark")
+{
+    ResourceRetire retire;
+    GeometryCache  cache(retire);
+    init_procedural_meshes(cache);
+
+    RendererCapabilities caps{};
+    caps.supported_primitives = PrimitiveSupport::MESH;
+    const MeshAssetHandle cube_handle(PROCEDURAL_CUBE_GUID);
+
+    constexpr uint  ENTITY_COUNTS[] = {1000u, 10000u, 100000u};
+    constexpr float MOVE_FRACTIONS[] = {0.0f, 0.01f, 1.0f};
+
+    std::printf("\n[RenderWorld static sync benchmark]\n");
+    std::printf("%-10s %-8s %-12s %-12s %-10s\n", "entities", "moving", "inspected", "rebuilt", "time_ms");
+
+    for (uint count : ENTITY_COUNTS) {
+        RenderWorld    rw(cache);
+        World          ecs_world;
+        Vector<Entity> entities;
+        entities.reserve(count);
+
+        for (uint i = 0; i < count; ++i) {
+            auto e = ecs_world.create();
+            ecs_world.registry.emplace<Mesh>(e, Mesh{.mesh = cube_handle});
+            ecs_world.registry.get<TransformWorld>(e).xform =
+                glm::translate(Matrix4x4(1.0f), Vector3(static_cast<float>(i % 100), 0.0f, static_cast<float>(i / 100)));
+            entities.push_back(e);
+        }
+
+        // Initial build + settle frame
+        rw.extract(ecs_world, caps);
+        REQUIRE_EQ(rw.get_scene().meshes.size(), count);
+
+        for (float frac : MOVE_FRACTIONS) {
+            const uint move_count = static_cast<uint>(static_cast<float>(count) * frac);
+            for (uint i = 0; i < move_count; ++i) {
+                const float offset = 1.0f + frac;
+                ecs_world.registry.patch<TransformWorld>(entities[i], [offset](TransformWorld& tw) {
+                    tw.xform[3][1] += offset;
+                });
+            }
+
+            const auto t0 = std::chrono::steady_clock::now();
+            rw.extract(ecs_world, caps);
+            const auto   t1        = std::chrono::steady_clock::now();
+            const double ms        = std::chrono::duration<double, std::milli>(t1 - t0).count();
+            const uint   inspected = rw.get_last_inspected_record_count();
+            const uint   rebuilt   = rw.get_last_extracted_entity_count();
+
+            std::printf("%-10u %-7.0f%% %-12u %-12u %-10.3f\n",
+                count, frac * 100.0f, inspected, rebuilt, ms);
+
+            CHECK_EQ(inspected, move_count);
+            CHECK_EQ(rebuilt, move_count);
+        }
+    }
 }

@@ -209,9 +209,13 @@ namespace lyra
          */
         FORCE_INLINE void scale(const SceneNode node, const Vector3& scale)
         {
-            auto& transform = registry.get_or_emplace<TransformLocal>(node);
-            transform.scale *= scale;
-            transform.flags |= TransformFlag::LOCAL_DIRTY;
+            if (!registry.all_of<TransformLocal>(node)) {
+                registry.emplace<TransformLocal>(node);
+            }
+            registry.patch<TransformLocal>(node, [&](TransformLocal& transform) {
+                transform.scale *= scale;
+                transform.flags |= TransformFlag::LOCAL_DIRTY;
+            });
         }
 
         /**
@@ -221,9 +225,13 @@ namespace lyra
          */
         FORCE_INLINE void translate(const SceneNode node, const Vector3& translation)
         {
-            auto& transform = registry.get_or_emplace<TransformLocal>(node);
-            transform.position += translation;
-            transform.flags |= TransformFlag::LOCAL_DIRTY;
+            if (!registry.all_of<TransformLocal>(node)) {
+                registry.emplace<TransformLocal>(node);
+            }
+            registry.patch<TransformLocal>(node, [&](TransformLocal& transform) {
+                transform.position += translation;
+                transform.flags |= TransformFlag::LOCAL_DIRTY;
+            });
         }
 
         /**
@@ -233,9 +241,13 @@ namespace lyra
          */
         FORCE_INLINE void rotate(const SceneNode node, const Quaternion& rotation)
         {
-            auto& transform = registry.get_or_emplace<TransformLocal>(node);
-            transform.rotation *= rotation;
-            transform.flags |= TransformFlag::LOCAL_DIRTY;
+            if (!registry.all_of<TransformLocal>(node)) {
+                registry.emplace<TransformLocal>(node);
+            }
+            registry.patch<TransformLocal>(node, [&](TransformLocal& transform) {
+                transform.rotation *= rotation;
+                transform.flags |= TransformFlag::LOCAL_DIRTY;
+            });
         }
 
         /**

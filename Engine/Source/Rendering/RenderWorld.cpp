@@ -171,9 +171,29 @@ void RenderWorld::invalidate_cache()
     impl->invalidate_cache();
 }
 
+void RenderWorld::set_validate_transform_sync(bool enabled)
+{
+    impl->validate_transform_sync = enabled;
+}
+
+bool RenderWorld::is_validate_transform_sync_enabled() const
+{
+    return impl->validate_transform_sync;
+}
+
 uint RenderWorld::get_last_extracted_entity_count() const
 {
     return impl->last_extracted_entity_count;
+}
+
+uint RenderWorld::get_last_inspected_record_count() const
+{
+    return impl->last_records_inspected_count;
+}
+
+uint RenderWorld::get_last_lod_inspected_count() const
+{
+    return impl->last_lod_inspected_count;
 }
 
 void RenderWorld::register_material(AssetID guid, const MaterialAsset& mat)

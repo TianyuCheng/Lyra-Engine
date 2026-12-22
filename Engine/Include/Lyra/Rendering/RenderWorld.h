@@ -124,7 +124,19 @@ namespace lyra
         void reset_temporal_history();
         void reset_temporal_history(RenderViewID id);
         void invalidate_cache();
+
+        /**
+         * @brief Enable or disable the optional full transform consistency check scan.
+         *
+         * When disabled (default), RenderWorld relies on ECS observers (on_construct/on_update/on_destroy)
+         * for transform updates so static scenes avoid an O(N) transform scan every frame.
+         */
+        void set_validate_transform_sync(bool enabled);
+        bool is_validate_transform_sync_enabled() const;
+
         uint get_last_extracted_entity_count() const;
+        uint get_last_inspected_record_count() const;
+        uint get_last_lod_inspected_count() const;
 
         /**
          * @brief Register an in-memory material asset directly with the RenderWorld.

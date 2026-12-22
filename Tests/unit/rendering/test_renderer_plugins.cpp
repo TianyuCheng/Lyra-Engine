@@ -553,8 +553,12 @@ TEST_CASE("rendering::render_world" * doctest::description("Verify RenderWorld m
         CHECK(render_world.get_scene().meshes[0].prev_transform == render_world.get_scene().meshes[0].transform);
 
         // Frame 1: move camera and cube; verify previous matrices are preserved
-        cam_xform.position  = Vector3(1.0f, 0.0f, 5.0f);
-        cube_xform.position = Vector3(2.0f, 0.0f, 0.0f);
+        ecs_world.registry.patch<TransformLocal>(cam_entity, [](TransformLocal& tl) {
+            tl.position = Vector3(1.0f, 0.0f, 5.0f);
+        });
+        ecs_world.registry.patch<TransformLocal>(cube_entity, [](TransformLocal& tl) {
+            tl.position = Vector3(2.0f, 0.0f, 0.0f);
+        });
         render_world.extract(ecs_world, caps);
         CHECK(render_world.get_view().prev_view_projection == frame0_unjittered_vp);
         REQUIRE_EQ(render_world.get_scene().meshes.size(), 1);

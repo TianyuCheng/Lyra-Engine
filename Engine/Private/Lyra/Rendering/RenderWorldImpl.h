@@ -39,10 +39,14 @@ namespace lyra
             uint                     meshlet_count       = 0;
             uint                     bvh_first           = 0;
             uint                     bvh_count           = 0;
-            bool                     dirty_assets        = true;
-            bool                     dirty_transform     = true;
-            bool                     alive               = true;
-            AssetID                  requested_mesh_guid = 0;
+            bool                     dirty_assets           = true;
+            bool                     dirty_transform        = true;
+            bool                     dirty_lod              = false;
+            bool                     dirty_transform_queued = false;
+            bool                     dirty_lod_queued       = false;
+            bool                     in_multi_lod_list      = false;
+            bool                     alive                  = true;
+            AssetID                  requested_mesh_guid    = 0;
         };
 
         Impl(RenderScene& in_scene, GeometryCache& in_geometry_cache, AssetServer* in_ams)
@@ -101,20 +105,25 @@ namespace lyra
         Vector<RetainedMeshRecord> retained_meshes;
         HashMap<Entity, uint>      entity_to_retained_idx;
         Vector<uint>               retained_skinned_indices;
+        Vector<uint>               retained_multi_lod_indices;
         SceneOctTree               mesh_octree{Bounds3D(Vector3(-100000.0f), Vector3(100000.0f))};
         HashSet<Entity>            out_of_bounds_mesh_entities;
         HashSet<Entity>            dirty_asset_entities;
-        HashSet<Entity>            dirty_transform_entities;
+        Vector<uint>               dirty_transform_indices;
+        Vector<uint>               dirty_lod_indices;
         HashSet<Entity>            removed_mesh_entities;
-        Vector<Entity>             moved_last_frame_entities;
-        const World*               bound_world                 = nullptr;
-        std::weak_ptr<uint8_t>     bound_world_token           = {};
-        Vector<entt::connection>   ecs_connections             = {};
-        PrimitiveSupports          cached_primitive_support    = {};
-        bool                       needs_full_rebuild          = true;
-        bool                       has_prev_lod_camera         = false;
-        Vector3                    prev_lod_camera_pos         = Vector3(0.0f);
-        uint                       last_extracted_entity_count = 0;
+        Vector<uint>               moved_last_frame_indices;
+        const World*               bound_world                  = nullptr;
+        std::weak_ptr<uint8_t>     bound_world_token            = {};
+        Vector<entt::connection>   ecs_connections              = {};
+        PrimitiveSupports          cached_primitive_support     = {};
+        bool                       needs_full_rebuild           = true;
+        bool                       has_prev_lod_camera          = false;
+        bool                       validate_transform_sync      = false;
+        Vector3                    prev_lod_camera_pos          = Vector3(0.0f);
+        uint                       last_extracted_entity_count  = 0;
+        uint                       last_records_inspected_count = 0;
+        uint                       last_lod_inspected_count     = 0;
     };
 } // namespace lyra
 

@@ -88,12 +88,14 @@ void RenderWorld::Impl::invalidate_cache()
     retained_meshes.clear();
     entity_to_retained_idx.clear();
     retained_skinned_indices.clear();
+    retained_multi_lod_indices.clear();
     mesh_octree.clear();
     out_of_bounds_mesh_entities.clear();
     dirty_asset_entities.clear();
-    dirty_transform_entities.clear();
+    dirty_transform_indices.clear();
+    dirty_lod_indices.clear();
     removed_mesh_entities.clear();
-    moved_last_frame_entities.clear();
+    moved_last_frame_indices.clear();
     scene.meshes.clear();
     scene.meshlets.clear();
     scene.bvh_instances.clear();
@@ -124,20 +126,27 @@ void RenderWorld::Impl::on_mesh_dirty(Registry& /*reg*/, Entity entity)
 {
     removed_mesh_entities.erase(entity);
     dirty_asset_entities.insert(entity);
-    dirty_transform_entities.insert(entity);
 }
 
 void RenderWorld::Impl::on_mesh_destroyed(Registry& /*reg*/, Entity entity)
 {
     dirty_asset_entities.erase(entity);
-    dirty_transform_entities.erase(entity);
+    if (auto it = entity_to_retained_idx.find(entity); it != entity_to_retained_idx.end()) {
+        auto& rec                  = retained_meshes[it->second];
+        rec.dirty_transform_queued = false;
+        rec.dirty_lod_queued       = false;
+    }
     removed_mesh_entities.insert(entity);
 }
 
 void RenderWorld::Impl::on_transform_dirty(Registry& /*reg*/, Entity entity)
 {
-    if (entity_to_retained_idx.contains(entity)) {
-        dirty_transform_entities.insert(entity);
+    if (auto it = entity_to_retained_idx.find(entity); it != entity_to_retained_idx.end()) {
+        auto& rec = retained_meshes[it->second];
+        if (rec.alive && !rec.dirty_transform_queued) {
+            rec.dirty_transform_queued = true;
+            dirty_transform_indices.push_back(it->second);
+        }
     }
 }
 
@@ -176,7 +185,7 @@ void RenderWorld::Impl::reset_temporal_history()
     for (auto& rec : retained_meshes) {
         rec.prev_xform = rec.world_xform;
     }
-    moved_last_frame_entities.clear();
+    moved_last_frame_indices.clear();
 }
 
 void RenderWorld::Impl::reset_temporal_history(RenderViewID id)
@@ -479,7 +488,9 @@ void RenderWorld::Impl::extract_lights(const World& ecs_world)
 
 void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCapabilities& capabilities, Optional<Vector3> lod_reference_position)
 {
-    last_extracted_entity_count = 0;
+    last_extracted_entity_count  = 0;
+    last_records_inspected_count = 0;
+    last_lod_inspected_count     = 0;
     bind_world_observers(ecs_world);
 
     if (capabilities.supported_primitives != cached_primitive_support) {
@@ -497,22 +508,25 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         requested |= GeometryForm::RAY_TRACING;
     }
 
-    bool           needs_compaction = false;
-    Vector<Entity> dirty_list;
+    bool         needs_compaction = false;
+    bool         has_dirty_assets = false;
+    Vector<uint> dirty_indices;
 
     if (needs_full_rebuild) {
         retained_meshes.clear();
         entity_to_retained_idx.clear();
         retained_skinned_indices.clear();
+        retained_multi_lod_indices.clear();
         mesh_octree.clear();
         out_of_bounds_mesh_entities.clear();
         scene.meshes.clear();
         scene.meshlets.clear();
         scene.bvh_instances.clear();
         dirty_asset_entities.clear();
-        dirty_transform_entities.clear();
+        dirty_transform_indices.clear();
+        dirty_lod_indices.clear();
         removed_mesh_entities.clear();
-        moved_last_frame_entities.clear();
+        moved_last_frame_indices.clear();
 
         auto enqueue_full = [&](Entity entity, bool is_skinned) {
             const uint idx                 = static_cast<uint>(retained_meshes.size());
@@ -525,7 +539,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             if (is_skinned) {
                 retained_skinned_indices.push_back(idx);
             }
-            dirty_list.push_back(entity);
+            dirty_indices.push_back(idx);
         };
 
         auto mesh_view = ecs_world.registry.view<Mesh>();
@@ -540,65 +554,84 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             }
         }
 
+        has_dirty_assets   = !dirty_indices.empty();
         needs_full_rebuild = false;
     } else {
         // 1. Sync prev_transform for entities that moved last frame and did not move again this frame.
-        for (Entity e : moved_last_frame_entities) {
-            if (dirty_transform_entities.contains(e)) {
+        for (uint rec_idx : moved_last_frame_indices) {
+            if (rec_idx >= retained_meshes.size()) {
                 continue;
             }
-            if (auto it = entity_to_retained_idx.find(e); it != entity_to_retained_idx.end()) {
-                auto& rec = retained_meshes[it->second];
-                if (rec.alive && rec.prev_xform != rec.world_xform) {
-                    rec.prev_xform = rec.world_xform;
-                    for (uint s = 0; s < rec.mesh_count; ++s) {
-                        scene.meshes[rec.mesh_first + s].prev_transform = rec.world_xform;
-                    }
-                    for (uint s = 0; s < rec.meshlet_count; ++s) {
-                        scene.meshlets[rec.meshlet_first + s].prev_transform = rec.world_xform;
-                    }
+            auto& rec = retained_meshes[rec_idx];
+            if (!rec.alive || rec.dirty_transform_queued) {
+                continue;
+            }
+            if (rec.prev_xform != rec.world_xform) {
+                rec.prev_xform = rec.world_xform;
+                for (uint s = 0; s < rec.mesh_count; ++s) {
+                    scene.meshes[rec.mesh_first + s].prev_transform = rec.world_xform;
+                }
+                for (uint s = 0; s < rec.meshlet_count; ++s) {
+                    scene.meshlets[rec.meshlet_first + s].prev_transform = rec.world_xform;
                 }
             }
         }
-        moved_last_frame_entities.clear();
+        moved_last_frame_indices.clear();
 
-        // 2. Detect transform changes (dirty flags, TransformWorld changes, or direct TransformLocal mutations)
-        //    and re-evaluate LODs for multi-LOD entities if the camera moved.
+        // 2a. Optional transform consistency check scan (disabled by default; writers notify via patch/observer).
+        if (validate_transform_sync) {
+            const uint rec_count = static_cast<uint>(retained_meshes.size());
+            for (uint rec_idx = 0; rec_idx < rec_count; ++rec_idx) {
+                auto& rec = retained_meshes[rec_idx];
+                if (!rec.alive) {
+                    continue;
+                }
+                last_records_inspected_count++;
+                bool xform_changed = false;
+                if (auto tl = ecs_world.registry.try_get<TransformLocal>(rec.entity)) {
+                    if (tl->flags.contains(TransformFlag::WORLD_DIRTY) ||
+                        tl->flags.contains(TransformFlag::LOCAL_DIRTY) ||
+                        tl->position != rec.cached_local_pos ||
+                        tl->rotation != rec.cached_local_rot ||
+                        tl->scale != rec.cached_local_scale) {
+                        xform_changed = true;
+                    }
+                }
+                if (!xform_changed) {
+                    if (auto tw = ecs_world.registry.try_get<TransformWorld>(rec.entity)) {
+                        if (tw->xform != Matrix4x4(1.0f) && tw->xform != rec.world_xform) {
+                            xform_changed = true;
+                        }
+                    }
+                }
+                if (xform_changed && !rec.dirty_transform_queued) {
+                    rec.dirty_transform_queued = true;
+                    dirty_transform_indices.push_back(rec_idx);
+                }
+            }
+        }
+
+        // 2b. Separate camera-dependent LOD re-evaluation: only inspect multi-LOD records when camera moved.
         const bool camera_moved_for_lod =
             lod_reference_position.has_value() &&
             (!has_prev_lod_camera || glm::length2(*lod_reference_position - prev_lod_camera_pos) > 1e-4f);
 
-        const RenderView* default_v = view_registry.get_view(default_view_id);
-        const RenderView  fallback_v{};
-        const RenderView& lod_view = default_v ? *default_v : fallback_v;
+        if (camera_moved_for_lod && !retained_multi_lod_indices.empty()) {
+            const RenderView* default_v = view_registry.get_view(default_view_id);
+            const RenderView  fallback_v{};
+            const RenderView& lod_view = default_v ? *default_v : fallback_v;
 
-        for (const auto& rec : retained_meshes) {
-            if (!rec.alive) {
-                continue;
-            }
-            bool xform_changed = false;
-            if (auto tl = ecs_world.registry.try_get<TransformLocal>(rec.entity)) {
-                if (tl->flags.contains(TransformFlag::WORLD_DIRTY) ||
-                    tl->flags.contains(TransformFlag::LOCAL_DIRTY) ||
-                    tl->position != rec.cached_local_pos ||
-                    tl->rotation != rec.cached_local_rot ||
-                    tl->scale != rec.cached_local_scale) {
-                    xform_changed = true;
+            for (uint rec_idx : retained_multi_lod_indices) {
+                auto& rec = retained_meshes[rec_idx];
+                if (!rec.alive || !rec.geometry_entry || rec.geometry_entry->lods.size() <= 1) {
+                    continue;
                 }
-            }
-            if (!xform_changed) {
-                if (auto tw = ecs_world.registry.try_get<TransformWorld>(rec.entity)) {
-                    if (tw->xform != Matrix4x4(1.0f) && tw->xform != rec.world_xform) {
-                        xform_changed = true;
-                    }
-                }
-            }
-            if (xform_changed) {
-                dirty_transform_entities.insert(rec.entity);
-            } else if (camera_moved_for_lod && rec.geometry_entry && rec.geometry_entry->lods.size() > 1) {
+                last_lod_inspected_count++;
+                last_records_inspected_count++;
                 const uint new_lod = MeshLODSelector::select(*rec.geometry_entry, rec.world_bounds, lod_view);
-                if (new_lod != rec.selected_lod) {
-                    dirty_transform_entities.insert(rec.entity);
+                if (new_lod != rec.selected_lod && !rec.dirty_lod_queued) {
+                    rec.dirty_lod_queued = true;
+                    dirty_lod_indices.push_back(rec_idx);
                 }
             }
         }
@@ -607,49 +640,81 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         for (Entity e : removed_mesh_entities) {
             remove_octree_entity(e);
             if (auto it = entity_to_retained_idx.find(e); it != entity_to_retained_idx.end()) {
-                retained_meshes[it->second].alive = false;
+                auto& rec                  = retained_meshes[it->second];
+                rec.alive                  = false;
+                rec.dirty_transform_queued = false;
+                rec.dirty_lod_queued       = false;
                 entity_to_retained_idx.erase(it);
                 needs_compaction = true;
             }
         }
         removed_mesh_entities.clear();
 
-        // 4. Merge dirty_asset_entities and dirty_transform_entities into dirty_list.
-        auto ensure_record = [&](Entity entity, bool mark_assets, bool mark_xform) {
-            if (auto it = entity_to_retained_idx.find(entity); it != entity_to_retained_idx.end()) {
-                auto& rec = retained_meshes[it->second];
-                if (!rec.dirty_assets && !rec.dirty_transform) {
-                    dirty_list.push_back(entity);
-                }
-                rec.dirty_assets |= mark_assets;
-                rec.dirty_transform |= mark_xform;
-            } else {
-                const uint idx                 = static_cast<uint>(retained_meshes.size());
-                entity_to_retained_idx[entity] = idx;
-                auto& rec                      = retained_meshes.emplace_back();
-                rec.entity                     = entity;
-                rec.is_skinned                 = ecs_world.registry.all_of<SkinnedMesh>(entity);
-                rec.dirty_assets               = true;
-                rec.dirty_transform            = true;
-                if (rec.is_skinned) {
-                    retained_skinned_indices.push_back(idx);
-                }
-                dirty_list.push_back(entity);
+        // 4. Merge dirty_asset_entities, dirty_transform_indices, and dirty_lod_indices into dirty_indices.
+        dirty_indices.reserve(dirty_asset_entities.size() + dirty_transform_indices.size() + dirty_lod_indices.size());
+
+        auto queue_record_idx = [&](uint idx, bool mark_assets, bool mark_xform, bool mark_lod) {
+            auto& rec = retained_meshes[idx];
+            if (!rec.alive) {
+                return;
             }
+            if (!rec.dirty_assets && !rec.dirty_transform && !rec.dirty_lod) {
+                dirty_indices.push_back(idx);
+            }
+            rec.dirty_assets |= mark_assets;
+            rec.dirty_transform |= mark_xform;
+            rec.dirty_lod |= mark_lod;
+            has_dirty_assets |= mark_assets || !rec.geometry_entry;
         };
 
         for (Entity e : dirty_asset_entities) {
-            if (ecs_world.registry.valid(e) && ecs_world.registry.any_of<Mesh, SkinnedMesh>(e)) {
-                ensure_record(e, true, true);
+            if (!ecs_world.registry.valid(e) || !ecs_world.registry.any_of<Mesh, SkinnedMesh>(e)) {
+                continue;
+            }
+            if (auto it = entity_to_retained_idx.find(e); it != entity_to_retained_idx.end()) {
+                queue_record_idx(it->second, true, true, false);
+            } else {
+                const uint idx                 = static_cast<uint>(retained_meshes.size());
+                entity_to_retained_idx[e]      = idx;
+                auto& rec                      = retained_meshes.emplace_back();
+                rec.entity                     = e;
+                rec.is_skinned                 = ecs_world.registry.all_of<SkinnedMesh>(e);
+                rec.dirty_assets               = true;
+                rec.dirty_transform            = true;
+                rec.dirty_lod                  = false;
+                if (rec.is_skinned) {
+                    retained_skinned_indices.push_back(idx);
+                }
+                dirty_indices.push_back(idx);
+                has_dirty_assets = true;
             }
         }
-        for (Entity e : dirty_transform_entities) {
-            if (ecs_world.registry.valid(e) && ecs_world.registry.any_of<Mesh, SkinnedMesh>(e)) {
-                ensure_record(e, false, true);
+        for (uint rec_idx : dirty_transform_indices) {
+            if (rec_idx >= retained_meshes.size()) {
+                continue;
             }
+            auto& rec                  = retained_meshes[rec_idx];
+            rec.dirty_transform_queued = false;
+            if (!rec.alive) {
+                continue;
+            }
+            queue_record_idx(rec_idx, false, true, false);
         }
+        for (uint rec_idx : dirty_lod_indices) {
+            if (rec_idx >= retained_meshes.size()) {
+                continue;
+            }
+            auto& rec            = retained_meshes[rec_idx];
+            rec.dirty_lod_queued = false;
+            if (!rec.alive) {
+                continue;
+            }
+            queue_record_idx(rec_idx, false, false, true);
+        }
+        last_records_inspected_count += static_cast<uint>(dirty_indices.size());
         dirty_asset_entities.clear();
-        dirty_transform_entities.clear();
+        dirty_transform_indices.clear();
+        dirty_lod_indices.clear();
     }
 
     auto resolve_material = [&](MaterialAssetHandle handle) -> std::tuple<ShadingModelID, MaterialParams, CustomPipelineID> {
@@ -695,65 +760,120 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
     };
 
     // 5. Batch all first-use geometry uploads for dirty entities into one shared upload pass.
-    HashSet<MeshAssetHandle> batched_mesh_handles;
-    geometry_cache.begin_upload_batch();
-    for (Entity entity : dirty_list) {
-        auto rec_it = entity_to_retained_idx.find(entity);
-        if (rec_it == entity_to_retained_idx.end()) {
-            continue;
-        }
-        auto& rec = retained_meshes[rec_it->second];
-        if (!rec.alive || (!rec.dirty_assets && rec.geometry_entry)) {
-            continue;
-        }
+    bool upload_batch_ok = true;
+    if (has_dirty_assets) {
+        HashSet<MeshAssetHandle> batched_mesh_handles;
+        geometry_cache.begin_upload_batch();
+        for (uint rec_idx : dirty_indices) {
+            auto& rec = retained_meshes[rec_idx];
+            if (!rec.alive || (!rec.dirty_assets && rec.geometry_entry)) {
+                continue;
+            }
+            const Entity entity = rec.entity;
 
-        MeshAssetHandle mesh_handle     = {};
-        GeometryForms   preferred_forms = GeometryForm::INDEXED;
-        if (auto mesh_comp = ecs_world.registry.try_get<Mesh>(entity)) {
-            mesh_handle     = mesh_comp->mesh;
-            preferred_forms = mesh_comp->preferred_forms;
-        } else if (auto sk_comp = ecs_world.registry.try_get<SkinnedMesh>(entity)) {
-            mesh_handle     = sk_comp->mesh;
-            preferred_forms = sk_comp->preferred_forms;
-        }
-        if (!mesh_handle.valid() || !batched_mesh_handles.insert(mesh_handle).second) {
-            continue;
-        }
+            MeshAssetHandle mesh_handle     = {};
+            GeometryForms   preferred_forms = GeometryForm::INDEXED;
+            if (auto mesh_comp = ecs_world.registry.try_get<Mesh>(entity)) {
+                mesh_handle     = mesh_comp->mesh;
+                preferred_forms = mesh_comp->preferred_forms;
+            } else if (auto sk_comp = ecs_world.registry.try_get<SkinnedMesh>(entity)) {
+                mesh_handle     = sk_comp->mesh;
+                preferred_forms = sk_comp->preferred_forms;
+            }
+            if (!mesh_handle.valid() || !batched_mesh_handles.insert(mesh_handle).second) {
+                continue;
+            }
 
-        const auto               needed = (requested | preferred_forms);
-        const MeshGeometryEntry* entry  = geometry_cache.get(mesh_handle);
-        if (!entry || (entry->loaded_forms & needed) != needed) {
-            if (const auto proc = find_procedural_mesh(mesh_handle.guid)) {
-                geometry_cache.acquire(mesh_handle, *proc, needed);
-            } else if (asset_server) {
-                if (rec.requested_mesh_guid != 0 && rec.requested_mesh_guid != mesh_handle.guid) {
-                    asset_server->unload_asset(MeshAssetHandle(rec.requested_mesh_guid));
-                    rec.requested_mesh_guid = 0;
-                }
-                auto mesh_asset = asset_server->get_asset(mesh_handle);
-                if (!mesh_asset && rec.requested_mesh_guid != mesh_handle.guid) {
-                    if (auto req = asset_server->load_asset<MeshAsset>(mesh_handle.guid)) {
-                        rec.requested_mesh_guid = req->guid;
+            const auto               needed = (requested | preferred_forms);
+            const MeshGeometryEntry* entry  = geometry_cache.get(mesh_handle);
+            if (!entry || (entry->loaded_forms & needed) != needed) {
+                if (const auto proc = find_procedural_mesh(mesh_handle.guid)) {
+                    geometry_cache.acquire(mesh_handle, *proc, needed);
+                } else if (asset_server) {
+                    if (rec.requested_mesh_guid != 0 && rec.requested_mesh_guid != mesh_handle.guid) {
+                        asset_server->unload_asset(MeshAssetHandle(rec.requested_mesh_guid));
+                        rec.requested_mesh_guid = 0;
                     }
-                    mesh_asset = asset_server->get_asset(mesh_handle);
-                }
-                if (mesh_asset) {
-                    geometry_cache.acquire(mesh_handle, *mesh_asset, needed);
+                    auto mesh_asset = asset_server->get_asset(mesh_handle);
+                    if (!mesh_asset && rec.requested_mesh_guid != mesh_handle.guid) {
+                        if (auto req = asset_server->load_asset<MeshAsset>(mesh_handle.guid)) {
+                            rec.requested_mesh_guid = req->guid;
+                        }
+                        mesh_asset = asset_server->get_asset(mesh_handle);
+                    }
+                    if (mesh_asset) {
+                        geometry_cache.acquire(mesh_handle, *mesh_asset, needed);
+                    }
                 }
             }
         }
+        upload_batch_ok = geometry_cache.end_upload_batch();
     }
-    const bool upload_batch_ok = geometry_cache.end_upload_batch();
 
     // Incrementally update only dirty entities.
     Vector<Entity> pending_mesh_entities;
-    for (Entity entity : dirty_list) {
-        auto rec_it = entity_to_retained_idx.find(entity);
-        if (rec_it == entity_to_retained_idx.end()) {
+    for (uint rec_idx : dirty_indices) {
+        auto& rec = retained_meshes[rec_idx];
+        if (!rec.alive) {
             continue;
         }
-        auto& rec = retained_meshes[rec_it->second];
-        if (!rec.alive) {
+        const Entity entity = rec.entity;
+
+        // Fast path: transform-only update on an already-resolved single-LOD record.
+        // Avoids re-fetching Mesh/SkinnedMesh components, material/LOD resolution, and full primitive rewrites.
+        if (!rec.dirty_assets && !rec.dirty_lod && rec.dirty_transform &&
+            rec.geometry_entry && rec.geometry_entry->lods.size() == 1 &&
+            (rec.mesh_count > 0 || rec.meshlet_count > 0 || rec.bvh_count > 0)) {
+            last_extracted_entity_count++;
+
+            const Matrix4x4 new_world_xform = get_entity_world_transform(ecs_world, entity);
+            rec.prev_xform                  = rec.world_xform;
+            const bool moved                = (rec.world_xform != new_world_xform);
+            rt_dirty |= moved;
+            rec.world_xform = new_world_xform;
+            if (auto tl = ecs_world.registry.try_get<TransformLocal>(entity)) {
+                rec.cached_local_pos   = tl->position;
+                rec.cached_local_rot   = tl->rotation;
+                rec.cached_local_scale = tl->scale;
+            }
+            if (moved) {
+                moved_last_frame_indices.push_back(rec_idx);
+            }
+
+            const MeshGeometryEntry* entry = rec.geometry_entry;
+            rec.world_bounds               = entry->local_bounds.transformed(rec.world_xform);
+            sync_octree_entity(entity, rec.world_bounds);
+
+            const auto& sel_lod = entry->lods[rec.selected_lod];
+            if (rec.mesh_count > 0) {
+                if (sel_lod.surfaces.empty()) {
+                    auto& prim          = scene.meshes[rec.mesh_first];
+                    prim.transform      = rec.world_xform;
+                    prim.prev_transform = rec.prev_xform;
+                    prim.world_bounds   = rec.world_bounds;
+                } else {
+                    for (uint s_idx = 0; s_idx < rec.mesh_count; ++s_idx) {
+                        const auto& surf    = sel_lod.surfaces[s_idx];
+                        auto&       prim    = scene.meshes[rec.mesh_first + s_idx];
+                        prim.transform      = rec.world_xform;
+                        prim.prev_transform = rec.prev_xform;
+                        prim.world_bounds   = Bounds3D(surf.min_bounds, surf.max_bounds).transformed(rec.world_xform);
+                    }
+                }
+            }
+            for (uint s_idx = 0; s_idx < rec.meshlet_count; ++s_idx) {
+                auto& prim          = scene.meshlets[rec.meshlet_first + s_idx];
+                prim.transform      = rec.world_xform;
+                prim.prev_transform = rec.prev_xform;
+                prim.world_bounds   = rec.world_bounds;
+            }
+            for (uint s_idx = 0; s_idx < rec.bvh_count; ++s_idx) {
+                auto& prim        = scene.bvh_instances[rec.bvh_first + s_idx];
+                prim.transform    = rec.world_xform;
+                prim.world_bounds = rec.world_bounds;
+            }
+
+            rec.dirty_transform = false;
             continue;
         }
 
@@ -784,7 +904,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             remove_octree_entity(entity);
             rec.alive        = false;
             needs_compaction = true;
-            entity_to_retained_idx.erase(rec_it);
+            entity_to_retained_idx.erase(entity);
             continue;
         }
 
@@ -802,30 +922,32 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             rec.bvh_count       = 0;
             rec.dirty_assets    = false;
             rec.dirty_transform = false;
+            rec.dirty_lod       = false;
             continue;
         }
 
         last_extracted_entity_count++;
 
-        // Update transform & prev_transform
-        const Matrix4x4 new_world_xform = get_entity_world_transform(ecs_world, entity);
-        if (rec.mesh_count == 0 && rec.meshlet_count == 0 && rec.bvh_count == 0) {
-            rec.prev_xform = new_world_xform;
-        } else {
-            rec.prev_xform = rec.world_xform;
+        // Update transform & prev_transform only when transform/assets are dirty (not on LOD-only updates).
+        if (rec.dirty_transform) {
+            const Matrix4x4 new_world_xform = get_entity_world_transform(ecs_world, entity);
+            if (rec.mesh_count == 0 && rec.meshlet_count == 0 && rec.bvh_count == 0) {
+                rec.prev_xform = new_world_xform;
+            } else {
+                rec.prev_xform = rec.world_xform;
+            }
+            rt_dirty |= rec.dirty_assets || rec.world_xform != new_world_xform;
+            rec.world_xform = new_world_xform;
+            if (auto tl = ecs_world.registry.try_get<TransformLocal>(entity)) {
+                rec.cached_local_pos   = tl->position;
+                rec.cached_local_rot   = tl->rotation;
+                rec.cached_local_scale = tl->scale;
+            }
+            if (rec.world_xform != rec.prev_xform) {
+                moved_last_frame_indices.push_back(rec_idx);
+            }
         }
-        rt_dirty |= rec.dirty_assets || rec.world_xform != new_world_xform;
-        rec.world_xform  = new_world_xform;
         rec.cast_shadows = cast_shadows;
-        if (auto tl = ecs_world.registry.try_get<TransformLocal>(entity)) {
-            rec.cached_local_pos   = tl->position;
-            rec.cached_local_rot   = tl->rotation;
-            rec.cached_local_scale = tl->scale;
-        }
-
-        if (rec.world_xform != rec.prev_xform) {
-            moved_last_frame_entities.push_back(entity);
-        }
 
         // Resolve geometry & default material only when assets are dirty or unresolved.
         // Geometry was already batched and flushed above.
@@ -862,6 +984,11 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
                 pending_mesh_entities.push_back(entity);
             }
             continue;
+        }
+
+        if (entry->lods.size() > 1 && !rec.in_multi_lod_list) {
+            retained_multi_lod_indices.push_back(rec_idx);
+            rec.in_multi_lod_list = true;
         }
 
         rec.world_bounds = entry->local_bounds.transformed(rec.world_xform);
@@ -1003,6 +1130,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
 
         rec.dirty_assets    = false;
         rec.dirty_transform = false;
+        rec.dirty_lod       = false;
     }
 
     // Re-queue entities whose async mesh loads are still pending so stationary entities
@@ -1025,6 +1153,10 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
 
         entity_to_retained_idx.clear();
         retained_skinned_indices.clear();
+        retained_multi_lod_indices.clear();
+        moved_last_frame_indices.clear();
+        dirty_transform_indices.clear();
+        dirty_lod_indices.clear();
 
         for (auto& rec : retained_meshes) {
             if (!rec.alive) {
@@ -1035,8 +1167,15 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             if (rec.is_skinned) {
                 retained_skinned_indices.push_back(new_idx);
             }
+            const bool is_multi_lod = rec.geometry_entry && rec.geometry_entry->lods.size() > 1;
+            if (is_multi_lod) {
+                retained_multi_lod_indices.push_back(new_idx);
+            }
 
-            RetainedMeshRecord copy = rec;
+            RetainedMeshRecord copy     = rec;
+            copy.in_multi_lod_list      = is_multi_lod;
+            copy.dirty_transform_queued = false;
+            copy.dirty_lod_queued       = false;
             copy.mesh_first         = static_cast<uint>(new_meshes.size());
             for (uint s = 0; s < rec.mesh_count; ++s) {
                 new_meshes.push_back(std::move(scene.meshes[rec.mesh_first + s]));

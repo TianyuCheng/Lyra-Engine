@@ -241,11 +241,12 @@ SceneNode SceneManager::Impl::spawn_scene_internal(const SceneAsset& scene, cons
             scl *= params.scale;
         }
 
-        auto& local    = world.registry.get<TransformLocal>(entity);
-        local.position = pos;
-        local.rotation = rot;
-        local.scale    = scl;
-        local.flags.set(TransformFlag::LOCAL_DIRTY);
+        world.registry.patch<TransformLocal>(entity, [&](TransformLocal& local) {
+            local.position = pos;
+            local.rotation = rot;
+            local.scale    = scl;
+            local.flags.set(TransformFlag::LOCAL_DIRTY);
+        });
 
         // attach mesh component if mesh reference is valid
         if (src_node.mesh.valid()) {
