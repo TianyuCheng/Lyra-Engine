@@ -194,7 +194,13 @@ namespace lyra
         Path packed_app_archive; ///< Optional app.zip / app.pak detected in release bundle.
         Path packed_sys_archive; ///< Optional sys.zip / sys.pak detected in release bundle.
 
-        Vector<LYRA_PLUGIN> plugin_handles;
+        struct LoadedPlugin
+        {
+            LYRA_PLUGIN handle       = nullptr;
+            ulong       script_token = 0;
+        };
+
+        Vector<LoadedPlugin> plugin_handles;
 
         Own<AssetLayer>  asset_layer;
         Own<TimingLayer> timing_layer;

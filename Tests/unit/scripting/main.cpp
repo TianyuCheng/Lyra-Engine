@@ -290,6 +290,64 @@ TEST_CASE("scr::auto_registration" * doctest::description("ScriptRegistry auto-r
     CHECK(layer.get_components().size() > 0);
 }
 
+static int g_temp_plugin_factory_calls = 0;
+
+static lyra::ScriptAPI make_temp_plugin_api()
+{
+    ++g_temp_plugin_factory_calls;
+    lyra::ScriptAPI api{};
+    api.get_api_name = []() -> lyra::CString {
+        return "TempTestPlugin";
+    };
+    return api;
+}
+
+TEST_CASE("scr::registry_scope_unregister" * doctest::description("A7: ScriptRegistry token-scoped unregister removes plugin factories without affecting core registrations"))
+{
+    g_temp_plugin_factory_calls = 0;
+
+    const auto token = lyra::ScriptRegistry::next_token();
+    {
+        lyra::ScriptRegistry::Scope scope(token);
+        lyra::ScriptRegistry::add(&make_temp_plugin_api);
+    }
+
+    {
+        lyra::ScriptLayer layer1;
+        layer1.register_all_static();
+        CHECK_EQ(g_temp_plugin_factory_calls, 1);
+
+        bool found_temp = false;
+        for (const auto& api : layer1.get_apis()) {
+            if (api.get_api_name && lyra::StringView(api.get_api_name()) == "TempTestPlugin") {
+                found_temp = true;
+                break;
+            }
+        }
+        CHECK(found_temp);
+    }
+
+    // Simulate plugin unload before opening the next project
+    lyra::ScriptRegistry::unregister(token);
+
+    {
+        lyra::ScriptLayer layer2;
+        layer2.register_all_static();
+        CHECK_EQ(g_temp_plugin_factory_calls, 1);
+
+        bool found_temp       = false;
+        bool found_components = false;
+        for (const auto& api : layer2.get_apis()) {
+            if (!api.get_api_name) continue;
+            auto name = lyra::StringView(api.get_api_name());
+            if (name == "TempTestPlugin") found_temp = true;
+            if (name == "Components") found_components = true;
+        }
+        CHECK(!found_temp);
+        CHECK(found_components);
+    }
+}
+
 #include <Lyra/Runtime/RenderLayer.h>
 
 TEST_CASE("render::camera_projection" * doctest::description("RenderLayer update_camera_projection matrix calculation"))

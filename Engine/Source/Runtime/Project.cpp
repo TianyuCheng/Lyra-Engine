@@ -1,6 +1,7 @@
 
 #include <Lyra/Runtime/Project.h>
 #include <Lyra/Scripting/ScriptTypes.h>
+#include <Lyra/Scripting/ScriptRegistry.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
 
 #include <Lyra/Assets/AMSServer.h>
@@ -382,6 +383,8 @@ Own<Application> Project::create_application() const
 void Project::load_plugins()
 {
     auto load_one = [this](const Path& p) {
+        const auto            token = ScriptRegistry::next_token();
+        ScriptRegistry::Scope scope(token);
 #if defined(_WIN32)
         LYRA_PLUGIN handle = LoadLibraryA(p.string().c_str());
 #else
@@ -389,8 +392,9 @@ void Project::load_plugins()
 #endif
         if (handle) {
             spdlog::info("[Project] Loaded project plugin: {}", p.string());
-            plugin_handles.push_back(handle);
+            plugin_handles.push_back({handle, token});
         } else {
+            ScriptRegistry::unregister(token);
             spdlog::warn("[Project] Failed to load project plugin '{}': {}", p.string(), Plugin<ScriptAPI>::get_error());
         }
     };
@@ -449,11 +453,12 @@ void Project::load_plugins()
 void Project::unload_plugins()
 {
     for (auto it = plugin_handles.rbegin(); it != plugin_handles.rend(); ++it) {
-        if (*it) {
+        ScriptRegistry::unregister(it->script_token);
+        if (it->handle) {
 #if defined(_WIN32)
-            FreeLibrary(*it);
+            FreeLibrary(it->handle);
 #else
-            dlclose(*it);
+            dlclose(it->handle);
 #endif
         }
     }
