@@ -1,6 +1,5 @@
 #include <regex>
 #include <fstream>
-#include <sstream>
 
 #include <Lyra/FileSystem.hpp>
 #include <Lyra/Utilities/Hash.h>
@@ -414,10 +413,10 @@ void CompilerWrapper::init_builtin_module()
     diagnose_if_needed(diagnostics, builtin != nullptr ? SLANG_OK : SLANG_FAIL);
 }
 
-auto CompilerWrapper::cache_tag() -> CString
+CString CompilerWrapper::cache_tag()
 {
-    static constexpr uint32_t kPreprocessVersion = 1u;
-    static String             tag                = []() {
+    static constexpr uint kPreprocessVersion = 1u;
+    static String         tag                = []() {
         Hash128 hasher;
         hasher.mix_u32(kPreprocessVersion);
         if (auto global = get_global_session()) {

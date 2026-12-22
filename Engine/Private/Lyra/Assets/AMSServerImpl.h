@@ -35,7 +35,7 @@ namespace lyra
             AssetVersion& operator=(AssetVersion&&)      = delete;
         };
 
-        enum class AssetLoadState : uint8_t
+        enum struct AssetLoadState : uint8_t
         {
             Pending,
             Ready,

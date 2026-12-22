@@ -1226,8 +1226,8 @@ TEST_CASE("ams::shutdown_with_blocked_worker_queued_import_and_watcher_event")
 
 struct FlakyAsset
 {
-    static constexpr CString     name = "FlakyAsset";
-    static constexpr AssetTypeID type = 0x99887766u;
+    static constexpr CString     name  = "FlakyAsset";
+    static constexpr AssetTypeID type  = 0x99887766u;
     int                          value = 0;
 
     static inline Atomic<bool> should_fail{true};

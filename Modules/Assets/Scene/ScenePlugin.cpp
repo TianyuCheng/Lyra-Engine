@@ -70,8 +70,8 @@ static uint extract_scene_nodes(SceneAsset& scene, const tinyusdz::Prim& prim)
         } else if (prop_name == "lyra:fly_camera") {
             String s;
             if (attr.get_value(&s) && !s.empty()) {
-                std::istringstream                  iss(s);
-                SceneAsset::FlyCameraData           fc{};
+                std::istringstream        iss(s);
+                SceneAsset::FlyCameraData fc{};
                 if (iss >> fc.move_speed >> fc.boost_multiplier >> fc.look_sensitivity >> fc.move_damping >> fc.look_damping >> fc.yaw >> fc.pitch >> fc.target_yaw >> fc.target_pitch) {
                     node.fly_camera = fc;
                 }
@@ -79,8 +79,8 @@ static uint extract_scene_nodes(SceneAsset& scene, const tinyusdz::Prim& prim)
         } else if (prop_name == "lyra:camera_exposure") {
             String s;
             if (attr.get_value(&s) && !s.empty()) {
-                std::istringstream              iss(s);
-                SceneAsset::CameraExposureData  ce{};
+                std::istringstream             iss(s);
+                SceneAsset::CameraExposureData ce{};
                 if (iss >> ce.exposure_mode >> ce.aperture >> ce.shutter_speed >> ce.iso >> ce.manual_ev100 >> ce.exposure_compensation >> ce.min_ev >> ce.max_ev >> ce.speed_up >> ce.speed_down >> ce.low_percent >> ce.high_percent) {
                     node.camera_exposure = ce;
                 }
@@ -88,8 +88,8 @@ static uint extract_scene_nodes(SceneAsset& scene, const tinyusdz::Prim& prim)
         } else if (prop_name == "lyra:directional_light") {
             String s;
             if (attr.get_value(&s) && !s.empty()) {
-                std::istringstream                iss(s);
-                SceneAsset::DirectionalLightData  dl{};
+                std::istringstream               iss(s);
+                SceneAsset::DirectionalLightData dl{};
                 if (iss >> dl.direction.x >> dl.direction.y >> dl.direction.z >> dl.color.x >> dl.color.y >> dl.color.z >> dl.intensity >> dl.profile) {
                     node.directional_light = dl;
                 }
@@ -97,8 +97,8 @@ static uint extract_scene_nodes(SceneAsset& scene, const tinyusdz::Prim& prim)
         } else if (prop_name == "lyra:sun") {
             String s;
             if (attr.get_value(&s) && !s.empty()) {
-                std::istringstream   iss(s);
-                SceneAsset::SunData  sun{};
+                std::istringstream  iss(s);
+                SceneAsset::SunData sun{};
                 if (iss >> sun.angular_radius >> sun.halo_size >> sun.halo_falloff >> sun.limb_darkening) {
                     node.sun = sun;
                 }

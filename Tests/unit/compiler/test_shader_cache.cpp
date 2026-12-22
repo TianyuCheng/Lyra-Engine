@@ -252,7 +252,7 @@ float4 fsmain() : SV_Target
         .compile_flags = cdesc.flags,
         .enabled       = true,
     });
-    auto key_different_tag = cache_different_tag.compute_key(nullptr, CompileTarget::SPIRV, shader_path.string(), {}, entries);
+    auto        key_different_tag = cache_different_tag.compute_key(nullptr, CompileTarget::SPIRV, shader_path.string(), {}, entries);
     REQUIRE(key_different_tag.has_value());
     CHECK_NE(*key_different_tag, *key);
 }

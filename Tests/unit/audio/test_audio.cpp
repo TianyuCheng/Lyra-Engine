@@ -141,14 +141,14 @@ TEST_CASE("Audio Subsystem - Miniaudio Backend Lifecycle")
     CHECK(Audio::api() == nullptr);
 }
 
-static Vector<uint8_t> make_test_wav(uint32_t sample_rate = 44100, uint32_t num_samples = 4410)
+static Vector<uint8_t> make_test_wav(uint sample_rate = 44100, uint num_samples = 4410)
 {
-    const uint16_t channels        = 1;
-    const uint16_t bits_per_sample = 16;
-    const uint32_t data_size       = num_samples * channels * (bits_per_sample / 8);
-    const uint32_t byte_rate       = sample_rate * channels * (bits_per_sample / 8);
-    const uint16_t block_align     = channels * (bits_per_sample / 8);
-    const uint32_t riff_size       = 36 + data_size;
+    const ushort channels        = 1;
+    const ushort bits_per_sample = 16;
+    const uint   data_size       = num_samples * channels * (bits_per_sample / 8);
+    const uint   byte_rate       = sample_rate * channels * (bits_per_sample / 8);
+    const ushort block_align     = channels * (bits_per_sample / 8);
+    const uint   riff_size       = 36 + data_size;
 
     Vector<uint8_t> wav;
     wav.reserve(44 + data_size);
@@ -156,8 +156,12 @@ static Vector<uint8_t> make_test_wav(uint32_t sample_rate = 44100, uint32_t num_
         auto p = reinterpret_cast<const uint8_t*>(src);
         wav.insert(wav.end(), p, p + n);
     };
-    auto append_u32 = [&](uint32_t v) { append_bytes(&v, 4); };
-    auto append_u16 = [&](uint16_t v) { append_bytes(&v, 2); };
+    auto append_u32 = [&](uint v) {
+        append_bytes(&v, 4);
+    };
+    auto append_u16 = [&](ushort v) {
+        append_bytes(&v, 2);
+    };
 
     append_bytes("RIFF", 4);
     append_u32(riff_size);

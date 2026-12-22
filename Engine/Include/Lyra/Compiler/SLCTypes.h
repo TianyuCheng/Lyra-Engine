@@ -71,7 +71,7 @@ namespace lyra
         static auto init(const CompilerDescriptor& descriptor) -> OwnedResource<Compiler>;
 
         static auto api() -> ShaderAPI*;
-        static auto is_initialized() -> bool;
+        static bool is_initialized();
 
         // implicit conversion
         Compiler() : handle() {}
