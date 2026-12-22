@@ -140,3 +140,75 @@ TEST_CASE("Audio Subsystem - Miniaudio Backend Lifecycle")
     Audio::shutdown();
     CHECK(Audio::api() == nullptr);
 }
+
+static Vector<uint8_t> make_test_wav(uint32_t sample_rate = 44100, uint32_t num_samples = 4410)
+{
+    const uint16_t channels        = 1;
+    const uint16_t bits_per_sample = 16;
+    const uint32_t data_size       = num_samples * channels * (bits_per_sample / 8);
+    const uint32_t byte_rate       = sample_rate * channels * (bits_per_sample / 8);
+    const uint16_t block_align     = channels * (bits_per_sample / 8);
+    const uint32_t riff_size       = 36 + data_size;
+
+    Vector<uint8_t> wav;
+    wav.reserve(44 + data_size);
+    auto append_bytes = [&](const void* src, usize n) {
+        auto p = reinterpret_cast<const uint8_t*>(src);
+        wav.insert(wav.end(), p, p + n);
+    };
+    auto append_u32 = [&](uint32_t v) { append_bytes(&v, 4); };
+    auto append_u16 = [&](uint16_t v) { append_bytes(&v, 2); };
+
+    append_bytes("RIFF", 4);
+    append_u32(riff_size);
+    append_bytes("WAVE", 4);
+    append_bytes("fmt ", 4);
+    append_u32(16);
+    append_u16(1); // PCM
+    append_u16(channels);
+    append_u32(sample_rate);
+    append_u32(byte_rate);
+    append_u16(block_align);
+    append_u16(bits_per_sample);
+    append_bytes("data", 4);
+    append_u32(data_size);
+    wav.resize(44 + data_size, 0);
+    return wav;
+}
+
+TEST_CASE("Audio Subsystem - Miniaudio clip deletion keeps active sound PCM alive")
+{
+    auto init_ok = Audio::init(AudioBackend::Miniaudio);
+    if (!init_ok) {
+        MESSAGE("Miniaudio backend init skipped (no audio device available)");
+        return;
+    }
+
+    auto                wav = make_test_wav();
+    AudioClipDescriptor clip_desc{};
+    clip_desc.source_format    = "wav";
+    clip_desc.stream_from_disk = false;
+    clip_desc.data             = View<uint8_t>(wav.data(), wav.size());
+
+    auto clip = Audio::create_clip(clip_desc);
+    REQUIRE(clip.valid());
+
+    SoundDescriptor sound_desc{};
+    sound_desc.clip    = clip.handle;
+    sound_desc.looping = true;
+    auto sound         = Audio::create_sound(sound_desc);
+    REQUIRE(sound.valid());
+
+    sound.play();
+    // Release clip handle while the looping sound is still playing.
+    clip.destroy();
+    CHECK(!clip.valid());
+
+    for (int i = 0; i < 5; ++i) {
+        Audio::update(0.016f);
+    }
+
+    sound.stop();
+    sound.destroy();
+    Audio::shutdown();
+}

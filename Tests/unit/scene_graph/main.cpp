@@ -507,4 +507,55 @@ TEST_CASE("scn::scene_manager" * doctest::description("Scene Manager Lifecycle a
         CHECK(found_sun);
         CHECK(found_cam);
     }
+
+    SUBCASE("default 3d scene round-trips fly camera, exposure, directional light, and sun")
+    {
+        auto inst_id = scene_manager.create("RoundTripScene", lyra::SceneTemplate::DEFAULT_3D);
+        CHECK_NE(inst_id, lyra::INVALID_SCENE_INSTANCE);
+
+        auto scene_path = env.temp_dir / "round_trip.scene";
+        auto save_res   = scene_manager.save(scene_path);
+        REQUIRE(save_res.has_value());
+        CHECK_FALSE(scene_manager.is_dirty());
+
+        scene_manager.clear();
+        auto load_res = scene_manager.load(scene_path, lyra::LoadMode::SINGLE);
+        REQUIRE(load_res.has_value());
+
+        auto active = scene_manager.get_active();
+        REQUIRE_NE(active, nullptr);
+        auto children = world.registry.try_get<lyra::Children>(active->root.entity);
+        REQUIRE_NE(children, nullptr);
+
+        bool found_sun = false;
+        bool found_cam = false;
+        for (auto child : children->nodes) {
+            auto name_comp = world.registry.try_get<lyra::NodeName>(child.entity);
+            if (!name_comp) continue;
+
+            if (name_comp->name == "Sun") {
+                found_sun = true;
+                REQUIRE(world.registry.any_of<lyra::DirectionalLight>(child.entity));
+                REQUIRE(world.registry.any_of<lyra::Sun>(child.entity));
+                auto& dl = world.registry.get<lyra::DirectionalLight>(child.entity);
+                CHECK_EQ(dl.intensity, doctest::Approx(110000.0f));
+                auto& sun = world.registry.get<lyra::Sun>(child.entity);
+                CHECK_EQ(sun.angular_radius, doctest::Approx(0.004675f));
+                CHECK_EQ(sun.halo_size, doctest::Approx(10.0f));
+                CHECK_EQ(sun.halo_falloff, doctest::Approx(80.0f));
+                CHECK_EQ(sun.limb_darkening, doctest::Approx(0.6f));
+            } else if (name_comp->name == "Main Camera") {
+                found_cam = true;
+                REQUIRE(world.registry.any_of<lyra::Camera>(child.entity));
+                REQUIRE(world.registry.any_of<lyra::FlyCamera>(child.entity));
+                REQUIRE(world.registry.any_of<lyra::CameraExposure>(child.entity));
+                auto& ce = world.registry.get<lyra::CameraExposure>(child.entity);
+                CHECK_EQ(ce.exposure_mode, lyra::ExposureMode::EV_COMPENSATION);
+                CHECK_EQ(ce.manual_ev100, doctest::Approx(13.0f));
+            }
+        }
+
+        CHECK(found_sun);
+        CHECK(found_cam);
+    }
 }

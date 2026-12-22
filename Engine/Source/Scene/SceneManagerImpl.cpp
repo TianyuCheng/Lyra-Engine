@@ -741,6 +741,32 @@ Result<void> SceneManager::Impl::save(const Path& path)
 
     SceneAsset scene = serialize();
 
+    // Warn before saving if entities carry components that SceneManager does not persist yet.
+    const HashSet<entt::id_type> supported_components = {
+        entt::type_id<NodeName>().hash(),
+        entt::type_id<Parent>().hash(),
+        entt::type_id<Children>().hash(),
+        entt::type_id<TransformLocal>().hash(),
+        entt::type_id<TransformWorld>().hash(),
+        entt::type_id<Mesh>().hash(),
+        entt::type_id<Camera>().hash(),
+        entt::type_id<FlyCamera>().hash(),
+        entt::type_id<CameraExposure>().hash(),
+        entt::type_id<DirectionalLight>().hash(),
+        entt::type_id<Sun>().hash(),
+        entt::type_id<DontDestroyOnLoad>().hash(),
+    };
+    for (auto&& [type_id, pool] : world.registry.storage()) {
+        if (pool.empty() || supported_components.contains(type_id)) {
+            continue;
+        }
+        spdlog::warn(
+            "SceneManager::save('{}'): component type '{}' ({} entity/entities) is not persisted by SceneAsset and will be omitted on save.",
+            path.string(),
+            pool.info().name(),
+            pool.size());
+    }
+
     if (full_path.has_parent_path()) {
         std::error_code ec;
         fs::create_directories(full_path.parent_path(), ec);
