@@ -27,14 +27,111 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
         }
     }
 
+    auto resolve_physical_id = [&](const FrameGraphResource& res) -> uint {
+        if (!res.valid() || res.id >= resources.size()) {
+            return ~0u;
+        }
+        return resources.at(res.id).physical_id;
+    };
+
+    auto pass_touches_pid = [&](const FrameGraphPassNode& pass, uint target_pid, bool write_or_present_only) -> bool {
+        if (target_pid == ~0u) return false;
+        for (const auto& write : pass.writes) {
+            if (write.resource.id < resources.size() && resources.at(write.resource.id).physical_id == target_pid) {
+                return true;
+            }
+        }
+        for (const auto& read : pass.reads) {
+            if (write_or_present_only && read.read_op != FrameGraphReadOp::PRESENT) {
+                continue;
+            }
+            if (read.resource.id < resources.size() && resources.at(read.resource.id).physical_id == target_pid) {
+                return true;
+            }
+        }
+        return false;
+    };
+
     if (!has_multi_queue || !context || !context->device.valid()) {
         FrameGraphBarrierBatch barriers;
 
         ulong frame_timeline = allocator->get_timeline().submitted(GPUQueueType::DEFAULT) + 1;
 
-        for (uint psid : execution_order) {
+        Vector<usize> wait_exec_idx;
+        Vector<usize> signal_exec_idx;
+        usize         first_active_idx = ~0ull;
+        usize         last_active_idx  = ~0ull;
+
+        for (usize i = 0; i < execution_order.size(); ++i) {
+            if (!passes.at(execution_order[i]).active()) continue;
+            if (first_active_idx == ~0ull) first_active_idx = i;
+            last_active_idx = i;
+        }
+
+        if (context && context->cmdlist.handle.valid()) {
+            wait_exec_idx.reserve(context->external_waits.size());
+            for (const auto& w : context->external_waits) {
+                uint  pid   = resolve_physical_id(w.resource);
+                usize found = ~0ull;
+                if (pid != ~0u) {
+                    for (usize i = 0; i < execution_order.size(); ++i) {
+                        const auto& pass = passes.at(execution_order[i]);
+                        if (pass.active() && pass_touches_pid(pass, pid, false)) {
+                            found = i;
+                            break;
+                        }
+                    }
+                }
+                wait_exec_idx.push_back(found != ~0ull ? found : first_active_idx);
+            }
+
+            signal_exec_idx.reserve(context->external_signals.size());
+            for (const auto& s : context->external_signals) {
+                uint  pid   = resolve_physical_id(s.resource);
+                usize found = ~0ull;
+                if (pid != ~0u) {
+                    for (usize i = execution_order.size(); i-- > 0;) {
+                        const auto& pass = passes.at(execution_order[i]);
+                        if (pass.active() && pass_touches_pid(pass, pid, true)) {
+                            found = i;
+                            break;
+                        }
+                    }
+                    if (found == ~0ull) {
+                        for (usize i = execution_order.size(); i-- > 0;) {
+                            const auto& pass = passes.at(execution_order[i]);
+                            if (pass.active() && pass_touches_pid(pass, pid, false)) {
+                                found = i;
+                                break;
+                            }
+                        }
+                    }
+                }
+                signal_exec_idx.push_back(found != ~0ull ? found : last_active_idx);
+            }
+        }
+
+        if (context && context->cmdlist.handle.valid() && first_active_idx == ~0ull) {
+            for (const auto& w : context->external_waits) {
+                if (w.fence.valid()) {
+                    context->cmdlist.wait(w.fence, w.sync);
+                }
+            }
+        }
+
+        for (usize i = 0; i < execution_order.size(); ++i) {
+            uint  psid = execution_order[i];
             auto& pass = passes.at(psid);
             if (!pass.active()) continue;
+
+            // emit external waits attached to this pass before barriers/execution
+            if (context && context->cmdlist.handle.valid()) {
+                for (usize wi = 0; wi < context->external_waits.size(); ++wi) {
+                    if (wait_exec_idx[wi] == i && context->external_waits[wi].fence.valid()) {
+                        context->cmdlist.wait(context->external_waits[wi].fence, context->external_waits[wi].sync);
+                    }
+                }
+            }
 
             // create physical resources that become active in this pass
             for (uint pid : pass.creates) {
@@ -75,6 +172,23 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
             for (uint pid : pass.deletes) {
                 physical_resources.at(pid)->destroy(allocator, GPUQueueType::DEFAULT, frame_timeline);
             }
+
+            // emit external signals attached to this pass after barriers/execution
+            if (context && context->cmdlist.handle.valid()) {
+                for (usize si = 0; si < context->external_signals.size(); ++si) {
+                    if (signal_exec_idx[si] == i && context->external_signals[si].fence.valid()) {
+                        context->cmdlist.signal(context->external_signals[si].fence, context->external_signals[si].sync);
+                    }
+                }
+            }
+        }
+
+        if (context && context->cmdlist.handle.valid() && last_active_idx == ~0ull) {
+            for (const auto& s : context->external_signals) {
+                if (s.fence.valid()) {
+                    context->cmdlist.signal(s.fence, s.sync);
+                }
+            }
         }
 
         if (context && context->device.valid() && context->cmdlist.handle.valid()) {
@@ -88,6 +202,57 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
     sync_fences.reserve(sync_points.size());
     for (usize i = 0; i < sync_points.size(); ++i) {
         sync_fences.push_back(context->device.create_fence());
+    }
+
+    Vector<usize> wait_batch_idx;
+    Vector<usize> signal_batch_idx;
+    if (!batches.empty()) {
+        wait_batch_idx.reserve(context->external_waits.size());
+        for (const auto& w : context->external_waits) {
+            uint  pid   = resolve_physical_id(w.resource);
+            usize found = ~0ull;
+            if (pid != ~0u) {
+                for (usize bi = 0; bi < batches.size() && found == ~0ull; ++bi) {
+                    for (uint psid : batches[bi].passes) {
+                        const auto& pass = passes.at(psid);
+                        if (pass.active() && pass_touches_pid(pass, pid, false)) {
+                            found = bi;
+                            break;
+                        }
+                    }
+                }
+            }
+            wait_batch_idx.push_back(found != ~0ull ? found : 0);
+        }
+
+        signal_batch_idx.reserve(context->external_signals.size());
+        for (const auto& s : context->external_signals) {
+            uint  pid   = resolve_physical_id(s.resource);
+            usize found = ~0ull;
+            if (pid != ~0u) {
+                for (usize bi = batches.size(); bi-- > 0 && found == ~0ull;) {
+                    for (uint psid : batches[bi].passes) {
+                        const auto& pass = passes.at(psid);
+                        if (pass.active() && pass_touches_pid(pass, pid, true)) {
+                            found = bi;
+                            break;
+                        }
+                    }
+                }
+                if (found == ~0ull) {
+                    for (usize bi = batches.size(); bi-- > 0 && found == ~0ull;) {
+                        for (uint psid : batches[bi].passes) {
+                            const auto& pass = passes.at(psid);
+                            if (pass.active() && pass_touches_pid(pass, pid, false)) {
+                                found = bi;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            signal_batch_idx.push_back(found != ~0ull ? found : batches.size() - 1);
+        }
     }
 
     GPUCommandBuffer original_cmdlist = context->cmdlist;
@@ -113,11 +278,19 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
     Vector<GPUQueueType> last_queue(physical_resources.size(), GPUQueueType::DEFAULT);
     Vector<ulong>        last_timeline(physical_resources.size(), 0);
 
-    for (auto& batch : batches) {
+    for (usize bi = 0; bi < batches.size(); ++bi) {
+        auto&            batch     = batches[bi];
         GPUCommandBuffer batch_cmd = context->device.create_command_buffer({.queue = batch.queue_type});
         context->cmdlist           = batch_cmd;
 
         ulong batch_timeline = allocator->get_timeline().submitted(batch.queue_type) + 1;
+
+        // wait on external dependencies whose first consumer is in this batch
+        for (usize wi = 0; wi < context->external_waits.size(); ++wi) {
+            if (wait_batch_idx[wi] == bi && context->external_waits[wi].fence.valid()) {
+                batch_cmd.wait(context->external_waits[wi].fence, context->external_waits[wi].sync);
+            }
+        }
 
         // wait on cross-queue sync points before executing batch
         for (uint s_id : batch.wait_syncs) {
@@ -184,6 +357,13 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
         // signal cross-queue sync points after executing batch
         for (uint s_id : batch.signal_syncs) {
             batch_cmd.signal(sync_fences.at(s_id), GPUBarrierSync::ALL);
+        }
+
+        // signal external dependencies after the final writer/present transition in this batch
+        for (usize si = 0; si < context->external_signals.size(); ++si) {
+            if (signal_batch_idx[si] == bi && context->external_signals[si].fence.valid()) {
+                batch_cmd.signal(context->external_signals[si].fence, context->external_signals[si].sync);
+            }
         }
 
         // signal per-queue GPU timeline for deferred retirement & cross-queue allocator safety

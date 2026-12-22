@@ -55,11 +55,7 @@ static void imgui_render(AppContext& context)
         return;
     }
 
-    // synchronization
-    command.wait(backbuffer.available, GPUBarrierSync::PIXEL_SHADING);
-    command.signal(backbuffer.complete, GPUBarrierSync::RENDER_TARGET);
-
-    // unified frame graph execution (scene + imgui)
+    // unified frame graph execution (scene + imgui; swapchain wait/signal attached to graph batches)
     renderer->render(backbuffer, context, command);
 
     // command buffer submission

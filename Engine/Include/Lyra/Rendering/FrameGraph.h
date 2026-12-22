@@ -551,14 +551,44 @@ namespace lyra
     // context
     // -------------------------------------------------------------------------
 
+    /**
+     * @brief External fence wait dependency attached to a FrameGraph execution.
+     *
+     * When `resource` is valid, the wait is emitted on the first batch/pass
+     * that accesses that resource's backing physical allocation; otherwise it
+     * is emitted on the first executed batch/pass.
+     */
+    struct FrameGraphExternalWait
+    {
+        GPUFence           fence{};
+        GPUBarrierSync     sync = GPUBarrierSync::ALL;
+        FrameGraphResource resource{};
+    };
+
+    /**
+     * @brief External fence signal dependency attached to a FrameGraph execution.
+     *
+     * When `resource` is valid, the signal is emitted after the last batch/pass
+     * that writes or presents that resource's backing physical allocation;
+     * otherwise it is emitted after the final executed batch/pass.
+     */
+    struct FrameGraphExternalSignal
+    {
+        GPUFence           fence{};
+        GPUBarrierSync     sync = GPUBarrierSync::ALL;
+        FrameGraphResource resource{};
+    };
+
     struct FrameGraphContext
     {
-        GPUDevice        device;
-        GPUSurface       surface;
-        GPUCommandBuffer cmdlist;
-        FrameArena*      arena          = nullptr;
-        ViewUniforms*    view_uniforms  = nullptr;
-        SceneLighting*   scene_lighting = nullptr;
+        GPUDevice                        device;
+        GPUSurface                       surface;
+        GPUCommandBuffer                 cmdlist;
+        FrameArena*                      arena          = nullptr;
+        ViewUniforms*                    view_uniforms  = nullptr;
+        SceneLighting*                   scene_lighting = nullptr;
+        Vector<FrameGraphExternalWait>   external_waits;
+        Vector<FrameGraphExternalSignal> external_signals;
 
         auto allocate(const GPUBindGroupDescriptor& descriptor) const -> GPUBindGroup;
         auto allocate_uniform(usize size, usize alignment = 256) const -> GPUBufferSlice;

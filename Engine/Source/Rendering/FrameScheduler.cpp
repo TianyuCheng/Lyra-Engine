@@ -45,16 +45,20 @@ void FrameScheduler::begin_frame()
 }
 
 void FrameScheduler::execute(FrameGraphBuilder& builder, GPUCommandBuffer command,
-    ViewUniforms* view_uniforms, SceneLighting* scene_lighting)
+    ViewUniforms* view_uniforms, SceneLighting* scene_lighting,
+    Vector<FrameGraphExternalWait>   external_waits,
+    Vector<FrameGraphExternalSignal> external_signals)
 {
     assert(recording);
     if (auto graph = builder.build()) {
         FrameGraphContext ctx{};
-        ctx.device         = device;
-        ctx.cmdlist        = command;
-        ctx.arena          = &arena;
-        ctx.view_uniforms  = view_uniforms;
-        ctx.scene_lighting = scene_lighting;
+        ctx.device           = device;
+        ctx.cmdlist          = command;
+        ctx.arena            = &arena;
+        ctx.view_uniforms    = view_uniforms;
+        ctx.scene_lighting   = scene_lighting;
+        ctx.external_waits   = std::move(external_waits);
+        ctx.external_signals = std::move(external_signals);
         graph->execute(&ctx, &allocator);
     }
 }

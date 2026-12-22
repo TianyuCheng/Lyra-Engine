@@ -101,9 +101,6 @@ void PlayerRenderer::render(AppContext& context)
         return;
     }
 
-    command.wait(swapchain.available, GPUBarrierSync::PIXEL_SHADING);
-    command.signal(swapchain.complete, GPUBarrierSync::RENDER_TARGET);
-
     auto extent           = surface->get_current_extent();
     auto swapchain_format = surface->get_current_format();
 
@@ -213,7 +210,12 @@ void PlayerRenderer::render(AppContext& context)
             // transition to PRESENT_SRC handled automatically by FrameGraph pre_read
         });
 
-    context.services.get<FrameScheduler*>()->execute(builder, command);
+    Vector<FrameGraphExternalWait>   waits;
+    Vector<FrameGraphExternalSignal> signals;
+    waits.push_back({swapchain.available, GPUBarrierSync::PIXEL_SHADING, swapchain_target});
+    signals.push_back({swapchain.complete, GPUBarrierSync::RENDER_TARGET, swapchain_target});
+
+    context.services.get<FrameScheduler*>()->execute(builder, command, nullptr, nullptr, std::move(waits), std::move(signals));
 
     command.submit();
     swapchain.present();

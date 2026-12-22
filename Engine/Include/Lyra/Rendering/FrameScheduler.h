@@ -25,10 +25,12 @@ namespace lyra
 
         /// Record a graph. Submit the caller's command buffer before end_frame().
         void execute(
-            FrameGraphBuilder& builder,
-            GPUCommandBuffer   command,
-            ViewUniforms*      view_uniforms  = nullptr,
-            SceneLighting*     scene_lighting = nullptr);
+            FrameGraphBuilder&               builder,
+            GPUCommandBuffer                 command,
+            ViewUniforms*                    view_uniforms    = nullptr,
+            SceneLighting*                   scene_lighting   = nullptr,
+            Vector<FrameGraphExternalWait>   external_waits   = {},
+            Vector<FrameGraphExternalSignal> external_signals = {});
 
         /// Track and submit work outside a graph that borrows this frame's storage.
         void submit(GPUCommandBuffer command, GPUQueueType queue = GPUQueueType::DEFAULT);

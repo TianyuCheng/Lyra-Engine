@@ -1,4 +1,5 @@
 #include <doctest/doctest.h>
+#include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/ViewUniforms.h>
 #include <Lyra/Rendering/ResourceRetire.h>
@@ -1626,4 +1627,294 @@ TEST_CASE("fg::multi_queue_execute_and_allocator_reuse" * doctest::description("
     CHECK_EQ(obj_gfx_after_poll.value, obj_cmp.value);
 
     retire.drain();
+}
+
+TEST_CASE("fg::multi_queue_external_swapchain_sync" * doctest::description("External swapchain wait/signal attach to first consumer and final writer/present batch"))
+{
+    auto device = RHI::get_current_device();
+    REQUIRE(device.valid());
+
+    struct SyncEvent
+    {
+        enum Kind
+        {
+            WAIT,
+            SIGNAL,
+            PRESENT_BARRIER,
+            PASS_DRAW,
+            PASS_COMPUTE,
+            SUBMIT,
+        };
+        Kind                    kind;
+        GPUCommandEncoderHandle cmd;
+        GPUFenceHandle          fence;
+    };
+
+    struct ScopedCmdSyncHooks
+    {
+        RenderAPI*                             api      = RHI::api();
+        decltype(RenderAPI::cmd_wait_fence)    wait     = api->cmd_wait_fence;
+        decltype(RenderAPI::cmd_signal_fence)  signal   = api->cmd_signal_fence;
+        decltype(RenderAPI::cmd_texture_barrier) texbar = api->cmd_texture_barrier;
+        decltype(RenderAPI::submit_command_buffer) submit = api->submit_command_buffer;
+
+        ~ScopedCmdSyncHooks()
+        {
+            api->cmd_wait_fence        = wait;
+            api->cmd_signal_fence      = signal;
+            api->cmd_texture_barrier   = texbar;
+            api->submit_command_buffer = submit;
+        }
+    };
+
+    static Vector<SyncEvent> events;
+    static GPUFenceHandle    watched_acquire{};
+    static GPUFenceHandle    watched_complete{};
+    events.clear();
+
+    GPUFence acquire_fence  = device.create_fence();
+    GPUFence complete_fence = device.create_fence();
+    REQUIRE(acquire_fence.valid());
+    REQUIRE(complete_fence.valid());
+    watched_acquire  = acquire_fence.handle;
+    watched_complete = complete_fence.handle;
+
+    ScopedCmdSyncHooks hooks;
+    hooks.api->cmd_wait_fence = [](GPUCommandEncoderHandle cmd, GPUFenceHandle fence, GPUBarrierSyncFlags) {
+        if (fence == watched_acquire || fence == watched_complete) {
+            events.push_back({SyncEvent::WAIT, cmd, fence});
+        }
+    };
+    hooks.api->cmd_signal_fence = [](GPUCommandEncoderHandle cmd, GPUFenceHandle fence, GPUBarrierSyncFlags) {
+        if (fence == watched_acquire || fence == watched_complete) {
+            events.push_back({SyncEvent::SIGNAL, cmd, fence});
+        }
+    };
+    hooks.api->cmd_texture_barrier = [](GPUCommandEncoderHandle cmd, GPUTextureBarriers barriers) {
+        for (const auto& b : barriers) {
+            if (b.dst_layout == GPUBarrierLayout::PRESENT) {
+                events.push_back({SyncEvent::PRESENT_BARRIER, cmd, {}});
+            }
+        }
+    };
+    hooks.api->submit_command_buffer = [](GPUCommandEncoderHandle cmd) {
+        events.push_back({SyncEvent::SUBMIT, cmd, {}});
+        return true;
+    };
+
+    GPUTextureDescriptor sc_desc{};
+    sc_desc.label  = "mock_swapchain";
+    sc_desc.size   = GPUExtent3D{64, 64, 1};
+    sc_desc.format = GPUTextureFormat::RGBA8UNORM;
+    sc_desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT;
+    GPUTexture     sc_tex = device.create_texture(sc_desc);
+    GPUTextureView sc_view = sc_tex.create_view();
+
+    GPUBufferDescriptor buf_desc{};
+    buf_desc.size  = 256;
+    buf_desc.usage = GPUBufferUsage::STORAGE;
+
+    SUBCASE("multi-queue compute producer followed by swapchain draw and present")
+    {
+        ResourceRetire      retire;
+        FrameGraphAllocator allocator(&retire);
+        FrameGraphBuilder   builder;
+
+        FrameGraphTexture imported{};
+        imported.texture = sc_tex;
+        imported.view    = sc_view;
+        imported.format  = GPUTextureFormat::RGBA8UNORM;
+        imported.state   = undefined_texture_state();
+        auto swapchain   = builder.import(imported);
+
+        struct ComputeData
+        {
+            FrameGraph::BufferHandle buf;
+        };
+        struct DrawData
+        {
+            FrameGraph::BufferHandle  buf;
+            FrameGraph::TextureHandle target;
+        };
+
+        auto cmp = builder.add_pass<ComputeData>(
+            "ComputeProducer",
+            [&](ComputeData& d, FrameGraphPassBuilder& pb) {
+                pb.set_queue(GPUQueueType::COMPUTE);
+                d.buf = pb.create<FrameGraphBuffer>(buf_desc);
+                d.buf = pb.write(d.buf);
+            },
+            [](const ComputeData&, FrameGraphResources&, FrameGraphContext* ctx) {
+                events.push_back({SyncEvent::PASS_COMPUTE, ctx->cmdlist.handle, {}});
+            });
+
+        auto draw = builder.add_pass<DrawData>(
+            "BackbufferDraw",
+            [&](DrawData& d, FrameGraphPassBuilder& pb) {
+                d.buf    = pb.read(cmp.buf);
+                d.target = pb.render(swapchain);
+            },
+            [](const DrawData&, FrameGraphResources&, FrameGraphContext* ctx) {
+                events.push_back({SyncEvent::PASS_DRAW, ctx->cmdlist.handle, {}});
+            });
+
+        builder.add_pass(
+            "PresentPass",
+            [&](FrameGraphPassBuilder& pb) {
+                (void)pb.present(draw.target);
+                pb.preserve();
+            },
+            [](FrameGraphResources&, FrameGraphContext*) {
+            });
+
+        auto graph = builder.build();
+        REQUIRE(graph != nullptr);
+        REQUIRE(graph->has_async_compute());
+
+        GPUCommandBuffer caller_cmd = device.create_command_buffer({.queue = GPUQueueType::DEFAULT});
+        FrameGraphContext ctx{};
+        ctx.device  = device;
+        ctx.cmdlist = caller_cmd;
+        ctx.external_waits.push_back({acquire_fence, GPUBarrierSync::PIXEL_SHADING, swapchain});
+        ctx.external_signals.push_back({complete_fence, GPUBarrierSync::RENDER_TARGET, swapchain});
+
+        graph->execute(&ctx, &allocator);
+
+        // Caller command must be restored and must not carry the swapchain wait or signal
+        CHECK_EQ(ctx.cmdlist.handle, caller_cmd.handle);
+
+        usize wait_idx    = ~0ull;
+        usize draw_idx    = ~0ull;
+        usize present_idx = ~0ull;
+        usize signal_idx  = ~0ull;
+        usize submit_idx  = ~0ull;
+        GPUCommandEncoderHandle draw_cmd{};
+        GPUCommandEncoderHandle compute_cmd{};
+
+        for (usize i = 0; i < events.size(); ++i) {
+            const auto& e = events[i];
+            if (e.kind == SyncEvent::PASS_COMPUTE) compute_cmd = e.cmd;
+            if (e.kind == SyncEvent::PASS_DRAW) {
+                draw_idx = i;
+                draw_cmd = e.cmd;
+            }
+            if (e.kind == SyncEvent::WAIT && e.fence == acquire_fence.handle) {
+                CHECK_EQ(wait_idx, ~0ull);
+                wait_idx = i;
+            }
+            if (e.kind == SyncEvent::PRESENT_BARRIER) present_idx = i;
+            if (e.kind == SyncEvent::SIGNAL && e.fence == complete_fence.handle) {
+                CHECK_EQ(signal_idx, ~0ull);
+                signal_idx = i;
+            }
+        }
+
+        REQUIRE_NE(wait_idx, ~0ull);
+        REQUIRE_NE(draw_idx, ~0ull);
+        REQUIRE_NE(present_idx, ~0ull);
+        REQUIRE_NE(signal_idx, ~0ull);
+
+        // Wait must be on the draw batch (not compute, not caller) before the draw executes
+        CHECK_NE(events[wait_idx].cmd, caller_cmd.handle);
+        CHECK_NE(events[wait_idx].cmd, compute_cmd);
+        CHECK_EQ(events[wait_idx].cmd, draw_cmd);
+        CHECK_LT(wait_idx, draw_idx);
+
+        // Signal must follow both the draw and the PRESENT_SRC barrier on the same batch, before submit
+        CHECK_NE(events[signal_idx].cmd, caller_cmd.handle);
+        CHECK_EQ(events[signal_idx].cmd, events[present_idx].cmd);
+        CHECK_LT(draw_idx, signal_idx);
+        CHECK_LT(present_idx, signal_idx);
+
+        for (usize i = signal_idx + 1; i < events.size(); ++i) {
+            if (events[i].kind == SyncEvent::SUBMIT && events[i].cmd == events[signal_idx].cmd) {
+                submit_idx = i;
+                break;
+            }
+        }
+        CHECK_NE(submit_idx, ~0ull);
+
+        retire.drain();
+    }
+
+    SUBCASE("single-queue swapchain draw and present")
+    {
+        ResourceRetire      retire;
+        FrameGraphAllocator allocator(&retire);
+        FrameGraphBuilder   builder;
+
+        FrameGraphTexture imported{};
+        imported.texture = sc_tex;
+        imported.view    = sc_view;
+        imported.format  = GPUTextureFormat::RGBA8UNORM;
+        imported.state   = undefined_texture_state();
+        auto swapchain   = builder.import(imported);
+
+        struct DrawData
+        {
+            FrameGraph::TextureHandle target;
+        };
+
+        auto draw = builder.add_pass<DrawData>(
+            "BackbufferDraw",
+            [&](DrawData& d, FrameGraphPassBuilder& pb) {
+                d.target = pb.render(swapchain);
+            },
+            [](const DrawData&, FrameGraphResources&, FrameGraphContext* ctx) {
+                events.push_back({SyncEvent::PASS_DRAW, ctx->cmdlist.handle, {}});
+            });
+
+        builder.add_pass(
+            "PresentPass",
+            [&](FrameGraphPassBuilder& pb) {
+                (void)pb.present(draw.target);
+                pb.preserve();
+            },
+            [](FrameGraphResources&, FrameGraphContext*) {
+            });
+
+        auto graph = builder.build();
+        REQUIRE(graph != nullptr);
+        CHECK_FALSE(graph->has_async_compute());
+
+        GPUCommandBuffer caller_cmd = device.create_command_buffer({.queue = GPUQueueType::DEFAULT});
+        FrameGraphContext ctx{};
+        ctx.device  = device;
+        ctx.cmdlist = caller_cmd;
+        ctx.external_waits.push_back({acquire_fence, GPUBarrierSync::PIXEL_SHADING, swapchain});
+        ctx.external_signals.push_back({complete_fence, GPUBarrierSync::RENDER_TARGET, swapchain});
+
+        graph->execute(&ctx, &allocator);
+
+        usize wait_idx    = ~0ull;
+        usize draw_idx    = ~0ull;
+        usize present_idx = ~0ull;
+        usize signal_idx  = ~0ull;
+
+        for (usize i = 0; i < events.size(); ++i) {
+            const auto& e = events[i];
+            if (e.kind == SyncEvent::WAIT && e.fence == acquire_fence.handle) wait_idx = i;
+            if (e.kind == SyncEvent::PASS_DRAW) draw_idx = i;
+            if (e.kind == SyncEvent::PRESENT_BARRIER) present_idx = i;
+            if (e.kind == SyncEvent::SIGNAL && e.fence == complete_fence.handle) signal_idx = i;
+        }
+
+        REQUIRE_NE(wait_idx, ~0ull);
+        REQUIRE_NE(draw_idx, ~0ull);
+        REQUIRE_NE(present_idx, ~0ull);
+        REQUIRE_NE(signal_idx, ~0ull);
+
+        CHECK_EQ(events[wait_idx].cmd, caller_cmd.handle);
+        CHECK_EQ(events[signal_idx].cmd, caller_cmd.handle);
+        CHECK_LT(wait_idx, draw_idx);
+        CHECK_LT(draw_idx, signal_idx);
+        CHECK_LT(present_idx, signal_idx);
+
+        retire.drain();
+    }
+
+    sc_view.destroy();
+    sc_tex.destroy();
+    acquire_fence.destroy();
+    complete_fence.destroy();
 }
