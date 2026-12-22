@@ -145,6 +145,8 @@ void PlayerRenderer::render(AppContext& context)
 
         render_manager->resize(extent.width, extent.height);
 
+        frame_arena.reset();
+
         RenderFrameContext ctx{
             .builder        = builder,
             .view           = view,
@@ -157,6 +159,8 @@ void PlayerRenderer::render(AppContext& context)
             .display_extent = extent,
             .time           = scene.time,
             .services       = &context.services,
+            .frame_arena    = &frame_arena,
+            .render_world   = render_world,
         };
 
         auto outputs = render_manager->render(ctx);
@@ -239,6 +243,7 @@ void PlayerRenderer::destroy(AppContext& context)
     if (depth_view.handle.valid()) {
         depth_view.destroy();
     }
+    frame_arena.destroy();
 }
 
 void PlayerRenderer::ensure_depth_buffer(AppContext& context, GPUExtent2D extent)

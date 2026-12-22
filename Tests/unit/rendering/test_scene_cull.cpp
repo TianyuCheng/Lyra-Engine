@@ -5,6 +5,7 @@
 #include <Lyra/Components/Camera.h>
 #include <Lyra/Rendering/SceneCull.h>
 #include <Lyra/Components/Transform.h>
+#include <Lyra/Rendering/MeshPass.h>
 #include <Lyra/Rendering/RenderWorld.h>
 #include <Lyra/Rendering/GeometryCache.h>
 #include <Lyra/Rendering/ProceduralMesh.h>
@@ -336,4 +337,95 @@ TEST_CASE("rendering::ray_tracing_scene_extraction")
     rw.extract(world, caps);
     CHECK_FALSE(scene.has_ray_tracing_scene());
     CHECK_FALSE(scene.scene_tlas.valid());
+}
+
+TEST_CASE("rendering::mesh_pass_visibility_culling_one_percent")
+{
+    auto           device = RHI::get_current_device();
+    ResourceRetire retire;
+    GeometryCache  cache(retire);
+    RenderWorld    rw(cache);
+    MemoryArena    arena(16384);
+
+    // Create minimal valid mock GPU buffers for MeshPass::prepare
+    GPUBufferDescriptor vb_desc{};
+    vb_desc.size  = 256;
+    vb_desc.usage = GPUBufferUsage::VERTEX | GPUBufferUsage::STORAGE;
+    auto vb       = device.create_buffer(vb_desc);
+
+    GPUBufferDescriptor ib_desc{};
+    ib_desc.size  = 256;
+    ib_desc.usage = GPUBufferUsage::INDEX;
+    auto ib       = device.create_buffer(ib_desc);
+
+    GPUBindGroupLayoutDescriptor bgl_desc{};
+    auto                         bgl = device.create_bind_group_layout(bgl_desc);
+
+    GPURenderPipelineDescriptor rp_desc{};
+    auto                        rp = device.create_render_pipeline(rp_desc);
+
+    auto&                 scene      = rw.get_scene();
+    constexpr usize       TOTAL      = 100;
+    constexpr const float HALF_EXT   = 1.0f;
+    for (usize i = 0; i < TOTAL; ++i) {
+        MeshPrimitive prim{};
+        // Only index 0 (1% of meshes) sits in front of the camera.
+        const Vector3 center = (i == 0)
+                                   ? Vector3(0.0f, 0.0f, -5.0f)
+                                   : Vector3(0.0f, 0.0f, 10.0f + static_cast<float>(i) * 3.0f);
+        prim.world_bounds              = Bounds3D(center - Vector3(HALF_EXT), center + Vector3(HALF_EXT));
+        prim.cast_shadows              = true;
+        prim.index_count               = 3;
+        prim.geometry.vertex_slice     = BufferSlice{vb.handle, 0, 256};
+        prim.geometry.index_slice      = BufferSlice{ib.handle, 0, 256};
+        prim.geometry.stream_offsets   = {.position = 0, .normal = 12, .texcoord0 = 24};
+        scene.meshes.push_back(prim);
+    }
+
+    auto set_frustum = [](RenderView& rv, const Vector3& target) {
+        const Matrix4x4 proj    = glm::perspective(glm::radians(60.0f), 1.0f, 0.1f, 50.0f);
+        const Matrix4x4 view    = glm::lookAt(Vector3(0.0f), target, Vector3(0.0f, 1.0f, 0.0f));
+        const Frustum   frustum = Frustum::from_view_projection(proj * view);
+        for (uint i = 0; i < 6; ++i) {
+            rv.frustum_planes[i] = Vector4(frustum.planes[i].normal, frustum.planes[i].distance);
+        }
+    };
+
+    auto& rv = rw.get_view();
+    set_frustum(rv, Vector3(0.0f, 0.0f, -1.0f));
+
+    MeshPass pass;
+    REQUIRE(pass.init(device, bgl.handle));
+    auto resolve = [&](const MeshPrimitive&) -> GPURenderPipeline { return rp; };
+
+    // 1. No visibility query: processes the full mesh list (100 draw calls).
+    pass.prepare(device, scene, rv, resolve, {}, false);
+    CHECK_EQ(pass.get_draw_call_count(), TOTAL);
+
+    // 2. Frustum query with 1% visible: processes only the single visible mesh.
+    CullResult vis_1pct = CullQuery(&rw)
+                              .frustum(rv)
+                              .primitives(CullPrimitiveType::MESH)
+                              .execute(&arena);
+    REQUIRE_EQ(vis_1pct.mesh_indices.size(), 1u);
+    CHECK_EQ(vis_1pct.mesh_indices[0], 0u);
+    pass.prepare(device, scene, rv, resolve, vis_1pct.mesh_indices, true);
+    CHECK_EQ(pass.get_draw_call_count(), 1u);
+
+    // 3. Frustum query with 0% visible: must produce 0 draws, distinct from "no query".
+    set_frustum(rv, Vector3(1.0f, 0.0f, 0.0f));
+    arena.reset();
+    CullResult vis_zero = CullQuery(&rw)
+                              .frustum(rv)
+                              .primitives(CullPrimitiveType::MESH)
+                              .execute(&arena);
+    REQUIRE(vis_zero.mesh_indices.empty());
+    pass.prepare(device, scene, rv, resolve, vis_zero.mesh_indices, true);
+    CHECK_EQ(pass.get_draw_call_count(), 0u);
+
+    pass.destroy();
+    rp.destroy();
+    bgl.destroy();
+    ib.destroy();
+    vb.destroy();
 }

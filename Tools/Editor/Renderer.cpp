@@ -67,6 +67,7 @@ void EditorRenderer::destroy(AppContext& context)
     if (depth_view.handle.valid()) {
         depth_view.destroy();
     }
+    frame_arena.destroy();
 }
 
 void EditorRenderer::update(AppContext& context)
@@ -214,6 +215,8 @@ void EditorRenderer::render(const GPUSurfaceTexture& swapchain, AppContext& cont
         // pass 1: Scene Rendering (evaluates shadows, skybox/clear, meshes, lights)
         render_manager->resize(scene_backbuffer.extent.width, scene_backbuffer.extent.height);
 
+        frame_arena.reset();
+
         RenderFrameContext ctx{
             .builder        = builder,
             .view           = view,
@@ -226,6 +229,8 @@ void EditorRenderer::render(const GPUSurfaceTexture& swapchain, AppContext& cont
             .display_extent = scene_backbuffer.extent,
             .time           = scene.time,
             .services       = &context.services,
+            .frame_arena    = &frame_arena,
+            .render_world   = render_world,
         };
 
         auto outputs       = render_manager->render(ctx);

@@ -6,6 +6,7 @@
 #include <Lyra/Lyra.hpp>
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Utilities/Memory.h>
 
 namespace lyra
 {
@@ -36,6 +37,7 @@ namespace lyra
         GPUTextureView depth_view;
         SceneNode      camera_node;
         RenderViewID   view_id = {};
+        MemoryArena    frame_arena{64 * 1024};
     };
 } // namespace lyra
 
