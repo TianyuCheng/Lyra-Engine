@@ -268,7 +268,7 @@ void cs_restir_initial(uint3 dispatch_id : SV_DispatchThreadID)
     surf.normal   = N;
     surf.valid    = 1u;
     surf.albedo   = albedo;
-    surf.prim_id  = prim_id;
+    surf.prim_id  = v0.material_id;
     cur_surfaces[idx] = surf;
 
     uint num_candidates = max(push.initial_candidates, 1u);
