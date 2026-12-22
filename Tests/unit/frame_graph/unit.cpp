@@ -1652,10 +1652,10 @@ TEST_CASE("fg::multi_queue_external_swapchain_sync" * doctest::description("Exte
 
     struct ScopedCmdSyncHooks
     {
-        RenderAPI*                             api      = RHI::api();
-        decltype(RenderAPI::cmd_wait_fence)    wait     = api->cmd_wait_fence;
-        decltype(RenderAPI::cmd_signal_fence)  signal   = api->cmd_signal_fence;
-        decltype(RenderAPI::cmd_texture_barrier) texbar = api->cmd_texture_barrier;
+        RenderAPI*                                 api    = RHI::api();
+        decltype(RenderAPI::cmd_wait_fence)        wait   = api->cmd_wait_fence;
+        decltype(RenderAPI::cmd_signal_fence)      signal = api->cmd_signal_fence;
+        decltype(RenderAPI::cmd_texture_barrier)   texbar = api->cmd_texture_barrier;
         decltype(RenderAPI::submit_command_buffer) submit = api->submit_command_buffer;
 
         ~ScopedCmdSyncHooks()
@@ -1703,11 +1703,11 @@ TEST_CASE("fg::multi_queue_external_swapchain_sync" * doctest::description("Exte
     };
 
     GPUTextureDescriptor sc_desc{};
-    sc_desc.label  = "mock_swapchain";
-    sc_desc.size   = GPUExtent3D{64, 64, 1};
-    sc_desc.format = GPUTextureFormat::RGBA8UNORM;
-    sc_desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT;
-    GPUTexture     sc_tex = device.create_texture(sc_desc);
+    sc_desc.label          = "mock_swapchain";
+    sc_desc.size           = GPUExtent3D{64, 64, 1};
+    sc_desc.format         = GPUTextureFormat::RGBA8UNORM;
+    sc_desc.usage          = GPUTextureUsage::RENDER_ATTACHMENT;
+    GPUTexture     sc_tex  = device.create_texture(sc_desc);
     GPUTextureView sc_view = sc_tex.create_view();
 
     GPUBufferDescriptor buf_desc{};
@@ -1771,7 +1771,7 @@ TEST_CASE("fg::multi_queue_external_swapchain_sync" * doctest::description("Exte
         REQUIRE(graph != nullptr);
         REQUIRE(graph->has_async_compute());
 
-        GPUCommandBuffer caller_cmd = device.create_command_buffer({.queue = GPUQueueType::DEFAULT});
+        GPUCommandBuffer  caller_cmd = device.create_command_buffer({.queue = GPUQueueType::DEFAULT});
         FrameGraphContext ctx{};
         ctx.device  = device;
         ctx.cmdlist = caller_cmd;
@@ -1783,11 +1783,11 @@ TEST_CASE("fg::multi_queue_external_swapchain_sync" * doctest::description("Exte
         // Caller command must be restored and must not carry the swapchain wait or signal
         CHECK_EQ(ctx.cmdlist.handle, caller_cmd.handle);
 
-        usize wait_idx    = ~0ull;
-        usize draw_idx    = ~0ull;
-        usize present_idx = ~0ull;
-        usize signal_idx  = ~0ull;
-        usize submit_idx  = ~0ull;
+        usize                   wait_idx    = ~0ull;
+        usize                   draw_idx    = ~0ull;
+        usize                   present_idx = ~0ull;
+        usize                   signal_idx  = ~0ull;
+        usize                   submit_idx  = ~0ull;
         GPUCommandEncoderHandle draw_cmd{};
         GPUCommandEncoderHandle compute_cmd{};
 
@@ -1877,7 +1877,7 @@ TEST_CASE("fg::multi_queue_external_swapchain_sync" * doctest::description("Exte
         REQUIRE(graph != nullptr);
         CHECK_FALSE(graph->has_async_compute());
 
-        GPUCommandBuffer caller_cmd = device.create_command_buffer({.queue = GPUQueueType::DEFAULT});
+        GPUCommandBuffer  caller_cmd = device.create_command_buffer({.queue = GPUQueueType::DEFAULT});
         FrameGraphContext ctx{};
         ctx.device  = device;
         ctx.cmdlist = caller_cmd;
@@ -1917,4 +1917,88 @@ TEST_CASE("fg::multi_queue_external_swapchain_sync" * doctest::description("Exte
     sc_tex.destroy();
     acquire_fence.destroy();
     complete_fence.destroy();
+}
+
+TEST_CASE("fg::allocator_device_ownership" * doctest::description("A6: Backend slot uniqueness and FrameGraphAllocator device-bound ownership"))
+{
+    auto mock_dev = RHI::get_current_device();
+    REQUIRE(mock_dev.valid());
+    CHECK_EQ(mock_dev.backend(), RHIBackend::MOCKGPU);
+
+    // Reject duplicate live instance of the same backend
+    RHIDescriptor dup_mock_desc{};
+    dup_mock_desc.backend = RHIBackend::MOCKGPU;
+    auto dup_mock         = RHI::init(dup_mock_desc);
+    CHECK(!dup_mock);
+
+    // Initialize SoftGPU alongside MockGPU (SoftGPU becomes the global active backend)
+    RHIDescriptor soft_desc{};
+    soft_desc.backend = RHIBackend::SOFTGPU;
+    auto soft_rhi     = RHI::init(soft_desc);
+    REQUIRE(soft_rhi);
+
+    auto soft_adapter = soft_rhi->request_adapter();
+    auto soft_dev     = soft_adapter.request_device({});
+    REQUIRE(soft_dev.valid());
+    CHECK_NE(mock_dev.rhi, soft_dev.rhi);
+
+    // Reject duplicate live SoftGPU too
+    auto dup_soft = RHI::init(soft_desc);
+    CHECK(!dup_soft);
+
+    const ubyte soft_slot = soft_dev.rhi;
+
+    // 1. Allocate on MockGPU while SoftGPU is global current device; destroy MockGPU pool first
+    {
+        FrameGraphAllocator mock_alloc(nullptr, mock_dev);
+
+        GPUBufferDescriptor buf_desc{};
+        buf_desc.label = "fg_a6_mock_buf";
+        buf_desc.size  = 128;
+        buf_desc.usage = GPUBufferUsage::STORAGE;
+
+        auto buf = mock_alloc.allocate(buf_desc);
+        CHECK(buf.valid());
+        CHECK_EQ(buf.rhi(), mock_dev.rhi);
+
+        GPUTextureDescriptor tex_desc{};
+        tex_desc.label  = "fg_a6_mock_tex";
+        tex_desc.size   = GPUExtent3D{16, 16, 1};
+        tex_desc.format = GPUTextureFormat::RGBA8UNORM;
+        tex_desc.usage  = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::RENDER_ATTACHMENT;
+
+        auto tex = mock_alloc.allocate(tex_desc);
+        CHECK(tex.texture.valid());
+        CHECK(tex.view.valid());
+        CHECK_EQ(tex.texture.rhi(), mock_dev.rhi);
+        CHECK_EQ(tex.view.rhi(), mock_dev.rhi);
+
+        mock_alloc.clear();
+        CHECK_EQ(mock_alloc.allocated_buffer_count(), 0);
+        CHECK_EQ(mock_alloc.allocated_texture_count(), 0);
+    }
+
+    // 2. Allocate on SoftGPU, destroy SoftGPU BEFORE allocator clear (must not fall back to MockGPU)
+    {
+        FrameGraphAllocator soft_alloc(nullptr, soft_dev);
+
+        GPUBufferDescriptor buf_desc{};
+        buf_desc.label = "fg_a6_soft_buf";
+        buf_desc.size  = 128;
+        buf_desc.usage = GPUBufferUsage::STORAGE;
+
+        auto buf = soft_alloc.allocate(buf_desc);
+        CHECK(buf.valid());
+        CHECK_EQ(buf.rhi(), soft_slot);
+
+        soft_rhi.reset();
+        CHECK(RHI::api(soft_slot) == nullptr);
+
+        // Must be a safe no-op rather than dispatching delete into MockGPU
+        soft_alloc.clear();
+        CHECK_EQ(soft_alloc.allocated_buffer_count(), 0);
+    }
+
+    CHECK(RHI::api(mock_dev.rhi) != nullptr);
+    CHECK(RHI::api(255u) == nullptr);
 }

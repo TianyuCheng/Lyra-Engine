@@ -13,6 +13,7 @@ void FrameScheduler::init(GPUDevice dev, uint frames_in_flight)
     device           = dev;
     const uint slots = std::max(1u, frames_in_flight);
     retire.init(slots);
+    allocator.set_device(device);
     arena.init(device, slots);
     slot_targets.resize(slots);
 }
@@ -22,6 +23,7 @@ void FrameScheduler::shutdown()
     if (slot_targets.empty()) return;
     device.wait();
     allocator.clear();
+    allocator.set_device({});
     retire.drain();
     arena.destroy();
     slot_targets.clear();

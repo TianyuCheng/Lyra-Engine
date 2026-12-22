@@ -646,8 +646,11 @@ namespace lyra
     struct FrameGraphAllocator
     {
     public:
-        explicit FrameGraphAllocator(ResourceRetire* retire = nullptr);
+        explicit FrameGraphAllocator(ResourceRetire* retire = nullptr, GPUDevice device = {});
         virtual ~FrameGraphAllocator();
+
+        void      set_device(GPUDevice in_device) { owner_device = in_device; }
+        GPUDevice get_device() const { return owner_device; }
 
         void            set_retire(ResourceRetire* in_retire) { retire = in_retire; }
         ResourceRetire* get_retire() const { return retire; }
@@ -677,6 +680,7 @@ namespace lyra
         void release_texture_entry(FGTextureEntry& entry, bool immediate);
         void release_buffer_entry(FGBufferEntry& entry, bool immediate);
 
+        GPUDevice                                      owner_device{};
         ResourceRetire*                                retire = nullptr;
         GPUTimeline                                    timeline;
         HashMap<GPUBufferDescriptor, FGBufferVector>   buffers;

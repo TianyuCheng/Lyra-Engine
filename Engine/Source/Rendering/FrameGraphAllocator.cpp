@@ -4,8 +4,8 @@
 
 using namespace lyra;
 
-FrameGraphAllocator::FrameGraphAllocator(ResourceRetire* in_retire)
-    : retire(in_retire)
+FrameGraphAllocator::FrameGraphAllocator(ResourceRetire* in_retire, GPUDevice in_device)
+    : owner_device(in_device), retire(in_retire)
 {
 }
 
@@ -35,14 +35,17 @@ void FrameGraphAllocator::release_texture_entry(FGTextureEntry& entry, bool imme
         return;
     }
 
-    auto api = RHI::api();
-    if (!api) return;
-
     if (entry.data.view.valid()) {
-        api->delete_texture_view(entry.data.view);
+        auto api = RHI::api(owner_device.valid() ? owner_device.rhi : entry.data.view.rhi());
+        if (api) {
+            api->delete_texture_view(entry.data.view.raw());
+        }
     }
     if (entry.data.texture.valid()) {
-        api->delete_texture(entry.data.texture);
+        auto api = RHI::api(owner_device.valid() ? owner_device.rhi : entry.data.texture.rhi());
+        if (api) {
+            api->delete_texture(entry.data.texture.raw());
+        }
     }
 }
 
@@ -57,9 +60,11 @@ void FrameGraphAllocator::release_buffer_entry(FGBufferEntry& entry, bool immedi
         return;
     }
 
-    auto api = RHI::api();
-    if (api && entry.data.valid()) {
-        api->delete_buffer(entry.data);
+    if (entry.data.valid()) {
+        auto api = RHI::api(owner_device.valid() ? owner_device.rhi : entry.data.rhi());
+        if (api) {
+            api->delete_buffer(entry.data.raw());
+        }
     }
 }
 
@@ -79,7 +84,7 @@ FGBufferObject FrameGraphAllocator::allocate(const GPUBufferDescriptor& descript
     }
 
     // allocate new object
-    auto device = RHI::get_current_device();
+    auto device = owner_device.valid() ? owner_device : RHI::get_current_device();
     auto buffer = device.create_buffer(descriptor);
     objects.push_back({buffer.handle, true, 0, {0, 0, 0}});
     return buffer.handle;
@@ -121,7 +126,7 @@ FGTextureObject FrameGraphAllocator::allocate(const GPUTextureDescriptor& descri
     }
 
     // allocate new object
-    auto device  = RHI::get_current_device();
+    auto device  = owner_device.valid() ? owner_device : RHI::get_current_device();
     auto texture = device.create_texture(descriptor);
     auto view    = texture.create_view();
     auto handle  = FGTextureObject{texture.handle, view.handle};

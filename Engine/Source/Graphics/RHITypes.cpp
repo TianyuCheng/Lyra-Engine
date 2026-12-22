@@ -21,9 +21,10 @@ struct RHIBackendSlot
     Own<BuiltinRenderPlugin> builtin_plugin;
     RenderAPI*               api          = nullptr;
     Optional<RHIBackend>     backend_type = std::nullopt;
-    GPUAdapter               adapter      = {};
-    GPUDevice                device       = {};
-    bool                     active       = false;
+    String                   custom_backend;
+    GPUAdapter               adapter = {};
+    GPUDevice                device  = {};
+    bool                     active  = false;
 };
 
 static Mutex& get_backends_mutex()
@@ -42,17 +43,17 @@ OwnedResource<RHI> RHI::init(const RHIDescriptor& descriptor)
     int slot_id = -1;
     for (int i = 0; i < 16; ++i) {
         if (G_BACKENDS[i].active && G_BACKENDS[i].backend_type == descriptor.backend) {
-            slot_id = i;
-            break;
+            if (descriptor.backend != RHIBackend::CUSTOM || G_BACKENDS[i].custom_backend == descriptor.custom_backend) {
+                spdlog::error("RHI backend '{}' is already initialized in slot {}", to_string(descriptor.backend), i);
+                return {};
+            }
         }
     }
 
-    if (slot_id == -1) {
-        for (int i = 0; i < 16; ++i) {
-            if (!G_BACKENDS[i].active) {
-                slot_id = i;
-                break;
-            }
+    for (int i = 0; i < 16; ++i) {
+        if (!G_BACKENDS[i].active) {
+            slot_id = i;
+            break;
         }
     }
 
@@ -61,9 +62,10 @@ OwnedResource<RHI> RHI::init(const RHIDescriptor& descriptor)
         return {};
     }
 
-    auto& slot        = G_BACKENDS[slot_id];
-    slot.active       = true;
-    slot.backend_type = descriptor.backend;
+    auto& slot          = G_BACKENDS[slot_id];
+    slot.active         = true;
+    slot.backend_type   = descriptor.backend;
+    slot.custom_backend = descriptor.custom_backend;
 
     switch (descriptor.backend) {
         case RHIBackend::D3D12:
@@ -135,7 +137,7 @@ RenderAPI* RHI::api(uint rhi)
     if (rhi < G_BACKENDS.size() && G_BACKENDS[rhi].active) {
         return G_BACKENDS[rhi].api;
     }
-    return RHI::api();
+    return nullptr;
 }
 
 RHIBackend GPUDevice::backend() const
@@ -169,8 +171,9 @@ void RHI::destroy() const
         slot.api          = nullptr;
         slot.active       = false;
         slot.backend_type = std::nullopt;
-        slot.adapter      = {};
-        slot.device       = {};
+        slot.custom_backend.clear();
+        slot.adapter = {};
+        slot.device  = {};
 
         if (ACTIVE_BACKEND_ID.load(memory_order_relaxed) == id) {
             ubyte next_id = 0;
@@ -584,7 +587,9 @@ void GPUBuffer::unmap()
 void GPUBuffer::destroy()
 {
     if (valid()) {
-        RHI::api(handle)->delete_buffer(handle.raw());
+        if (auto api = RHI::api(handle)) {
+            api->delete_buffer(handle.raw());
+        }
         handle.reset();
     }
 }
@@ -640,7 +645,9 @@ GPUTextureView GPUTexture::create_view(GPUTextureViewDescriptor descriptor)
 void GPUTexture::destroy()
 {
     if (valid()) {
-        RHI::api(handle)->delete_texture(handle.raw());
+        if (auto api = RHI::api(handle)) {
+            api->delete_texture(handle.raw());
+        }
         handle.reset();
     }
 }
@@ -650,7 +657,9 @@ void GPUTexture::destroy()
 void GPUTextureView::destroy()
 {
     if (valid()) {
-        RHI::api(handle)->delete_texture_view(handle.raw());
+        if (auto api = RHI::api(handle)) {
+            api->delete_texture_view(handle.raw());
+        }
         handle.reset();
     }
 }

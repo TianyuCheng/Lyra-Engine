@@ -17,6 +17,9 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
     ResourceRetire* retire = allocator->get_retire();
     if (context && context->device.valid()) {
         assert(retire != nullptr && "FrameGraph::execute with a valid GPUDevice requires FrameGraphAllocator to have a ResourceRetire");
+        if (allocator->get_device().valid()) {
+            assert(allocator->get_device().rhi == context->device.rhi && "FrameGraph::execute device does not match FrameGraphAllocator owning device");
+        }
     }
 
     registry.reset(resources.size());
