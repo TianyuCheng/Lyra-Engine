@@ -21,8 +21,8 @@ public:
 
     SLANG_IUNKNOWN_ALL
 
-    SLANG_NO_THROW const void* SLANG_MCALL getBufferPointer() override;
-    SLANG_NO_THROW size_t SLANG_MCALL      getBufferSize() override;
+    SLANG_NO_THROW auto SLANG_MCALL getBufferPointer() -> const void* override;
+    SLANG_NO_THROW auto SLANG_MCALL getBufferSize() -> size_t override;
 
 private:
     std::atomic<uint> m_refCount{0};
@@ -42,37 +42,37 @@ public:
 
     SLANG_IUNKNOWN_ALL
 
-    SLANG_NO_THROW void* SLANG_MCALL castAs(const SlangUUID& guid) override;
+    SLANG_NO_THROW auto SLANG_MCALL castAs(const SlangUUID& guid) -> void* override;
 
-    SLANG_NO_THROW SlangResult SLANG_MCALL loadFile(const char* path, ISlangBlob** outBlob) override;
+    SLANG_NO_THROW auto SLANG_MCALL loadFile(const char* path, ISlangBlob** outBlob) -> SlangResult override;
 
-    SLANG_NO_THROW SlangResult SLANG_MCALL calcCombinedPath(
+    SLANG_NO_THROW auto SLANG_MCALL calcCombinedPath(
         SlangPathType fromPathType,
         const char*   fromPath,
         const char*   path,
-        ISlangBlob**  pathOut) override;
+        ISlangBlob**  pathOut) -> SlangResult override;
 
-    SLANG_NO_THROW SlangResult SLANG_MCALL getFileUniqueIdentity(
+    SLANG_NO_THROW auto SLANG_MCALL getFileUniqueIdentity(
         const char*  path,
-        ISlangBlob** outUniqueIdentity) override;
+        ISlangBlob** outUniqueIdentity) -> SlangResult override;
 
-    SLANG_NO_THROW SlangResult SLANG_MCALL getPathType(
+    SLANG_NO_THROW auto SLANG_MCALL getPathType(
         const char*    path,
-        SlangPathType* pathTypeOut) override;
+        SlangPathType* pathTypeOut) -> SlangResult override;
 
-    SLANG_NO_THROW SlangResult SLANG_MCALL getPath(
+    SLANG_NO_THROW auto SLANG_MCALL getPath(
         ::PathKind   kind,
         const char*  path,
-        ISlangBlob** outPath) override;
+        ISlangBlob** outPath) -> SlangResult override;
 
-    SLANG_NO_THROW void SLANG_MCALL clearCache() override;
+    SLANG_NO_THROW auto SLANG_MCALL clearCache() -> void override;
 
-    SLANG_NO_THROW SlangResult SLANG_MCALL enumeratePathContents(
+    SLANG_NO_THROW auto SLANG_MCALL enumeratePathContents(
         const char*                path,
         FileSystemContentsCallBack callback,
-        void*                      userData) override;
+        void*                      userData) -> SlangResult override;
 
-    SLANG_NO_THROW ::OSPathKind SLANG_MCALL getOSPathKind() override;
+    SLANG_NO_THROW auto SLANG_MCALL getOSPathKind() -> ::OSPathKind override;
 
 private:
     std::atomic<uint> m_refCount{0};
