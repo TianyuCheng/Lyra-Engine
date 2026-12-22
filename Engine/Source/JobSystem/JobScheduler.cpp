@@ -237,6 +237,8 @@ void JobScheduler::init(const JobSystemDescriptor& desc)
     }
     g_scheduler.max_background_workers = bg_workers;
 
+    g_scheduler.active_workers.store(0, std::memory_order_relaxed);
+    g_scheduler.active_background_workers.store(0, std::memory_order_relaxed);
     g_scheduler.running.store(true);
 
     g_scheduler.workers.reserve(worker_count);
@@ -268,8 +270,33 @@ void JobScheduler::shutdown()
     }
 
     g_scheduler.threads.clear();
+
+    // Drain any jobs remaining in worker deques and global injection queues
+    // so closures are destroyed/freed and wait_idle()/restart cannot hang or see stale work.
+    bool drained_any = true;
+    while (drained_any) {
+        drained_any = false;
+        for (auto& w : g_scheduler.workers) {
+            for (auto& d : w->deques) {
+                Job job;
+                while (d.steal(job)) {
+                    drained_any = true;
+                    job.execute();
+                }
+            }
+        }
+        for (auto& q : g_scheduler.injection_queues) {
+            if (q.drain() > 0) {
+                drained_any = true;
+            }
+        }
+    }
+
     g_scheduler.workers.clear();
     g_scheduler.main_queue.drain();
+    g_scheduler.worker_count = 0;
+    g_scheduler.active_workers.store(0, std::memory_order_relaxed);
+    g_scheduler.active_background_workers.store(0, std::memory_order_relaxed);
 }
 
 SchedulerState::~SchedulerState()
@@ -295,7 +322,8 @@ bool JobScheduler::is_worker_thread()
 
 void JobScheduler::wait_idle()
 {
-    while (has_any_work() || g_scheduler.active_workers.load(std::memory_order_relaxed) > 0 || !g_scheduler.main_queue.empty()) {
+    while (g_scheduler.initialized.load(std::memory_order_acquire) &&
+           (has_any_work() || g_scheduler.active_workers.load(std::memory_order_relaxed) > 0 || !g_scheduler.main_queue.empty())) {
         if (is_main_thread()) {
             drain_main_thread(0);
         }

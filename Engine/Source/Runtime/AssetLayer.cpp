@@ -13,6 +13,7 @@ void AssetLayer::bind(Application& app)
 
     // bind asset manager events
     app.bind<AppEvent::UPDATE, &AssetLayer::update>(*this);
+    app.bind<AppEvent::DESTROY, &AssetLayer::on_destroy>(*this);
 }
 
 void AssetLayer::update(AppContext&)
@@ -20,4 +21,14 @@ void AssetLayer::update(AppContext&)
     ams.poll_events();
     ams.purge();
     ams.flush();
+}
+
+void AssetLayer::shutdown()
+{
+    ams.shutdown();
+}
+
+void AssetLayer::on_destroy(AppContext&)
+{
+    shutdown();
 }

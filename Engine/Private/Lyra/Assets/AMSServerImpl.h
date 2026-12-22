@@ -76,6 +76,7 @@ namespace lyra
 
         void  purge();
         void  flush();
+        void  shutdown();
         auto  get_guid(FSPath path) const -> AssetID;
         auto  get_path(AssetID guid) const -> String;
         void  register_asset_entry(AssetID guid, const Path& path, AssetTypeID type_id, const Vector<AssetID>& dependencies, const Path& cooked_path);
@@ -139,6 +140,7 @@ namespace lyra
         HashMap<String, AssetCookerAPI*>          cooker_extensions;
 
         Own<AssetWatcher>        watcher;
+        Atomic<bool>             shutting_down   = false;
         Atomic<uint>             pending_cooks   = 0;
         Atomic<uint>             completed_cooks = 0;
         Atomic<uint>             failed_cooks    = 0;

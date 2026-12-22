@@ -129,6 +129,9 @@ Application::~Application()
     // wait for graphics device idle
     rhi->wait();
 
+    // ensure dependent layers stop producers and drain work before scheduler/VFS teardown
+    run_destroy_callbacks();
+
     // shutdown job scheduler
     JobScheduler::shutdown();
 
@@ -355,12 +358,17 @@ void Application::resize(const Window&)
 /**
  * @brief Handle application destruction event.
  */
+void Application::run_destroy_callbacks()
+{
+    Callbacks funcs;
+    callbacks.at(static_cast<uint>(AppEvent::DESTROY)).swap(funcs);
+    for (auto it = funcs.rbegin(); it != funcs.rend(); ++it)
+        (*it)(context);
+}
+
 void Application::destroy(const Window&)
 {
-    uint  index = static_cast<uint>(AppEvent::DESTROY);
-    auto& funcs = callbacks.at(index);
-    for (auto it = funcs.rbegin(); it != funcs.rend(); it++)
-        (*it)(context);
+    run_destroy_callbacks();
 }
 
 /**

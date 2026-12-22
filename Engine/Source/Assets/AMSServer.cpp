@@ -57,6 +57,11 @@ void AssetServer::flush()
     impl->flush();
 }
 
+void AssetServer::shutdown()
+{
+    impl->shutdown();
+}
+
 AssetID AssetServer::get_guid(FSPath path) const
 {
     return impl->get_guid(path);

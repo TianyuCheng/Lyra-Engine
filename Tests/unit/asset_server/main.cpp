@@ -1089,3 +1089,133 @@ TEST_CASE("ams::pinned_reload_and_concurrent_registry")
 
     fs::remove_all(temp_dir);
 }
+
+struct BlockingCookAsset
+{
+    static constexpr AssetTypeID type = 9997;
+    static constexpr CString     name = "BlockingCookAsset";
+
+    static Atomic<bool> first_entered;
+    static Atomic<bool> release_first;
+    static Atomic<int>  cook_count;
+
+    static AssetLoaderAPI loader()
+    {
+        return AssetLoaderAPI{
+            .configure                = nullptr,
+            .load                     = [](FileLoader*, FSPath) -> void* { return new BlockingCookAsset(); },
+            .unload                   = [](void* data) { delete reinterpret_cast<BlockingCookAsset*>(data); },
+            .get_supported_extensions = [](CString* exts) -> uint {
+                if (exts) exts[0] = ".blk";
+                return 1;
+            }};
+    }
+
+    static AssetCookerAPI cooker()
+    {
+        return AssetCookerAPI{
+            .configure                = nullptr,
+            .process                  = [](JSON& metadata, OSPath, OSPath) -> bool {
+                int idx = cook_count.fetch_add(1, std::memory_order_acq_rel);
+                if (idx == 0) {
+                    first_entered.store(true, std::memory_order_release);
+                    while (!release_first.load(std::memory_order_acquire)) {
+                        std::this_thread::yield();
+                    }
+                }
+                metadata["cooked"] = true;
+                return true;
+            },
+            .get_supported_extensions = [](CString* exts) -> uint {
+                if (exts) exts[0] = ".blk";
+                return 1;
+            }};
+    }
+};
+
+Atomic<bool> BlockingCookAsset::first_entered{false};
+Atomic<bool> BlockingCookAsset::release_first{false};
+Atomic<int>  BlockingCookAsset::cook_count{0};
+
+TEST_CASE("ams::shutdown_with_blocked_worker_queued_import_and_watcher_event")
+{
+    JobScheduler::init({.max_workers = 1});
+
+    auto temp_dir = fs::temp_directory_path() / "lyra_ams_shutdown_test";
+    fs::remove_all(temp_dir);
+    fs::create_directories(temp_dir);
+    auto registry_path = temp_dir / "Assets.toml";
+
+    auto write_source = [&](const String& name) {
+        std::ofstream f(temp_dir / name);
+        f << "blk";
+    };
+    write_source("first.blk");
+    write_source("second.blk");
+
+    BlockingCookAsset::first_entered.store(false);
+    BlockingCookAsset::release_first.store(false);
+    BlockingCookAsset::cook_count.store(0);
+
+    FileLoader loader(FSLoader::NATIVE);
+    (void)loader.mount("app://", temp_dir.string().c_str(), 0);
+
+    AMSDescriptor desc   = {};
+    desc.registry        = registry_path.c_str();
+    desc.loader          = &loader;
+    desc.app.assets_path = temp_dir.c_str();
+    desc.app.caches_path = temp_dir.c_str();
+    desc.watch           = true;
+
+    AssetServer ams(desc);
+    ams.register_asset<BlockingCookAsset>();
+
+    // First import blocks the single worker.
+    auto fut1 = ams.import_asset("app://first.blk", true);
+    while (!BlockingCookAsset::first_entered.load(std::memory_order_acquire)) {
+        std::this_thread::yield();
+    }
+
+    // Second import sits queued in the injection queue.
+    auto fut2 = ams.import_asset("app://second.blk", true);
+
+    // Produce a pending watcher event without polling it on the main thread.
+    write_source("watched.blk");
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+
+    std::thread releaser([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        BlockingCookAsset::release_first.store(true, std::memory_order_release);
+    });
+
+    auto start = std::chrono::steady_clock::now();
+    ams.shutdown();
+    JobScheduler::shutdown();
+    auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+
+    releaser.join();
+
+    CHECK_LT(elapsed_ms, 5000);
+    CHECK(fut1.get().has_value());
+    CHECK(fut2.get().has_value());
+    CHECK_EQ(BlockingCookAsset::cook_count.load(), 2);
+
+    // Calls after shutdown are rejected immediately.
+    auto after_shutdown = ams.import_asset("app://watched.blk", true);
+    CHECK_FALSE(after_shutdown.get().has_value());
+
+    // wait_idle() after shutdown must return immediately.
+    JobScheduler::wait_idle();
+
+    // Clean scheduler restart.
+    JobScheduler::init({.max_workers = 2});
+    Atomic<int> restarted_count{0};
+    JobScheduler::schedule([&] {
+        restarted_count.fetch_add(1, std::memory_order_relaxed);
+    });
+    JobScheduler::wait_idle();
+    CHECK_EQ(restarted_count.load(), 1);
+    JobScheduler::shutdown();
+
+    fs::remove_all(temp_dir);
+}

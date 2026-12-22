@@ -476,19 +476,40 @@ AssetServer::Impl::Impl(AssetServer* in_owner, const AMSDescriptor& in_descripto
     }
 }
 
-AssetServer::Impl::~Impl()
+void AssetServer::Impl::shutdown()
 {
+    if (shutting_down.exchange(true, std::memory_order_acq_rel)) {
+        return;
+    }
+
+    // 1. Stop filesystem watcher producer so no new events can be enqueued.
     if (watcher) {
         watcher->stop();
     }
-    JobScheduler::wait_idle();
 
+    // 2. Drop pending watcher events that have not yet been dispatched as imports.
+    with_lock(pipeline_mutex, [&] {
+        queued_fs_events.clear();
+    });
+
+    // 3. Drain accepted in-flight jobs while JobScheduler workers and FileLoader are still alive.
+    if (JobScheduler::is_initialized()) {
+        JobScheduler::wait_idle();
+    }
+
+    // 4. Drop any hot-reload versions completed while draining.
     {
         Vector<CompletedVersion> pending_versions;
         with_lock(pipeline_mutex, [&] {
             pending_versions = std::move(queued_completed_versions);
+            queued_completed_versions.clear();
         });
     }
+}
+
+AssetServer::Impl::~Impl()
+{
+    shutdown();
 
     // unload all existing assets regardless of ref count
     for (auto& kv_processor : processors) {
@@ -603,6 +624,7 @@ Result<RawAssetHandle> AssetServer::Impl::load_asset(AssetTypeID type_id, FSPath
 
 Result<RawAssetHandle> AssetServer::Impl::load_asset(AssetTypeID type_id, AssetID guid)
 {
+    if (shutting_down.load(std::memory_order_acquire)) return make_unexpected("AssetServer is shutting down");
     if (guid == 0) return make_unexpected("Cannot load asset with null GUID");
     auto it = processors.find(type_id);
     if (it == processors.end()) return make_unexpected("No processor registered for asset type: " + to_string(type_id));
@@ -886,6 +908,12 @@ AssetID AssetServer::Impl::cook_asset_task(AssetCookerAPI* cooker, const Path& s
 
 Future<Result<AssetID>> AssetServer::Impl::import_asset(const Path& path, bool force)
 {
+    if (shutting_down.load(std::memory_order_acquire)) {
+        Promise<Result<AssetID>> p;
+        p.set_value(make_unexpected("AssetServer is shutting down"));
+        return p.get_future();
+    }
+
     auto ext = absl::AsciiStrToLower(path.extension().string());
     auto it  = cooker_extensions.find(ext);
     if (it == cooker_extensions.end()) {
@@ -1307,6 +1335,8 @@ Result<void> AssetServer::Impl::move_asset(AssetID guid, const Path& destination
 
 void AssetServer::Impl::reload_asset(AssetID guid)
 {
+    if (shutting_down.load(std::memory_order_acquire)) return;
+
     AssetTypeID type_id = with_shared_lock(registry_mutex, [&] {
         return registry.get_type(guid);
     });
@@ -1406,6 +1436,7 @@ void AssetServer::Impl::set_watching(bool enable)
     if (!descriptor.app.assets_path) return;
 
     if (enable) {
+        if (shutting_down.load(std::memory_order_acquire)) return;
         if (!watcher) {
             watcher = std::make_unique<AssetWatcher>(Path(descriptor.app.assets_path));
             watcher->start([this](const Vector<AssetWatchEvent>& evts) {
@@ -1450,6 +1481,8 @@ bool AssetServer::Impl::has_cooker_for(const Path& path) const
 
 void AssetServer::Impl::poll_events()
 {
+    if (shutting_down.load(std::memory_order_acquire)) return;
+
     Vector<CompletedVersion> completed;
     Deque<AssetWatchEvent>   fs_events;
 
@@ -1580,7 +1613,7 @@ void AssetServer::Impl::handle_watch_rename(const AssetWatchEvent& evt)
 
 void AssetServer::Impl::handle_watch_events(const Vector<AssetWatchEvent>& events)
 {
-    if (events.empty()) return;
+    if (events.empty() || shutting_down.load(std::memory_order_acquire)) return;
 
     // Only enqueue on the watcher debounce thread; all mutations run on the main thread in poll_events().
     with_lock(pipeline_mutex, [&] {

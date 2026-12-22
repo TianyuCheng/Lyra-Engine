@@ -31,6 +31,14 @@ namespace lyra
          */
         void update(AppContext&);
 
+        /**
+         * @brief Stop asset producers and drain in-flight asset jobs before scheduler/VFS shutdown.
+         */
+        void shutdown();
+
+    private:
+        void on_destroy(AppContext&);
+
     private:
         AssetServer ams; ///< The underlying asset server.
     };

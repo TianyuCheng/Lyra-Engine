@@ -131,6 +131,7 @@ namespace lyra
         void init_compiler();
         void init_job_system();
         void bind_events();
+        void run_destroy_callbacks();
 
         template <AppEvent E>
         void run_callbacks()

@@ -219,3 +219,60 @@ TEST_CASE("jobs::job_system" * doctest::description("Job System and Coroutine Te
         sync_wait(composed());
     }
 }
+
+TEST_CASE("jobs::shutdown_drain_and_restart" * doctest::description("Shutdown drains queued injection work and allows clean restart"))
+{
+    JobScheduler::init({.max_workers = 1});
+
+    Atomic<bool> first_started{false};
+    Atomic<bool> release_first{false};
+    Atomic<int>  executed{0};
+
+    JobScheduler::schedule([&] {
+        first_started.store(true, std::memory_order_release);
+        while (!release_first.load(std::memory_order_acquire)) {
+            std::this_thread::yield();
+        }
+        executed.fetch_add(1, std::memory_order_relaxed);
+    });
+
+    while (!first_started.load(std::memory_order_acquire)) {
+        std::this_thread::yield();
+    }
+
+    // With max_workers = 1 and worker 0 blocked, this job remains in the global injection queue.
+    JobScheduler::schedule(JobPriority::BACKGROUND, [&] {
+        executed.fetch_add(1, std::memory_order_relaxed);
+    });
+
+    std::thread releaser([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        release_first.store(true, std::memory_order_release);
+    });
+
+    auto start = std::chrono::steady_clock::now();
+    JobScheduler::shutdown();
+    auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+
+    releaser.join();
+
+    CHECK_LT(elapsed_ms, 5000);
+    CHECK_EQ(executed.load(), 2);
+
+    // wait_idle() after shutdown must return immediately without spinning.
+    auto wait_start = std::chrono::steady_clock::now();
+    JobScheduler::wait_idle();
+    auto wait_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - wait_start).count();
+    CHECK_LT(wait_ms, 1000);
+
+    // Clean restart must accept and execute new work.
+    JobScheduler::init({.max_workers = 2});
+    Atomic<int> restarted_count{0};
+    JobScheduler::schedule([&] {
+        restarted_count.fetch_add(1, std::memory_order_relaxed);
+    });
+    JobScheduler::wait_idle();
+    CHECK_EQ(restarted_count.load(), 1);
+
+    JobScheduler::shutdown();
+}

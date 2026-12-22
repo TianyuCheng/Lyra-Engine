@@ -90,6 +90,13 @@ namespace lyra
         void flush();
 
         /**
+         * @brief Stop background producers (watcher), reject new jobs, and wait for in-flight work.
+         *
+         * Safe to call multiple times. Must be called before JobScheduler and FileLoader are shut down.
+         */
+        void shutdown();
+
+        /**
          * @brief Register a loader for an asset type.
          * If the asset type also provides a cooker() method, it will be registered automatically.
          */
