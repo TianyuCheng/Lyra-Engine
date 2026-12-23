@@ -123,8 +123,8 @@ struct PostprocessDoFApp : public TestApp
         REQUIRE(scene_pipeline.pipeline.valid());
 
         // 2. Initialize DOF and tonemapping passes
-        auto              sys_res = get_system_resources();
-        RenderInitContext init_ctx{.device = device, .compiler = *compiler, .system_resources = &sys_res};
+        auto sys_res  = get_system_resources();
+        auto init_ctx = make_init_context(&sys_res);
         REQUIRE(dof_pass.init(init_ctx));
         REQUIRE(tonemap_pass.init(init_ctx, {.output_format = get_backbuffer_format()}));
     }

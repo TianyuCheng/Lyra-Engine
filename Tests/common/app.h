@@ -34,6 +34,8 @@ struct TestApp
     void postprocessing(const GPUCommandBuffer& cmd, GPUTextureHandle backbuffer);
     void postprocessing_compute(const GPUCommandBuffer& cmd, GPUTextureHandle backbuffer);
     auto get_backbuffer_format() const -> GPUTextureFormat;
+    auto make_init_context(SystemResources* resources = nullptr) const -> RenderInitContext;
+    auto make_renderer_descriptor() -> RendererDescriptor;
 
     // dispatch callbacks
     void on_update(const Window& window);

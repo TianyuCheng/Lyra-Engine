@@ -28,10 +28,8 @@ struct VolumetricCloudsApp : public TestApp
 
         if (skipped) return;
 
-        auto& device = RHI::get_current_device();
-
-        auto              sys_res = get_system_resources();
-        RenderInitContext init_ctx{.device = device, .compiler = *compiler, .system_resources = &sys_res};
+        auto sys_res  = get_system_resources();
+        auto init_ctx = make_init_context(&sys_res);
         REQUIRE(skybox_pass.init(init_ctx, {.color_format = GPUTextureFormat::RGBA16FLOAT, .depth_format = GPUTextureFormat::DEPTH32FLOAT}));
         REQUIRE(cloud_pass.init(init_ctx, {.color_format = GPUTextureFormat::RGBA16FLOAT}));
         REQUIRE(tonemap_pass.init(init_ctx, {.output_format = get_backbuffer_format()}));

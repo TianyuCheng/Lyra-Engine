@@ -137,8 +137,8 @@ struct LightCullingTestApp : public TestApp
         auto& device = RHI::get_current_device();
         arena.init(device);
         geometry_bind_group_cache = make_ref<GeometryBindGroupCache>();
-        auto              sys_res = get_system_resources();
-        RenderInitContext init_ctx{.device = device, .compiler = *compiler, .system_resources = &sys_res};
+        auto sys_res  = get_system_resources();
+        auto init_ctx = make_init_context(&sys_res);
         REQUIRE(light_culling_pass.init(init_ctx));
         REQUIRE(forward_pass.init(init_ctx, {.color_format = GPUTextureFormat::RGBA16FLOAT, .depth_format = GPUTextureFormat::DEPTH32FLOAT, .cache = geometry_bind_group_cache}));
         REQUIRE(tonemap_pass.init(init_ctx, {.output_format = get_backbuffer_format()}));

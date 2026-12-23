@@ -110,11 +110,12 @@ TestApp::TestApp(const TestAppDescriptor& app_desc) : desc(app_desc)
     }
 
     // initialize compiler
+    const auto target = resolve_compile_target(app_desc.compile_target, app_desc.backend);
     compiler = execute([&]() {
         static CString includes[] = {engine_shaders_str.c_str()};
 
         auto cdesc      = CompilerDescriptor{};
-        cdesc.target    = resolve_compile_target(app_desc.compile_target, app_desc.backend);
+        cdesc.target    = target;
         cdesc.flags     = app_desc.compile_flags;
         cdesc.includes  = includes;
         cdesc.fs_loader = loader;
@@ -124,6 +125,8 @@ TestApp::TestApp(const TestAppDescriptor& app_desc) : desc(app_desc)
     cache = make_own<ShaderCache>(ShaderCacheDescriptor{
         .search_dirs   = {"sys://Shaders"},
         .compile_flags = app_desc.compile_flags,
+        // Host shaders contain process-local pointers and cannot be persisted.
+        .enabled = target != CompileTarget::HOST,
     });
 
     // initialize bind group heap
@@ -140,6 +143,32 @@ TestApp::TestApp(const TestAppDescriptor& app_desc) : desc(app_desc)
     system_textures.init(device);
     system_samplers.init(device);
     resource_retire.init(desc.window && swp.valid() ? swp.get_image_count() : 3u);
+}
+
+RenderInitContext TestApp::make_init_context(SystemResources* resources) const
+{
+    return {
+        .device           = device,
+        .compiler         = *compiler,
+        .system_resources = resources,
+        .shader_cache     = cache.get(),
+        .file_loader      = loader,
+    };
+}
+
+RendererDescriptor TestApp::make_renderer_descriptor()
+{
+    return {
+        .device          = device,
+        .compiler        = *compiler,
+        .shader_cache    = cache.get(),
+        .file_loader     = loader,
+        .system_textures = &system_textures,
+        .system_samplers = &system_samplers,
+        .color_format    = get_backbuffer_format(),
+        .depth_format    = GPUTextureFormat::DEPTH32FLOAT,
+        .initial_extent  = {desc.width, desc.height},
+    };
 }
 
 TestApp::~TestApp()
