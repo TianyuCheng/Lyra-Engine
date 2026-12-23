@@ -681,24 +681,36 @@ namespace lyra
         {
             assert(allocator && "FrameGraphResourceEntry::create requires a valid allocator");
             if (type != FrameGraphResourceType::TRANSIENT) return;
-            std::visit([&](auto& p) { p.value.create(allocator, p.desc, queue); }, payload);
+            std::visit([&](auto& p) {
+                p.value.create(allocator, p.desc, queue);
+            },
+                payload);
         }
 
         void destroy(FrameGraphAllocator* allocator, GPUQueueType queue = GPUQueueType::DEFAULT, ulong timeline_value = 0)
         {
             assert(allocator && "FrameGraphResourceEntry::destroy requires a valid allocator");
             if (type != FrameGraphResourceType::TRANSIENT) return;
-            std::visit([&](auto& p) { p.value.destroy(allocator, p.desc, queue, timeline_value); }, payload);
+            std::visit([&](auto& p) {
+                p.value.destroy(allocator, p.desc, queue, timeline_value);
+            },
+                payload);
         }
 
         void pre_read(FrameGraphContext* context, FrameGraphPass* pass, FrameGraphReadOp op, FrameGraphBarrierBatch* barriers)
         {
-            std::visit([&](auto& p) { p.value.pre_read(context, pass, op, barriers); }, payload);
+            std::visit([&](auto& p) {
+                p.value.pre_read(context, pass, op, barriers);
+            },
+                payload);
         }
 
         void pre_write(FrameGraphContext* context, FrameGraphPass* pass, FrameGraphWriteOp op, FrameGraphBarrierBatch* barriers)
         {
-            std::visit([&](auto& p) { p.value.pre_write(context, pass, op, barriers); }, payload);
+            std::visit([&](auto& p) {
+                p.value.pre_write(context, pass, op, barriers);
+            },
+                payload);
         }
 
         template <typename T>

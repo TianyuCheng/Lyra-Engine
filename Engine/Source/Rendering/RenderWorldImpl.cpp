@@ -674,14 +674,14 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             if (auto it = entity_to_retained_idx.find(e); it != entity_to_retained_idx.end()) {
                 queue_record_idx(it->second, true, true, false);
             } else {
-                const uint idx                 = static_cast<uint>(retained_meshes.size());
-                entity_to_retained_idx[e]      = idx;
-                auto& rec                      = retained_meshes.emplace_back();
-                rec.entity                     = e;
-                rec.is_skinned                 = ecs_world.registry.all_of<SkinnedMesh>(e);
-                rec.dirty_assets               = true;
-                rec.dirty_transform            = true;
-                rec.dirty_lod                  = false;
+                const uint idx            = static_cast<uint>(retained_meshes.size());
+                entity_to_retained_idx[e] = idx;
+                auto& rec                 = retained_meshes.emplace_back();
+                rec.entity                = e;
+                rec.is_skinned            = ecs_world.registry.all_of<SkinnedMesh>(e);
+                rec.dirty_assets          = true;
+                rec.dirty_transform       = true;
+                rec.dirty_lod             = false;
                 if (rec.is_skinned) {
                     retained_skinned_indices.push_back(idx);
                 }
@@ -1176,7 +1176,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             copy.in_multi_lod_list      = is_multi_lod;
             copy.dirty_transform_queued = false;
             copy.dirty_lod_queued       = false;
-            copy.mesh_first         = static_cast<uint>(new_meshes.size());
+            copy.mesh_first             = static_cast<uint>(new_meshes.size());
             for (uint s = 0; s < rec.mesh_count; ++s) {
                 new_meshes.push_back(std::move(scene.meshes[rec.mesh_first + s]));
             }

@@ -10,6 +10,7 @@ target_sources(lyra-private INTERFACE
     Lyra/Assets/AMSServerImpl.h
 
     # graphics
+    Lyra/Graphics/RHIHeadlessOverlay.h
     Lyra/Graphics/RHIDiagnosticOverlay.h
 
     # job system

@@ -88,6 +88,10 @@ namespace lyra
          */
         auto with_window_extent(uint width, uint height) -> AppDescriptor&;
         /**
+         * @brief Set the preferred windowing backend.
+         */
+        auto with_window_backend(WindowBackend backend) -> AppDescriptor&;
+        /**
          * @brief Set the preferred graphics backend.
          */
         auto with_graphics_backend(RHIBackend backend) -> AppDescriptor&;

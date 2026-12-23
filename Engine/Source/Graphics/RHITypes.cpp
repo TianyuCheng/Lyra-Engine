@@ -1,5 +1,6 @@
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Graphics/RHIHeadlessOverlay.h>
 #include <Lyra/Graphics/RHIDiagnosticOverlay.h>
 
 #include <Lyra/Utilities/Sync.h>
@@ -97,6 +98,10 @@ OwnedResource<RHI> RHI::init(const RHIDescriptor& descriptor)
             break;
     }
 
+    if (descriptor.window.valid() && descriptor.window.native == nullptr) {
+        slot.api = RHIHeadlessOverlay::init(static_cast<uint>(slot_id), slot.api);
+    }
+
     if (descriptor.flags.contains(RHIFlag::CRASH_DIAGNOSTICS)) {
         slot.api = RHIDiagnosticOverlay::init(slot.api, to_string(descriptor.backend));
     }
@@ -157,8 +162,11 @@ void RHI::destroy() const
         if (slot.active && slot.api) {
             if (slot.device.valid()) {
                 slot.api->wait_idle();
+                RHIHeadlessOverlay::shutdown(id);
                 slot.api->delete_device();
                 slot.device.reset();
+            } else {
+                RHIHeadlessOverlay::shutdown(id);
             }
             slot.api->delete_adapter();
             slot.api->delete_instance();
@@ -839,11 +847,13 @@ void GPUCommandEncoder::pop_debug_group() const
 
 void GPUCommandEncoder::wait(const GPUFence& fence, GPUBarrierSyncFlags sync) const
 {
+    if (!fence.valid()) return;
     RHI::api(handle)->cmd_wait_fence(handle.raw(), fence.handle.raw(), sync);
 }
 
 void GPUCommandEncoder::signal(const GPUFence& fence, GPUBarrierSyncFlags sync) const
 {
+    if (!fence.valid()) return;
     RHI::api(handle)->cmd_signal_fence(handle.raw(), fence.handle.raw(), sync);
 }
 

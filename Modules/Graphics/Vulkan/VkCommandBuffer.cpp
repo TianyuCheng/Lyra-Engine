@@ -811,6 +811,10 @@ void cmd::texture_barrier(GPUCommandEncoderHandle cmdbuffer, GPUTextureBarriers 
         b.image         = t.image;
         b.oldLayout     = vkenum(barrier.src_layout);
         b.newLayout     = vkenum(barrier.dst_layout);
+        if (!t.flags.contains(VulkanTextureFlag::SWAPCHAIN_IMAGE)) {
+            if (b.oldLayout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR) b.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
+            if (b.newLayout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR) b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        }
 
         b.subresourceRange.aspectMask     = t.aspects;
         b.subresourceRange.baseArrayLayer = barrier.subresources.base_array_layer;

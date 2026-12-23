@@ -366,21 +366,21 @@ TEST_CASE("rendering::mesh_pass_visibility_culling_one_percent")
     GPURenderPipelineDescriptor rp_desc{};
     auto                        rp = device.create_render_pipeline(rp_desc);
 
-    auto&                 scene      = rw.get_scene();
-    constexpr usize       TOTAL      = 100;
-    constexpr const float HALF_EXT   = 1.0f;
+    auto&                 scene    = rw.get_scene();
+    constexpr usize       TOTAL    = 100;
+    constexpr const float HALF_EXT = 1.0f;
     for (usize i = 0; i < TOTAL; ++i) {
         MeshPrimitive prim{};
         // Only index 0 (1% of meshes) sits in front of the camera.
-        const Vector3 center = (i == 0)
-                                   ? Vector3(0.0f, 0.0f, -5.0f)
-                                   : Vector3(0.0f, 0.0f, 10.0f + static_cast<float>(i) * 3.0f);
-        prim.world_bounds              = Bounds3D(center - Vector3(HALF_EXT), center + Vector3(HALF_EXT));
-        prim.cast_shadows              = true;
-        prim.index_count               = 3;
-        prim.geometry.vertex_slice     = BufferSlice{vb.handle, 0, 256};
-        prim.geometry.index_slice      = BufferSlice{ib.handle, 0, 256};
-        prim.geometry.stream_offsets   = {.position = 0, .normal = 12, .texcoord0 = 24};
+        const Vector3 center         = (i == 0)
+                                           ? Vector3(0.0f, 0.0f, -5.0f)
+                                           : Vector3(0.0f, 0.0f, 10.0f + static_cast<float>(i) * 3.0f);
+        prim.world_bounds            = Bounds3D(center - Vector3(HALF_EXT), center + Vector3(HALF_EXT));
+        prim.cast_shadows            = true;
+        prim.index_count             = 3;
+        prim.geometry.vertex_slice   = BufferSlice{vb.handle, 0, 256};
+        prim.geometry.index_slice    = BufferSlice{ib.handle, 0, 256};
+        prim.geometry.stream_offsets = {.position = 0, .normal = 12, .texcoord0 = 24};
         scene.meshes.push_back(prim);
     }
 
@@ -398,7 +398,9 @@ TEST_CASE("rendering::mesh_pass_visibility_culling_one_percent")
 
     MeshPass pass;
     REQUIRE(pass.init(device, bgl.handle));
-    auto resolve = [&](const MeshPrimitive&) -> GPURenderPipeline { return rp; };
+    auto resolve = [&](const MeshPrimitive&) -> GPURenderPipeline {
+        return rp;
+    };
 
     // 1. No visibility query: processes the full mesh list (100 draw calls).
     pass.prepare(device, scene, rv, resolve, {}, false);
@@ -513,7 +515,7 @@ TEST_CASE("rendering::render_world_static_sync_benchmark")
     caps.supported_primitives = PrimitiveSupport::MESH;
     const MeshAssetHandle cube_handle(PROCEDURAL_CUBE_GUID);
 
-    constexpr uint  ENTITY_COUNTS[] = {1000u, 10000u, 100000u};
+    constexpr uint  ENTITY_COUNTS[]  = {1000u, 10000u, 100000u};
     constexpr float MOVE_FRACTIONS[] = {0.0f, 0.01f, 1.0f};
 
     std::printf("\n[RenderWorld static sync benchmark]\n");

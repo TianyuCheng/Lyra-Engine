@@ -41,6 +41,8 @@ namespace lyra
         // use EventLoop::bind(...) and EventLoop::run() for multiple windows
         void loop();
 
+        void close();
+
         void destroy();
 
         const WindowInput& get_input_state() const { return inputs; }

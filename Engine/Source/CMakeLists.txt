@@ -148,6 +148,7 @@ target_sources(lyra-engine PRIVATE
   Compiler/ShaderCache.cpp
 
   # graphics
+  Graphics/RHIHeadlessOverlay.cpp
   Graphics/RHIDiagnosticOverlay.cpp
   Graphics/RHIDiagnostics.cpp
   Graphics/RHIInits.cpp
@@ -291,6 +292,7 @@ endif()
 
 # link builtin plugins
 target_link_libraries(lyra-engine PRIVATE lyra::mockgpu)
+target_link_libraries(lyra-engine PRIVATE lyra::mockwindow)
 target_link_libraries(lyra-engine PRIVATE lyra::mockphysics)
 target_link_libraries(lyra-engine PRIVATE lyra::mockaudio)
 target_link_libraries(lyra-engine PRIVATE lyra::miniaudio)

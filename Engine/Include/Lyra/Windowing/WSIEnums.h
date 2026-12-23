@@ -7,6 +7,12 @@
 
 namespace lyra
 {
+    enum struct WindowBackend : uint
+    {
+        GLFW,
+        MOCK,
+    };
+
     enum struct WindowFlag : uint
     {
         DECORATED  = 0x1,

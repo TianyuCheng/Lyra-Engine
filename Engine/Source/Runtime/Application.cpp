@@ -32,6 +32,12 @@ AppDescriptor& AppDescriptor::with_window_extent(uint width, uint height)
     return *this;
 }
 
+AppDescriptor& AppDescriptor::with_window_backend(WindowBackend backend)
+{
+    wsi.backend = backend;
+    return *this;
+}
+
 AppDescriptor& AppDescriptor::with_graphics_backend(RHIBackend backend)
 {
     rhi.backend = backend;

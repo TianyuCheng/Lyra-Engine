@@ -10,9 +10,9 @@ using namespace lyra;
 
 struct RHIUploadProbe
 {
-    RenderAPI* api               = nullptr;
-    void (*orig_wait_idle)()     = nullptr;
-    bool (*orig_submit)(GPUCommandEncoderHandle) = nullptr;
+    RenderAPI* api                                                                                                = nullptr;
+    void (*orig_wait_idle)()                                                                                      = nullptr;
+    bool (*orig_submit)(GPUCommandEncoderHandle)                                                                  = nullptr;
     void (*orig_copy)(GPUCommandEncoderHandle, GPUBufferHandle, GPUSize64, GPUBufferHandle, GPUSize64, GPUSize64) = nullptr;
 
     static inline uint            wait_idle_calls = 0;
@@ -71,9 +71,9 @@ struct RHIUploadProbe
 
 struct MapFailProbe
 {
-    RenderAPI* api                                              = nullptr;
+    RenderAPI* api                                               = nullptr;
     void (*orig_get_mapped)(GPUBufferHandle, MappedBufferRange&) = nullptr;
-    bool (*orig_submit)(GPUCommandEncoderHandle)                = nullptr;
+    bool (*orig_submit)(GPUCommandEncoderHandle)                 = nullptr;
 
     static inline bool          fail_next_map = false;
     static inline uint          submit_calls  = 0;
@@ -361,7 +361,7 @@ TEST_CASE("rendering::geometry_cache" * doctest::description("GeometryCache resi
         RHIUploadProbe probe;
         cache.reset_upload_stats();
 
-        constexpr usize mesh_count = 100;
+        constexpr usize         mesh_count = 100;
         Vector<MeshAssetHandle> handles;
         handles.reserve(mesh_count);
         for (usize i = 0; i < mesh_count; ++i) {

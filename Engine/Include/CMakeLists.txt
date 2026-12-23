@@ -44,6 +44,7 @@ target_sources(lyra-headers INTERFACE
     Lyra/Windowing/WSIDescs.h
     Lyra/Windowing/WSIEnums.h
     Lyra/Windowing/WSIEvent.h
+    Lyra/Windowing/WSIMock.h
     Lyra/Windowing/WSIState.h
     Lyra/Windowing/WSITypes.h
     Lyra/Windowing/WSIUtils.h
