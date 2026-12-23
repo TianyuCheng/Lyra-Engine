@@ -184,6 +184,24 @@ TEST_CASE("ShaderCache key determinism, include invalidation, and disk store/loo
     CHECK_FALSE(cache.lookup(CompileTarget::SPIRV, *k4).has_value());
 }
 
+TEST_CASE("ShaderCache keeps same-named shaders in different directories distinct")
+{
+    TempDirGuard tmp("lyra_shader_cache_paths");
+    auto         compiler = Compiler::init({.target = CompileTarget::SPIRV});
+    REQUIRE(compiler);
+    ShaderCache cache({.cache_dir = tmp.dir / "cache"});
+
+    for (StringView entry : {"first", "second"}) {
+        auto path = tmp.dir / String(entry) / "MotionVectors.slang";
+        fs::create_directories(path.parent_path());
+        write_text_file(path, "[shader(\"compute\")] [numthreads(1, 1, 1)] void " + String(entry) + "() {}");
+        StringView entries[] = {entry};
+        auto       asset     = cache.get_or_compile(*compiler, nullptr, CompileTarget::SPIRV, path.string(), {}, entries);
+        REQUIRE(asset.has_value());
+        CHECK(asset->find_blob(entry).has_value());
+    }
+}
+
 TEST_CASE("ShaderCache::get_or_compile compiles, caches, and hits")
 {
     TempDirGuard tmp("lyra_shader_cache_e2e");

@@ -111,7 +111,7 @@ TestApp::TestApp(const TestAppDescriptor& app_desc) : desc(app_desc)
 
     // initialize compiler
     const auto target = resolve_compile_target(app_desc.compile_target, app_desc.backend);
-    compiler = execute([&]() {
+    compiler          = execute([&]() {
         static CString includes[] = {engine_shaders_str.c_str()};
 
         auto cdesc      = CompilerDescriptor{};

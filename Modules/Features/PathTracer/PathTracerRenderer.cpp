@@ -12,14 +12,14 @@ static Logger get_logger()
 }
 
 static auto build_compute_bundle(
-    GPUDevice  device,
-    Compiler   compiler,
-    StringView module_path,
-    StringView entry,
-    CString    label) -> ComputePipelineBundle
+    const RendererDescriptor& desc,
+    StringView                module_path,
+    StringView                entry,
+    CString                   label) -> ComputePipelineBundle
 {
-    auto res = ComputePipelineBuilder(device, compiler)
+    auto res = ComputePipelineBuilder(desc.device, desc.compiler, desc.file_loader)
                    .with_shader_module(module_path)
+                   .with_shader_cache(desc.shader_cache)
                    .with_compute_entry(entry)
                    .with_label(label)
                    .build();
@@ -32,7 +32,7 @@ static auto build_compute_bundle(
 
 bool PathTracerRenderer::init_path_tracer_pipelines()
 {
-    path_trace_pipeline = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/PathTracer.slang", "csmain", "path_tracer_compute_pipeline");
+    path_trace_pipeline = build_compute_bundle(descriptor, "sys://Shaders/PathTracer/PathTracer.slang", "csmain", "path_tracer_compute_pipeline");
     if (!path_trace_pipeline.valid()) {
         get_logger()->error("failed to build PathTracer compute pipeline");
         return false;
@@ -43,45 +43,49 @@ bool PathTracerRenderer::init_path_tracer_pipelines()
 
 bool PathTracerRenderer::init_atrous_pipeline()
 {
-    atrous_pipeline = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/AtrousDenoise.slang", "cs_atrous", "atrous_compute_pipeline");
+    atrous_pipeline = build_compute_bundle(descriptor, "sys://Shaders/PathTracer/AtrousDenoise.slang", "cs_atrous", "atrous_compute_pipeline");
     return atrous_pipeline.valid();
 }
 
 bool PathTracerRenderer::init_restir_pipelines()
 {
-    restir_initial_pipeline  = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/ReSTIRDI.slang", "cs_restir_initial", "restir_di_initial_pipeline");
-    restir_temporal_pipeline = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/ReSTIRDI.slang", "cs_restir_temporal", "restir_di_temporal_pipeline");
-    restir_spatial_pipeline  = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/ReSTIRDI.slang", "cs_restir_spatial", "restir_di_spatial_pipeline");
+    restir_initial_pipeline  = build_compute_bundle(descriptor, "sys://Shaders/PathTracer/ReSTIRDI.slang", "cs_restir_initial", "restir_di_initial_pipeline");
+    restir_temporal_pipeline = build_compute_bundle(descriptor, "sys://Shaders/PathTracer/ReSTIRDI.slang", "cs_restir_temporal", "restir_di_temporal_pipeline");
+    restir_spatial_pipeline  = build_compute_bundle(descriptor, "sys://Shaders/PathTracer/ReSTIRDI.slang", "cs_restir_spatial", "restir_di_spatial_pipeline");
     return restir_initial_pipeline.valid() && restir_temporal_pipeline.valid() && restir_spatial_pipeline.valid();
 }
 
 bool PathTracerRenderer::init_restir_gi_pipelines()
 {
-    restir_gi_initial_pipeline  = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/ReSTIRGI.slang", "cs_restir_gi_initial", "restir_gi_initial_pipeline");
-    restir_gi_temporal_pipeline = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/ReSTIRGI.slang", "cs_restir_gi_temporal", "restir_gi_temporal_pipeline");
-    restir_gi_spatial_pipeline  = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/ReSTIRGI.slang", "cs_restir_gi_spatial", "restir_gi_spatial_pipeline");
+    restir_gi_initial_pipeline  = build_compute_bundle(descriptor, "sys://Shaders/PathTracer/ReSTIRGI.slang", "cs_restir_gi_initial", "restir_gi_initial_pipeline");
+    restir_gi_temporal_pipeline = build_compute_bundle(descriptor, "sys://Shaders/PathTracer/ReSTIRGI.slang", "cs_restir_gi_temporal", "restir_gi_temporal_pipeline");
+    restir_gi_spatial_pipeline  = build_compute_bundle(descriptor, "sys://Shaders/PathTracer/ReSTIRGI.slang", "cs_restir_gi_spatial", "restir_gi_spatial_pipeline");
     return restir_gi_initial_pipeline.valid() && restir_gi_temporal_pipeline.valid() && restir_gi_spatial_pipeline.valid();
 }
 
 bool PathTracerRenderer::init_restir_pt_pipelines()
 {
-    restir_pt_initial_pipeline  = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/ReSTIRPT.slang", "cs_restir_pt_initial", "restir_pt_initial_pipeline");
-    restir_pt_temporal_pipeline = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/ReSTIRPT.slang", "cs_restir_pt_temporal", "restir_pt_temporal_pipeline");
-    restir_pt_spatial_pipeline  = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/ReSTIRPT.slang", "cs_restir_pt_spatial", "restir_pt_spatial_pipeline");
+    restir_pt_initial_pipeline  = build_compute_bundle(descriptor, "sys://Shaders/PathTracer/ReSTIRPT.slang", "cs_restir_pt_initial", "restir_pt_initial_pipeline");
+    restir_pt_temporal_pipeline = build_compute_bundle(descriptor, "sys://Shaders/PathTracer/ReSTIRPT.slang", "cs_restir_pt_temporal", "restir_pt_temporal_pipeline");
+    restir_pt_spatial_pipeline  = build_compute_bundle(descriptor, "sys://Shaders/PathTracer/ReSTIRPT.slang", "cs_restir_pt_spatial", "restir_pt_spatial_pipeline");
     return restir_pt_initial_pipeline.valid() && restir_pt_temporal_pipeline.valid() && restir_pt_spatial_pipeline.valid();
 }
 
 bool PathTracerRenderer::init_radiance_cache_pipeline()
 {
-    radiance_cache_pipeline = build_compute_bundle(device, compiler, "sys://Shaders/PathTracer/RadianceCache.slang", "cs_radiance_cache_resolve", "radiance_cache_pipeline");
+    radiance_cache_pipeline = build_compute_bundle(descriptor, "sys://Shaders/PathTracer/RadianceCache.slang", "cs_radiance_cache_resolve", "radiance_cache_pipeline");
     return radiance_cache_pipeline.valid();
 }
 
 bool PathTracerRenderer::init(const RenderInitContext& ctx)
 {
     if (!ctx.device.valid() || !ctx.compiler.handle.valid()) return false;
-    device   = ctx.device;
-    compiler = ctx.compiler;
+    device                  = ctx.device;
+    compiler                = ctx.compiler;
+    descriptor.device       = device;
+    descriptor.compiler     = compiler;
+    descriptor.shader_cache = ctx.shader_cache;
+    descriptor.file_loader  = ctx.file_loader;
 
     if (auto result = check_renderer_requirements(path_tracer_requirements(), device); !result) {
         get_logger()->error("PathTracer unavailable: {}", result.error());

@@ -83,8 +83,9 @@ void GPUDrivenRenderer::init_pipelines()
     cull_desc.module        = "sys://Shaders/GPUDriven/Culling.slang";
     cull_desc.compute_entry = "csmain";
 
-    if (auto res = ComputePipelineBuilder(device, compiler)
+    if (auto res = ComputePipelineBuilder(device, compiler, descriptor.file_loader)
             .with_shader(cull_desc)
+            .with_shader_cache(descriptor.shader_cache)
             .with_label("gpu_cull_instances")
             .build()) {
         cull_instance_pipeline = std::move(*res);
@@ -108,8 +109,9 @@ void GPUDrivenRenderer::init_meshlet_pipeline()
     meshlet_cull_desc.module        = "sys://Shaders/GPUDriven/MeshletCulling.slang";
     meshlet_cull_desc.compute_entry = "cs_meshlet_cull";
 
-    if (auto res = ComputePipelineBuilder(device, compiler)
+    if (auto res = ComputePipelineBuilder(device, compiler, descriptor.file_loader)
             .with_shader(meshlet_cull_desc)
+            .with_shader_cache(descriptor.shader_cache)
             .with_label("gpu_cull_meshlets")
             .build()) {
         cull_meshlet_pipeline = std::move(*res);
@@ -731,8 +733,9 @@ void GPUDrivenRenderer::init_visibility_pipelines()
         PipelineShaderDescriptor mv_desc{};
         mv_desc.module        = "sys://Shaders/GPUDriven/MotionVectors.slang";
         mv_desc.compute_entry = "csmain";
-        if (auto res = ComputePipelineBuilder(device, compiler)
+        if (auto res = ComputePipelineBuilder(device, compiler, descriptor.file_loader)
                 .with_shader(mv_desc)
+                .with_shader_cache(descriptor.shader_cache)
                 .with_label("gpudriven_motion_vectors_pipeline")
                 .build()) {
             motion_vectors_pipeline = std::move(*res);

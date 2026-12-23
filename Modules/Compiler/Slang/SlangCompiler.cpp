@@ -390,7 +390,8 @@ SlangCompileTarget CompilerWrapper::select_target(const CompilerDescriptor& desc
 {
     switch (descriptor.target) {
         case CompileTarget::MSL:
-            return SLANG_METAL_LIB;
+            // Emit MSL directly. Metal compiles it at runtime without the Xcode command-line tools.
+            return SLANG_METAL;
         case CompileTarget::DXIL:
             return SLANG_DXIL;
         case CompileTarget::HOST:
@@ -458,13 +459,10 @@ bool CompilerWrapper::compile(const CompileDescriptor& desc, CompileResultIntern
         return false;
     };
 
-    if (desc.path) {
-        if (check_cache(desc.path)) return true;
-        fs::path p(desc.path);
-        if (check_cache(p.stem().string())) return true;
-        if (check_cache(p.filename().string())) return true;
-    }
-    if (desc.module) {
+    // Different shader directories can contain modules with the same name.
+    if (desc.path && desc.path[0]) {
+        if (check_cache(String("path:") + desc.path)) return true;
+    } else if (desc.module) {
         if (check_cache(desc.module)) return true;
     }
 
@@ -545,11 +543,8 @@ bool CompilerWrapper::compile(const CompileDescriptor& desc, CompileResultIntern
 
     if (result.module != nullptr) {
         CachedModule cached{result.module, result.source_text};
-        if (desc.path) {
-            module_cache[String(desc.path) + "#" + def_str] = cached;
-            fs::path p(desc.path);
-            module_cache[p.stem().string() + "#" + def_str]     = cached;
-            module_cache[p.filename().string() + "#" + def_str] = cached;
+        if (desc.path && desc.path[0]) {
+            module_cache[String("path:") + desc.path + "#" + def_str] = cached;
         }
         if (desc.module) {
             module_cache[String(desc.module) + "#" + def_str] = cached;
