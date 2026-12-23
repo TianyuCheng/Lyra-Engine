@@ -2,6 +2,7 @@ module Forward;
 
 import lyra;
 import Common.BSDF;
+import Common.Froxel;
 import Common.Lighting;
 import Common.Shadows;
 import Common.MaterialShader;
@@ -16,20 +17,18 @@ public struct Camera
     public float4   pos_and_intensity;
     public float4   sun_dir_and_pad;
     public float4   sun_color_and_pad;
-    public float4x4 light_view_proj;
-    public float4   cluster_params;
-    public float4   cluster_dims;
-    public float4   env_sh[9];
+    public float4x4         light_view_proj;
+    public FroxelGridParams froxel;
+    public float4           env_sh[9];
 
     public property float3 pos           { get { return pos_and_intensity.xyz; } }
     public property float  sun_intensity { get { return pos_and_intensity.w; } }
     public property float3 sun_dir       { get { return sun_dir_and_pad.xyz; } }
     public property float3 sun_color     { get { return sun_color_and_pad.xyz; } }
-    public property float2 screen_size   { get { return cluster_params.xy; } }
-    public property float  near_plane    { get { return cluster_params.z; } }
-    public property float  far_plane     { get { return cluster_params.w; } }
-    public property uint3  grid_dim      { get { return uint3(cluster_dims.xyz); } }
-    public property uint   num_lights    { get { return uint(cluster_dims.w); } }
+    public property float2 screen_size   { get { return froxel.screen_resolution; } }
+    public property float  near_plane    { get { return froxel.near_plane; } }
+    public property float  far_plane     { get { return froxel.far_plane; } }
+    public property uint3  grid_dim      { get { return froxel.grid_dim; } }
 };
 
 [[lyra::binding(0, 0)]]
@@ -197,9 +196,7 @@ public float4 evaluate_forward_material<TMat : IMaterialShader>(VertexOutput inp
         uint   cluster_index = compute_cluster_index(
             input.position.xy,
             view_pos.z,
-            camera.grid_dim,
-            camera.near_plane,
-            camera.far_plane
+            camera.froxel
         );
 
         ClusterRecord record = cluster_grid[cluster_index];

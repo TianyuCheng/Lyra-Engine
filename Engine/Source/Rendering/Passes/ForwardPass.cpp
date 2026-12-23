@@ -252,15 +252,17 @@ void ForwardPass::destroy()
 }
 
 ForwardPass::ForwardPassUniforms ForwardPass::make_uniforms(
-    const RenderView&  view,
-    const RenderScene& scene,
-    const Matrix4x4&   light_vp,
-    const GPUExtent2D& extent,
-    uint               cluster_grid_x,
-    uint               cluster_grid_y,
-    uint               cluster_grid_z,
-    uint               num_lights) const
+    const RenderView&     view,
+    const RenderScene&    scene,
+    const Matrix4x4&      light_vp,
+    const GPUExtent2D&    extent,
+    const FroxelGridDesc& froxel,
+    uint                  cluster_grid_x,
+    uint                  cluster_grid_y,
+    uint                  cluster_grid_z,
+    uint                  num_lights) const
 {
+    (void)num_lights;
     ForwardPassUniforms u{};
     u.proj                 = view.projection;
     u.view                 = view.view;
@@ -285,20 +287,15 @@ ForwardPass::ForwardPassUniforms ForwardPass::make_uniforms(
     u.sun_color_and_pad = Vector4(sun_color, 0.0f);
     u.light_view_proj   = light_vp;
 
-    float near_p = view.near_plane > 0.0f ? view.near_plane : 0.1f;
-    float far_p  = view.far_plane > near_p ? view.far_plane : 100.0f;
-
-    u.cluster_params = Vector4(
-        static_cast<float>(extent.width),
-        static_cast<float>(extent.height),
-        near_p,
-        far_p);
-
-    u.cluster_dims = Vector4(
-        static_cast<float>(cluster_grid_x),
-        static_cast<float>(cluster_grid_y),
-        static_cast<float>(cluster_grid_z),
-        static_cast<float>(num_lights));
+    if (froxel.grid_x > 0u && froxel.grid_y > 0u && froxel.grid_z > 0u) {
+        u.froxel = FroxelGridUniforms::from_desc(froxel);
+    } else {
+        FroxelGridDesc fallback = FroxelGridDesc::from_extent(extent, view.near_plane, view.far_plane);
+        fallback.grid_x         = cluster_grid_x;
+        fallback.grid_y         = cluster_grid_y;
+        fallback.grid_z         = cluster_grid_z;
+        u.froxel                = FroxelGridUniforms::from_desc(fallback);
+    }
 
     for (size_t i = 0; i < 9; ++i) {
         u.env_sh[i] = scene.env_sh[i];
@@ -410,6 +407,7 @@ ForwardPassData ForwardPass::add(
         params.scene,
         params.light_view_proj,
         params.extent,
+        params.froxel,
         params.cluster_grid_x,
         params.cluster_grid_y,
         params.cluster_grid_z,

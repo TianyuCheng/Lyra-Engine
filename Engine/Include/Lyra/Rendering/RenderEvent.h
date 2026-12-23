@@ -3,6 +3,7 @@
 #ifndef LYRA_ENGINE_RENDERING_RENDER_EVENT_H
 #define LYRA_ENGINE_RENDERING_RENDER_EVENT_H
 
+#include <Lyra/Rendering/Froxel.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Function.h>
 #include <Lyra/Rendering/FrameGraph.h>
@@ -71,7 +72,9 @@ namespace lyra
     {
         FrameGraph::BufferHandle cluster_grid_buffer;
         FrameGraph::BufferHandle light_index_list;
+        FrameGraph::BufferHandle stats_buffer;
         GPUBufferSlice           lights_slice{};
+        FroxelGridDesc           froxel{};
         uint                     cluster_grid_x = 0;
         uint                     cluster_grid_y = 0;
         uint                     cluster_grid_z = 24;

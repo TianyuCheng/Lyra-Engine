@@ -17,22 +17,28 @@ public static const uint FROXEL_DEPTH_LINEAR      = 1u;
 
 /**
  * @brief GPU parameter block describing a 3D froxel grid.
- * Matches `lyra::FroxelGridUniforms` in `<Lyra/Rendering/Froxel.h>`.
+ * Matches `lyra::FroxelGridUniforms` in `<Lyra/Rendering/Froxel.h>` (48 bytes, 16-byte aligned).
+ * Uses scalar `uint` fields instead of `uint3`/`uint2` so Metal (where `sizeof(uint3) == 16`),
+ * SPIR-V, DXIL, and C++ all share the exact same 48-byte memory layout.
  */
 public struct FroxelGridParams
 {
-    public float4 screen_and_planes; // xy = screen_resolution, z = near_plane, w = far_plane
-    public uint3  grid_dim;          // grid_x, grid_y, grid_z
+    public float4 screen_and_planes;  // xy = screen_resolution, z = near_plane, w = far_plane
+    public uint   grid_x;
+    public uint   grid_y;
+    public uint   grid_z;
     public uint   tile_size_x;
     public uint   tile_size_y;
     public uint   depth_distribution;
-    public uint2  _pad;
+    public uint   pad0;
+    public uint   pad1;
 
     public property float2 screen_resolution { get { return screen_and_planes.xy; } }
     public property float  near_plane        { get { return screen_and_planes.z; } }
     public property float  far_plane         { get { return screen_and_planes.w; } }
+    public property uint3  grid_dim          { get { return uint3(grid_x, grid_y, grid_z); } }
     public property float2 tile_size         { get { return float2(float(tile_size_x), float(tile_size_y)); } }
-    public property uint   total_froxels     { get { return grid_dim.x * grid_dim.y * grid_dim.z; } }
+    public property uint   total_froxels     { get { return grid_x * grid_y * grid_z; } }
 };
 
 /**
@@ -48,11 +54,14 @@ public FroxelGridParams make_froxel_params(
 {
     FroxelGridParams p;
     p.screen_and_planes  = float4(screen_resolution, near_plane, far_plane);
-    p.grid_dim           = grid_dim;
+    p.grid_x             = grid_dim.x;
+    p.grid_y             = grid_dim.y;
+    p.grid_z             = grid_dim.z;
     p.tile_size_x        = tile_size.x;
     p.tile_size_y        = tile_size.y;
     p.depth_distribution = depth_distribution;
-    p._pad               = uint2(0u, 0u);
+    p.pad0               = 0u;
+    p.pad1               = 0u;
     return p;
 }
 

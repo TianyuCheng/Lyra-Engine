@@ -2,6 +2,7 @@ module DeferredLightingCompute;
 
 import lyra;
 import Common.Packing;
+import Common.Froxel;
 import Common.Lighting;
 import Common.Shadows;
 import Common.SphericalHarmonics;
@@ -24,10 +25,9 @@ public struct DeferredCameraData
     public float4   pos_and_intensity;
     public float4   sun_dir_and_pad;
     public float4   sun_color_and_pad;
-    public float4x4 light_view_proj;
-    public float4   cluster_params;
-    public float4   cluster_dims;
-    public float4   env_sh[9];
+    public float4x4         light_view_proj;
+    public FroxelGridParams froxel;
+    public float4           env_sh[9];
 };
 
 [[lyra::binding(0, 0)]] public Texture2D<float4>                gbuffer_normal;

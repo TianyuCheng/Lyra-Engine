@@ -38,8 +38,26 @@ public struct EvaluatedLight
 };
 
 /**
- * @brief Computes 1D cluster index from screen pixel coordinates and view-space depth Z.
- * Discretizes screen into 16x16 pixel tiles and exponential logarithmic depth slices.
+ * @brief Computes 1D cluster index from screen pixel coordinates, view-space depth Z, and full `FroxelGridParams`.
+ */
+public uint compute_cluster_index(
+    float2           screen_pos,
+    float            view_depth_z,
+    FroxelGridParams froxel)
+{
+    return screen_pos_to_froxel_index(
+        screen_pos,
+        view_depth_z,
+        froxel.grid_dim,
+        froxel.tile_size,
+        froxel.near_plane,
+        froxel.far_plane,
+        froxel.depth_distribution
+    );
+}
+
+/**
+ * @brief Legacy overload computing 1D cluster index with default 16x16 tiles and exponential depth slicing.
  */
 public uint compute_cluster_index(
     float2 screen_pos,

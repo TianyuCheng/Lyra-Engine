@@ -47,12 +47,12 @@ void MetalCommandBuffer::reset()
 {
     end_current_encoder();
     @autoreleasepool {
-        command_buffer            = nil;
-        bound_render_pso          = nil;
+        command_buffer                 = nil;
+        bound_render_pso               = nil;
         bound_compute_pso              = nil;
         bound_compute_threadgroup_size = MTLSizeMake(0, 0, 0);
-        bound_depth_stencil_state = nil;
-        bound_index_buffer        = nil;
+        bound_depth_stencil_state      = nil;
+        bound_index_buffer             = nil;
         wait_events.clear();
         wait_values.clear();
         signal_events.clear();
@@ -83,6 +83,12 @@ void MetalCommandBuffer::submit()
         inflight_fence->target++;
         [command_buffer encodeSignalEvent:inflight_fence->event value:inflight_fence->target];
     }
+
+    [command_buffer addCompletedHandler:^(id<MTLCommandBuffer> cb) {
+      if (cb.status == MTLCommandBufferStatusError && cb.error) {
+          get_logger()->error("Metal command buffer error: {}", [[cb.error localizedDescription] UTF8String]);
+      }
+    }];
 
     [command_buffer commit];
 }

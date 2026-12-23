@@ -279,7 +279,9 @@ RenderFrameOutputs ForwardRenderer::render(const RenderFrameContext& ctx)
     exec_ctx.publish<LightCullingTargets>(LightCullingTargets{
         .cluster_grid_buffer = culling_data.cluster_grid_buffer,
         .light_index_list    = culling_data.light_index_list,
+        .stats_buffer        = culling_data.stats_buffer,
         .lights_slice        = lights_slice,
+        .froxel              = culling_data.froxel,
         .cluster_grid_x      = culling_data.cluster_grid_x,
         .cluster_grid_y      = culling_data.cluster_grid_y,
         .cluster_grid_z      = culling_data.cluster_grid_z,

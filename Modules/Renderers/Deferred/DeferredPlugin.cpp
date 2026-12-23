@@ -329,7 +329,9 @@ static RenderFrameOutputs build_frame(
     exec_ctx.publish<LightCullingTargets>(LightCullingTargets{
         .cluster_grid_buffer = culling.cluster_grid_buffer,
         .light_index_list    = culling.light_index_list,
+        .stats_buffer        = culling.stats_buffer,
         .lights_slice        = l_slice,
+        .froxel              = culling.froxel,
         .cluster_grid_x      = culling.cluster_grid_x,
         .cluster_grid_y      = culling.cluster_grid_y,
         .cluster_grid_z      = culling.cluster_grid_z,

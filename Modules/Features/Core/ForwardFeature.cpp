@@ -123,6 +123,7 @@ void ForwardFeature::execute_opaque(const RenderFrameContext& ctx)
         .cluster_grid_buffer  = culling ? culling->cluster_grid_buffer : FrameGraphHandle<FrameGraphBuffer>{},
         .light_index_list     = culling ? culling->light_index_list : FrameGraphHandle<FrameGraphBuffer>{},
         .lights_slice         = lights_slice,
+        .froxel               = culling ? culling->froxel : FroxelGridDesc{},
         .cluster_grid_x       = culling ? culling->cluster_grid_x : 0,
         .cluster_grid_y       = culling ? culling->cluster_grid_y : 0,
         .cluster_grid_z       = culling ? culling->cluster_grid_z : 24,

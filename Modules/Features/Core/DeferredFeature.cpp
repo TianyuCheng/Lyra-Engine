@@ -7,20 +7,19 @@ using namespace lyra;
 
 struct alignas(16) DeferredCameraUniforms
 {
-    Matrix4x4 proj;
-    Matrix4x4 view;
-    Matrix4x4 inv_proj;
-    Matrix4x4 inv_view;
-    Vector4   pos_and_intensity;
-    Vector4   sun_dir_and_pad;
-    Vector4   sun_color_and_pad;
-    Matrix4x4 light_view_proj = Matrix4x4(1.0f);
-    Vector4   cluster_params;
-    Vector4   cluster_dims;
-    Vector4   env_sh[9];
+    Matrix4x4          proj;
+    Matrix4x4          view;
+    Matrix4x4          inv_proj;
+    Matrix4x4          inv_view;
+    Vector4            pos_and_intensity;
+    Vector4            sun_dir_and_pad;
+    Vector4            sun_color_and_pad;
+    Matrix4x4          light_view_proj = Matrix4x4(1.0f);
+    FroxelGridUniforms froxel;
+    Vector4            env_sh[9];
 };
 
-static_assert(sizeof(DeferredCameraUniforms) == 544, "DeferredCameraUniforms must be 544 bytes");
+static_assert(sizeof(DeferredCameraUniforms) == 560, "DeferredCameraUniforms must be 560 bytes");
 static_assert(alignof(DeferredCameraUniforms) == 16, "DeferredCameraUniforms must be 16-byte aligned");
 
 void DeferredFeature::bind(RenderFeatureSet& features)
@@ -267,7 +266,9 @@ void DeferredFeature::execute(const RenderFrameContext& ctx)
         fallback_culling         = LightCullingTargets{
             .cluster_grid_buffer = c_data.cluster_grid_buffer,
             .light_index_list    = c_data.light_index_list,
+            .stats_buffer        = c_data.stats_buffer,
             .lights_slice        = in_lights.valid() ? in_lights : fallback_culling_pass.get_lights_slice(),
+            .froxel              = c_data.froxel,
             .cluster_grid_x      = c_data.cluster_grid_x,
             .cluster_grid_y      = c_data.cluster_grid_y,
             .cluster_grid_z      = c_data.cluster_grid_z,
@@ -324,18 +325,15 @@ void DeferredFeature::execute(const RenderFrameContext& ctx)
     camera_uniforms.sun_color_and_pad = Vector4(sun_color, 0.0f);
     camera_uniforms.light_view_proj   = shadows ? shadows->light_view_proj : Matrix4x4(1.0f);
 
-    float near_p                   = (view.near_plane > 0.0f) ? view.near_plane : 0.1f;
-    float far_p                    = (view.far_plane > near_p) ? view.far_plane : 100.0f;
-    camera_uniforms.cluster_params = Vector4(
-        static_cast<float>(extent.width),
-        static_cast<float>(extent.height),
-        near_p,
-        far_p);
-    camera_uniforms.cluster_dims = Vector4(
-        static_cast<float>(culling->cluster_grid_x),
-        static_cast<float>(culling->cluster_grid_y),
-        static_cast<float>(culling->cluster_grid_z),
-        static_cast<float>(ctx.scene.directional_lights.size() + ctx.scene.local_lights.size()));
+    if (culling->froxel.grid_x > 0u && culling->froxel.grid_y > 0u && culling->froxel.grid_z > 0u) {
+        camera_uniforms.froxel = FroxelGridUniforms::from_desc(culling->froxel);
+    } else {
+        FroxelGridDesc fallback = FroxelGridDesc::from_extent(extent, view.near_plane, view.far_plane);
+        fallback.grid_x         = culling->cluster_grid_x;
+        fallback.grid_y         = culling->cluster_grid_y;
+        fallback.grid_z         = culling->cluster_grid_z;
+        camera_uniforms.froxel  = FroxelGridUniforms::from_desc(fallback);
+    }
     for (size_t i = 0; i < 9; ++i) {
         camera_uniforms.env_sh[i] = ctx.scene.env_sh[i];
     }

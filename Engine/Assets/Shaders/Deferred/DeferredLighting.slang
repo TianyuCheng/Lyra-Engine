@@ -1,6 +1,7 @@
 import lyra;
 import Common.BSDF;
 import Common.Packing;
+import Common.Froxel;
 import Common.Lighting;
 import Common.Shadows;
 import Common.SphericalHarmonics;
@@ -21,20 +22,18 @@ struct CameraUniforms
     float4   pos_and_intensity;
     float4   sun_dir_and_pad;
     float4   sun_color_and_pad;
-    float4x4 light_view_proj;
-    float4   cluster_params;
-    float4   cluster_dims;
-    float4   env_sh[9];
+    float4x4         light_view_proj;
+    FroxelGridParams froxel;
+    float4           env_sh[9];
 
     property float3 pos           { get { return pos_and_intensity.xyz; } }
     property float  sun_intensity { get { return pos_and_intensity.w; } }
     property float3 sun_dir       { get { return sun_dir_and_pad.xyz; } }
     property float3 sun_color     { get { return sun_color_and_pad.xyz; } }
-    property float2 screen_size   { get { return cluster_params.xy; } }
-    property float  near_plane    { get { return cluster_params.z; } }
-    property float  far_plane     { get { return cluster_params.w; } }
-    property uint3  grid_dim      { get { return uint3(cluster_dims.xyz); } }
-    property uint   num_lights    { get { return uint(cluster_dims.w); } }
+    property float2 screen_size   { get { return froxel.screen_resolution; } }
+    property float  near_plane    { get { return froxel.near_plane; } }
+    property float  far_plane     { get { return froxel.far_plane; } }
+    property uint3  grid_dim      { get { return froxel.grid_dim; } }
 };
 
 [[lyra::binding(5, 0)]]
@@ -190,9 +189,7 @@ FragmentOutput fsmain(VertexOutput input)
         uint cluster_index = compute_cluster_index(
             pixel,
             view_pos.z,
-            camera.grid_dim,
-            camera.near_plane,
-            camera.far_plane
+            camera.froxel
         );
 
         ClusterRecord record = cluster_grid[cluster_index];

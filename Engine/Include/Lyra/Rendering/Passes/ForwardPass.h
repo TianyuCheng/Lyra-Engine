@@ -8,6 +8,7 @@
 #include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Graphics/RHITypes.h>
 
+#include <Lyra/Rendering/Froxel.h>
 #include <Lyra/Rendering/MeshPass.h>
 #include <Lyra/Rendering/Pipeline.h>
 #include <Lyra/Rendering/FrameGraph.h>
@@ -54,10 +55,11 @@ namespace lyra
         GPUBufferSlice                      lights_slice{};
         GPUTextureViewHandle                environment_map = {};
         GPUTextureViewHandle                brdf_lut        = {};
-        uint                                cluster_grid_x  = 0;
-        uint                                cluster_grid_y  = 0;
-        uint                                cluster_grid_z  = 0;
-        uint                                num_lights      = 0;
+        FroxelGridDesc                      froxel{};
+        uint                                cluster_grid_x = 0;
+        uint                                cluster_grid_y = 0;
+        uint                                cluster_grid_z = 0;
+        uint                                num_lights     = 0;
         Matrix4x4                           light_view_proj{1.0f};
         const RenderView&                   view;
         const RenderScene&                  scene;
@@ -136,31 +138,31 @@ namespace lyra
          */
         struct alignas(16) ForwardPassUniforms
         {
-            Matrix4x4 proj;
-            Matrix4x4 view;
-            Matrix4x4 inv_proj;
-            Matrix4x4 inv_view;
-            Vector4   pos_and_intensity;
-            Vector4   sun_dir_and_pad;
-            Vector4   sun_color_and_pad;
-            Matrix4x4 light_view_proj = Matrix4x4(1.0f);
-            Vector4   cluster_params;
-            Vector4   cluster_dims;
-            Vector4   env_sh[9];
+            Matrix4x4          proj;
+            Matrix4x4          view;
+            Matrix4x4          inv_proj;
+            Matrix4x4          inv_view;
+            Vector4            pos_and_intensity;
+            Vector4            sun_dir_and_pad;
+            Vector4            sun_color_and_pad;
+            Matrix4x4          light_view_proj = Matrix4x4(1.0f);
+            FroxelGridUniforms froxel;
+            Vector4            env_sh[9];
         };
 
-        static_assert(sizeof(ForwardPassUniforms) == 544, "ForwardPassUniforms must be 544 bytes");
+        static_assert(sizeof(ForwardPassUniforms) == 560, "ForwardPassUniforms must be 560 bytes");
         static_assert(alignof(ForwardPassUniforms) == 16, "ForwardPassUniforms must be 16-byte aligned");
 
         auto make_uniforms(
-            const RenderView&  view,
-            const RenderScene& scene,
-            const Matrix4x4&   light_vp,
-            const GPUExtent2D& extent,
-            uint               cluster_grid_x,
-            uint               cluster_grid_y,
-            uint               cluster_grid_z,
-            uint               num_lights) const -> ForwardPassUniforms;
+            const RenderView&     view,
+            const RenderScene&    scene,
+            const Matrix4x4&      light_vp,
+            const GPUExtent2D&    extent,
+            const FroxelGridDesc& froxel,
+            uint                  cluster_grid_x,
+            uint                  cluster_grid_y,
+            uint                  cluster_grid_z,
+            uint                  num_lights) const -> ForwardPassUniforms;
 
     private:
         auto get_or_create_pipeline(ShadingModelID shading_model_id) -> GPURenderPipeline;
