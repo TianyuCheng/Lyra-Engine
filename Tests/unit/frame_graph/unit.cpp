@@ -4,7 +4,6 @@
 #include <Lyra/Rendering/ViewUniforms.h>
 #include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/ShadingBuffers.h>
-#include <Lyra/Rendering/FrameGraphMemory.h>
 
 using namespace lyra;
 
@@ -230,7 +229,7 @@ TEST_CASE("rhi::new_transition_states" * doctest::description("New RHI Transitio
     CHECK_EQ(get_index_format_size(GPUIndexFormat::UINT32), 4);
 }
 
-TEST_CASE("fg::direct_import" * doctest::description("FrameGraph Direct Builder Import & TLAS Resource"))
+TEST_CASE("fg::direct_import" * doctest::description("FrameGraph Direct Builder Import"))
 {
     FrameGraphBuilder   builder;
     FrameGraphAllocator allocator;
@@ -241,24 +240,24 @@ TEST_CASE("fg::direct_import" * doctest::description("FrameGraph Direct Builder 
     imported_tex.texture = GPUTextureHandle{123};
     auto tex_handle      = builder.import(imported_tex);
 
-    FrameGraphTlas imported_tlas;
-    imported_tlas.tlas = GPUTlasHandle{456};
-    auto tlas_handle   = builder.import(imported_tlas);
+    FrameGraphBuffer imported_buf;
+    imported_buf.buffer = GPUBufferHandle{456};
+    auto buf_handle     = builder.import(imported_buf);
 
     builder.add_pass(
         "DirectImportConsumerPass",
         [&](FrameGraphPassBuilder& pb) {
-            tex_handle  = pb.read(tex_handle);
-            tlas_handle = pb.read(tlas_handle);
+            tex_handle = pb.read(tex_handle);
+            buf_handle = pb.read(buf_handle);
             pb.preserve();
         },
         [&](FrameGraphResources& res, FrameGraphContext*) {
             auto t = res.get<FrameGraphTexture>(tex_handle);
             REQUIRE(t != nullptr);
             CHECK_EQ(t->texture.value, 123);
-            auto a = res.get<FrameGraphTlas>(tlas_handle);
-            REQUIRE(a != nullptr);
-            CHECK_EQ(a->tlas.value, 456);
+            auto b = res.get<FrameGraphBuffer>(buf_handle);
+            REQUIRE(b != nullptr);
+            CHECK_EQ(b->buffer.value, 456);
             pass_executed = true;
         });
 
@@ -544,184 +543,7 @@ TEST_CASE("fg::transient_resource_lifecycle" * doctest::description("FrameGraph 
     CHECK_EQ(allocator.allocated_texture_count(), 1);
 }
 
-TEST_CASE("fg::memory_hint_semantics" * doctest::description("GPUMemoryHint Size and Semantics"))
-{
-    CHECK_EQ(sizeof(GPUMemoryHint), sizeof(uint));
-
-    auto dedicated = GPUMemoryHint::dedicated();
-    CHECK(dedicated.is_dedicated());
-    CHECK_FALSE(dedicated.is_aliased());
-    CHECK_EQ(dedicated.slot, 0);
-
-    auto aliased = GPUMemoryHint::aliased(3);
-    CHECK(aliased.is_aliased());
-    CHECK_FALSE(aliased.is_dedicated());
-    CHECK_EQ(aliased.slot, 3);
-
-    CHECK_EQ(dedicated, GPUMemoryHint{0});
-    CHECK_EQ(aliased, GPUMemoryHint{3});
-    CHECK_NE(dedicated, aliased);
-}
-
-TEST_CASE("fg::memory_planner_disjoint_and_overlapping" * doctest::description("FrameGraphMemoryPlanner Interval Graph Coloring"))
-{
-    // Test 1: Two disjoint intervals should share the same alias slot
-    {
-        Vector<ResourceLifetimeInterval> intervals(2);
-        intervals[0] = {0, 0, 1, true}; // [0, 1]
-        intervals[1] = {1, 2, 3, true}; // [2, 3]
-
-        auto plan = FrameGraphMemoryPlanner::compute_plan(intervals);
-        REQUIRE_EQ(plan.resource_hints.size(), 2);
-        CHECK(plan.resource_hints[0].is_aliased());
-        CHECK(plan.resource_hints[1].is_aliased());
-        // Disjoint -> same slot
-        CHECK_EQ(plan.resource_hints[0].slot, plan.resource_hints[1].slot);
-        CHECK_EQ(plan.max_color_slots, 1);
-    }
-
-    // Test 2: Two overlapping intervals must receive distinct alias slots
-    {
-        Vector<ResourceLifetimeInterval> intervals(2);
-        intervals[0] = {0, 0, 2, true}; // [0, 2]
-        intervals[1] = {1, 1, 3, true}; // [1, 3]
-
-        auto plan = FrameGraphMemoryPlanner::compute_plan(intervals);
-        REQUIRE_EQ(plan.resource_hints.size(), 2);
-        CHECK(plan.resource_hints[0].is_aliased());
-        CHECK(plan.resource_hints[1].is_aliased());
-        // Overlapping -> different slots
-        CHECK_NE(plan.resource_hints[0].slot, plan.resource_hints[1].slot);
-        CHECK_EQ(plan.max_color_slots, 2);
-    }
-
-    // Test 3: Complex chain: A:[0, 1], B:[1, 2], C:[2, 3]
-    // A and B overlap at pass 1 -> distinct slots
-    // B and C overlap at pass 2 -> distinct slots
-    // A:[0, 1] and C:[2, 3] are disjoint -> can share slot!
-    {
-        Vector<ResourceLifetimeInterval> intervals(3);
-        intervals[0] = {0, 0, 1, true};
-        intervals[1] = {1, 1, 2, true};
-        intervals[2] = {2, 2, 3, true};
-
-        auto plan = FrameGraphMemoryPlanner::compute_plan(intervals);
-        REQUIRE_EQ(plan.resource_hints.size(), 3);
-        CHECK_NE(plan.resource_hints[0].slot, plan.resource_hints[1].slot);
-        CHECK_NE(plan.resource_hints[1].slot, plan.resource_hints[2].slot);
-        // A and C can share slot
-        CHECK_EQ(plan.resource_hints[0].slot, plan.resource_hints[2].slot);
-        CHECK_EQ(plan.max_color_slots, 2);
-    }
-}
-
-TEST_CASE("fg::transient_memory_aliasing_integration" * doctest::description("FrameGraph Transient Memory Aliasing Integration"))
-{
-    FrameGraphBuilder   builder;
-    FrameGraphAllocator allocator;
-
-    GPUTextureDescriptor tex_desc{};
-    tex_desc.label        = "chain_tex";
-    tex_desc.size         = GPUExtent3D{64, 64, 1};
-    tex_desc.format       = GPUTextureFormat::RGBA8UNORM;
-    tex_desc.usage        = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::RENDER_ATTACHMENT;
-    tex_desc.sample_count = 1;
-
-    struct PassDataA
-    {
-        FrameGraph::TextureHandle tex;
-    };
-    struct PassDataB
-    {
-        FrameGraph::TextureHandle in_tex;
-        FrameGraph::TextureHandle out_tex;
-    };
-    struct PassDataC
-    {
-        FrameGraph::TextureHandle in_tex;
-        FrameGraph::TextureHandle out_tex;
-    };
-    struct PassDataD
-    {
-        FrameGraph::TextureHandle in_tex;
-    };
-
-    // Pass A: creates and writes TexA (lifetime: Pass A .. Pass B)
-    auto pass_a = builder.add_pass<PassDataA>(
-        "PassA",
-        [&](PassDataA& data, FrameGraphPassBuilder& pb) {
-            data.tex = pb.create<FrameGraphTexture>(tex_desc);
-            data.tex = pb.render(data.tex);
-        },
-        [&](const PassDataA&, FrameGraphResources&, FrameGraphContext*) {
-        });
-
-    // Pass B: reads TexA, creates and writes TexB (TexA ends here; TexB lifetime: Pass B .. Pass C)
-    auto pass_b = builder.add_pass<PassDataB>(
-        "PassB",
-        [&](PassDataB& data, FrameGraphPassBuilder& pb) {
-            data.in_tex  = pb.sample(pass_a.tex);
-            data.out_tex = pb.create<FrameGraphTexture>(tex_desc);
-            data.out_tex = pb.render(data.out_tex);
-        },
-        [&](const PassDataB&, FrameGraphResources&, FrameGraphContext*) {
-        });
-
-    // Pass C: reads TexB, creates and writes TexC (TexB ends here; TexC lifetime: Pass C .. Pass D)
-    auto pass_c = builder.add_pass<PassDataC>(
-        "PassC",
-        [&](PassDataC& data, FrameGraphPassBuilder& pb) {
-            data.in_tex  = pb.sample(pass_b.out_tex);
-            data.out_tex = pb.create<FrameGraphTexture>(tex_desc);
-            data.out_tex = pb.render(data.out_tex);
-        },
-        [&](const PassDataC&, FrameGraphResources&, FrameGraphContext*) {
-        });
-
-    // Pass D: reads TexC and preserves it
-    builder.add_pass<PassDataD>(
-        "PassD",
-        [&](PassDataD& data, FrameGraphPassBuilder& pb) {
-            data.in_tex = pb.sample(pass_c.out_tex);
-            pb.preserve();
-        },
-        [&](const PassDataD&, FrameGraphResources&, FrameGraphContext*) {
-        });
-
-    auto graph = builder.build();
-    REQUIRE(graph != nullptr);
-
-    // Verify physical resources got assigned aliased memory hints
-    REQUIRE_GE(graph->physical_resource_count(), 3);
-
-    auto res_a = graph->get_physical_resource(0);
-    auto res_b = graph->get_physical_resource(1);
-    auto res_c = graph->get_physical_resource(2);
-
-    REQUIRE(res_a != nullptr);
-    REQUIRE(res_b != nullptr);
-    REQUIRE(res_c != nullptr);
-
-    auto hint_a = res_a->get_memory_hint();
-    auto hint_b = res_b->get_memory_hint();
-    auto hint_c = res_c->get_memory_hint();
-
-    CHECK(hint_a.is_aliased());
-    CHECK(hint_b.is_aliased());
-    CHECK(hint_c.is_aliased());
-
-    // TexA (Pass A..B) and TexB (Pass B..C) overlap at Pass B -> distinct slots!
-    CHECK_NE(hint_a.slot, hint_b.slot);
-    // TexB (Pass B..C) and TexC (Pass C..D) overlap at Pass C -> distinct slots!
-    CHECK_NE(hint_b.slot, hint_c.slot);
-    // TexA (Pass A..B) and TexC (Pass C..D) are disjoint -> must share the same slot!
-    CHECK_EQ(hint_a.slot, hint_c.slot);
-
-    // Execute the graph with allocator
-    graph->execute(nullptr, &allocator);
-}
-
-TEST_CASE("fg::aliased_barrier_transitions" * doctest::description("Aliasing Barrier Transitions for Transient Resources"))
+TEST_CASE("fg::aliased_barrier_transitions" * doctest::description("Barrier Transitions for Transient Resources"))
 {
     // Verify aliased undefined transition states
     auto tex_aliased_state = aliased_undefined_texture_state();
@@ -741,14 +563,13 @@ TEST_CASE("fg::aliased_barrier_transitions" * doctest::description("Aliasing Bar
 
     FrameGraphAllocator allocator;
 
-    // Test 1: Dedicated texture initial transition
+    // Dedicated texture initial transition
     {
         GPUTextureDescriptor desc{};
-        desc.label       = "dedicated_tex";
-        desc.size        = GPUExtent3D{32, 32, 1};
-        desc.format      = GPUTextureFormat::RGBA8UNORM;
-        desc.usage       = GPUTextureUsage::RENDER_ATTACHMENT;
-        desc.memory_hint = GPUMemoryHint::dedicated();
+        desc.label  = "dedicated_tex";
+        desc.size   = GPUExtent3D{32, 32, 1};
+        desc.format = GPUTextureFormat::RGBA8UNORM;
+        desc.usage  = GPUTextureUsage::RENDER_ATTACHMENT;
 
         FrameGraphTexture tex;
         tex.create(&allocator, desc);
@@ -766,83 +587,6 @@ TEST_CASE("fg::aliased_barrier_transitions" * doctest::description("Aliasing Bar
 
         tex.destroy(&allocator, desc);
     }
-
-    // Test 2: Aliased texture initial transition must emit an execution barrier (ALL -> target)
-    {
-        GPUTextureDescriptor desc{};
-        desc.label       = "aliased_tex";
-        desc.size        = GPUExtent3D{32, 32, 1};
-        desc.format      = GPUTextureFormat::RGBA8UNORM;
-        desc.usage       = GPUTextureUsage::RENDER_ATTACHMENT;
-        desc.memory_hint = GPUMemoryHint::aliased(1);
-
-        FrameGraphTexture tex;
-        tex.create(&allocator, desc);
-        // Aliased texture starts with ALL sync to synchronize against previous memory owner
-        CHECK_EQ(tex.state.sync, GPUBarrierSync::ALL);
-
-        FrameGraphBarrierBatch barriers;
-        tex.pre_write(nullptr, nullptr, FrameGraphWriteOp::RENDER, &barriers);
-
-        REQUIRE_EQ(barriers.texture_barriers.size(), 1);
-        const auto& b = barriers.texture_barriers[0];
-        CHECK_EQ(b.src_layout, GPUBarrierLayout::UNDEFINED);
-        CHECK_EQ(b.src_sync, GPUBarrierSync::ALL);
-        CHECK_EQ(b.dst_layout, GPUBarrierLayout::RENDER_TARGET);
-        CHECK_EQ(b.dst_sync, GPUBarrierSync::RENDER_TARGET);
-
-        tex.destroy(&allocator, desc);
-    }
-
-    // Test 3: Aliased buffer initial transition
-    {
-        GPUBufferDescriptor desc{};
-        desc.label       = "aliased_buf";
-        desc.size        = 1024;
-        desc.usage       = GPUBufferUsage::STORAGE;
-        desc.memory_hint = GPUMemoryHint::aliased(2);
-
-        FrameGraphBuffer buf;
-        buf.create(&allocator, desc);
-        CHECK_EQ(buf.state.sync, GPUBarrierSync::ALL);
-
-        FrameGraphBarrierBatch barriers;
-        buf.pre_write(nullptr, nullptr, FrameGraphWriteOp::WRITE, &barriers);
-
-        REQUIRE_EQ(barriers.buffer_barriers.size(), 1);
-        const auto& b = barriers.buffer_barriers[0];
-        CHECK_EQ(b.src_sync, GPUBarrierSync::ALL);
-        CHECK_EQ(b.dst_sync, GPUBarrierSync::ALL);
-
-        buf.destroy(&allocator, desc);
-    }
-}
-
-TEST_CASE("fg::aliased_hazard_tracking" * doctest::description("Aliasing Hazard Tracking & Predecessor Identification"))
-{
-    // A:[0, 1], B:[1, 2], C:[2, 3]
-    Vector<ResourceLifetimeInterval> intervals(3);
-    intervals[0] = {10, 0, 1, true}; // pid 10
-    intervals[1] = {20, 1, 2, true}; // pid 20
-    intervals[2] = {30, 2, 3, true}; // pid 30
-
-    auto plan = FrameGraphMemoryPlanner::compute_plan(intervals);
-    REQUIRE_EQ(plan.resource_hints.size(), 3);
-    REQUIRE_EQ(plan.has_aliased_predecessor.size(), 3);
-    REQUIRE_EQ(plan.predecessor_physical_id.size(), 3);
-
-    // Resource 0 (A) is the first occupant of slot 1 -> no predecessor
-    CHECK_FALSE(plan.has_aliased_predecessor[0]);
-    CHECK_EQ(plan.predecessor_physical_id[0], ~0u);
-
-    // Resource 1 (B) is the first occupant of slot 2 -> no predecessor
-    CHECK_FALSE(plan.has_aliased_predecessor[1]);
-    CHECK_EQ(plan.predecessor_physical_id[1], ~0u);
-
-    // Resource 2 (C) reuses slot 1 from Resource 0 (A) -> aliased predecessor is pid 10!
-    CHECK(plan.has_aliased_predecessor[2]);
-    CHECK_EQ(plan.predecessor_physical_id[2], 10);
-    CHECK_EQ(plan.resource_hints[2].slot, plan.resource_hints[0].slot);
 }
 
 TEST_CASE("fg::async_compute_pass_declaration" * doctest::description("Async Compute Pass Queue Declaration & Builders"))
@@ -1072,12 +816,6 @@ TEST_CASE("fg::multi_queue_concurrent_aliasing_prevented" * doctest::description
     CHECK_EQ(graph->get_sync_points().size(), 0);
     REQUIRE_EQ(graph->physical_resource_count(), 2);
 
-    auto hint0 = graph->get_physical_resource(0)->get_memory_hint();
-    auto hint1 = graph->get_physical_resource(1)->get_memory_hint();
-    CHECK(hint0.is_aliased());
-    CHECK(hint1.is_aliased());
-    CHECK_NE(hint0.slot, hint1.slot);
-
     graph->execute(nullptr, &allocator);
 }
 
@@ -1135,14 +873,6 @@ TEST_CASE("fg::multi_queue_synced_aliasing_allowed" * doctest::description("Sync
     CHECK(graph->has_async_compute());
     REQUIRE_EQ(graph->get_sync_points().size(), 1);
     REQUIRE_EQ(graph->physical_resource_count(), 3);
-
-    // tex_a (pid 0) is only used in Pass A, which happens-before Pass B via sync_token (pid 1).
-    // tex_b (pid 2) is only used in Pass B, so it can safely alias tex_a's slot.
-    auto hint_a = graph->get_physical_resource(0)->get_memory_hint();
-    auto hint_b = graph->get_physical_resource(2)->get_memory_hint();
-    CHECK(hint_a.is_aliased());
-    CHECK(hint_b.is_aliased());
-    CHECK_EQ(hint_a.slot, hint_b.slot);
 
     graph->execute(nullptr, &allocator);
 }
@@ -1222,13 +952,6 @@ TEST_CASE("fg::multi_queue_transitive_aliasing_allowed" * doctest::description("
     auto graph = builder.build();
     REQUIRE(graph != nullptr);
     REQUIRE_EQ(graph->physical_resource_count(), 4);
-
-    // pid 0 = imported_ab, pid 1 = imported_bc, pid 2 = tex_a, pid 3 = tex_c
-    auto hint_a = graph->get_physical_resource(2)->get_memory_hint();
-    auto hint_c = graph->get_physical_resource(3)->get_memory_hint();
-    CHECK(hint_a.is_aliased());
-    CHECK(hint_c.is_aliased());
-    CHECK_EQ(hint_a.slot, hint_c.slot);
 }
 
 TEST_CASE("fg::multi_queue_fanout_consumer_aliasing" * doctest::description("Resource Read by Multiple Queues Must Not Alias While Any Consumer Is Unsynchronized"))
@@ -1297,14 +1020,6 @@ TEST_CASE("fg::multi_queue_fanout_consumer_aliasing" * doctest::description("Res
     auto graph = builder.build();
     REQUIRE(graph != nullptr);
     REQUIRE_EQ(graph->physical_resource_count(), 3);
-
-    // shared_tex (pid 0) is read by both GraphicsConsumer and ComputeConsumer, which are concurrent
-    // with each other -> neither gfx_out (pid 1) nor cmp_out (pid 2) may alias shared_tex (pid 0).
-    auto hint_shared = graph->get_physical_resource(0)->get_memory_hint();
-    auto hint_gfx    = graph->get_physical_resource(1)->get_memory_hint();
-    auto hint_cmp    = graph->get_physical_resource(2)->get_memory_hint();
-    CHECK_NE(hint_shared.slot, hint_gfx.slot);
-    CHECK_NE(hint_shared.slot, hint_cmp.slot);
 }
 
 TEST_CASE("fg::multi_queue_sync_fence_retirement" * doctest::description("Multi-Queue FrameGraph Retires Sync Fences via ResourceRetire"))

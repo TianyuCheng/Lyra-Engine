@@ -65,7 +65,6 @@ target_sources(lyra-headers INTERFACE
     Lyra/Rendering/ViewUniforms.h
     Lyra/Rendering/SceneLighting.h
     Lyra/Rendering/FrameGraph.h
-    Lyra/Rendering/FrameGraphMemory.h
     Lyra/Rendering/Geometry.h
     Lyra/Rendering/GeometryBindGroupCache.h
     Lyra/Rendering/GeometryBufferPool.h

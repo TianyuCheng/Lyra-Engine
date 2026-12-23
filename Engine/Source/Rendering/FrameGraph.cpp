@@ -2,9 +2,9 @@
 // reference: https://www.gdcvault.com/play/1024045/FrameGraph-Extensible-Rendering-Architecture-in
 
 #include <limits>
+#include <algorithm>
 #include <Lyra/Rendering/FrameGraph.h>
 #include <Lyra/Rendering/ResourceRetire.h>
-#include <Lyra/Rendering/FrameGraphMemory.h>
 
 using namespace lyra;
 
@@ -25,8 +25,10 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
     registry.reset(resources.size());
     for (auto& resource : resources) {
         registry.put(resource.rsid, resource.entry);
-        for (const auto& [version, _] : resource.version_producers) {
-            registry.put_version(resource.rsid, version, resource.entry);
+        for (uint version = 0; version < static_cast<uint>(resource.version_producers.size()); ++version) {
+            if (resource.version_producers[version] != FrameGraphResourceNode::invalid_pass) {
+                registry.put_version(resource.rsid, version, resource.entry);
+            }
         }
     }
 
@@ -55,6 +57,35 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
         return false;
     };
 
+    auto resolve_wait_slot = [&](const FrameGraphExternalWait& w, usize slot_count, auto&& slot_touches_pid, usize fallback) -> usize {
+        uint pid = resolve_physical_id(w.resource);
+        if (pid != ~0u) {
+            for (usize i = 0; i < slot_count; ++i) {
+                if (slot_touches_pid(i, pid, false)) {
+                    return i;
+                }
+            }
+        }
+        return fallback;
+    };
+
+    auto resolve_signal_slot = [&](const FrameGraphExternalSignal& s, usize slot_count, auto&& slot_touches_pid, usize fallback) -> usize {
+        uint pid = resolve_physical_id(s.resource);
+        if (pid != ~0u) {
+            for (usize i = slot_count; i-- > 0;) {
+                if (slot_touches_pid(i, pid, true)) {
+                    return i;
+                }
+            }
+            for (usize i = slot_count; i-- > 0;) {
+                if (slot_touches_pid(i, pid, false)) {
+                    return i;
+                }
+            }
+        }
+        return fallback;
+    };
+
     if (!has_multi_queue || !context || !context->device.valid()) {
         FrameGraphBarrierBatch barriers;
 
@@ -72,45 +103,19 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
         }
 
         if (context && context->cmdlist.handle.valid()) {
+            auto pass_slot_touches = [&](usize i, uint pid, bool write_or_present_only) {
+                const auto& pass = passes.at(execution_order[i]);
+                return pass.active() && pass_touches_pid(pass, pid, write_or_present_only);
+            };
+
             wait_exec_idx.reserve(context->external_waits.size());
             for (const auto& w : context->external_waits) {
-                uint  pid   = resolve_physical_id(w.resource);
-                usize found = ~0ull;
-                if (pid != ~0u) {
-                    for (usize i = 0; i < execution_order.size(); ++i) {
-                        const auto& pass = passes.at(execution_order[i]);
-                        if (pass.active() && pass_touches_pid(pass, pid, false)) {
-                            found = i;
-                            break;
-                        }
-                    }
-                }
-                wait_exec_idx.push_back(found != ~0ull ? found : first_active_idx);
+                wait_exec_idx.push_back(resolve_wait_slot(w, execution_order.size(), pass_slot_touches, first_active_idx));
             }
 
             signal_exec_idx.reserve(context->external_signals.size());
             for (const auto& s : context->external_signals) {
-                uint  pid   = resolve_physical_id(s.resource);
-                usize found = ~0ull;
-                if (pid != ~0u) {
-                    for (usize i = execution_order.size(); i-- > 0;) {
-                        const auto& pass = passes.at(execution_order[i]);
-                        if (pass.active() && pass_touches_pid(pass, pid, true)) {
-                            found = i;
-                            break;
-                        }
-                    }
-                    if (found == ~0ull) {
-                        for (usize i = execution_order.size(); i-- > 0;) {
-                            const auto& pass = passes.at(execution_order[i]);
-                            if (pass.active() && pass_touches_pid(pass, pid, false)) {
-                                found = i;
-                                break;
-                            }
-                        }
-                    }
-                }
-                signal_exec_idx.push_back(found != ~0ull ? found : last_active_idx);
+                signal_exec_idx.push_back(resolve_signal_slot(s, execution_order.size(), pass_slot_touches, last_active_idx));
             }
         }
 
@@ -210,51 +215,24 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
     Vector<usize> wait_batch_idx;
     Vector<usize> signal_batch_idx;
     if (!batches.empty()) {
-        wait_batch_idx.reserve(context->external_waits.size());
-        for (const auto& w : context->external_waits) {
-            uint  pid   = resolve_physical_id(w.resource);
-            usize found = ~0ull;
-            if (pid != ~0u) {
-                for (usize bi = 0; bi < batches.size() && found == ~0ull; ++bi) {
-                    for (uint psid : batches[bi].passes) {
-                        const auto& pass = passes.at(psid);
-                        if (pass.active() && pass_touches_pid(pass, pid, false)) {
-                            found = bi;
-                            break;
-                        }
-                    }
+        auto batch_touches = [&](usize bi, uint pid, bool write_or_present_only) {
+            for (uint psid : batches[bi].passes) {
+                const auto& pass = passes.at(psid);
+                if (pass.active() && pass_touches_pid(pass, pid, write_or_present_only)) {
+                    return true;
                 }
             }
-            wait_batch_idx.push_back(found != ~0ull ? found : 0);
+            return false;
+        };
+
+        wait_batch_idx.reserve(context->external_waits.size());
+        for (const auto& w : context->external_waits) {
+            wait_batch_idx.push_back(resolve_wait_slot(w, batches.size(), batch_touches, 0));
         }
 
         signal_batch_idx.reserve(context->external_signals.size());
         for (const auto& s : context->external_signals) {
-            uint  pid   = resolve_physical_id(s.resource);
-            usize found = ~0ull;
-            if (pid != ~0u) {
-                for (usize bi = batches.size(); bi-- > 0 && found == ~0ull;) {
-                    for (uint psid : batches[bi].passes) {
-                        const auto& pass = passes.at(psid);
-                        if (pass.active() && pass_touches_pid(pass, pid, true)) {
-                            found = bi;
-                            break;
-                        }
-                    }
-                }
-                if (found == ~0ull) {
-                    for (usize bi = batches.size(); bi-- > 0 && found == ~0ull;) {
-                        for (uint psid : batches[bi].passes) {
-                            const auto& pass = passes.at(psid);
-                            if (pass.active() && pass_touches_pid(pass, pid, false)) {
-                                found = bi;
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-            signal_batch_idx.push_back(found != ~0ull ? found : batches.size() - 1);
+            signal_batch_idx.push_back(resolve_signal_slot(s, batches.size(), batch_touches, batches.size() - 1));
         }
     }
 
@@ -418,12 +396,20 @@ void FrameGraph::compile()
         });
     }
 
-    constexpr uint invalid_pass = std::numeric_limits<uint>::max();
+    constexpr uint invalid_pass = FrameGraphResourceNode::invalid_pass;
 
     // topological sort on active passes using Kahn's algorithm
-    Vector<uint> in_degree(passes.size(), 0);
+    Vector<uint>         in_degree(passes.size(), 0);
+    Vector<Vector<uint>> adj(passes.size());
 
-    HashMap<uint, HashSet<uint>> adj;
+    auto add_edge = [&](uint from, uint to) {
+        auto& edges = adj[from];
+        if (std::find(edges.begin(), edges.end(), to) == edges.end()) {
+            edges.push_back(to);
+            in_degree[to]++;
+        }
+    };
+
     for (uint p = 0; p < passes.size(); ++p) {
         auto& pass = passes[p];
         if (!pass.active()) continue;
@@ -431,18 +417,14 @@ void FrameGraph::compile()
         // 1. Read-after-Write dependencies:
         // Pass p reads a resource at a specific version. It depends on the pass that produced that version.
         for (auto& read : pass.reads) {
-            auto& res = resources.at(read.resource.id);
-            if (auto it = res.version_producers.find(read.resource.version); it != res.version_producers.end()) {
-                uint prod = it->second;
-                if (prod != invalid_pass && prod != p && passes.at(prod).active()) {
-                    if (adj[prod].insert(p).second) {
-                        in_degree[p]++;
-                    }
+            auto& res  = resources.at(read.resource.id);
+            uint  prod = res.get_version_producer(read.resource.version);
+            if (prod != invalid_pass) {
+                if (prod != p && passes.at(prod).active()) {
+                    add_edge(prod, p);
                 }
             } else if (res.creator_pass != invalid_pass && res.creator_pass != p && passes.at(res.creator_pass).active()) {
-                if (adj[res.creator_pass].insert(p).second) {
-                    in_degree[p]++;
-                }
+                add_edge(res.creator_pass, p);
             }
         }
 
@@ -452,23 +434,17 @@ void FrameGraph::compile()
             auto& res = resources.at(write.resource.id);
 
             // Previous producer dependency (Write-after-Write)
-            if (auto it = res.version_producers.find(write.resource.version); it != res.version_producers.end()) {
-                uint prev_prod = it->second;
-                if (prev_prod != invalid_pass && prev_prod != p && passes.at(prev_prod).active()) {
-                    if (adj[prev_prod].insert(p).second) {
-                        in_degree[p]++;
-                    }
-                }
+            uint prev_prod = res.get_version_producer(write.resource.version);
+            if (prev_prod != invalid_pass && prev_prod != p && passes.at(prev_prod).active()) {
+                add_edge(prev_prod, p);
             }
 
             // Write-after-Read hazard:
             // Any active pass that read this exact version must complete before pass p overwrites it!
-            if (auto it = res.version_consumers.find(write.resource.version); it != res.version_consumers.end()) {
-                for (uint consumer : it->second) {
+            if (write.resource.version < res.version_consumers.size()) {
+                for (uint consumer : res.version_consumers[write.resource.version]) {
                     if (consumer != p && passes.at(consumer).active()) {
-                        if (adj[consumer].insert(p).second) {
-                            in_degree[p]++;
-                        }
+                        add_edge(consumer, p);
                     }
                 }
             }
@@ -488,11 +464,9 @@ void FrameGraph::compile()
         q.pop_front();
         execution_order.push_back(u);
 
-        if (auto it = adj.find(u); it != adj.end()) {
-            for (uint v : it->second) {
-                if (--in_degree[v] == 0) {
-                    q.push_back(v);
-                }
+        for (uint v : adj[u]) {
+            if (--in_degree[v] == 0) {
+                q.push_back(v);
             }
         }
     }
@@ -534,11 +508,9 @@ void FrameGraph::compile()
         HashMap<uint, Vector<uint>> pass_waits;
 
         for (uint u : execution_order) {
-            auto it = adj.find(u);
-            if (it == adj.end()) continue;
             GPUQueueType q_u = passes.at(u).get_queue();
 
-            for (uint v : it->second) {
+            for (uint v : adj[u]) {
                 if (!passes.at(v).active()) continue;
                 GPUQueueType q_v = passes.at(v).get_queue();
 
@@ -612,7 +584,6 @@ void FrameGraph::compile()
     };
 
     Vector<PhysicalLifetime> physical_lifetimes(physical_resources.size());
-    Vector<Vector<usize>>    physical_accesses(physical_resources.size());
     for (usize i = 0; i < execution_order.size(); ++i) {
         uint  psid = execution_order[i];
         auto& pass = passes.at(psid);
@@ -630,10 +601,6 @@ void FrameGraph::compile()
                 if (i >= lt.last_idx) {
                     lt.last_idx  = i;
                     lt.last_pass = psid;
-                }
-                auto& acc = physical_accesses[pid];
-                if (acc.empty() || acc.back() != i) {
-                    acc.push_back(i);
                 }
             }
         };
@@ -655,10 +622,10 @@ void FrameGraph::compile()
         for (usize i = 0; i < n_exec; ++i) {
             uint         u   = execution_order[i];
             GPUQueueType q_u = passes.at(u).get_queue();
-            auto         it  = adj.find(u);
+            const auto&  eu  = adj[u];
             for (usize j = i + 1; j < n_exec; ++j) {
                 uint v = execution_order[j];
-                if (q_u == passes.at(v).get_queue() || (it != adj.end() && it->second.contains(v))) {
+                if (q_u == passes.at(v).get_queue() || std::find(eu.begin(), eu.end(), v) != eu.end()) {
                     hb_matrix[i * n_exec + j] = 1;
                 }
             }
@@ -677,7 +644,6 @@ void FrameGraph::compile()
         }
     }
 
-    Vector<ResourceLifetimeInterval> intervals(physical_lifetimes.size());
     for (usize pid = 0; pid < physical_lifetimes.size(); ++pid) {
         auto& lt = physical_lifetimes[pid];
         if (lt.has_access && physical_resources.at(pid)->type == FrameGraphResourceType::TRANSIENT) {
@@ -698,35 +664,6 @@ void FrameGraph::compile()
             } else {
                 deferred_deletes.push_back(static_cast<uint>(pid));
             }
-
-            intervals[pid].physical_id = static_cast<uint>(pid);
-            intervals[pid].start_pass  = static_cast<uint>(lt.first_idx);
-            intervals[pid].end_pass    = static_cast<uint>(lt.last_idx);
-            intervals[pid].is_active   = true;
-        }
-    }
-
-    MemoryAliasingPlan plan;
-    if (has_multi_queue && n_exec > 0) {
-        plan = FrameGraphMemoryPlanner::compute_plan(intervals, [&](uint pid_a, uint pid_b) -> bool {
-            const auto& acc_a = physical_accesses[pid_a];
-            const auto& acc_b = physical_accesses[pid_b];
-            for (usize ia : acc_a) {
-                for (usize ib : acc_b) {
-                    if (ia >= ib || !hb(ia, ib)) {
-                        return false;
-                    }
-                }
-            }
-            return !acc_a.empty() && !acc_b.empty();
-        });
-    } else {
-        plan = FrameGraphMemoryPlanner::compute_plan(intervals);
-    }
-
-    for (usize pid = 0; pid < physical_resources.size(); ++pid) {
-        if (intervals[pid].is_active) {
-            physical_resources[pid]->set_memory_hint(plan.resource_hints[pid]);
         }
     }
 }
