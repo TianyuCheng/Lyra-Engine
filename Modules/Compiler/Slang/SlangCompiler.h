@@ -12,6 +12,13 @@ using namespace lyra;
 
 struct CompileResultInternal
 {
+    struct LinkedEntry
+    {
+        ComPtr<slang::IComponentType> program;
+
+        uint entry_point_index = 0;
+    };
+
     ComPtr<slang::ISession> session;
     ComPtr<slang::IModule>  module;
     CompileTarget           target = CompileTarget::SPIRV;
@@ -24,12 +31,16 @@ struct CompileResultInternal
     HashMap<String, Vector<uint8_t>>             compiled_blobs;
     HashMap<String, ComPtr<ISlangSharedLibrary>> compiled_host_libs;
 
+    // linked programs populated during reflect() and reused by get_shader_blob()
+    // so Slang does not re-run target codegen for the same entry point.
+    HashMap<String, LinkedEntry> linked_programs;
+
     auto get_entry_point(CString entry) const -> ComPtr<slang::IEntryPoint>;
     auto get_linked_program(CString entry) const -> ComPtr<slang::IComponentType>;
     auto get_composed_program(CString entry) const -> ComPtr<slang::IComponentType>;
 
     bool get_shader_blob(CString entry, ShaderBlob& blob);
-    bool get_host_shader_blob(CString entry, slang::IComponentType* linked_program, ShaderBlob& blob);
+    bool get_host_shader_blob(CString entry, slang::IComponentType* linked_program, uint entry_point_index, ShaderBlob& blob);
 };
 
 struct CompilerWrapper

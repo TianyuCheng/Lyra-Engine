@@ -29,6 +29,13 @@ Optional<ShaderBlob> PreparedShader::blob(CString entry_point) const
 #pragma endregion PreparedShader
 
 #pragma region PipelineBuildContext
+static Result<ReflectedPipelineLayout> reflect_layout_from_module(
+    GPUDevice                       device,
+    Compiler                        compiler,
+    const PipelineShaderDescriptor& shader_desc,
+    const ShaderModule&             module,
+    View<ShaderEntryPoint>          extra_entries = {});
+
 struct PipelineBuildContext
 {
     GPUDevice    device;
@@ -124,21 +131,26 @@ Result<PreparedShader> PipelineBuildContext::prepare(View<StringView> entry_poin
         };
     }
 
-    auto refl_layout = is_compute
-                           ? PipelineReflection::reflect_compute_layout(device, compiler, loader, shader)
-                           : PipelineReflection::reflect_render_layout(device, compiler, loader, shader);
-    if (!refl_layout) {
-        return tl::make_unexpected("reflection failed for '" + shader.module + "': " + refl_layout.error());
-    }
-
     CompileDescriptor cdesc{};
     cdesc.path    = shader.module.c_str();
     cdesc.defines = shader.defines;
 
     auto mod = compiler.compile(cdesc);
     if (!mod) {
-        refl_layout->destroy();
         return tl::make_unexpected("failed to compile shader module '" + shader.module + "': " + mod.error());
+    }
+
+    PipelineShaderDescriptor refl_shader = shader;
+    if (is_compute) {
+        refl_shader.vertex_entry.clear();
+        refl_shader.fragment_entry.clear();
+    } else {
+        refl_shader.compute_entry.clear();
+    }
+
+    auto refl_layout = reflect_layout_from_module(device, compiler, refl_shader, **mod);
+    if (!refl_layout) {
+        return tl::make_unexpected("reflection failed for '" + shader.module + "': " + refl_layout.error());
     }
 
     return PreparedShader{
@@ -172,30 +184,21 @@ Result<GPUShaderModule> PipelineBuildContext::create_stage(const PreparedShader&
 #pragma endregion PipelineBuildContext
 
 #pragma region PipelineReflection
-Result<ReflectedPipelineLayout> PipelineReflection::reflect_layout(
+static Result<ReflectedPipelineLayout> reflect_layout_from_module(
     GPUDevice                       device,
     Compiler                        compiler,
-    FileLoader*                     loader,
     const PipelineShaderDescriptor& shader_desc,
+    const ShaderModule&             module,
     View<ShaderEntryPoint>          extra_entries)
 {
-    CompileDescriptor desc{};
-    desc.path    = shader_desc.module.c_str();
-    desc.defines = shader_desc.defines;
-
-    auto module = compiler.compile(desc);
-    if (!module) {
-        return tl::make_unexpected("reflection failed, cannot compile module '" + shader_desc.module + "': " + module.error());
-    }
-
     Vector<ShaderEntryPoint> entries;
     if (!shader_desc.vertex_entry.empty() && !shader_desc.fragment_entry.empty()) {
-        entries.push_back({**module, shader_desc.vertex_entry.c_str()});
-        entries.push_back({**module, shader_desc.fragment_entry.c_str()});
+        entries.push_back({module, shader_desc.vertex_entry.c_str()});
+        entries.push_back({module, shader_desc.fragment_entry.c_str()});
     } else if (!shader_desc.compute_entry.empty()) {
-        entries.push_back({**module, shader_desc.compute_entry.c_str()});
+        entries.push_back({module, shader_desc.compute_entry.c_str()});
     } else if (!shader_desc.vertex_entry.empty()) {
-        entries.push_back({**module, shader_desc.vertex_entry.c_str()});
+        entries.push_back({module, shader_desc.vertex_entry.c_str()});
     }
     for (const auto& extra : extra_entries) {
         entries.push_back(extra);
@@ -243,6 +246,25 @@ Result<ReflectedPipelineLayout> PipelineReflection::reflect_layout(
     }
 
     return result;
+}
+
+Result<ReflectedPipelineLayout> PipelineReflection::reflect_layout(
+    GPUDevice                       device,
+    Compiler                        compiler,
+    FileLoader*                     loader,
+    const PipelineShaderDescriptor& shader_desc,
+    View<ShaderEntryPoint>          extra_entries)
+{
+    CompileDescriptor desc{};
+    desc.path    = shader_desc.module.c_str();
+    desc.defines = shader_desc.defines;
+
+    auto module = compiler.compile(desc);
+    if (!module) {
+        return tl::make_unexpected("reflection failed, cannot compile module '" + shader_desc.module + "': " + module.error());
+    }
+
+    return reflect_layout_from_module(device, compiler, shader_desc, **module, extra_entries);
 }
 
 Result<ReflectedPipelineLayout> PipelineReflection::reflect_render_layout(

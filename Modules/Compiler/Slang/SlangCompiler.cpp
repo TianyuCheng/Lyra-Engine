@@ -62,10 +62,10 @@ static uint get_shader_entry_point_index(slang::ProgramLayout* layout, slang::En
     return ~0u;
 }
 
-static void append_metal_shader_metadata(slang::IComponentType* linked_program, Vector<uint8_t>& cached)
+static void append_metal_shader_metadata(slang::IComponentType* linked_program, uint entry_point_index, Vector<uint8_t>& cached)
 {
     auto layout = linked_program ? linked_program->getLayout() : nullptr;
-    auto ep     = layout ? layout->getEntryPointByIndex(0) : nullptr;
+    auto ep     = layout ? layout->getEntryPointByIndex(entry_point_index) : nullptr;
     if (!ep || ep->getStage() != SLANG_STAGE_COMPUTE) {
         return;
     }
@@ -611,6 +611,15 @@ bool CompilerWrapper::reflect(ShaderEntryPoints entries, ReflectResultInternal& 
     }
 
     // associate stages with ICompileRequests*
+    struct ReflectedLinkedEntry
+    {
+        CompileResultInternal* module;
+        CString                entry;
+        uint                   index;
+    };
+    Vector<ReflectedLinkedEntry> reflected_entries;
+    reflected_entries.reserve(entries.size());
+
     auto layout = linked_program->getLayout();
     for (auto& entry : entries) {
         auto refl = layout->findEntryPointByName(entry.entry);
@@ -642,10 +651,23 @@ bool CompilerWrapper::reflect(ShaderEntryPoints entries, ReflectResultInternal& 
         SLANG_RETURN_FALSE_ON_FAIL(res);
 
         result.metadata.push_back(EntryMetadata{stage, metadata});
+        reflected_entries.push_back(ReflectedLinkedEntry{
+            reinterpret_cast<CompileResultInternal*>(entry.module.pointer),
+            entry.entry,
+            index,
+        });
     }
 
     result.target = target;
     result.init(layout);
+    if (!result.has_error) {
+        for (const auto& reflected : reflected_entries) {
+            reflected.module->linked_programs[reflected.entry] = CompileResultInternal::LinkedEntry{
+                linked_program,
+                reflected.index,
+            };
+        }
+    }
     return !result.has_error;
 }
 #pragma endregion CompilerWrapper
@@ -716,12 +738,16 @@ ComPtr<slang::IComponentType> CompileResultInternal::get_composed_program(CStrin
     return composed_program;
 }
 
-bool CompileResultInternal::get_host_shader_blob(CString entry, slang::IComponentType* linked_program, ShaderBlob& blob)
+bool CompileResultInternal::get_host_shader_blob(CString entry, slang::IComponentType* linked_program, uint entry_point_index, ShaderBlob& blob)
 {
     ComPtr<slang::IBlob>        diagnostics;
     ComPtr<ISlangSharedLibrary> shared_lib;
 
-    SlangResult result = linked_program->getEntryPointHostCallable(0, 0, shared_lib.writeRef(), diagnostics.writeRef());
+    SlangResult result = linked_program->getEntryPointHostCallable(
+        static_cast<SlangInt>(entry_point_index),
+        0,
+        shared_lib.writeRef(),
+        diagnostics.writeRef());
     diagnose_if_needed(diagnostics, result);
     SLANG_RETURN_FALSE_ON_FAIL(result);
 
@@ -757,12 +783,37 @@ bool CompileResultInternal::get_host_shader_blob(CString entry, slang::IComponen
 
 bool CompileResultInternal::get_shader_blob(CString entry, ShaderBlob& blob)
 {
-    auto linked_program = get_linked_program(entry);
+    if (!entry) {
+        return false;
+    }
+
+    if (auto it = compiled_blobs.find(entry); it != compiled_blobs.end() && !it->second.empty()) {
+        blob.size = static_cast<uint>(it->second.size());
+        blob.data = it->second.data();
+        return true;
+    }
+
+    ComPtr<slang::IComponentType> linked_program;
+    uint                          entry_point_index = 0;
+    bool                          reused_linked     = false;
+
+    if (auto it = linked_programs.find(entry); it != linked_programs.end() && it->second.program != nullptr) {
+        linked_program    = it->second.program;
+        entry_point_index = it->second.entry_point_index;
+        reused_linked     = true;
+    } else {
+        linked_program = get_linked_program(entry);
+    }
+
     if (linked_program == nullptr)
         return false;
 
     if (target == CompileTarget::HOST) {
-        return get_host_shader_blob(entry, linked_program.get(), blob);
+        bool ok = get_host_shader_blob(entry, linked_program.get(), entry_point_index, blob);
+        if (ok && reused_linked) {
+            linked_programs.erase(entry);
+        }
+        return ok;
     }
 
     // kernel binary
@@ -771,7 +822,7 @@ bool CompileResultInternal::get_shader_blob(CString entry, ShaderBlob& blob)
 
     SlangResult result;
     result = linked_program->getEntryPointCode(
-        0,
+        static_cast<SlangInt>(entry_point_index),
         0,
         spirv_code.writeRef(),
         diagnostics.writeRef());
@@ -788,7 +839,11 @@ bool CompileResultInternal::get_shader_blob(CString entry, ShaderBlob& blob)
     std::memcpy(cached.data(), spirv_code->getBufferPointer(), cached.size());
 
     if (target == CompileTarget::MSL) {
-        append_metal_shader_metadata(linked_program.get(), cached);
+        append_metal_shader_metadata(linked_program.get(), entry_point_index, cached);
+    }
+
+    if (reused_linked) {
+        linked_programs.erase(entry);
     }
 
     blob.size = static_cast<uint>(cached.size());
