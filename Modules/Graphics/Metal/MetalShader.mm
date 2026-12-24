@@ -30,20 +30,14 @@ MetalShader::MetalShader(const GPUShaderModuleDescriptor& desc)
             }
         }
 
-        // Both cooked libraries and runtime MSL may have a compute metadata trailer.
-        if (lib_size >= 4 && std::memcmp(lib_data, "MTLB", 4) == 0) {
-            dispatch_data_t data = dispatch_data_create(lib_data, lib_size, nullptr, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
-            library              = [rhi->device newLibraryWithData:data error:&error];
-        } else {
-            NSString* source = [[NSString alloc] initWithBytes:lib_data length:lib_size encoding:NSUTF8StringEncoding];
-            if (!source) {
-                throw GPUCompilationInfo("Expected a metallib or UTF-8 Metal shader source");
-            }
-            library = [rhi->device newLibraryWithSource:source options:nil error:&error];
+        // load from compiled metallib
+        if (lib_size < 4 || std::memcmp(lib_data, "MTLB", 4) != 0) {
+            throw GPUCompilationInfo("Expected a compiled Metal library (MTLB)");
         }
+        dispatch_data_t data = dispatch_data_create(lib_data, lib_size, nullptr, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+        library              = [rhi->device newLibraryWithData:data error:&error];
 
-        // A successful source compilation can also return diagnostics for warnings.
-        if (!library) {
+        if (!library || error) {
             NSString* error_str = error ? [error localizedDescription] : @"unknown error";
             get_logger()->error("Failed to load Metal shader: {}", [error_str UTF8String]);
             throw GPUCompilationInfo([NSString stringWithFormat:@"Failed to load Metal shader: %@", error_str].UTF8String);

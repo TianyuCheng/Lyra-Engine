@@ -390,8 +390,7 @@ SlangCompileTarget CompilerWrapper::select_target(const CompilerDescriptor& desc
 {
     switch (descriptor.target) {
         case CompileTarget::MSL:
-            // Emit MSL directly. Metal compiles it at runtime without the Xcode command-line tools.
-            return SLANG_METAL;
+            return SLANG_METAL_LIB;
         case CompileTarget::DXIL:
             return SLANG_DXIL;
         case CompileTarget::HOST:
