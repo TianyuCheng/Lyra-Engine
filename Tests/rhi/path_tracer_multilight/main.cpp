@@ -302,7 +302,7 @@ struct PathTracerMultiLightApp : public TestApp
         REQUIRE(api->create_renderer(renderer_handle, rdesc));
         REQUIRE(renderer_handle.valid());
 
-        api->configure(
+        REQUIRE(api->configure(
             renderer_handle,
             toml::parse(
                 "max_bounces = 4\n"
@@ -319,7 +319,7 @@ struct PathTracerMultiLightApp : public TestApp
                 "restir_gi_spatial_neighbors = 4\n"
                 "restir_gi_spatial_radius = 16.0\n"
                 "enable_denoiser = true\n"
-                "denoiser_iterations = 4\n"));
+                "denoiser_iterations = 4\n")));
 
         scheduler.init(current_device, 1);
     }

@@ -1,5 +1,4 @@
 #define DOCTEST_CONFIG_IMPLEMENT
-#define DOCTEST_CONFIG_NO_EXCEPTIONS
 #include <iostream>
 #include <doctest/doctest.h>
 #include "./common/context.h"

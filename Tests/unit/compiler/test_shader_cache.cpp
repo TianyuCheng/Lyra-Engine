@@ -333,21 +333,21 @@ TEST_CASE("ShaderCache invalidates generated shaders on source and transitive im
 TEST_CASE("ShaderCache stores the four procedural SystemTextures compute shaders")
 {
     TempDirGuard tmp("lyra_shader_cache_system_textures");
-    FileLoader loader(FSLoader::NATIVE);
+    FileLoader   loader(FSLoader::NATIVE);
     (void)loader.mount("sys://", "Engine/Assets", 0);
     CString includes[] = {"Engine/Assets/Shaders"};
-    auto device = RHI::get_current_device();
-    auto target = resolve_compile_target(CompileTarget::AUTO, device.backend());
-    auto compiler = Compiler::init({.target = target, .includes = includes, .fs_loader = &loader});
+    auto    device     = RHI::get_current_device();
+    auto    target     = resolve_compile_target(CompileTarget::AUTO, device.backend());
+    auto    compiler   = Compiler::init({.target = target, .includes = includes, .fs_loader = &loader});
     REQUIRE(compiler.get() != nullptr);
-    ShaderCache cache({.cache_dir = tmp.dir, .search_dirs = {"sys://Shaders"}});
+    ShaderCache    cache({.cache_dir = tmp.dir, .search_dirs = {"sys://Shaders"}});
     SystemTextures textures;
     REQUIRE(textures.init(device, *compiler, nullptr, &cache, &loader));
     textures.shutdown();
 
     constexpr StringView entries[] = {"csmain"};
     for (auto path : {"sys://Shaders/LUT/BRDFLut.slang", "sys://Shaders/Sky/Skymap.slang",
-                      "sys://Shaders/LUT/Checkerboard.slang", "sys://Shaders/LUT/IESProfiles.slang"}) {
+             "sys://Shaders/LUT/Checkerboard.slang", "sys://Shaders/LUT/IESProfiles.slang"}) {
         CAPTURE(path);
         auto key = cache.compute_key(&loader, target, {.path = path}, entries);
         REQUIRE(key.has_value());

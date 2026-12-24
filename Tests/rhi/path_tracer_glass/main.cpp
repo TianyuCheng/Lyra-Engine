@@ -281,7 +281,7 @@ struct PathTracerGlassApp : public TestApp
         REQUIRE(api->create_renderer(renderer_handle, rdesc));
         REQUIRE(renderer_handle.valid());
 
-        api->configure(
+        REQUIRE(api->configure(
             renderer_handle,
             toml::parse(
                 "max_bounces = 8\n"
@@ -289,7 +289,7 @@ struct PathTracerGlassApp : public TestApp
                 "exposure = 0.95\n"
                 "debug_mode = 0\n"
                 "enable_denoiser = true\n"
-                "denoiser_iterations = 3\n"));
+                "denoiser_iterations = 3\n")));
 
         scheduler.init(current_device, 1);
     }

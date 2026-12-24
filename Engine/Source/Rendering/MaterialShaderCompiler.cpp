@@ -91,6 +91,7 @@ String MaterialShaderCompiler::generate_pass_shim(MaterialPassKind pass, const S
 
         case MaterialPassKind::VIS_GBUFFER:
             src += "import GPUDriven.VisibilityGBuffer;\n";
+            src += "import GPUDriven.VisibilityShadingCommon;\n";
             src += "import " + mat_mod + ";\n\n";
             src += "[shader(\"vertex\")]\n";
             src += "public VisGBufferVertexOutput vsmain(uint vertex_id : SV_VertexID)\n";

@@ -32,7 +32,7 @@ struct RendererForwardApp : public TestApp
         REQUIRE(api->create_renderer(renderer_handle, rdesc));
         REQUIRE(renderer_handle.valid());
 
-        api->configure(renderer_handle, toml::parse("enable_shadows = true\nexposure = 0.45\n"));
+        REQUIRE(api->configure(renderer_handle, toml::parse("enable_shadows = true\nexposure = 0.45\n")));
 
         geo_cache = make_own<GeometryCache>(retire);
         init_procedural_meshes(*geo_cache);

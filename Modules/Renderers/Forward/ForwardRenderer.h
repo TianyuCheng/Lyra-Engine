@@ -64,7 +64,7 @@ struct ForwardRenderer
             spdlog::error("ForwardRenderer::configure failed: {}", res.error());
             return false;
         }
-        return true;
+        return !is_initialized() || ensure_gpu_driven();
     }
 
     TOML serialize() const
@@ -89,6 +89,8 @@ struct ForwardRenderer
     void draw_inspector();
 
 private:
+    bool ensure_gpu_driven();
+
     GPUDevice                   device;
     Compiler                    compiler;
     ForwardSettings             settings;

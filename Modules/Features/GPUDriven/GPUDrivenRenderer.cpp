@@ -87,7 +87,7 @@ void GPUDrivenRenderer::set_descriptor(const RendererDescriptor& desc)
     compiler   = desc.compiler;
 }
 
-void GPUDrivenRenderer::init_pipelines()
+Result<void> GPUDrivenRenderer::init_pipelines()
 {
     PipelineShaderDescriptor cull_desc{};
     cull_desc.module        = "sys://Shaders/GPUDriven/Culling.slang";
@@ -100,21 +100,19 @@ void GPUDrivenRenderer::init_pipelines()
             .build()) {
         cull_instance_pipeline = std::move(*res);
     } else {
-        spdlog::error("{}", res.error());
+        return make_unexpected(res.error());
     }
 
-    init_meshlet_pipeline();
-    init_visibility_pipelines();
-}
-
-void GPUDrivenRenderer::init_meshlet_pipeline()
-{
     mesh_shader_supported = RHI::get_current_adapter().valid() &&
                             RHI::get_current_adapter().has_feature(GPUFeatureName::MESH_SHADER);
-    if (!mesh_shader_supported) {
-        return;
+    if (mesh_shader_supported) {
+        if (auto res = init_meshlet_pipeline(); !res) return res;
     }
+    return init_visibility_pipelines();
+}
 
+Result<void> GPUDrivenRenderer::init_meshlet_pipeline()
+{
     PipelineShaderDescriptor meshlet_cull_desc{};
     meshlet_cull_desc.module        = "sys://Shaders/GPUDriven/MeshletCulling.slang";
     meshlet_cull_desc.compute_entry = "cs_meshlet_cull";
@@ -126,7 +124,7 @@ void GPUDrivenRenderer::init_meshlet_pipeline()
             .build()) {
         cull_meshlet_pipeline = std::move(*res);
     } else {
-        spdlog::error("{}", res.error());
+        return make_unexpected(res.error());
     }
 
     auto desc = CompileDescriptor{};
@@ -135,7 +133,7 @@ void GPUDrivenRenderer::init_meshlet_pipeline()
     constexpr StringView entries[]       = {"asmain", "msmain", "fsmain"};
     auto                 compiled_module = compile_stages(device, compiler, descriptor, desc, entries);
     if (!compiled_module) {
-        return;
+        return make_unexpected(compiled_module.error());
     }
 
     auto load_stage = [&](CString entry, CString label) -> GPUShaderModule {
@@ -157,8 +155,9 @@ void GPUDrivenRenderer::init_meshlet_pipeline()
         if (task_shader.valid()) task_shader.destroy();
         if (mesh_shader.valid()) mesh_shader.destroy();
         if (frag_shader.valid()) frag_shader.destroy();
-        return;
+        return make_unexpected("Failed to create meshlet shader modules");
     }
+    meshlet_pipeline.shaders = {task_shader, mesh_shader, frag_shader};
 
     Array<GPUBindGroupLayoutEntry, 5> bgl_entries{};
     const auto                        stages = GPUShaderStage::TASK | GPUShaderStage::MESH | GPUShaderStage::FRAGMENT;
@@ -176,12 +175,14 @@ void GPUDrivenRenderer::init_meshlet_pipeline()
     bgl_desc.label            = "gpudriven_meshlet_bgl";
     bgl_desc.entries          = bgl_entries;
     meshlet_bind_group_layout = device.create_bind_group_layout(bgl_desc);
+    if (!meshlet_bind_group_layout.valid()) return make_unexpected("Failed to create meshlet_bind_group_layout");
 
     Array<GPUBindGroupLayoutHandle, 1> bgls    = {meshlet_bind_group_layout.handle};
     auto                               pl_desc = GPUPipelineLayoutDescriptor{};
     pl_desc.label                              = "gpudriven_meshlet_pl";
     pl_desc.bind_group_layouts                 = bgls;
     meshlet_pipeline_layout                    = device.create_pipeline_layout(pl_desc);
+    if (!meshlet_pipeline_layout.valid()) return make_unexpected("Failed to create meshlet_pipeline_layout");
 
     auto color_target         = GPUColorTargetState{};
     color_target.format       = GPUTextureFormat::RGBA16FLOAT;
@@ -205,17 +206,11 @@ void GPUDrivenRenderer::init_meshlet_pipeline()
     pdesc.depth_stencil.depth_write_enabled = true;
     pdesc.multisample.count                 = 1;
 
-    meshlet_task_shader = task_shader;
-    meshlet_mesh_shader = mesh_shader;
-    meshlet_pipeline.shaders.push_back(task_shader);
-    meshlet_pipeline.shaders.push_back(mesh_shader);
-    meshlet_pipeline.shaders.push_back(frag_shader);
+    meshlet_task_shader       = task_shader;
+    meshlet_mesh_shader       = mesh_shader;
     meshlet_pipeline.pipeline = device.create_mesh_pipeline(pdesc);
-    if (!meshlet_pipeline.pipeline.valid()) {
-        meshlet_pipeline.destroy();
-        meshlet_task_shader = {};
-        meshlet_mesh_shader = {};
-    }
+    if (!meshlet_pipeline.valid()) return make_unexpected("Failed to create meshlet pipeline");
+    return {};
 }
 
 GPURenderPipeline GPUDrivenRenderer::get_or_create_meshlet_pipeline(ShadingModelID shading_model_id)
@@ -324,7 +319,7 @@ GPURenderPipeline GPUDrivenRenderer::get_or_create_meshlet_pipeline(ShadingModel
     return meshlet_pipeline.pipeline;
 }
 
-void GPUDrivenRenderer::init_visibility_pipelines()
+Result<void> GPUDrivenRenderer::init_visibility_pipelines()
 {
     // 1. Visibility Buffer Rasterization Pipeline (writes RG32UINT: instance_id + 1, primitive_id)
     {
@@ -345,7 +340,9 @@ void GPUDrivenRenderer::init_visibility_pipelines()
             auto vs       = load_stage("vsmain", "gpudriven_vis_vs");
             auto fs       = load_stage("fsmain", "gpudriven_vis_fs");
             auto fs_alpha = load_stage("fsmain_alpha", "gpudriven_vis_fs_alpha");
-            if (vs.valid() && fs.valid()) {
+            if (vs.valid() && fs.valid() && fs_alpha.valid()) {
+                vis_buffer_pipeline.shaders       = {vs, fs};
+                vis_buffer_alpha_pipeline.shaders = {fs_alpha};
                 Array<GPUBindGroupLayoutEntry, 5> bgl_entries{};
                 bgl_entries[0].binding     = GPUBindingIndex{0};
                 bgl_entries[0].visibility  = GPUShaderStage::VERTEX | GPUShaderStage::FRAGMENT;
@@ -371,12 +368,14 @@ void GPUDrivenRenderer::init_visibility_pipelines()
                 bgl_desc.label   = "gpudriven_vis_buffer_bgl";
                 bgl_desc.entries = bgl_entries;
                 vis_buffer_bgl   = device.create_bind_group_layout(bgl_desc);
+                if (!vis_buffer_bgl.valid()) return make_unexpected("Failed to create vis_buffer_bgl");
 
                 Array<GPUBindGroupLayoutHandle, 1> bgls    = {vis_buffer_bgl.handle};
                 auto                               pl_desc = GPUPipelineLayoutDescriptor{};
                 pl_desc.label                              = "gpudriven_vis_buffer_pl";
                 pl_desc.bind_group_layouts                 = bgls;
                 vis_buffer_pl                              = device.create_pipeline_layout(pl_desc);
+                if (!vis_buffer_pl.valid()) return make_unexpected("Failed to create vis_buffer_pl");
 
                 auto color_target         = GPUColorTargetState{};
                 color_target.format       = GPUTextureFormat::RG32UINT;
@@ -399,39 +398,37 @@ void GPUDrivenRenderer::init_visibility_pipelines()
                 pdesc.depth_stencil.depth_write_enabled = true;
                 pdesc.multisample.count                 = 1;
 
-                vis_buffer_pipeline.shaders.push_back(vs);
-                vis_buffer_pipeline.shaders.push_back(fs);
                 vis_buffer_pipeline.pipeline = device.create_render_pipeline(pdesc);
-                if (!vis_buffer_pipeline.pipeline.valid()) {
-                    vis_buffer_pipeline.destroy();
-                }
+                if (!vis_buffer_pipeline.valid()) return make_unexpected("Failed to create visibility buffer pipeline");
 
                 // Double-sided opaque variant (shares vs/fs)
                 pdesc.label                               = "gpudriven_vis_buffer_double_sided_pipeline";
                 pdesc.primitive.cull_mode                 = GPUCullMode::NONE;
                 vis_buffer_double_sided_pipeline.pipeline = device.create_render_pipeline(pdesc);
 
+                if (!vis_buffer_double_sided_pipeline.valid()) return make_unexpected("Failed to create double-sided visibility pipeline");
+
                 // Alpha-test variant (double-sided + alpha cutoff discard)
-                if (fs_alpha.valid()) {
-                    pdesc.label                = "gpudriven_vis_buffer_alpha_pipeline";
-                    pdesc.fragment.module      = fs_alpha;
-                    pdesc.fragment.entry_point = "fsmain_alpha";
-                    vis_buffer_alpha_pipeline.shaders.push_back(fs_alpha);
-                    vis_buffer_alpha_pipeline.pipeline = device.create_render_pipeline(pdesc);
-                    if (!vis_buffer_alpha_pipeline.pipeline.valid()) {
-                        vis_buffer_alpha_pipeline.destroy();
-                    }
-                }
+                pdesc.label                        = "gpudriven_vis_buffer_alpha_pipeline";
+                pdesc.fragment.module              = fs_alpha;
+                pdesc.fragment.entry_point         = "fsmain_alpha";
+                vis_buffer_alpha_pipeline.pipeline = device.create_render_pipeline(pdesc);
+                if (!vis_buffer_alpha_pipeline.valid()) return make_unexpected("Failed to create alpha-test visibility pipeline");
             } else {
                 if (vs.valid()) vs.destroy();
                 if (fs.valid()) fs.destroy();
                 if (fs_alpha.valid()) fs_alpha.destroy();
+                return make_unexpected("Failed to create visibility buffer shader modules");
             }
+        } else {
+            return make_unexpected(compiled.error());
         }
     }
 
     // 3. Compute Material Classification & Deterministic Tile Compaction (cs_classify_tiles + PrefixSum + cs_compact_tiles)
-    prefix_sum_pass.init({.device = device, .compiler = compiler, .shader_cache = descriptor.shader_cache, .file_loader = descriptor.file_loader});
+    if (!prefix_sum_pass.init({.device = device, .compiler = compiler, .shader_cache = descriptor.shader_cache, .file_loader = descriptor.file_loader})) {
+        return make_unexpected("Failed to initialize visibility prefix sum");
+    }
     {
         PipelineShaderDescriptor cls_desc{};
         cls_desc.module        = "sys://Shaders/GPUDriven/MaterialClassify.slang";
@@ -443,7 +440,7 @@ void GPUDrivenRenderer::init_visibility_pipelines()
                 .build()) {
             mat_classify_pipeline = std::move(*res);
         } else {
-            spdlog::error("{}", res.error());
+            return make_unexpected(res.error());
         }
 
         PipelineShaderDescriptor cmp_desc{};
@@ -456,7 +453,7 @@ void GPUDrivenRenderer::init_visibility_pipelines()
                 .build()) {
             mat_compact_pipeline = std::move(*res);
         } else {
-            spdlog::error("{}", res.error());
+            return make_unexpected(res.error());
         }
     }
 
@@ -469,7 +466,8 @@ void GPUDrivenRenderer::init_visibility_pipelines()
                 mat_tex_bgl = material_textures->get_layout();
             } else {
                 fallback_material_bgl = MaterialTextureTable::create_bind_group_layout(device);
-                mat_tex_bgl           = fallback_material_bgl.handle;
+                if (!fallback_material_bgl.valid()) return make_unexpected("Failed to create material texture layout");
+                mat_tex_bgl = fallback_material_bgl.handle;
             }
 
             Array<GPUBindGroupLayoutEntry, 11> bgl_entries{};
@@ -526,16 +524,18 @@ void GPUDrivenRenderer::init_visibility_pipelines()
             bgl_desc.label     = "gpudriven_vis_shading_cs_bgl";
             bgl_desc.entries   = bgl_entries;
             vis_shading_cs_bgl = device.create_bind_group_layout(bgl_desc);
+            if (!vis_shading_cs_bgl.valid()) return make_unexpected("Failed to create vis_shading_cs_bgl");
 
             Array<GPUBindGroupLayoutEntry, 1> params_entries{};
             params_entries[0].binding     = GPUBindingIndex{0};
-            params_entries[0].visibility  = GPUShaderStage::COMPUTE;
+            params_entries[0].visibility  = GPUShaderStage::COMPUTE | GPUShaderStage::FRAGMENT;
             params_entries[0].buffer.type = GPUBufferBindingType::READ_ONLY_STORAGE;
 
             auto pbgl_desc         = GPUBindGroupLayoutDescriptor{};
             pbgl_desc.label        = "gpudriven_vis_shading_params_bgl";
             pbgl_desc.entries      = params_entries;
             vis_shading_params_bgl = device.create_bind_group_layout(pbgl_desc);
+            if (!vis_shading_params_bgl.valid()) return make_unexpected("Failed to create vis_shading_params_bgl");
 
             Array<GPUBindGroupLayoutHandle, 3> bgls = {
                 vis_shading_cs_bgl.handle,
@@ -546,10 +546,13 @@ void GPUDrivenRenderer::init_visibility_pipelines()
             pl_desc.label              = "gpudriven_vis_shading_cs_pl";
             pl_desc.bind_group_layouts = bgls;
             vis_shading_cs_pl          = device.create_pipeline_layout(pl_desc);
+            if (!vis_shading_cs_pl.valid()) return make_unexpected("Failed to create vis_shading_cs_pl");
 
             // Prewarm specialized visibility compute pipelines for all registered shading models
             for (const auto& model : ShadingModelRegistry::all_models()) {
-                (void)get_or_create_vis_shading_compute_pipeline(model.id);
+                if (!get_or_create_vis_shading_compute_pipeline(model.id).valid()) {
+                    return make_unexpected("Failed to create visibility shading pipeline for " + model.shader_id);
+                }
             }
 
             // 4b. Visibility -> G-Buffer Resolve Pipeline Layout (for Deferred GPU-Driven mode)
@@ -590,6 +593,7 @@ void GPUDrivenRenderer::init_visibility_pipelines()
                 gb_bgl_desc.label   = "gpudriven_vis_gbuffer_bgl";
                 gb_bgl_desc.entries = gb_entries;
                 vis_gbuffer_bgl     = device.create_bind_group_layout(gb_bgl_desc);
+                if (!vis_gbuffer_bgl.valid()) return make_unexpected("Failed to create vis_gbuffer_bgl");
 
                 Array<GPUBindGroupLayoutHandle, 3> gb_bgls = {
                     vis_gbuffer_bgl.handle,
@@ -600,14 +604,16 @@ void GPUDrivenRenderer::init_visibility_pipelines()
                 gb_pl_desc.label              = "gpudriven_vis_gbuffer_pl";
                 gb_pl_desc.bind_group_layouts = gb_bgls;
                 vis_gbuffer_pl                = device.create_pipeline_layout(gb_pl_desc);
+                if (!vis_gbuffer_pl.valid()) return make_unexpected("Failed to create vis_gbuffer_pl");
 
                 for (const auto& model : ShadingModelRegistry::all_models()) {
-                    (void)get_or_create_vis_gbuffer_pipeline(model.id);
+                    if (!get_or_create_vis_gbuffer_pipeline(model.id).valid()) {
+                        return make_unexpected("Failed to create visibility G-buffer pipeline for " + model.shader_id);
+                    }
                 }
             }
         } else {
-            spdlog::error("GPUDrivenRenderer::init_visibility_pipelines: missing or invalid SystemResources");
-            return;
+            return make_unexpected("Missing or invalid GPU-driven system resources");
         }
     }
 
@@ -630,6 +636,7 @@ void GPUDrivenRenderer::init_visibility_pipelines()
             auto vs = load_stage("vsmain", "gpudriven_vis_translucent_vs");
             auto fs = load_stage("fsmain", "gpudriven_vis_translucent_fs");
             if (vs.valid() && fs.valid()) {
+                vis_translucent_pipeline.shaders = {vs, fs};
                 Array<GPUBindGroupLayoutEntry, 7> bgl_entries{};
                 bgl_entries[0].binding     = GPUBindingIndex{0};
                 bgl_entries[0].visibility  = GPUShaderStage::VERTEX | GPUShaderStage::FRAGMENT;
@@ -665,6 +672,7 @@ void GPUDrivenRenderer::init_visibility_pipelines()
                 bgl_desc.label      = "gpudriven_vis_translucent_bgl";
                 bgl_desc.entries    = bgl_entries;
                 vis_translucent_bgl = device.create_bind_group_layout(bgl_desc);
+                if (!vis_translucent_bgl.valid()) return make_unexpected("Failed to create vis_translucent_bgl");
 
                 GPUBindGroupLayoutHandle           mat_tex_bgl_translucent = (material_textures && material_textures->valid())
                                                                                  ? material_textures->get_layout()
@@ -678,6 +686,7 @@ void GPUDrivenRenderer::init_visibility_pipelines()
                 pl_desc.label              = "gpudriven_vis_translucent_pl";
                 pl_desc.bind_group_layouts = bgls;
                 vis_translucent_pl         = device.create_pipeline_layout(pl_desc);
+                if (!vis_translucent_pl.valid()) return make_unexpected("Failed to create vis_translucent_pl");
 
                 auto color_target                   = GPUColorTargetState{};
                 color_target.format                 = GPUTextureFormat::RGBA16FLOAT;
@@ -706,16 +715,15 @@ void GPUDrivenRenderer::init_visibility_pipelines()
                 pdesc.depth_stencil.depth_write_enabled = false;
                 pdesc.multisample.count                 = 1;
 
-                vis_translucent_pipeline.shaders.push_back(vs);
-                vis_translucent_pipeline.shaders.push_back(fs);
                 vis_translucent_pipeline.pipeline = device.create_render_pipeline(pdesc);
-                if (!vis_translucent_pipeline.pipeline.valid()) {
-                    vis_translucent_pipeline.destroy();
-                }
+                if (!vis_translucent_pipeline.valid()) return make_unexpected("Failed to create translucent visibility pipeline");
             } else {
                 if (vs.valid()) vs.destroy();
                 if (fs.valid()) fs.destroy();
+                return make_unexpected("Failed to create translucent visibility shader modules");
             }
+        } else {
+            return make_unexpected(compiled.error());
         }
     }
 
@@ -731,9 +739,10 @@ void GPUDrivenRenderer::init_visibility_pipelines()
                 .build()) {
             motion_vectors_pipeline = std::move(*res);
         } else {
-            spdlog::error("{}", res.error());
+            return make_unexpected(res.error());
         }
     }
+    return {};
 }
 
 GPUComputePipeline GPUDrivenRenderer::get_or_create_vis_shading_compute_pipeline(ShadingModelID shading_model_id)
@@ -900,7 +909,11 @@ bool GPUDrivenRenderer::init(const RenderInitContext& ctx, const GPUDrivenRender
     if (!descriptor.shader_cache) descriptor.shader_cache = ctx.shader_cache;
     if (!descriptor.file_loader) descriptor.file_loader = ctx.file_loader;
 
-    init_pipelines();
+    if (auto res = init_pipelines(); !res) {
+        spdlog::error("GPUDrivenRenderer: {}", res.error());
+        destroy_resources();
+        return false;
+    }
 
     SystemResources   sys_res  = descriptor.get_system_resources();
     RenderInitContext pass_ctx = ctx;
@@ -909,20 +922,21 @@ bool GPUDrivenRenderer::init(const RenderInitContext& ctx, const GPUDrivenRender
     }
 
     geometry_bind_group_cache = make_ref<GeometryBindGroupCache>();
-    forward_pass.init(pass_ctx, {.color_format = GPUTextureFormat::RGBA16FLOAT, .depth_format = cached_depth_format, .cache = geometry_bind_group_cache});
-    shadow_pass.init(pass_ctx, {.depth_format = cached_depth_format, .cache = geometry_bind_group_cache});
-    light_culling_pass.init(pass_ctx);
-    hiz_pass.init(pass_ctx);
-    skybox_pass.init(pass_ctx, {.color_format = GPUTextureFormat::RGBA16FLOAT, .depth_format = cached_depth_format});
-    taa_pass.init(pass_ctx);
-    if (pass_ctx.system_resources && pass_ctx.system_resources->valid()) {
-        tonemap_pass.init(pass_ctx, {.output_format = cached_color_format});
+    if (!forward_pass.init(pass_ctx, {.color_format = GPUTextureFormat::RGBA16FLOAT, .depth_format = cached_depth_format, .cache = geometry_bind_group_cache}) ||
+        !shadow_pass.init(pass_ctx, {.depth_format = cached_depth_format, .cache = geometry_bind_group_cache}) ||
+        !light_culling_pass.init(pass_ctx) ||
+        !hiz_pass.init(pass_ctx) ||
+        !skybox_pass.init(pass_ctx, {.color_format = GPUTextureFormat::RGBA16FLOAT, .depth_format = cached_depth_format}) ||
+        !taa_pass.init(pass_ctx) ||
+        !tonemap_pass.init(pass_ctx, {.output_format = cached_color_format}) ||
+        !resources.init(pass_ctx, {.settings = settings})) {
+        destroy_resources();
+        return false;
     }
-
-    resources.init(pass_ctx, {.settings = settings});
 
     if (auto res = features.init(pass_ctx); !res) {
         spdlog::error("GPUDrivenRenderer: failed to initialize render features: {}", res.error());
+        destroy_resources();
         return false;
     }
 
@@ -937,7 +951,11 @@ void GPUDrivenRenderer::shutdown()
     }
 
     device.wait();
+    destroy_resources();
+}
 
+void GPUDrivenRenderer::destroy_resources()
+{
     features.shutdown();
     resources.destroy();
 
@@ -1075,11 +1093,12 @@ bool GPUDrivenRenderer::ensure_initialized(const RenderFrameContext& ctx)
 {
     if (!initialized && RHI::api()) {
         auto dev  = RHI::get_current_device();
-        auto comp = compiler.handle.valid()
-                        ? compiler
-                        : (ctx.services ? *ctx.services->try_get<Compiler*>() : Compiler{});
+        auto comp = compiler;
+        if (!comp.handle.valid() && ctx.services) {
+            if (auto service = ctx.services->try_get<Compiler*>()) comp = *service;
+        }
         if (comp.handle.valid()) {
-            init({.device = dev, .compiler = comp}, {.color_format = ctx.color_format, .depth_format = ctx.depth_format});
+            return init({.device = dev, .compiler = comp}, {.color_format = ctx.color_format, .depth_format = ctx.depth_format});
         }
     }
     return initialized;

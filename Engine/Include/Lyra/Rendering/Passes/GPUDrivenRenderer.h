@@ -112,9 +112,10 @@ namespace lyra
 
     private:
         bool ensure_initialized(const RenderFrameContext& ctx);
-        void init_pipelines();
-        void init_meshlet_pipeline();
-        void init_visibility_pipelines();
+        auto init_pipelines() -> Result<void>;
+        auto init_meshlet_pipeline() -> Result<void>;
+        auto init_visibility_pipelines() -> Result<void>;
+        void destroy_resources();
         auto get_or_create_vis_gbuffer_pipeline(ShadingModelID shading_model_id) -> GPURenderPipeline;
         auto get_or_create_meshlet_pipeline(ShadingModelID shading_model_id) -> GPURenderPipeline;
         auto get_or_create_vis_shading_compute_pipeline(ShadingModelID shading_model_id) -> GPUComputePipeline;

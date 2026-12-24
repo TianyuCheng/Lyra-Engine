@@ -217,3 +217,52 @@ TEST_CASE("rendering::shading_model_variant_compilation" * doctest::description(
     auto cloud_mod    = compiler->compile(cloud_desc);
     REQUIRE(cloud_mod.has_value());
 }
+
+TEST_CASE("rendering::gpu_driven_shaders_compile")
+{
+    FileLoader loader(FSLoader::NATIVE);
+    REQUIRE(loader.mount("sys://", "Engine/Assets", 0).has_value());
+    CString     includes[] = {"sys://Shaders"};
+    ShaderCache cache({.search_dirs = {"sys://Shaders"}, .compile_flags = CompileFlag::REFLECT});
+
+    for (auto target : {
+             CompileTarget::SPIRV,
+#ifdef __APPLE__
+             CompileTarget::MSL,
+#endif
+         }) {
+        CAPTURE(target);
+        auto compiler = Compiler::init({
+            .flags     = CompileFlag::REFLECT,
+            .target    = target,
+            .includes  = includes,
+            .fs_loader = &loader,
+        });
+        REQUIRE(compiler != nullptr);
+
+        // The renderer can still present a frame when these optional pipelines fail.
+        constexpr StringView cull_entries[] = {"cs_meshlet_cull"};
+        auto                 cull           = ShaderCache::compile(&cache, *compiler, &loader, target,
+            {.path = "sys://Shaders/GPUDriven/MeshletCulling.slang"}, cull_entries);
+        REQUIRE(cull.has_value());
+        CHECK(cull->find_blob("cs_meshlet_cull").has_value());
+
+        constexpr StringView render_entries[] = {"vsmain", "fsmain"};
+        auto                 translucent      = ShaderCache::compile(&cache, *compiler, &loader, target,
+            {.path = "sys://Shaders/GPUDriven/VisibilityTranslucent.slang"}, render_entries);
+        REQUIRE(translucent.has_value());
+        for (auto entry : render_entries)
+            CHECK(translucent->find_blob(entry).has_value());
+
+        for (CString name : {"lyra:Standard", "lyra:Clearcoat", "lyra:Subsurface", "lyra:Unlit", "lyra:Toon"}) {
+            CAPTURE(name);
+            auto model = ShadingModelRegistry::get_model(ShadingModelRegistry::id_from_shader_id(name));
+            REQUIRE(model.has_value());
+            auto gbuffer = MaterialShaderCompiler::specialize_asset(
+                *compiler, &cache, &loader, target, MaterialPassKind::VIS_GBUFFER, *model);
+            REQUIRE(gbuffer.has_value());
+            for (auto entry : render_entries)
+                CHECK(gbuffer->find_blob(entry).has_value());
+        }
+    }
+}

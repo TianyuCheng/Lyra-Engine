@@ -245,7 +245,7 @@ struct PathTracerRadianceCacheApp : public TestApp
         REQUIRE(api->create_renderer(renderer_handle, rdesc));
         REQUIRE(renderer_handle.valid());
 
-        api->configure(
+        REQUIRE(api->configure(
             renderer_handle,
             toml::parse(
                 "max_bounces = 4\n"
@@ -259,7 +259,7 @@ struct PathTracerRadianceCacheApp : public TestApp
                 "radiance_cache_max_samples = 64\n"
                 "radiance_cache_max_age = 120\n"
                 "enable_denoiser = true\n"
-                "denoiser_iterations = 4\n"));
+                "denoiser_iterations = 4\n")));
 
         scheduler.init(current_device, 1);
     }

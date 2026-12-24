@@ -78,16 +78,26 @@ struct DeferredRendererInstance
             return false;
         }
 
+        if (!ensure_gpu_driven()) {
+            shutdown();
+            return false;
+        }
+        return deferred_feature.valid();
+    }
+
+    bool ensure_gpu_driven()
+    {
+        gpudriven_feature.enabled = settings.use_gpu_driven;
+        if (!settings.use_gpu_driven || gpudriven_feature.valid()) return true;
+
+        SystemResources   sys_res  = descriptor.get_system_resources();
+        RenderInitContext init_ctx = RenderInitContext::from(descriptor, sys_res);
+        init_ctx.device            = device;
+        init_ctx.compiler          = compiler;
         gpudriven_feature.set_system_resources(sys_res);
         gpudriven_feature.set_formats(GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
         gpudriven_feature.set_output_mode(GPUDrivenOutputMode::GBUFFER);
-        gpudriven_feature.enabled = settings.use_gpu_driven;
-        if (settings.use_gpu_driven && !gpudriven_feature.init(init_ctx)) {
-            spdlog::error("DeferredRenderer: failed to initialize GPUDrivenFeature");
-            return false;
-        }
-
-        return deferred_feature.valid();
+        return gpudriven_feature.init(init_ctx);
     }
 
     void shutdown()
@@ -198,7 +208,7 @@ static bool configure(RendererHandle handle, const TOML& config)
             spdlog::error("DeferredRenderer::configure failed: {}", res.error());
             return false;
         }
-        return true;
+        return !ptr->is_initialized() || ptr->ensure_gpu_driven();
     }
     return false;
 }
@@ -265,13 +275,15 @@ static RenderFrameOutputs build_frame(
         auto dev  = RHI::get_current_device();
         auto comp = renderer->compiler.handle.valid() ? renderer->compiler : (ctx.services ? *ctx.services->try_get<Compiler*>() : Compiler{});
         if (comp.handle.valid()) {
-            renderer->init(dev, comp, ctx.color_format, ctx.depth_format);
+            if (!renderer->init(dev, comp, ctx.color_format, ctx.depth_format)) return {};
         }
     }
 
     if (!renderer->is_initialized()) {
         return {.color = ctx.color_target, .depth = ctx.depth_target};
     }
+
+    if (!renderer->ensure_gpu_driven()) return {};
 
     RenderView view    = ctx.view;
     view.render_extent = extent;
@@ -341,15 +353,6 @@ static RenderFrameOutputs build_frame(
 
     // 2. G-Buffer (via GPUDrivenFeature when enabled, or classic GBufferPass) + Deferred Lighting
     if (renderer->settings.use_gpu_driven) {
-        if (!renderer->gpudriven_feature.valid()) {
-            SystemResources   sys_res  = renderer->descriptor.get_system_resources();
-            RenderInitContext init_ctx = RenderInitContext::from(renderer->descriptor, sys_res);
-            renderer->gpudriven_feature.set_system_resources(sys_res);
-            renderer->gpudriven_feature.set_formats(GPUTextureFormat::RGBA16FLOAT, renderer->cached_depth_format);
-            renderer->gpudriven_feature.set_output_mode(GPUDrivenOutputMode::GBUFFER);
-            renderer->gpudriven_feature.init(init_ctx);
-        }
-
         auto depth_h = ctx.depth_target;
         if (!depth_h.valid()) {
             struct DeferredDepthAllocData
@@ -374,7 +377,6 @@ static RenderFrameOutputs build_frame(
         if (auto targets = exec_ctx.frame_data ? exec_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
             targets->depth = depth_h;
         }
-        renderer->gpudriven_feature.enabled = true;
         renderer->gpudriven_feature.execute(exec_ctx);
     }
 

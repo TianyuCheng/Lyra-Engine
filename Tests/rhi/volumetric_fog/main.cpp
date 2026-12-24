@@ -41,7 +41,7 @@ struct VolumetricFogApp : public TestApp
         REQUIRE(api->create_renderer(renderer_handle, rdesc));
         REQUIRE(renderer_handle.valid());
 
-        api->configure(renderer_handle, toml::parse(R"(
+        REQUIRE(api->configure(renderer_handle, toml::parse(R"(
             enable_shadows = true
             exposure = 0.85
 
@@ -51,7 +51,7 @@ struct VolumetricFogApp : public TestApp
             max_fog_distance = 55.0
             temporal_blend = 0.0
             depth_slices = 64
-        )"));
+        )")));
 
         geo_cache = make_own<GeometryCache>(retire);
         init_procedural_meshes(*geo_cache);

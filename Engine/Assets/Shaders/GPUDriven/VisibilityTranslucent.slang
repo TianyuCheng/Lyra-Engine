@@ -88,7 +88,7 @@ public float4 fsmain(VisTranslucentOutput input) : SV_Target0
 
     StandardParams params;
     params.base_color                    = mat.base_color;
-    params.emissive                      = mat.emissive.rgb;
+    params.emissive                      = mat.emissive;
     params.metallic                      = mat.metallic;
     params.roughness                     = mat.roughness;
     params.occlusion                     = 1.0;

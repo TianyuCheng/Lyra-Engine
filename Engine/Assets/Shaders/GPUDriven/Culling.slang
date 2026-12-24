@@ -3,29 +3,9 @@ import Common.Culling;
 import GPUDriven.GPUDrivenCommon;
 
 /**
- * @brief Camera, screen, and culling configuration uniforms (224 bytes).
- */
-public struct CameraData
-{
-    float4x4 view_proj;
-    float4   frustum_planes[6];
-    float4   camera_pos_fov; // xyz: camera_pos, w: fov_y
-    float2   screen_size;
-    float    min_pixel_size;
-    uint     enable_frustum_culling;
-    uint     enable_hiz_culling;
-    uint     enable_cone_culling;
-    uint     enable_two_phase_culling;
-    uint     culling_phase; // CullingPhase: 0 for EARLY (Phase 1), 1 for LATE (Phase 2)
-    uint     reverse_z;     // 1 if using reverse floating-point depth, 0 for standard
-    uint     num_meshlets;
-    uint     num_instances;
-};
-
-/**
  * @brief Matches indirect indexed draw arguments layout across all RHI backends.
  */
-public struct GPUDrawIndexedIndirectCommand
+struct GPUDrawIndexedIndirectCommand
 {
     uint index_count;
     uint instance_count;
@@ -34,31 +14,8 @@ public struct GPUDrawIndexedIndirectCommand
     uint first_instance;
 };
 
-/**
- * @brief Matches MeshletDesc in Engine/Include/Lyra/Assets/Format/MeshAsset.h (32 bytes).
- */
-public struct GPUMeshletDesc
-{
-    float3 center;
-    float  radius;
-    uint   cone_data;             // cone_axis[3] signed s8 in lower 24 bits, cone_cutoff in high 8 bits
-    uint   vertex_offset;
-    uint   triangle_offset;
-    uint   vertex_triangle_count; // low 16: vertex_count, high 16: triangle_count
-};
-
-/**
- * @brief Matches GPUDrawMeshTasksIndirectCommand across RHI backends (12 bytes).
- */
-public struct GPUDrawMeshTasksIndirectCommand
-{
-    uint group_count_x;
-    uint group_count_y;
-    uint group_count_z;
-};
-
 [[lyra::binding(0, 0)]]
-ConstantBuffer<CameraData> camera;
+public ConstantBuffer<CameraData> camera;
 
 [[lyra::binding(1, 0)]]
 StructuredBuffer<InstanceData> instances;
@@ -67,22 +24,22 @@ StructuredBuffer<InstanceData> instances;
 RWStructuredBuffer<GPUDrawIndexedIndirectCommand> draw_commands;
 
 [[lyra::binding(3, 0)]]
-Texture2D<float> hiz_pyramid;
+public Texture2D<float> hiz_pyramid;
 
 [[lyra::binding(4, 0)]]
-SamplerState point_sampler;
+public SamplerState point_sampler;
 
 [[lyra::binding(5, 0)]]
-StructuredBuffer<GPUMeshletDesc> meshlets;
+public StructuredBuffer<GPUMeshletDesc> meshlets;
 
 [[lyra::binding(6, 0)]]
-RWStructuredBuffer<GPUDrawMeshTasksIndirectCommand> mesh_draw_commands;
+public RWStructuredBuffer<GPUDrawMeshTasksIndirectCommand> mesh_draw_commands;
 
 [[lyra::binding(7, 0)]]
-RWStructuredBuffer<uint> visibility_history;
+public RWStructuredBuffer<uint> visibility_history;
 
 [[lyra::binding(8, 0)]]
-RWStructuredBuffer<uint> visible_meshlet_indices;
+public RWStructuredBuffer<uint> visible_meshlet_indices;
 
 /**
  * @brief Encapsulates camera view parameters, Hi-Z depth pyramid sampling,

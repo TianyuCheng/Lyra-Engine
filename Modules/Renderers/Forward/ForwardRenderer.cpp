@@ -80,16 +80,29 @@ bool ForwardRenderer::init(
         return false;
     }
 
-    // 8. optionally initialize GPU-Driven opaque execution strategy
-    gpudriven_feature.set_system_resources(sys_res);
-    gpudriven_feature.set_formats(GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
-    gpudriven_feature.enabled = settings.use_gpu_driven;
-    if (settings.use_gpu_driven && !gpudriven_feature.init(init_ctx)) {
-        spdlog::error("ForwardRenderer: failed to initialize GPUDrivenFeature");
+    if (!ensure_gpu_driven()) {
+        shutdown();
         return false;
     }
-
     return forward_feature.valid();
+}
+
+bool ForwardRenderer::ensure_gpu_driven()
+{
+    gpudriven_feature.enabled = settings.use_gpu_driven;
+    if (!settings.use_gpu_driven || gpudriven_feature.valid()) return true;
+
+    SystemResources   sys_res{cached_system_textures, cached_system_samplers, cached_material_textures};
+    RenderInitContext init_ctx{
+        .device           = device,
+        .compiler         = compiler,
+        .system_resources = &sys_res,
+        .shader_cache     = cached_shader_cache,
+        .file_loader      = cached_file_loader,
+    };
+    gpudriven_feature.set_system_resources(sys_res);
+    gpudriven_feature.set_formats(GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
+    return gpudriven_feature.init(init_ctx);
 }
 
 void ForwardRenderer::shutdown()
@@ -155,7 +168,7 @@ RenderFrameOutputs ForwardRenderer::render(const RenderFrameContext& ctx)
             FileLoader*                 f_loader = cached_file_loader
                                                        ? cached_file_loader
                                                        : (ctx.services ? ctx.services->try_get<FileLoader*>() : nullptr);
-            init(dev, comp, sys_tex, ctx.color_format, ctx.depth_format, s_cache, f_loader, sys_smp, mat_tex);
+            if (!init(dev, comp, sys_tex, ctx.color_format, ctx.depth_format, s_cache, f_loader, sys_smp, mat_tex)) return {};
         }
     } else if (cached_color_format != ctx.color_format) {
         cached_color_format = ctx.color_format;
@@ -164,6 +177,8 @@ RenderFrameOutputs ForwardRenderer::render(const RenderFrameContext& ctx)
     if (!is_initialized()) {
         return {.color = ctx.color_target, .depth = ctx.depth_target};
     }
+
+    if (!ensure_gpu_driven()) return {};
 
     RenderView view    = ctx.view;
     view.render_extent = extent;
@@ -344,20 +359,6 @@ RenderFrameOutputs ForwardRenderer::render(const RenderFrameContext& ctx)
 
     // 6. Opaque Base Pass (Classic Forward+ or GPU-Driven Execution Strategy)
     if (settings.use_gpu_driven) {
-        if (!gpudriven_feature.valid()) {
-            SystemResources   sys_res{cached_system_textures, cached_system_samplers, cached_material_textures};
-            RenderInitContext init_ctx{
-                .device           = device,
-                .compiler         = compiler,
-                .system_resources = &sys_res,
-                .shader_cache     = cached_shader_cache,
-                .file_loader      = cached_file_loader,
-            };
-            gpudriven_feature.set_system_resources(sys_res);
-            gpudriven_feature.set_formats(GPUTextureFormat::RGBA16FLOAT, cached_depth_format);
-            gpudriven_feature.init(init_ctx);
-        }
-        gpudriven_feature.enabled = true;
         gpudriven_feature.execute(exec_ctx);
     } else {
         forward_feature.execute_opaque(exec_ctx);

@@ -187,10 +187,10 @@ namespace lyra::skinning_test
             REQUIRE(api->create_renderer(renderer_handle, rdesc));
             REQUIRE(renderer_handle.valid());
 
-            api->configure(renderer_handle, toml::parse(R"(
+            REQUIRE(api->configure(renderer_handle, toml::parse(R"(
                 enable_shadows = true
                 exposure = 1.0
-            )"));
+            )")));
 
             retire.init(3);
             arena.init(device);

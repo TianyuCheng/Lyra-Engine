@@ -318,7 +318,7 @@ struct PathTracerReSTIRPTApp : public TestApp
         REQUIRE(api->create_renderer(renderer_handle, rdesc));
         REQUIRE(renderer_handle.valid());
 
-        api->configure(
+        REQUIRE(api->configure(
             renderer_handle,
             toml::parse(
                 "max_bounces = 5\n"
@@ -331,7 +331,7 @@ struct PathTracerReSTIRPTApp : public TestApp
                 "restir_pt_spatial_radius = 12.0\n"
                 "restir_pt_roughness_threshold = 0.25\n"
                 "enable_denoiser = true\n"
-                "denoiser_iterations = 2\n"));
+                "denoiser_iterations = 2\n")));
 
         scheduler.init(current_device, 1);
     }

@@ -32,9 +32,11 @@ struct RendererGPUDrivenApp : public TestApp
         REQUIRE(api->create_renderer(renderer_handle, rdesc));
         REQUIRE(renderer_handle.valid());
 
-        api->configure(
+        const bool configured = api->configure(
             renderer_handle,
             toml::parse("use_gpu_driven = true\nenable_hiz_culling = true\nenable_frustum_culling = true\nenable_two_phase_cull = true\nexposure = 0.45\n"));
+        if (!configured) api->delete_renderer(renderer_handle);
+        REQUIRE(configured);
 
         geo_cache = make_own<GeometryCache>(retire);
         init_procedural_meshes(*geo_cache);
@@ -220,7 +222,8 @@ struct RendererGPUDrivenApp : public TestApp
             .display_extent = {desc.width, desc.height},
         };
 
-        auto outputs     = api->build_frame(renderer_handle, ctx);
+        auto outputs = api->build_frame(renderer_handle, ctx);
+        REQUIRE(outputs.color.valid());
         auto final_color = outputs.color;
 
         // Final present / postprocessing pass

@@ -1,6 +1,7 @@
 import lyra;
 import Common.Culling;
 import GPUDriven.Culling;
+import GPUDriven.GPUDrivenCommon;
 
 /**
  * @brief Generic meshlet cluster culling kernel specialized by phase policy.
