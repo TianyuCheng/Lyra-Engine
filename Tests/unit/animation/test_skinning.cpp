@@ -114,7 +114,7 @@ TEST_CASE("rendering::skinning_shader_compile" * doctest::description("Compile a
         REQUIRE(comp.get() != nullptr);
 
         StringView entries[] = {"csmain_lbs", "csmain_dqs"};
-        auto       compiled  = cache.get_or_compile(*comp, &vfs, target, "sys://Shaders/Skinning/SkinningPass.slang", {}, entries);
+        auto       compiled  = ShaderCache::compile(&cache, *comp, &vfs, target, {.path = "sys://Shaders/Skinning/SkinningPass.slang"}, entries);
         REQUIRE(compiled.has_value());
         CHECK(compiled->valid());
         for (StringView entry : entries) {

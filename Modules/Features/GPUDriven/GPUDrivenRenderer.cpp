@@ -2,8 +2,18 @@
 #include <Lyra/Graphics.hpp>
 #include <Lyra/UISystem.hpp>
 #include <Lyra/Rendering.hpp>
+#include <Lyra/Utilities/Hash.h>
 
 using namespace lyra;
+
+static Result<ShaderAsset> compile_stages(
+    GPUDevice device, Compiler compiler, const RendererDescriptor& renderer,
+    const CompileDescriptor& desc, View<StringView> entries)
+{
+    return ShaderCache::compile(renderer.shader_cache, compiler, renderer.file_loader,
+        resolve_compile_target(CompileTarget::AUTO, device.backend()),
+        desc, entries);
+}
 
 static String slang_module_from_shader_path(const Path& shader_path)
 {
@@ -122,13 +132,14 @@ void GPUDrivenRenderer::init_meshlet_pipeline()
     auto desc = CompileDescriptor{};
     desc.path = "sys://Shaders/GPUDriven/Meshlet.slang";
 
-    auto compiled_module = compiler.compile(desc);
+    constexpr StringView entries[]       = {"asmain", "msmain", "fsmain"};
+    auto                 compiled_module = compile_stages(device, compiler, descriptor, desc, entries);
     if (!compiled_module) {
         return;
     }
 
     auto load_stage = [&](CString entry, CString label) -> GPUShaderModule {
-        auto code = (*compiled_module)->get_shader_blob(entry);
+        auto code = compiled_module->find_blob(entry);
         if (!code) {
             return {};
         }
@@ -196,21 +207,12 @@ void GPUDrivenRenderer::init_meshlet_pipeline()
 
     meshlet_task_shader = task_shader;
     meshlet_mesh_shader = mesh_shader;
-    for (CString ep : {"fs_standard", "fs_clearcoat", "fs_subsurface", "fs_unlit"}) {
-        if (auto mod = load_stage(ep, ep); mod.valid()) {
-            meshlet_builtin_frags[ep] = mod;
-        }
-    }
     meshlet_pipeline.shaders.push_back(task_shader);
     meshlet_pipeline.shaders.push_back(mesh_shader);
     meshlet_pipeline.shaders.push_back(frag_shader);
     meshlet_pipeline.pipeline = device.create_mesh_pipeline(pdesc);
     if (!meshlet_pipeline.pipeline.valid()) {
         meshlet_pipeline.destroy();
-        for (auto& [_, mod] : meshlet_builtin_frags) {
-            if (mod.valid()) mod.destroy();
-        }
-        meshlet_builtin_frags.clear();
         meshlet_task_shader = {};
         meshlet_mesh_shader = {};
     }
@@ -258,15 +260,18 @@ GPURenderPipeline GPUDrivenRenderer::get_or_create_meshlet_pipeline(ShadingModel
             module_name,
             model_info->struct_name);
 
-        auto desc   = CompileDescriptor{};
-        desc.source = source.c_str();
-
-        auto compiled_module = compiler.compile(desc);
+        Hash128 hash;
+        hash.mix_str(source);
+        const String         name = "_lyra_meshlet_" + hash.hex();
+        const String         path = name + ".slang";
+        CompileDescriptor    desc{.module = name.c_str(), .path = path.c_str(), .source = source.c_str()};
+        constexpr StringView entries[]       = {"fsmain"};
+        auto                 compiled_module = compile_stages(device, compiler, descriptor, desc, entries);
         if (!compiled_module) {
             return meshlet_pipeline.pipeline;
         }
 
-        auto code = (*compiled_module)->get_shader_blob("fsmain");
+        auto code = compiled_module->find_blob("fsmain");
         if (!code) {
             return meshlet_pipeline.pipeline;
         }
@@ -323,12 +328,12 @@ void GPUDrivenRenderer::init_visibility_pipelines()
 {
     // 1. Visibility Buffer Rasterization Pipeline (writes RG32UINT: instance_id + 1, primitive_id)
     {
-        auto desc = CompileDescriptor{};
-        desc.path = "sys://Shaders/GPUDriven/VisibilityBuffer.slang";
-
-        if (auto compiled = compiler.compile(desc)) {
+        auto desc                      = CompileDescriptor{};
+        desc.path                      = "sys://Shaders/GPUDriven/VisibilityBuffer.slang";
+        constexpr StringView entries[] = {"vsmain", "fsmain", "fsmain_alpha"};
+        if (auto compiled = compile_stages(device, compiler, descriptor, desc, entries)) {
             auto load_stage = [&](CString entry, CString label) -> GPUShaderModule {
-                auto code = (*compiled)->get_shader_blob(entry);
+                auto code = compiled->find_blob(entry);
                 if (!code) return {};
                 auto sdesc  = GPUShaderModuleDescriptor{};
                 sdesc.label = label;
@@ -457,24 +462,7 @@ void GPUDrivenRenderer::init_visibility_pipelines()
 
     // 4. Compute Visibility Shading Pipelines (per-ShadingModelID indirect tile shading)
     {
-        auto desc = CompileDescriptor{};
-        desc.path = "sys://Shaders/GPUDriven/VisibilityShadingCompute.slang";
-
-        if (auto compiled = compiler.compile(desc)) {
-            auto load_cs = [&](CString entry, CString label) -> GPUShaderModule {
-                auto code = (*compiled)->get_shader_blob(entry);
-                if (!code) return {};
-                auto sdesc  = GPUShaderModuleDescriptor{};
-                sdesc.label = label;
-                sdesc.data  = code->data;
-                sdesc.size  = code->size;
-                return device.create_shader_module(sdesc);
-            };
-
-            if (!descriptor.get_system_resources().valid()) {
-                spdlog::error("GPUDrivenRenderer::init_visibility_pipelines: missing or invalid SystemResources");
-                return;
-            }
+        if (descriptor.get_system_resources().valid()) {
             material_textures = descriptor.material_textures;
             GPUBindGroupLayoutHandle mat_tex_bgl{};
             if (material_textures && material_textures->valid()) {
@@ -617,17 +605,20 @@ void GPUDrivenRenderer::init_visibility_pipelines()
                     (void)get_or_create_vis_gbuffer_pipeline(model.id);
                 }
             }
+        } else {
+            spdlog::error("GPUDrivenRenderer::init_visibility_pipelines: missing or invalid SystemResources");
+            return;
         }
     }
 
     // 5. Post-Shading Translucent Forward Pipeline (for MaterialFlag::TRANSMISSIVE meshes)
     {
-        auto desc = CompileDescriptor{};
-        desc.path = "sys://Shaders/GPUDriven/VisibilityTranslucent.slang";
-
-        if (auto compiled = compiler.compile(desc)) {
+        auto desc                      = CompileDescriptor{};
+        desc.path                      = "sys://Shaders/GPUDriven/VisibilityTranslucent.slang";
+        constexpr StringView entries[] = {"vsmain", "fsmain"};
+        if (auto compiled = compile_stages(device, compiler, descriptor, desc, entries)) {
             auto load_stage = [&](CString entry, CString label) -> GPUShaderModule {
-                auto code = (*compiled)->get_shader_blob(entry);
+                auto code = compiled->find_blob(entry);
                 if (!code) return {};
                 auto sdesc  = GPUShaderModuleDescriptor{};
                 sdesc.label = label;
@@ -765,12 +756,14 @@ GPUComputePipeline GPUDrivenRenderer::get_or_create_vis_shading_compute_pipeline
         return fallback_pipeline();
     }
 
-    auto compiled_module = MaterialShaderCompiler::specialize_pass(compiler, MaterialPassKind::VIS_TILE, *model_info);
+    auto compiled_module = MaterialShaderCompiler::specialize_asset(
+        compiler, descriptor.shader_cache, descriptor.file_loader,
+        resolve_compile_target(CompileTarget::AUTO, device.backend()), MaterialPassKind::VIS_TILE, *model_info);
     if (!compiled_module) {
         return fallback_pipeline();
     }
 
-    auto code = (*compiled_module)->get_shader_blob("csmain");
+    auto code = compiled_module->find_blob("csmain");
     if (!code) {
         return fallback_pipeline();
     }
@@ -819,13 +812,15 @@ GPURenderPipeline GPUDrivenRenderer::get_or_create_vis_gbuffer_pipeline(ShadingM
         return {};
     }
 
-    auto compiled_module = MaterialShaderCompiler::specialize_pass(compiler, MaterialPassKind::VIS_GBUFFER, *model_info);
+    auto compiled_module = MaterialShaderCompiler::specialize_asset(
+        compiler, descriptor.shader_cache, descriptor.file_loader,
+        resolve_compile_target(CompileTarget::AUTO, device.backend()), MaterialPassKind::VIS_GBUFFER, *model_info);
     if (!compiled_module) {
         return {};
     }
 
     auto load_stage = [&](CString entry, CString label) -> GPUShaderModule {
-        auto code = (*compiled_module)->get_shader_blob(entry);
+        auto code = compiled_module->find_blob(entry);
         if (!code) return {};
         auto sdesc  = GPUShaderModuleDescriptor{};
         sdesc.label = label;
@@ -965,10 +960,6 @@ void GPUDrivenRenderer::shutdown()
         variant.destroy();
     }
     meshlet_variant_pipelines.clear();
-    for (auto& [_, mod] : meshlet_builtin_frags) {
-        if (mod.valid()) mod.destroy();
-    }
-    meshlet_builtin_frags.clear();
     meshlet_task_shader = {};
     meshlet_mesh_shader = {};
     meshlet_pipeline.destroy();

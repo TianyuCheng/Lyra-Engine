@@ -48,7 +48,13 @@ void RenderLayer::bind(Application& app)
     auto& resource_retire = scheduler.get_resource_retire();
 
     Compiler compiler = p_compiler ? *p_compiler : Compiler{};
-    system_textures.init(*device, compiler, p_assets);
+    auto     desc     = RendererDescriptor{};
+    desc.device       = *device;
+    desc.compiler     = compiler;
+    desc.shader_cache = app.get_services().try_get<ShaderCache*>();
+    desc.file_loader  = app.get_services().try_get<FileLoader*>();
+
+    system_textures.init(*device, compiler, p_assets, desc.shader_cache, desc.file_loader);
     system_samplers.init(*device);
     material_texture_table.init(
         *device,
@@ -56,11 +62,6 @@ void RenderLayer::bind(Application& app)
         MaterialTextureTable::DEFAULT_MAX_TEXTURES,
         &resource_retire);
 
-    auto desc              = RendererDescriptor{};
-    desc.device            = *device;
-    desc.compiler          = compiler;
-    desc.shader_cache      = app.get_services().try_get<ShaderCache*>();
-    desc.file_loader       = app.get_services().try_get<FileLoader*>();
     desc.system_textures   = &system_textures;
     desc.system_samplers   = &system_samplers;
     desc.material_textures = &material_texture_table;

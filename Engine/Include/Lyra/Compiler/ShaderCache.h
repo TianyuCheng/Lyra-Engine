@@ -59,11 +59,10 @@ namespace lyra
          * @brief Compute a deterministic 128-bit hex key from source, transitive includes, defines, target, and entry points.
          */
         auto compute_key(
-            FileLoader*        loader,
-            CompileTarget      target,
-            StringView         module_path,
-            View<ShaderDefine> defines,
-            View<StringView>   entry_points) const -> Result<String>;
+            FileLoader*              loader,
+            CompileTarget            target,
+            const CompileDescriptor& desc,
+            View<StringView>         entry_points) const -> Result<String>;
 
         /**
          * @brief Look up a cached ShaderAsset on disk by target and content key.
@@ -81,15 +80,16 @@ namespace lyra
         auto clear() const -> Result<void>;
 
         /**
-         * @brief Return a cached ShaderAsset on hit, or compile + reflect + cache it on miss.
+         * @brief Return bytecode and reflected layout metadata for a file or generated module.
+         * A null cache compiles in memory only.
          */
-        auto get_or_compile(
-            Compiler           compiler,
-            FileLoader*        loader,
-            CompileTarget      target,
-            StringView         module_path,
-            View<ShaderDefine> defines,
-            View<StringView>   entry_points) -> Result<ShaderAsset>;
+        static auto compile(
+            ShaderCache*             cache,
+            Compiler                 compiler,
+            FileLoader*              loader,
+            CompileTarget            target,
+            const CompileDescriptor& desc,
+            View<StringView>         entry_points) -> Result<ShaderAsset>;
 
     private:
         Path           root_dir;

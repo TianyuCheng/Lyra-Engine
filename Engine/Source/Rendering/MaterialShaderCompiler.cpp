@@ -1,9 +1,36 @@
-#include <atomic>
-
+#include <Lyra/Utilities/Hash.h>
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Rendering/MaterialShaderCompiler.h>
 
 using namespace lyra;
+
+struct MaterialPassSource
+{
+    String name;
+    String path;
+    String source;
+
+    CompileDescriptor descriptor() const
+    {
+        return {.module = name.c_str(), .path = path.c_str(), .source = source.c_str()};
+    }
+};
+
+static MaterialPassSource make_pass_source(Compiler compiler, MaterialPassKind pass, const ShadingModelInfo& info)
+{
+    // Lazily populate and cache reflected Params layout on ShadingModelRegistry
+    if (info.params.empty() && info.id != 0) {
+        if (auto layout = MaterialShaderCompiler::reflect_params_layout(compiler, info)) {
+            ShadingModelRegistry::set_params_layout(info.id, *layout);
+        }
+    }
+
+    auto    body = MaterialShaderCompiler::generate_pass_shim(pass, info);
+    Hash128 hash;
+    hash.mix_str(body);
+    String name = "_lyra_mat_pass_" + hash.hex();
+    return {name, name + ".slang", "module " + name + ";\n" + body};
+}
 
 String MaterialShaderCompiler::slang_module_name(const Path& shader_path)
 {
@@ -124,9 +151,11 @@ Result<ShaderStructLayout> MaterialShaderCompiler::reflect_params_layout(
     const String mat_mod  = slang_module_name(info.shader_module_path);
     const String mat_type = info.struct_name.empty() ? String("StandardMaterial") : info.struct_name;
 
-    static std::atomic<ulong> s_refl_counter{0};
-    const String              mod_name = "_lyra_mat_refl_" + std::to_string(++s_refl_counter);
-    const String              mod_path = mod_name + ".slang";
+    Hash128 hash;
+    hash.mix_str(mat_mod);
+    hash.mix_str(mat_type);
+    const String mod_name = "_lyra_mat_refl_" + hash.hex();
+    const String mod_path = mod_name + ".slang";
 
     String src;
     src += "module " + mod_name + ";\n";
@@ -157,32 +186,25 @@ Result<ShaderStructLayout> MaterialShaderCompiler::reflect_params_layout(
 }
 
 Result<Own<ShaderModule>> MaterialShaderCompiler::specialize_pass(
-    Compiler                compiler,
-    MaterialPassKind        pass,
-    const ShadingModelInfo& info)
+    Compiler compiler, MaterialPassKind pass, const ShadingModelInfo& info)
 {
-    if (!compiler.handle.valid()) {
-        return make_unexpected("Invalid Compiler handle.");
-    }
+    if (!compiler.handle.valid()) return make_unexpected("Invalid Compiler handle.");
+    auto source = make_pass_source(compiler, pass, info);
+    return compiler.compile(source.descriptor());
+}
 
-    // Lazily populate and cache reflected Params layout on ShadingModelRegistry
-    if (info.params.empty() && info.id != 0) {
-        if (auto layout = reflect_params_layout(compiler, info)) {
-            ShadingModelRegistry::set_params_layout(info.id, *layout);
-        }
-    }
-
-    static std::atomic<ulong> s_shim_counter{0};
-    const ulong               shim_id  = ++s_shim_counter;
-    const String              mod_name = "_lyra_mat_pass_" + std::to_string(static_cast<uint>(pass)) + "_" + std::to_string(shim_id);
-    const String              mod_path = mod_name + ".slang";
-    const String              source   = "module " + mod_name + ";\n" + generate_pass_shim(pass, info);
-
-    CompileDescriptor desc{};
-    desc.module = mod_name.c_str();
-    desc.path   = mod_path.c_str();
-    desc.source = source.c_str();
-    return compiler.compile(desc);
+Result<ShaderAsset> MaterialShaderCompiler::specialize_asset(
+    Compiler compiler, ShaderCache* cache, FileLoader* loader, CompileTarget target,
+    MaterialPassKind pass, const ShadingModelInfo& info)
+{
+    if (!compiler.handle.valid()) return make_unexpected("Invalid Compiler handle.");
+    auto                 source    = make_pass_source(compiler, pass, info);
+    constexpr StringView render[]  = {"vsmain", "fsmain"};
+    constexpr StringView compute[] = {"csmain"};
+    View<StringView>     entries   = compute;
+    if (pass == MaterialPassKind::FORWARD || pass == MaterialPassKind::VIS_GBUFFER) entries = render;
+    if (pass == MaterialPassKind::SHADOW) entries = View<StringView>(render).first(1);
+    return ShaderCache::compile(cache, compiler, loader, target, source.descriptor(), entries);
 }
 
 Vector<uint8_t> MaterialShaderCompiler::pack_params(

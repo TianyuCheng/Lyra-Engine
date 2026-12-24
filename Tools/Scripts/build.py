@@ -305,6 +305,8 @@ def do_test(args: argparse.Namespace):
     env_vars = {}
     if args.target and args.target not in ("all", "unit-tests", "rhi-tests", "testkit"):
         env_vars["LYRA_TESTKIT_FILTER"] = args.target
+    if args.exclude:
+        env_vars["LYRA_TESTKIT_EXCLUDE"] = args.exclude
     if getattr(args, "non_interactive", False):
         env_vars["LYRA_TESTKIT_NON_INTERACTIVE"] = "1"
     elif getattr(args, "interactive", None) is True:
@@ -313,7 +315,7 @@ def do_test(args: argparse.Namespace):
         env_vars["LYRA_TESTKIT_SKIP_EXPENSIVE"] = "1"
     elif getattr(args, "skip_expensive", None) is False:
         env_vars["LYRA_TESTKIT_SKIP_EXPENSIVE"] = "0"
-    execute(command, env_vars)
+    execute(command, env_vars, check=True)
 
 def do_amalgamate(args: argparse.Namespace):
     script_path = PROJECT_ROOT / "Tools" / "Scripts" / "headers.py"
@@ -406,6 +408,7 @@ def parse_args():
     # just test target
     test_parser = subparsers.add_parser("test")
     test_parser.add_argument("--target", nargs="?", default="all")
+    test_parser.add_argument("--exclude", metavar="REGEX", help="exclude RHI test names matching a regular expression")
     test_parser.add_argument("--interactive", action="store_true", default=None)
     test_parser.add_argument("--non-interactive", "--headless", dest="non_interactive", action="store_true", default=False)
     test_parser.add_argument("--skip-expensive", "--skip-long", dest="skip_expensive", action="store_true", default=None)

@@ -24,26 +24,25 @@ bool ForwardPass::init(const RenderInitContext& ctx, const ForwardPassDesc& desc
     cached_color_format = desc.color_format;
     cached_depth_format = desc.depth_format;
 
-    // reflect canonical pass layout from any registered MaterialShader pass
-    auto all_models = ShadingModelRegistry::all_models();
-    if (all_models.empty()) {
-        return false;
-    }
-    auto canonical_mod = MaterialShaderCompiler::specialize_pass(compiler, MaterialPassKind::FORWARD, all_models.front());
-    if (!canonical_mod) {
-        return false;
-    }
-    auto refl = compiler.reflect({
-        {*canonical_mod, "vsmain"},
-        {*canonical_mod, "fsmain"},
-    });
-    if (!refl) {
-        return false;
-    }
-
     if (!ctx.system_resources || !ctx.system_resources->valid()) {
         return false;
     }
+
+    // Prefer the default material over an arbitrary registry iteration order.
+    auto model = ShadingModelRegistry::get_model(ShadingModelRegistry::id_from_shader_id("lyra:Standard"));
+    if (!model) {
+        auto models = ShadingModelRegistry::all_models();
+        if (models.empty()) return false;
+        model = std::move(models.front());
+    }
+    shader_cache = ctx.shader_cache;
+    file_loader  = ctx.file_loader;
+    auto shader  = MaterialShaderCompiler::specialize_asset(
+        compiler, shader_cache, file_loader, resolve_compile_target(CompileTarget::AUTO, device.backend()),
+        MaterialPassKind::FORWARD, *model);
+    if (!shader) return false;
+    canonical_model  = model->id;
+    canonical_shader = std::move(*shader);
 
     material_textures = ctx.system_resources->material_textures;
     GPUBindGroupLayoutHandle mat_tex_bgl{};
@@ -55,15 +54,16 @@ bool ForwardPass::init(const RenderInitContext& ctx, const ForwardPassDesc& desc
     }
 
     ReflectedPipelineLayout layout{};
-    if (auto bg_layouts = (*refl)->get_bind_group_layouts()) {
-        for (usize i = 0; i < bg_layouts->size(); ++i) {
-            if (i == 2) {
-                continue;
-            }
-            layout.bind_group_layouts.push_back(device.create_bind_group_layout((*bg_layouts)[i]));
-        }
+    for (usize i = 0; i < canonical_shader.bind_group_layouts.size(); ++i) {
+        if (i == 2) continue;
+        auto& info = canonical_shader.bind_group_layouts[i];
+
+        GPUBindGroupLayoutDescriptor bg{};
+        bg.label   = info.label.empty() ? nullptr : info.label.c_str();
+        bg.entries = info.entries;
+        layout.bind_group_layouts.push_back(device.create_bind_group_layout(bg));
     }
-    layout.immediate_size = (*refl)->get_immediate_size().value_or(0);
+    layout.immediate_size = canonical_shader.immediate_size;
     {
         Vector<GPUBindGroupLayoutHandle> bgl_handles;
         bgl_handles.reserve(layout.bind_group_layouts.size() + 1);
@@ -206,6 +206,8 @@ void ForwardPass::destroy()
         bundle.destroy();
     }
     variant_pipelines.clear();
+    canonical_shader = {};
+    canonical_model  = 0;
 
     shadow_sampler        = {};
     environment_sampler   = {};
@@ -313,20 +315,23 @@ GPURenderPipeline ForwardPass::get_or_create_pipeline(ShadingModelID shading_mod
     if (shading_model_id == 0) {
         return {};
     }
-    auto model_info = ShadingModelRegistry::get_model(shading_model_id);
-    if (!model_info) {
-        return {};
+    // Consume the specialization used for layout creation on its first draw.
+    ShaderAsset shader;
+    if (shading_model_id == canonical_model) {
+        shader          = std::move(canonical_shader);
+        canonical_model = 0;
+    } else {
+        auto model_info = ShadingModelRegistry::get_model(shading_model_id);
+        if (!model_info) return {};
+        auto variant = MaterialShaderCompiler::specialize_asset(
+            compiler, shader_cache, file_loader, resolve_compile_target(CompileTarget::AUTO, device.backend()),
+            MaterialPassKind::FORWARD, *model_info);
+        if (!variant) return {};
+        shader = std::move(*variant);
     }
-
-    auto compiled_module = MaterialShaderCompiler::specialize_pass(compiler, MaterialPassKind::FORWARD, *model_info);
-    if (!compiled_module) {
-        return {};
-    }
-
-    String entry_point = "fsmain";
 
     auto vshader = execute([&]() -> GPUShaderModule {
-        auto code = (*compiled_module)->get_shader_blob("vsmain");
+        auto code = shader.find_blob("vsmain");
         if (!code) return {};
         auto sdesc  = GPUShaderModuleDescriptor{};
         sdesc.label = "forward_vertex_shader";
@@ -336,7 +341,7 @@ GPURenderPipeline ForwardPass::get_or_create_pipeline(ShadingModelID shading_mod
     });
 
     auto fshader = execute([&]() -> GPUShaderModule {
-        auto code = (*compiled_module)->get_shader_blob(entry_point.c_str());
+        auto code = shader.find_blob("fsmain");
         if (!code) return {};
         auto sdesc  = GPUShaderModuleDescriptor{};
         sdesc.label = "forward_fragment_shader";
@@ -375,7 +380,7 @@ GPURenderPipeline ForwardPass::get_or_create_pipeline(ShadingModelID shading_mod
         pdesc.vertex.buffers                    = {};
         pdesc.vertex.entry_point                = "vsmain";
         pdesc.fragment.module                   = fshader;
-        pdesc.fragment.entry_point              = entry_point.c_str();
+        pdesc.fragment.entry_point              = "fsmain";
         pdesc.fragment.targets                  = targets;
         return device.create_render_pipeline(pdesc);
     });

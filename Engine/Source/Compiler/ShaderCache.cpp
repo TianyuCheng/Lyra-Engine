@@ -109,37 +109,42 @@ static Vector<String> extract_dependencies(StringView source)
     return deps;
 }
 
-static void collect_shader_sources(
+static bool collect_shader_sources(
     FileLoader*                        loader,
     const String&                      path,
     const Vector<String>&              search_dirs,
     HashSet<String>&                   visited,
-    Vector<std::pair<String, String>>& out_sources)
+    Vector<std::pair<String, String>>& out_sources,
+    Optional<String>                   src)
 {
-    if (visited.contains(path)) return;
+    if (visited.contains(path)) return true;
+    if (!src) return false;
     visited.insert(path);
-
-    auto src = read_shader_source(loader, path);
-    if (!src) return;
 
     auto deps = extract_dependencies(*src);
     auto dir  = parent_dir_of(path);
-    out_sources.push_back({path, *src});
+    out_sources.emplace_back(path, std::move(*src));
 
     for (const auto& dep : deps) {
+        // The built-in lyra module is covered by the compiler tag.
+        if (dep == "lyra.slang") continue;
         auto candidate = join_shader_path(dir, dep);
-        if (!visited.contains(candidate) && read_shader_source(loader, candidate).has_value()) {
-            collect_shader_sources(loader, candidate, search_dirs, visited, out_sources);
-            continue;
-        }
-        for (const auto& search_dir : search_dirs) {
-            auto search_candidate = join_shader_path(search_dir, dep);
-            if (!visited.contains(search_candidate) && read_shader_source(loader, search_candidate).has_value()) {
-                collect_shader_sources(loader, search_candidate, search_dirs, visited, out_sources);
-                break;
+        if (visited.contains(candidate)) continue;
+        auto dependency = read_shader_source(loader, candidate);
+        if (!dependency) {
+            for (const auto& search_dir : search_dirs) {
+                candidate = join_shader_path(search_dir, dep);
+                if (visited.contains(candidate)) break;
+                dependency = read_shader_source(loader, candidate);
+                if (dependency) break;
             }
         }
+        // Never persist a variant whose transitive sources could not be hashed.
+        if (!collect_shader_sources(loader, candidate, search_dirs, visited, out_sources, std::move(dependency))) {
+            return false;
+        }
     }
+    return true;
 }
 
 ShaderCache::ShaderCache(const ShaderCacheDescriptor& descriptor)
@@ -171,17 +176,18 @@ StringView ShaderCache::target_subdir(CompileTarget target)
 }
 
 Result<String> ShaderCache::compute_key(
-    FileLoader*        loader,
-    CompileTarget      target,
-    StringView         module_path,
-    View<ShaderDefine> defines,
-    View<StringView>   entry_points) const
+    FileLoader*              loader,
+    CompileTarget            target,
+    const CompileDescriptor& desc,
+    View<StringView>         entry_points) const
 {
     HashSet<String>                   visited;
     Vector<std::pair<String, String>> sources;
-    collect_shader_sources(loader, String(module_path), search_dirs, visited, sources);
 
-    if (sources.empty()) {
+    auto module_path = desc.path ? desc.path : "";
+    auto defines     = desc.defines;
+    auto source      = desc.source && *desc.source ? Optional<String>(desc.source) : read_shader_source(loader, module_path);
+    if (!collect_shader_sources(loader, module_path, search_dirs, visited, sources, std::move(source))) {
         return tl::make_unexpected("ShaderCache: unable to read shader source '" + String(module_path) + "'");
     }
 
@@ -208,6 +214,11 @@ Result<String> ShaderCache::compute_key(
 
     Hash128 hasher;
     hasher.mix_u32(ShaderAsset::VERSION);
+    if (desc.source || desc.module) {
+        hasher.mix_str(desc.source ? "inline" : "named");
+        hasher.mix_str(desc.module ? desc.module : "");
+        hasher.mix_str(module_path);
+    }
     hasher.mix_str(effective_tag);
     hasher.mix_u32(compile_flags.value);
     hasher.mix_u32(static_cast<uint>(target));
@@ -328,51 +339,50 @@ Result<void> ShaderCache::clear() const
     return {};
 }
 
-Result<ShaderAsset> ShaderCache::get_or_compile(
-    Compiler           compiler,
-    FileLoader*        loader,
-    CompileTarget      target,
-    StringView         module_path,
-    View<ShaderDefine> defines,
-    View<StringView>   entry_points)
+Result<ShaderAsset> ShaderCache::compile(
+    ShaderCache*             cache,
+    Compiler                 compiler,
+    FileLoader*              loader,
+    CompileTarget            target,
+    const CompileDescriptor& cdesc,
+    View<StringView>         entry_points)
 {
     if (entry_points.empty()) {
         return tl::make_unexpected("ShaderCache: no entry points specified");
     }
 
     // HOST target blobs contain in-process HostCallableShader pointers and cannot be cached across processes.
-    const bool cacheable = enabled && (target != CompileTarget::HOST);
+    bool cacheable = cache && cache->enabled && (target != CompileTarget::HOST);
 
     // 1. try cache lookup if enabled
     Optional<String> key;
     if (cacheable) {
-        auto key_res = compute_key(loader, target, module_path, defines, entry_points);
+        auto key_res = cache->compute_key(loader, target, cdesc, entry_points);
         if (key_res) {
             key = *key_res;
-            if (auto cached = lookup(target, *key)) {
+            if (auto cached = cache->lookup(target, *key)) {
                 return cached;
             }
         }
     }
 
     // 2. cache miss -> compile & reflect via Slang
-    String            path_str(module_path);
-    CompileDescriptor cdesc{};
-    cdesc.path    = path_str.c_str();
-    cdesc.defines = defines;
-
+    auto path_str        = cdesc.path ? cdesc.path : String("<inline>");
     auto compiled_module = compiler.compile(cdesc);
     if (!compiled_module) {
         return tl::make_unexpected("failed to compile shader module '" + path_str + "': " + compiled_module.error());
     }
 
-    Vector<String>           ep_strings;
-    Vector<ShaderEntryPoint> reflect_entries;
+    Vector<String> ep_strings;
     ep_strings.reserve(entry_points.size());
-    reflect_entries.reserve(entry_points.size());
     for (const auto& ep : entry_points) {
         ep_strings.emplace_back(ep);
     }
+    ShaderAsset asset{};
+    asset.target = target;
+
+    Vector<ShaderEntryPoint> reflect_entries;
+    reflect_entries.reserve(entry_points.size());
     for (const auto& ep : ep_strings) {
         reflect_entries.push_back({**compiled_module, ep.c_str()});
     }
@@ -387,9 +397,15 @@ Result<ShaderAsset> ShaderCache::get_or_compile(
         return tl::make_unexpected("failed to get bind group layouts for '" + path_str + "': " + bg_layouts.error());
     }
 
-    ShaderAsset asset{};
-    asset.target         = target;
     asset.immediate_size = (*reflection)->get_immediate_size().value_or(0);
+
+    asset.bind_group_layouts.reserve(bg_layouts->size());
+    for (const auto& bg_desc : *bg_layouts) {
+        ShaderBindGroupLayoutInfo info{};
+        info.label = bg_desc.label ? String(bg_desc.label) : String{};
+        info.entries.assign(bg_desc.entries.begin(), bg_desc.entries.end());
+        asset.bind_group_layouts.push_back(std::move(info));
+    }
 
     asset.entries.reserve(ep_strings.size());
     for (const auto& ep : ep_strings) {
@@ -403,17 +419,9 @@ Result<ShaderAsset> ShaderCache::get_or_compile(
         asset.entries.push_back(std::move(entry_blob));
     }
 
-    asset.bind_group_layouts.reserve(bg_layouts->size());
-    for (const auto& bg_desc : *bg_layouts) {
-        ShaderBindGroupLayoutInfo info{};
-        info.label = bg_desc.label ? String(bg_desc.label) : String{};
-        info.entries.assign(bg_desc.entries.begin(), bg_desc.entries.end());
-        asset.bind_group_layouts.push_back(std::move(info));
-    }
-
     // 3. persist to disk cache (best-effort)
-    if (key && cacheable && !read_only) {
-        auto store_res = store(target, *key, asset);
+    if (key && !cache->read_only) {
+        auto store_res = cache->store(target, *key, asset);
         if (!store_res) {
             spdlog::warn("{}", store_res.error());
         }

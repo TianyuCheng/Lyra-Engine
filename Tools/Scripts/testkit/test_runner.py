@@ -1,14 +1,16 @@
 """Regression tests for testkit.runner failure handling (C5)."""
 
 import os
+import re
 import stat
 import sys
 import tempfile
 import types
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-from testkit.runner import run_rhi_tests
+from testkit.runner import filter_rhi_tests, run_rhi_tests
 
 
 def _make_exec(directory, name, body):
@@ -33,6 +35,13 @@ def _make_args(runs_dir, executable):
 
 
 class RunnerRegressionTests(unittest.TestCase):
+    @patch.dict(os.environ, {"LYRA_TESTKIT_FILTER": "metal"})
+    def test_exclude_regex_combines_with_name_filter(self):
+        names = ["rhi::metal::path_tracer", "rhi::metal::ray_tracing", "rhi::metal::forward", "rhi::vulkan::forward"]
+        tests = [{"name": name, "components": name.split("::")} for name in names]
+        self.assertEqual(filter_rhi_tests(tests), tests[:3])
+        self.assertEqual(filter_rhi_tests(tests, re.compile("path_tracer|ray_tracing$")), [tests[2]])
+
     def _single_bucket(self):
         return {
             "dummy": [

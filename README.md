@@ -79,7 +79,10 @@ This runs both unit tests and RHI rendering tests across backends, automatically
 ```bash
 just test                   # run all tests and generate report
 just test graphics_pipeline # only run tests with "graphics_pipeline" in the test name
+just test --exclude "ray_tracing|path_tracer"
 ```
+
+`--exclude` searches the full RHI test name (for example, `rhi::metal::path_tracer`) with a Python regular expression. Unit tests still run.
 
 ## Samples
 

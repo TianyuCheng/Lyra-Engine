@@ -43,11 +43,7 @@ namespace lyra
         GBufferPass      gbuffer_pass;
         LightCullingPass fallback_culling_pass;
 
-        GPUShaderModule                  vshader;
-        GPUShaderModule                  fshader;
-        GPUPipelineLayout                lighting_playout;
-        GPURenderPipeline                lighting_pipeline;
-        Vector<GPUBindGroupLayoutHandle> blayouts;
+        RenderPipelineBundle lighting_pipeline;
 
         GPUSamplerHandle     shadow_sampler;
         GPUTexture           default_shadow_map;

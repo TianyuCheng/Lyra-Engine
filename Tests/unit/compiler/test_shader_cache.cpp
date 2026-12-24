@@ -1,7 +1,9 @@
 #include <fstream>
 #include <doctest/doctest.h>
 
+#include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Compiler/ShaderCache.h>
+#include <Lyra/Rendering/SystemTextures.h>
 #include <Lyra/Assets/Format/ShaderAsset.h>
 
 using namespace lyra;
@@ -129,9 +131,12 @@ TEST_CASE("ShaderCache key determinism, include invalidation, and disk store/loo
         ShaderDefine{"USE_FOG", "1"},
     };
 
-    auto k1 = cache.compute_key(nullptr, CompileTarget::SPIRV, entry_path.string(), defs_a, entries);
-    auto k2 = cache.compute_key(nullptr, CompileTarget::SPIRV, entry_path.string(), defs_b, entries);
-    auto k3 = cache.compute_key(nullptr, CompileTarget::MSL, entry_path.string(), defs_a, entries);
+    const auto        path = entry_path.string();
+    CompileDescriptor desc_a{.path = path.c_str(), .defines = defs_a};
+    CompileDescriptor desc_b{.path = path.c_str(), .defines = defs_b};
+    auto              k1 = cache.compute_key(nullptr, CompileTarget::SPIRV, desc_a, entries);
+    auto              k2 = cache.compute_key(nullptr, CompileTarget::SPIRV, desc_b, entries);
+    auto              k3 = cache.compute_key(nullptr, CompileTarget::MSL, desc_a, entries);
 
     REQUIRE(k1.has_value());
     REQUIRE(k2.has_value());
@@ -141,7 +146,7 @@ TEST_CASE("ShaderCache key determinism, include invalidation, and disk store/loo
 
     // editing transitive #include invalidates key
     write_text_file(header_path, "static const float K = 2.0;\n");
-    auto k4 = cache.compute_key(nullptr, CompileTarget::SPIRV, entry_path.string(), defs_a, entries);
+    auto k4 = cache.compute_key(nullptr, CompileTarget::SPIRV, desc_a, entries);
     REQUIRE(k4.has_value());
     CHECK(*k4 != *k1);
 
@@ -175,7 +180,7 @@ TEST_CASE("ShaderCache key determinism, include invalidation, and disk store/loo
         .compile_flags = CompileFlag::DEBUG,
         .enabled       = true,
     });
-    auto        k_debug = debug_cache.compute_key(nullptr, CompileTarget::SPIRV, entry_path.string(), defs_a, entries);
+    auto        k_debug = debug_cache.compute_key(nullptr, CompileTarget::SPIRV, desc_a, entries);
     REQUIRE(k_debug.has_value());
     CHECK(*k_debug != *k4);
 
@@ -196,13 +201,13 @@ TEST_CASE("ShaderCache keeps same-named shaders in different directories distinc
         fs::create_directories(path.parent_path());
         write_text_file(path, "[shader(\"compute\")] [numthreads(1, 1, 1)] void " + String(entry) + "() {}");
         StringView entries[] = {entry};
-        auto       asset     = cache.get_or_compile(*compiler, nullptr, CompileTarget::SPIRV, path.string(), {}, entries);
+        auto       asset     = ShaderCache::compile(&cache, *compiler, nullptr, CompileTarget::SPIRV, {.path = path.string().c_str()}, entries);
         REQUIRE(asset.has_value());
         CHECK(asset->find_blob(entry).has_value());
     }
 }
 
-TEST_CASE("ShaderCache::get_or_compile compiles, caches, and hits")
+TEST_CASE("ShaderCache::compile returns complete assets with and without caching")
 {
     TempDirGuard tmp("lyra_shader_cache_e2e");
     auto         shader_dir = tmp.dir / "shaders";
@@ -240,12 +245,19 @@ float4 fsmain() : SV_Target
         .enabled       = true,
     });
 
-    StringView entries[] = {"vsmain", "fsmain"};
-    auto       key       = cache.compute_key(nullptr, CompileTarget::SPIRV, shader_path.string(), {}, entries);
+    StringView        entries[] = {"vsmain", "fsmain"};
+    const auto        path      = shader_path.string();
+    CompileDescriptor desc{.path = path.c_str()};
+    auto              key = cache.compute_key(nullptr, CompileTarget::SPIRV, desc, entries);
     REQUIRE(key.has_value());
 
+    auto uncached = ShaderCache::compile(nullptr, *comp, nullptr, CompileTarget::SPIRV, desc, entries);
+    REQUIRE(uncached.has_value());
+    CHECK_FALSE(uncached->bind_group_layouts.empty());
+    CHECK_FALSE(cache.lookup(CompileTarget::SPIRV, *key).has_value());
+
     // 1. miss -> compile + reflect + write to disk
-    auto first = cache.get_or_compile(*comp, nullptr, CompileTarget::SPIRV, shader_path.string(), {}, entries);
+    auto first = ShaderCache::compile(&cache, *comp, nullptr, CompileTarget::SPIRV, desc, entries);
     REQUIRE(first.has_value());
     CHECK(first->valid());
     CHECK(first->find_blob("vsmain").has_value());
@@ -256,7 +268,7 @@ float4 fsmain() : SV_Target
     CHECK(fs::exists(expected_file));
 
     // 2. hit -> deserializes identical ShaderAsset from disk
-    auto second = cache.get_or_compile(*comp, nullptr, CompileTarget::SPIRV, shader_path.string(), {}, entries);
+    auto second = ShaderCache::compile(&cache, *comp, nullptr, CompileTarget::SPIRV, desc, entries);
     REQUIRE(second.has_value());
     CHECK(second->entries.size() == first->entries.size());
     CHECK(second->entries[0].bytecode == first->entries[0].bytecode);
@@ -270,7 +282,77 @@ float4 fsmain() : SV_Target
         .compile_flags = cdesc.flags,
         .enabled       = true,
     });
-    auto        key_different_tag = cache_different_tag.compute_key(nullptr, CompileTarget::SPIRV, shader_path.string(), {}, entries);
+    auto        key_different_tag = cache_different_tag.compute_key(nullptr, CompileTarget::SPIRV, desc, entries);
     REQUIRE(key_different_tag.has_value());
     CHECK_NE(*key_different_tag, *key);
+}
+
+TEST_CASE("ShaderCache invalidates generated shaders on source and transitive import changes")
+{
+    TempDirGuard       tmp("lyra_shader_cache_generated");
+    auto               dir        = tmp.dir.string();
+    CString            includes[] = {dir.c_str()};
+    CompilerDescriptor compiler_desc{.flags = CompileFlag::REFLECT, .target = CompileTarget::SPIRV, .includes = includes};
+    ShaderCache        cache({.cache_dir = tmp.dir / "cache", .search_dirs = {dir}, .compile_flags = compiler_desc.flags});
+    write_text_file(tmp.dir / "Color.slang", "public float value() { return 1.0; }\n");
+    write_text_file(tmp.dir / "Surface.slang", "import Color;\npublic float shade() { return value(); }\n");
+
+    auto compile = [&](const String& expression) {
+        String source   = "import Surface;\n"
+                          "struct Params { float scale; };\n"
+                          "ParameterBlock<Params> params;\n"
+                          "[shader(\"fragment\")] float fsmain() : SV_Target { return " +
+                          expression + "; }";
+        auto   compiler = Compiler::init(compiler_desc);
+        REQUIRE(compiler.get() != nullptr);
+        CompileDescriptor    desc{.module = "generated", .path = "generated.slang", .source = source.c_str()};
+        constexpr StringView entries[] = {"fsmain"};
+        auto                 asset     = ShaderCache::compile(&cache, *compiler, nullptr, CompileTarget::SPIRV, desc, entries);
+        if (!asset) FAIL(asset.error());
+        REQUIRE_FALSE(asset->bind_group_layouts.empty());
+        CHECK_FALSE(asset->bind_group_layouts.front().entries.empty());
+        return asset->entries.at(0).bytecode;
+    };
+
+    const String expression = "shade() * params.scale";
+    auto         original   = compile(expression);
+    CHECK(compile(expression) == original);
+    write_text_file(tmp.dir / "Color.slang", "public float value() { return 2.0; }\n");
+    auto edited = compile(expression);
+    CHECK(edited != original);
+    CHECK(compile(expression + " + 1") != edited);
+    CHECK(compile(expression) == edited);
+
+    usize artifacts = 0;
+    for (const auto& file : fs::directory_iterator(cache.cache_dir() / "spirv")) {
+        if (file.path().extension() == ".shader") ++artifacts;
+    }
+    CHECK(artifacts == 3);
+}
+
+TEST_CASE("ShaderCache stores the four procedural SystemTextures compute shaders")
+{
+    TempDirGuard tmp("lyra_shader_cache_system_textures");
+    FileLoader loader(FSLoader::NATIVE);
+    (void)loader.mount("sys://", "Engine/Assets", 0);
+    CString includes[] = {"Engine/Assets/Shaders"};
+    auto device = RHI::get_current_device();
+    auto target = resolve_compile_target(CompileTarget::AUTO, device.backend());
+    auto compiler = Compiler::init({.target = target, .includes = includes, .fs_loader = &loader});
+    REQUIRE(compiler.get() != nullptr);
+    ShaderCache cache({.cache_dir = tmp.dir, .search_dirs = {"sys://Shaders"}});
+    SystemTextures textures;
+    REQUIRE(textures.init(device, *compiler, nullptr, &cache, &loader));
+    textures.shutdown();
+
+    constexpr StringView entries[] = {"csmain"};
+    for (auto path : {"sys://Shaders/LUT/BRDFLut.slang", "sys://Shaders/Sky/Skymap.slang",
+                      "sys://Shaders/LUT/Checkerboard.slang", "sys://Shaders/LUT/IESProfiles.slang"}) {
+        CAPTURE(path);
+        auto key = cache.compute_key(&loader, target, {.path = path}, entries);
+        REQUIRE(key.has_value());
+        auto asset = cache.lookup(target, *key);
+        REQUIRE(asset.has_value());
+        CHECK(asset->find_blob("csmain").has_value());
+    }
 }

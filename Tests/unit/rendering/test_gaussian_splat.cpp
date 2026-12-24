@@ -40,7 +40,7 @@ TEST_CASE("rendering::gaussian_splat_shaders_compile" * doctest::description("Co
             REQUIRE(comp.get() != nullptr);
 
             StringView entries[] = {"cs_cull_and_key"};
-            auto       compiled  = cache.get_or_compile(*comp, &vfs, target, "sys://Shaders/GaussianSplat/GaussianSplatCull.slang", {}, entries);
+            auto       compiled  = ShaderCache::compile(&cache, *comp, &vfs, target, {.path = "sys://Shaders/GaussianSplat/GaussianSplatCull.slang"}, entries);
             REQUIRE(compiled.has_value());
             CHECK(compiled->valid());
         }
@@ -63,7 +63,7 @@ TEST_CASE("rendering::gaussian_splat_shaders_compile" * doctest::description("Co
             REQUIRE(comp.get() != nullptr);
 
             StringView entries[] = {"vs_splat", "fs_splat"};
-            auto       compiled  = cache.get_or_compile(*comp, &vfs, target, "sys://Shaders/GaussianSplat/GaussianSplatRender.slang", {}, entries);
+            auto       compiled  = ShaderCache::compile(&cache, *comp, &vfs, target, {.path = "sys://Shaders/GaussianSplat/GaussianSplatRender.slang"}, entries);
             REQUIRE(compiled.has_value());
             CHECK(compiled->valid());
         }

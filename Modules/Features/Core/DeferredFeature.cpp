@@ -42,81 +42,26 @@ bool DeferredFeature::init(const RenderInitContext& ctx)
 
     fallback_culling_pass.init(ctx);
 
-    auto module = lyra::execute([&]() {
-        auto desc   = CompileDescriptor{};
-        desc.module = "deferred_lighting";
-        desc.path   = "sys://Shaders/Deferred/DeferredLighting.slang";
-        desc.source = nullptr;
-        return compiler.compile(desc);
-    });
-
-    if (!module) {
+    GPUPrimitiveState primitive{};
+    primitive.cull_mode          = GPUCullMode::NONE;
+    primitive.topology           = GPUPrimitiveTopology::TRIANGLE_LIST;
+    primitive.front_face         = GPUFrontFace::CCW;
+    primitive.strip_index_format = GPUIndexFormat::UINT32;
+    auto lighting                = RenderPipelineBuilder(device, compiler, ctx.file_loader)
+                                       .with_shader_cache(ctx.shader_cache)
+                                       .with_shader_module("sys://Shaders/Deferred/DeferredLighting.slang")
+                                       .with_vertex_entry("vsmain")
+                                       .with_fragment_entry("fsmain")
+                                       .with_primitive(primitive)
+                                       .without_depth_stencil()
+                                       .with_target(GPUTextureFormat::RGBA16FLOAT)
+                                       .with_label("deferred_lighting")
+                                       .build();
+    if (!lighting) {
+        spdlog::error("{}", lighting.error());
         return false;
     }
-
-    auto reflection = compiler.reflect({
-        {*module, "vsmain"},
-        {*module, "fsmain"},
-    });
-
-    if (!reflection) {
-        return false;
-    }
-
-    vshader = lyra::execute([&]() {
-        auto code = (*module)->get_shader_blob("vsmain");
-        if (!code) return GPUShaderModule{};
-        auto desc  = GPUShaderModuleDescriptor{};
-        desc.label = "deferred_lighting_vs";
-        desc.data  = code->data;
-        desc.size  = code->size;
-        return device.create_shader_module(desc);
-    });
-
-    fshader = lyra::execute([&]() {
-        auto code = (*module)->get_shader_blob("fsmain");
-        if (!code) return GPUShaderModule{};
-        auto desc  = GPUShaderModuleDescriptor{};
-        desc.label = "deferred_lighting_fs";
-        desc.data  = code->data;
-        desc.size  = code->size;
-        return device.create_shader_module(desc);
-    });
-
-    blayouts.clear();
-    if (auto bg_layouts = (*reflection)->get_bind_group_layouts()) {
-        for (auto& bdesc : *bg_layouts) {
-            blayouts.push_back(device.create_bind_group_layout(bdesc));
-        }
-    }
-
-    lighting_playout = lyra::execute([&]() {
-        auto pdesc               = GPUPipelineLayoutDescriptor{};
-        pdesc.bind_group_layouts = blayouts;
-        pdesc.immediate_size     = (*reflection)->get_immediate_size().value_or(0);
-        return device.create_pipeline_layout(pdesc);
-    });
-
-    lighting_pipeline = lyra::execute([&]() {
-        Vector<GPUColorTargetState> rstates(1);
-        rstates[0].format       = GPUTextureFormat::RGBA16FLOAT;
-        rstates[0].blend_enable = false;
-
-        auto pdesc                         = GPURenderPipelineDescriptor{};
-        pdesc.layout                       = lighting_playout;
-        pdesc.primitive.cull_mode          = GPUCullMode::NONE;
-        pdesc.primitive.topology           = GPUPrimitiveTopology::TRIANGLE_LIST;
-        pdesc.primitive.front_face         = GPUFrontFace::CCW;
-        pdesc.primitive.strip_index_format = GPUIndexFormat::UINT32;
-        pdesc.multisample.count            = 1;
-        pdesc.vertex.module                = vshader;
-        pdesc.vertex.buffers               = {};
-        pdesc.vertex.entry_point           = "vsmain";
-        pdesc.fragment.module              = fshader;
-        pdesc.fragment.targets             = rstates;
-        pdesc.fragment.entry_point         = "fsmain";
-        return device.create_render_pipeline(pdesc);
-    });
+    lighting_pipeline = std::move(*lighting);
 
     if (!system_resources.valid()) {
         return false;
@@ -225,11 +170,7 @@ void DeferredFeature::shutdown()
     default_env_view      = {};
     default_brdf_lut_view = {};
 
-    if (lighting_pipeline.valid()) lighting_pipeline.destroy();
-    if (lighting_playout.valid()) lighting_playout.destroy();
-    if (fshader.valid()) fshader.destroy();
-    if (vshader.valid()) vshader.destroy();
-    blayouts.clear();
+    lighting_pipeline.destroy();
 }
 
 void DeferredFeature::execute(const RenderFrameContext& ctx)
@@ -535,7 +476,7 @@ void DeferredFeature::execute(const RenderFrameContext& ctx)
             }
 
             auto bg_desc    = GPUBindGroupDescriptor{};
-            bg_desc.layout  = blayouts.at(0);
+            bg_desc.layout  = lighting_pipeline.layout.get_bind_group_layout(0);
             bg_desc.entries = entries;
             auto bg         = fg_ctx->allocate(bg_desc);
 
@@ -552,7 +493,7 @@ void DeferredFeature::execute(const RenderFrameContext& ctx)
             cmd.begin_render_pass(pass_desc);
             cmd.set_viewport(0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height));
             cmd.set_scissor_rect(0, 0, extent.width, extent.height);
-            cmd.set_pipeline(lighting_pipeline);
+            cmd.set_pipeline(lighting_pipeline.pipeline);
             cmd.set_bind_group(0, bg);
             cmd.draw(6, 1, 0, 0);
             cmd.end_render_pass();

@@ -3,7 +3,7 @@
 #ifndef LYRA_ENGINE_RENDERING_MATERIAL_SHADER_COMPILER_H
 #define LYRA_ENGINE_RENDERING_MATERIAL_SHADER_COMPILER_H
 
-#include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Compiler/ShaderCache.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
 #include <Lyra/Assets/Format/MaterialShaderAsset.h>
 
@@ -43,6 +43,10 @@ namespace lyra
             Compiler                compiler,
             MaterialPassKind        pass,
             const ShadingModelInfo& info) -> Result<Own<ShaderModule>>;
+
+        static auto specialize_asset(
+            Compiler compiler, ShaderCache* cache, FileLoader* loader, CompileTarget target,
+            MaterialPassKind pass, const ShadingModelInfo& info) -> Result<ShaderAsset>;
 
         /**
          * @brief Reflect the Params struct layout for a ShadingModelInfo using Slang reflection.

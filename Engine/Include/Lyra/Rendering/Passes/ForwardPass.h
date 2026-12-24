@@ -169,6 +169,10 @@ namespace lyra
 
         GPUDevice                                     device;
         Compiler                                      compiler;
+        ShaderCache*                                  shader_cache    = nullptr;
+        FileLoader*                                   file_loader     = nullptr;
+        ShadingModelID                                canonical_model = 0;
+        ShaderAsset                                   canonical_shader;
         ReflectedPipelineLayout                       pipeline_layout;
         MeshPass                                      mesh_pass;
         HashMap<ShadingModelID, RenderPipelineBundle> variant_pipelines;

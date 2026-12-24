@@ -40,7 +40,7 @@ TEST_CASE("rendering::gpu_sort_shaders_compile" * doctest::description("Compile 
             REQUIRE(comp.get() != nullptr);
 
             StringView entries[] = {"cs_scan_local", "cs_scan_add"};
-            auto       compiled  = cache.get_or_compile(*comp, &vfs, target, "sys://Shaders/Sort/PrefixSum.slang", {}, entries);
+            auto       compiled  = ShaderCache::compile(&cache, *comp, &vfs, target, {.path = "sys://Shaders/Sort/PrefixSum.slang"}, entries);
             REQUIRE(compiled.has_value());
             CHECK(compiled->valid());
             for (StringView entry : entries) {
@@ -70,7 +70,7 @@ TEST_CASE("rendering::gpu_sort_shaders_compile" * doctest::description("Compile 
             REQUIRE(comp.get() != nullptr);
 
             StringView entries[] = {"cs_bitonic_local", "cs_bitonic_global"};
-            auto       compiled  = cache.get_or_compile(*comp, &vfs, target, "sys://Shaders/Sort/BitonicSort.slang", {}, entries);
+            auto       compiled  = ShaderCache::compile(&cache, *comp, &vfs, target, {.path = "sys://Shaders/Sort/BitonicSort.slang"}, entries);
             REQUIRE(compiled.has_value());
             CHECK(compiled->valid());
             for (StringView entry : entries) {
@@ -100,7 +100,7 @@ TEST_CASE("rendering::gpu_sort_shaders_compile" * doctest::description("Compile 
             REQUIRE(comp.get() != nullptr);
 
             StringView entries[] = {"cs_histogram", "cs_scatter"};
-            auto       compiled  = cache.get_or_compile(*comp, &vfs, target, "sys://Shaders/Sort/RadixSort.slang", {}, entries);
+            auto       compiled  = ShaderCache::compile(&cache, *comp, &vfs, target, {.path = "sys://Shaders/Sort/RadixSort.slang"}, entries);
             REQUIRE(compiled.has_value());
             CHECK(compiled->valid());
             for (StringView entry : entries) {
@@ -154,7 +154,7 @@ void csmain(uint3 dt_id : SV_DispatchThreadID)
             REQUIRE(comp.get() != nullptr);
 
             StringView entries[] = {"csmain"};
-            auto       compiled  = cache.get_or_compile(*comp, nullptr, target, test_slang.string(), {}, entries);
+            auto       compiled  = ShaderCache::compile(&cache, *comp, nullptr, target, {.path = test_slang.string().c_str()}, entries);
             REQUIRE(compiled.has_value());
             CHECK(compiled->valid());
         }
@@ -178,7 +178,7 @@ void csmain(uint3 dt_id : SV_DispatchThreadID)
             REQUIRE(comp.get() != nullptr);
 
             StringView entries[] = {"cs_prepare_indirect_sort", "cs_histogram_indirect", "cs_scatter_indirect"};
-            auto       compiled  = cache.get_or_compile(*comp, &vfs, target, "sys://Shaders/Sort/RadixSortIndirect.slang", {}, entries);
+            auto       compiled  = ShaderCache::compile(&cache, *comp, &vfs, target, {.path = "sys://Shaders/Sort/RadixSortIndirect.slang"}, entries);
             REQUIRE(compiled.has_value());
             CHECK(compiled->valid());
             for (StringView entry : entries) {
@@ -239,7 +239,7 @@ void csmain(uint3 dt_id : SV_DispatchThreadID)
             REQUIRE(comp.get() != nullptr);
 
             StringView entries[] = {"csmain"};
-            auto       compiled  = cache.get_or_compile(*comp, nullptr, target, test_slang.string(), {}, entries);
+            auto       compiled  = ShaderCache::compile(&cache, *comp, nullptr, target, {.path = test_slang.string().c_str()}, entries);
             REQUIRE(compiled.has_value());
             CHECK(compiled->valid());
         }

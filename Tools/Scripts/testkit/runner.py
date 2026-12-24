@@ -63,11 +63,12 @@ def filter_env_tests(tests):
         return [test for test in tests if filter_key in test["name"]]
     return tests
 
-def filter_rhi_tests(tests):
-    """Return RHI tests (rhi::<backend>::<test_name>) matching environment filters."""
+def filter_rhi_tests(tests, exclude=None):
+    """Return RHI tests (rhi::<backend>::<test_name>) matching the name filters."""
     filtered = [
         test for test in tests
         if len(test["components"]) >= 3 and test["components"][0] == "rhi"
+        and not (exclude and exclude.search(test["name"]))
     ]
     return filter_env_tests(filtered)
 

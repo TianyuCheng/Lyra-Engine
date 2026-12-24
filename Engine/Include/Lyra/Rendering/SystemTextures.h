@@ -9,6 +9,8 @@
 namespace lyra
 {
     struct AssetServer;
+    struct ShaderCache;
+    struct FileLoader;
     /**
      * @brief centralized repository of built-in engine textures, fallback resources,
      * and procedural GPU-computed lookup tables (e.g. split-sum BRDF LUT, Rayleigh skymap).
@@ -29,7 +31,8 @@ namespace lyra
         /**
          * @brief initialize default GPU fallback textures and compute procedural textures via GPU compute shaders.
          */
-        bool init(GPUDevice device, Compiler compiler = {}, AssetServer* ams = nullptr);
+        bool init(GPUDevice device, Compiler compiler = {}, AssetServer* ams = nullptr,
+            ShaderCache* cache = nullptr, FileLoader* loader = nullptr);
 
         /**
          * @brief waits for GPU device idle and safely releases all system textures and views.
@@ -89,7 +92,7 @@ namespace lyra
 
     private:
         void init_solid_textures(GPUDevice device);
-        void init_procedural_textures(GPUDevice device, Compiler compiler, AssetServer* ams);
+        void init_procedural_textures(GPUDevice device, Compiler compiler, ShaderCache* cache, FileLoader* loader);
 
         GPUDevice device;
 

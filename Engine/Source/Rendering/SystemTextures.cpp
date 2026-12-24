@@ -1,8 +1,6 @@
 #include <Lyra/Assets/AMSServer.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Compiler/SLCTypes.h>
-#include <Lyra/Rendering/Geometry.h>
-#include <Lyra/Rendering/SystemTextures.h>
 
 #include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Graphics/RHIDescs.h>
@@ -10,11 +8,17 @@
 #include <Lyra/Graphics/RHIInits.h>
 #include <Lyra/Graphics/RHIUtils.h>
 
+#include <Lyra/Rendering/Geometry.h>
+#include <Lyra/Rendering/Pipeline.h>
+#include <Lyra/Rendering/SystemTextures.h>
+
 using namespace lyra;
 
 static bool dispatch_compute_lut(
     GPUDevice      device,
     Compiler       compiler,
+    ShaderCache*   cache,
+    FileLoader*    loader,
     CString        module_name,
     CString        shader_path,
     GPUTexture     texture,
@@ -28,53 +32,17 @@ static bool dispatch_compute_lut(
         return false;
     }
 
-    auto desc   = CompileDescriptor{};
-    desc.module = module_name;
-    desc.path   = shader_path;
-    desc.source = nullptr;
-
-    auto shader_module = compiler.compile(desc);
-    if (!shader_module) {
-        spdlog::warn("failed to compile compute shader for {}: {}", module_name, shader_module.error());
+    auto path     = loader ? String("sys://Shaders/") + shader_path : String(shader_path);
+    auto pipeline = ComputePipelineBuilder(device, compiler, loader)
+                        .with_shader_cache(cache)
+                        .with_shader_module(path)
+                        .with_compute_entry("csmain")
+                        .with_label(module_name)
+                        .build();
+    if (!pipeline) {
+        spdlog::warn("failed to build compute pipeline for {}: {}", module_name, pipeline.error());
         return false;
     }
-
-    auto reflection = compiler.reflect({{**shader_module, "csmain"}});
-    if (!reflection) {
-        return false;
-    }
-
-    auto blob = (*shader_module)->get_shader_blob("csmain");
-    if (!blob) {
-        return false;
-    }
-
-    auto sm_desc    = GPUShaderModuleDescriptor{};
-    sm_desc.label   = module_name;
-    sm_desc.data    = blob->data;
-    sm_desc.size    = blob->size;
-    auto gpu_module = device.create_shader_module(sm_desc);
-
-    Vector<GPUBindGroupLayoutHandle> blayouts;
-    auto                             bg_layouts = (*reflection)->get_bind_group_layouts();
-    if (!bg_layouts) {
-        return false;
-    }
-    for (auto& bl_desc : *bg_layouts) {
-        blayouts.push_back(device.create_bind_group_layout(bl_desc));
-    }
-
-    auto playout_desc               = GPUPipelineLayoutDescriptor{};
-    playout_desc.bind_group_layouts = blayouts;
-    playout_desc.immediate_size     = (*reflection)->get_immediate_size().value_or(0);
-    auto playout                    = device.create_pipeline_layout(playout_desc);
-
-    auto cp_desc                = GPUComputePipelineDescriptor{};
-    cp_desc.label               = module_name;
-    cp_desc.layout              = playout;
-    cp_desc.compute.module      = gpu_module;
-    cp_desc.compute.entry_point = "csmain";
-    auto pipeline               = device.create_compute_pipeline(cp_desc);
 
     auto heap_desc      = GPUBindGroupHeapDescriptor{};
     heap_desc.page_size = 512;
@@ -87,7 +55,7 @@ static bool dispatch_compute_lut(
 
     auto bg_desc    = GPUBindGroupDescriptor{};
     bg_desc.heap    = heap;
-    bg_desc.layout  = blayouts.at(0);
+    bg_desc.layout  = pipeline->layout.get_bind_group_layout(0);
     bg_desc.entries = entries;
     auto bind_group = device.create_bind_group(bg_desc);
 
@@ -97,7 +65,7 @@ static bool dispatch_compute_lut(
     auto cmdbuf    = device.create_command_buffer(cmd_desc);
 
     cmdbuf.resource_barrier(state_transition(texture, undefined_texture_state(), unordered_access_texture_state(GPUBarrierSync::COMPUTE)));
-    cmdbuf.set_pipeline(pipeline);
+    cmdbuf.set_pipeline(pipeline->pipeline);
     cmdbuf.set_bind_group(0, bind_group);
     cmdbuf.dispatch_workgroups((width + group_size_x - 1) / group_size_x, (height + group_size_y - 1) / group_size_y, 1);
     cmdbuf.resource_barrier(state_transition(texture, unordered_access_texture_state(GPUBarrierSync::COMPUTE), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING)));
@@ -106,12 +74,7 @@ static bool dispatch_compute_lut(
     device.wait();
 
     heap.destroy();
-    pipeline.destroy();
-    playout.destroy();
-    for (auto& bl : blayouts) {
-        RHI::api()->delete_bind_group_layout(bl);
-    }
-    gpu_module.destroy();
+    pipeline->destroy();
 
     return true;
 }
@@ -121,7 +84,7 @@ SystemTextures::~SystemTextures()
     shutdown();
 }
 
-bool SystemTextures::init(GPUDevice in_device, Compiler compiler, AssetServer* ams)
+bool SystemTextures::init(GPUDevice in_device, Compiler compiler, AssetServer*, ShaderCache* cache, FileLoader* loader)
 {
     if (initialized) {
         return true;
@@ -133,7 +96,7 @@ bool SystemTextures::init(GPUDevice in_device, Compiler compiler, AssetServer* a
     init_solid_textures(device);
 
     // 2. initialize procedural textures on GPU via compute shaders
-    init_procedural_textures(device, compiler, ams);
+    init_procedural_textures(device, compiler, cache, loader);
 
     initialized = true;
     return true;
@@ -329,7 +292,7 @@ void SystemTextures::init_solid_textures(GPUDevice dev)
     staging_buffer.destroy();
 }
 
-void SystemTextures::init_procedural_textures(GPUDevice dev, Compiler compiler, AssetServer* /*ams*/)
+void SystemTextures::init_procedural_textures(GPUDevice dev, Compiler compiler, ShaderCache* cache, FileLoader* loader)
 {
     constexpr uint BRDF_SIZE    = 512;
     constexpr uint SKY_WIDTH    = 64;
@@ -366,10 +329,10 @@ void SystemTextures::init_procedural_textures(GPUDevice dev, Compiler compiler, 
     ies_atlas_view    = ies_atlas_texture.create_view();
 
     // 2. attempt GPU compute shader execution using shader library in Engine/Assets/Shaders/LUT/
-    bool brdf_ok    = dispatch_compute_lut(dev, compiler, "LUT.BRDFLut", "LUT/BRDFLut.slang", brdf_lut_texture, brdf_lut_view, BRDF_SIZE, BRDF_SIZE, 16, 16);
-    bool skymap_ok  = dispatch_compute_lut(dev, compiler, "Sky.Skymap", "Sky/Skymap.slang", skymap_texture, skymap_view, SKY_WIDTH, SKY_HEIGHT, 8, 8);
-    bool checker_ok = dispatch_compute_lut(dev, compiler, "LUT.Checkerboard", "LUT/Checkerboard.slang", checkerboard_texture, checkerboard_view, CHECKER_SIZE, CHECKER_SIZE, 8, 8);
-    bool ies_ok     = dispatch_compute_lut(dev, compiler, "LUT.IESProfiles", "LUT/IESProfiles.slang", ies_atlas_texture, ies_atlas_view, IES_WIDTH, IES_HEIGHT, 16, 16);
+    bool brdf_ok    = dispatch_compute_lut(dev, compiler, cache, loader, "LUT.BRDFLut", "LUT/BRDFLut.slang", brdf_lut_texture, brdf_lut_view, BRDF_SIZE, BRDF_SIZE, 16, 16);
+    bool skymap_ok  = dispatch_compute_lut(dev, compiler, cache, loader, "Sky.Skymap", "Sky/Skymap.slang", skymap_texture, skymap_view, SKY_WIDTH, SKY_HEIGHT, 8, 8);
+    bool checker_ok = dispatch_compute_lut(dev, compiler, cache, loader, "LUT.Checkerboard", "LUT/Checkerboard.slang", checkerboard_texture, checkerboard_view, CHECKER_SIZE, CHECKER_SIZE, 8, 8);
+    bool ies_ok     = dispatch_compute_lut(dev, compiler, cache, loader, "LUT.IESProfiles", "LUT/IESProfiles.slang", ies_atlas_texture, ies_atlas_view, IES_WIDTH, IES_HEIGHT, 16, 16);
 
     // 3. fast fallback if compiler is unavailable (e.g., headless unit testing)
     if (!brdf_ok || !skymap_ok || !checker_ok || !ies_ok) {

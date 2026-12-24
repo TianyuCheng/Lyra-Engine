@@ -237,7 +237,6 @@ namespace lyra
         RenderPipelineBundle                          meshlet_pipeline;
         GPUShaderModule                               meshlet_task_shader;
         GPUShaderModule                               meshlet_mesh_shader;
-        HashMap<String, GPUShaderModule>              meshlet_builtin_frags;
         HashMap<ShadingModelID, RenderPipelineBundle> meshlet_variant_pipelines;
         GPUBindGroupLayout                            meshlet_bind_group_layout;
         GPUPipelineLayout                             meshlet_pipeline_layout;

@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import re
 import sys
 import threading
 import time
@@ -47,11 +48,19 @@ def parse_args(argv=None):
         help="filter tests by stage tier (default: all)",
     )
 
+    parser.add_argument("--exclude", metavar="REGEX", default=os.environ.get("LYRA_TESTKIT_EXCLUDE"),
+                        help="exclude full RHI test names matching this regular expression")
+
     exp_group = parser.add_mutually_exclusive_group()
     exp_group.add_argument("--skip-expensive", "--skip-long", dest="skip_expensive", action="store_true", default=None, help="skip computationally expensive tests marked in their config.json")
     exp_group.add_argument("--no-skip-expensive", "--include-expensive", "--no-skip-long", "--include-long", dest="skip_expensive", action="store_false", default=None, help="do not skip expensive tests")
 
     args = parser.parse_args(argv)
+    if args.exclude:
+        try:
+            args.exclude = re.compile(args.exclude)
+        except re.error as exc:
+            parser.error(f"invalid --exclude regex: {exc}")
     args.executable = os.path.abspath(args.executable)
     base_dir = args.directory if args.directory else os.path.dirname(args.executable)
     args.directory = os.path.join(os.path.abspath(base_dir), "runs")
@@ -90,7 +99,7 @@ def main():
     is_interactive = _resolve_interactive(args)
 
     prepare_run(args)
-    tests = filter_rhi_tests(list_tests(args))
+    tests = filter_rhi_tests(list_tests(args), args.exclude)
     if args.stage != "all":
         stage_groups = {
             "usecase": {"subsystem", "effects", "gi"},

@@ -100,7 +100,8 @@ Optional<Result<ShaderAsset>> PipelineBuildContext::resolve_shader(View<StringVi
     // jit disk cache (if enabled and attached)
     if (cache && cache->is_enabled()) {
         auto target = resolve_compile_target(CompileTarget::AUTO, device.backend());
-        return cache->get_or_compile(compiler, loader, target, shader.module, shader.defines, entry_points);
+        return ShaderCache::compile(cache, compiler, loader, target,
+            {.path = shader.module.c_str(), .defines = shader.defines}, entry_points);
     }
 
     return std::nullopt;

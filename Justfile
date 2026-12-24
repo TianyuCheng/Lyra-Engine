@@ -18,9 +18,16 @@ build target="all":
 run target="all" *args="":
     @{{PYTHON}} Tools/Scripts/build.py run --target {{target}} -- {{args}}
 
-test target="all" *args="":
-    @{{PYTHON}} Tools/Scripts/build.py build --target testkit
-    @{{PYTHON}} Tools/Scripts/build.py test --target {{target}} {{args}}
+[unix]
+[positional-arguments]
+test *args:
+    @{{PYTHON}} Tools/Scripts/build.py test "$@"
+
+[windows]
+[script("python")]
+test *args:
+    import subprocess, sys
+    sys.exit(subprocess.call([sys.executable, "Tools/Scripts/build.py", "test", *sys.argv[1:]]))
 
 format:
     @{{PYTHON}} Tools/Scripts/build.py format
