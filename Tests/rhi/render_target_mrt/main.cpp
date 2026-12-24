@@ -300,18 +300,7 @@ struct MultiRenderTargetsApp : public TestApp
         auto& device = RHI::get_current_device();
 
         // Pipeline 1: MRT Pipeline
-        auto module_mrt = execute([&] {
-            auto desc   = CompileDescriptor{};
-            desc.module = "mrt_shader";
-            desc.path   = "mrt.slang";
-            desc.source = mrt_shader_program;
-            return compiler->compile(desc);
-        });
-
-        auto refl_mrt = compiler->reflect({
-            {*module_mrt, "vs_mrt"},
-            {*module_mrt, "fs_mrt"},
-        });
+        auto shader_mrt = compile_shader("mrt_shader", mrt_shader_program, {"vs_mrt", "fs_mrt"});
 
         pipeline_mrt.vstride = sizeof(MRTVertex);
         pipeline_mrt.attributes.push_back({"position", offsetof(MRTVertex, position)});
@@ -323,34 +312,23 @@ struct MultiRenderTargetsApp : public TestApp
         for (int i = 0; i < 4; ++i) {
             pipeline_mrt.init_color_state(GPUTextureFormat::RGBA8UNORM);
         }
-        pipeline_mrt.init_vshader(device, module_mrt->get(), "vs_mrt");
-        pipeline_mrt.init_fshader(device, module_mrt->get(), "fs_mrt");
-        pipeline_mrt.init_playout(device, refl_mrt->get());
-        pipeline_mrt.init_pipeline(device, refl_mrt->get());
+        pipeline_mrt.init_vshader(device, shader_mrt, "vs_mrt");
+        pipeline_mrt.init_fshader(device, shader_mrt, "fs_mrt");
+        pipeline_mrt.init_playout(device, shader_mrt);
+        pipeline_mrt.init_pipeline(device, shader_mrt);
 
         // Pipeline 2: Composite Pipeline
-        auto module_comp = execute([&] {
-            auto desc   = CompileDescriptor{};
-            desc.module = "comp_shader";
-            desc.path   = "comp.slang";
-            desc.source = composite_shader_program;
-            return compiler->compile(desc);
-        });
-
-        auto refl_comp = compiler->reflect({
-            {*module_comp, "vs_comp"},
-            {*module_comp, "fs_comp"},
-        });
+        auto shader_comp = compile_shader("comp_shader", composite_shader_program, {"vs_comp", "fs_comp"});
 
         pipeline_comp.vstride = sizeof(CompVertex);
         pipeline_comp.attributes.push_back({"position", offsetof(CompVertex, position)});
         pipeline_comp.attributes.push_back({"texcoord", offsetof(CompVertex, texcoord)});
 
         pipeline_comp.init_color_state(get_backbuffer_format());
-        pipeline_comp.init_vshader(device, module_comp->get(), "vs_comp");
-        pipeline_comp.init_fshader(device, module_comp->get(), "fs_comp");
-        pipeline_comp.init_playout(device, refl_comp->get());
-        pipeline_comp.init_pipeline(device, refl_comp->get());
+        pipeline_comp.init_vshader(device, shader_comp, "vs_comp");
+        pipeline_comp.init_fshader(device, shader_comp, "fs_comp");
+        pipeline_comp.init_playout(device, shader_comp);
+        pipeline_comp.init_pipeline(device, shader_comp);
     }
 
     void setup_descriptors()

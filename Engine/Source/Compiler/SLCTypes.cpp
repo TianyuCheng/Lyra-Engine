@@ -1,4 +1,5 @@
 #include <fstream>
+#include <algorithm>
 #include <Lyra/Compiler/SLCAPI.h>
 #include <Lyra/Utilities/Assert.h>
 #include <Lyra/Utilities/Plugin.h>
@@ -146,17 +147,33 @@ Result<uint> ShaderReflection::get_immediate_size()
     return immediate_size;
 }
 
-Result<GPUVertexAttributes> ShaderReflection::get_vertex_attributes(ShaderAttributes attrs)
+View<ShaderVertexInput> ShaderReflection::get_vertex_inputs() const
 {
-    vertex_attributes.push_front({});
-    auto& attributes = vertex_attributes.front();
-    attributes.resize(attrs.size());
+    return Compiler::api()->get_vertex_inputs(handle);
+}
 
-    bool success = Compiler::api()->get_vertex_attributes(handle, attrs, attributes.data());
-    if (!success) {
-        return make_unexpected("Failed to reflect vertex attributes!");
+Result<Vector<GPUVertexAttribute>> lyra::resolve_vertex_attributes(View<ShaderVertexInput> inputs, View<ShaderAttribute> attrs)
+{
+    Vector<GPUVertexAttribute> attributes;
+    attributes.reserve(attrs.size());
+    for (const auto& attr : attrs) {
+        auto it = std::find_if(inputs.begin(), inputs.end(), [&](const auto& input) {
+            return input.name == attr.name;
+        });
+        if (it == inputs.end()) {
+            return make_unexpected("Unknown vertex input: " + String(attr.name));
+        }
+        attributes.push_back({it->format, attr.offset, it->location, it->semantic.c_str()});
     }
     return attributes;
+}
+
+Result<GPUVertexAttributes> ShaderReflection::get_vertex_attributes(ShaderAttributes attrs)
+{
+    auto attributes = resolve_vertex_attributes(get_vertex_inputs(), attrs);
+    if (!attributes) return make_unexpected(attributes.error());
+    vertex_attributes.push_front(std::move(*attributes));
+    return vertex_attributes.front();
 }
 
 Result<GPUVertexAttributes> ShaderReflection::get_vertex_attributes(InitList<ShaderAttribute> attrs)

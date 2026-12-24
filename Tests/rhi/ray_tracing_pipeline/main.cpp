@@ -212,22 +212,10 @@ struct RayTracingPipelineApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        auto module = execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "raytracing_pipeline";
-            desc.path   = "raytracing_pipeline.slang";
-            desc.source = ray_tracing_pipeline_program;
-            return compiler->compile(desc);
-        });
-
-        auto reflection = compiler->reflect({
-            {*module, "raygen_main"},
-            {*module, "miss_main"},
-            {*module, "closesthit_main"},
-        });
+        auto shader = compile_shader("raytracing_pipeline", ray_tracing_pipeline_program, {"raygen_main", "miss_main", "closesthit_main"});
 
         auto make_shader = [&](CString entry) -> GPUShaderModule {
-            auto code = (*module)->get_shader_blob(entry);
+            auto code = shader.find_blob(entry);
             REQUIRE(code.has_value());
             GPUShaderModuleDescriptor sdesc{};
             sdesc.label = entry;
@@ -240,11 +228,11 @@ struct RayTracingPipelineApp : public TestApp
         miss_shader   = make_shader("miss_main");
         chit_shader   = make_shader("closesthit_main");
 
-        if (auto bg_layouts = (*reflection)->get_bind_group_layouts()) {
-            blayouts.reserve(bg_layouts->size());
-            for (const auto& bld : *bg_layouts) {
-                blayouts.push_back(device.create_bind_group_layout(bld));
-            }
+        for (auto& layout : shader.bind_group_layouts) {
+            GPUBindGroupLayoutDescriptor layout_desc{};
+            layout_desc.label   = layout.label.c_str();
+            layout_desc.entries = layout.entries;
+            blayouts.push_back(device.create_bind_group_layout(layout_desc));
         }
 
         Vector<GPUBindGroupLayoutHandle> layout_handles;
@@ -256,7 +244,7 @@ struct RayTracingPipelineApp : public TestApp
         GPUPipelineLayoutDescriptor pld{};
         pld.label              = "rt_pipeline_layout";
         pld.bind_group_layouts = layout_handles;
-        pld.immediate_size     = (*reflection)->get_immediate_size().value_or(0);
+        pld.immediate_size     = shader.immediate_size;
         playout                = device.create_pipeline_layout(pld);
 
         GPUProgrammableStage miss_stages[] = {

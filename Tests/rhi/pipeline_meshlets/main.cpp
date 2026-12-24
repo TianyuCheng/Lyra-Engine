@@ -307,18 +307,7 @@ struct PipelineMeshletsApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        auto module = execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "test_meshlet";
-            desc.path   = "test_meshlet.slang";
-            desc.source = meshlet_shader_program;
-            return compiler->compile(desc);
-        });
-
-        auto reflection = compiler->reflect({
-            {*module, "vsmain"},
-            {*module, "fsmain"},
-        });
+        auto shader = compile_shader("test_meshlet", meshlet_shader_program, {"vsmain", "fsmain"});
 
         // Mesh pipeline
         mesh_pipeline.vstride = sizeof(MeshletVertex);
@@ -331,10 +320,10 @@ struct PipelineMeshletsApp : public TestApp
         mesh_pipeline.primitive = prim;
 
         mesh_pipeline.init_color_state(get_backbuffer_format());
-        mesh_pipeline.init_vshader(device, module->get(), "vsmain");
-        mesh_pipeline.init_fshader(device, module->get(), "fsmain");
-        mesh_pipeline.init_playout(device, reflection->get());
-        mesh_pipeline.init_pipeline(device, reflection->get());
+        mesh_pipeline.init_vshader(device, shader, "vsmain");
+        mesh_pipeline.init_fshader(device, shader, "fsmain");
+        mesh_pipeline.init_playout(device, shader);
+        mesh_pipeline.init_pipeline(device, shader);
 
         // Card pipeline
         card_pipeline.vstride = sizeof(MeshletVertex);
@@ -343,10 +332,10 @@ struct PipelineMeshletsApp : public TestApp
         card_pipeline.primitive = prim;
 
         card_pipeline.init_color_state(get_backbuffer_format());
-        card_pipeline.init_vshader(device, module->get(), "vsmain");
-        card_pipeline.init_fshader(device, module->get(), "fsmain");
-        card_pipeline.init_playout(device, reflection->get());
-        card_pipeline.init_pipeline(device, reflection->get());
+        card_pipeline.init_vshader(device, shader, "vsmain");
+        card_pipeline.init_fshader(device, shader, "fsmain");
+        card_pipeline.init_playout(device, shader);
+        card_pipeline.init_pipeline(device, shader);
     }
 
     void render(const GPUSurfaceTexture& backbuffer) override

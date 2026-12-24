@@ -43,6 +43,9 @@ namespace lyra
     inline ShaderEntryPoint::ShaderEntryPoint(const Result<Own<ShaderModule>>& mod, CString ent)
         : module(mod.has_value() && *mod ? (*mod)->handle : ShaderModuleHandle{}), entry(ent) {}
 
+    // The returned semantic strings borrow storage from inputs.
+    auto resolve_vertex_attributes(View<ShaderVertexInput> inputs, View<ShaderAttribute> attrs) -> Result<Vector<GPUVertexAttribute>>;
+
     struct ShaderReflection
     {
         ShaderReflectionHandle handle;
@@ -54,6 +57,7 @@ namespace lyra
         auto get_immediate_size() -> Result<uint>;
         auto get_bind_group_location(CString name) const -> Result<uint>;
         auto get_bind_group_layouts() -> Result<GPUBindGroupLayoutDescriptors>;
+        auto get_vertex_inputs() const -> View<ShaderVertexInput>;
         auto get_vertex_attributes(ShaderAttributes attrs) -> Result<GPUVertexAttributes>;
         auto get_vertex_attributes(InitList<ShaderAttribute> attrs) -> Result<GPUVertexAttributes>;
         auto get_struct_layout(CString name) const -> Result<ShaderStructLayout>;

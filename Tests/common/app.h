@@ -33,6 +33,7 @@ struct TestApp
     void run_without_window();
     void postprocessing(const GPUCommandBuffer& cmd, GPUTextureHandle backbuffer);
     void postprocessing_compute(const GPUCommandBuffer& cmd, GPUTextureHandle backbuffer);
+    auto compile_shader(CString name, CString source, InitList<StringView> entries) -> ShaderAsset;
     auto get_backbuffer_format() const -> GPUTextureFormat;
     auto make_init_context(SystemResources* resources = nullptr) const -> RenderInitContext;
     auto make_renderer_descriptor() -> RendererDescriptor;

@@ -161,18 +161,7 @@ struct FragmentDiscardApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        auto module = execute([&] {
-            auto cdesc   = CompileDescriptor{};
-            cdesc.module = "fragment_discard_shader";
-            cdesc.path   = "fragment_discard.slang";
-            cdesc.source = fragment_discard_program;
-            return compiler->compile(cdesc);
-        });
-
-        auto reflection = compiler->reflect({
-            {*module, "vsmain"},
-            {*module, "fsmain"},
-        });
+        auto shader = compile_shader("fragment_discard_shader", fragment_discard_program, {"vsmain", "fsmain"});
 
         pipeline.vstride = sizeof(DiscardVertex);
         pipeline.attributes.push_back({"position", offsetof(DiscardVertex, position)});
@@ -185,10 +174,10 @@ struct FragmentDiscardApp : public TestApp
         pipeline.primitive = prim;
 
         pipeline.init_color_state(get_backbuffer_format());
-        pipeline.init_vshader(device, module->get(), "vsmain");
-        pipeline.init_fshader(device, module->get(), "fsmain");
-        pipeline.init_playout(device, reflection->get());
-        pipeline.init_pipeline(device, reflection->get());
+        pipeline.init_vshader(device, shader, "vsmain");
+        pipeline.init_fshader(device, shader, "fsmain");
+        pipeline.init_playout(device, shader);
+        pipeline.init_pipeline(device, shader);
     }
 
     void render(const GPUSurfaceTexture& backbuffer) override

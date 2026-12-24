@@ -252,18 +252,7 @@ struct SamplerModesApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        auto module = execute([&] {
-            auto desc   = CompileDescriptor{};
-            desc.module = "sampler_modes_shader";
-            desc.path   = "sampler_modes.slang";
-            desc.source = sampler_modes_program;
-            return compiler->compile(desc);
-        });
-
-        auto reflection = compiler->reflect({
-            {*module, "vsmain"},
-            {*module, "fsmain"},
-        });
+        auto shader = compile_shader("sampler_modes_shader", sampler_modes_program, {"vsmain", "fsmain"});
 
         pipeline.vstride = sizeof(SamplerVertex);
         pipeline.attributes.push_back({"position", offsetof(SamplerVertex, position)});
@@ -275,10 +264,10 @@ struct SamplerModesApp : public TestApp
         pipeline.primitive = prim;
 
         pipeline.init_color_state(get_backbuffer_format());
-        pipeline.init_vshader(device, module->get(), "vsmain");
-        pipeline.init_fshader(device, module->get(), "fsmain");
-        pipeline.init_playout(device, reflection->get());
-        pipeline.init_pipeline(device, reflection->get());
+        pipeline.init_vshader(device, shader, "vsmain");
+        pipeline.init_fshader(device, shader, "fsmain");
+        pipeline.init_playout(device, shader);
+        pipeline.init_pipeline(device, shader);
     }
 
     void setup_descriptors()

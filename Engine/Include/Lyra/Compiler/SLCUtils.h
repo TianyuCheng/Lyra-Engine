@@ -128,6 +128,14 @@ namespace lyra
         uint    offset = 0;
     };
 
+    struct ShaderVertexInput
+    {
+        String          name;
+        String          semantic;
+        GPUVertexFormat format{};
+        uint            location = 0;
+    };
+
     struct HostParamBinding
     {
         ushort  block_offset  = 0xFFFF;

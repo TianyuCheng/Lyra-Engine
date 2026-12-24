@@ -168,19 +168,11 @@ struct RayTracingApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        auto module = execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "raytracing";
-            desc.path   = "raytracing.slang";
-            desc.source = ray_tracing_program;
-            return compiler->compile(desc);
-        });
+        auto shader = compile_shader("raytracing", ray_tracing_program, {"csmain"});
 
-        auto reflection = compiler->reflect({{*module, "csmain"}});
-
-        pipeline.init_cshader(device, module->get(), "csmain");
-        pipeline.init_playout(device, reflection->get());
-        pipeline.init_pipeline(device, reflection->get());
+        pipeline.init_cshader(device, shader, "csmain");
+        pipeline.init_playout(device, shader);
+        pipeline.init_pipeline(device);
     }
 
     void setup_output()

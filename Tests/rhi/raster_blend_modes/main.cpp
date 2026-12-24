@@ -174,18 +174,7 @@ struct BlendModesApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        auto module = execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "blend_modes_shader";
-            desc.path   = "blend_modes.slang";
-            desc.source = blend_modes_program;
-            return compiler->compile(desc);
-        });
-
-        auto reflection = compiler->reflect({
-            {*module, "vsmain"},
-            {*module, "fsmain"},
-        });
+        auto shader = compile_shader("blend_modes_shader", blend_modes_program, {"vsmain", "fsmain"});
 
         auto init_pipe = [&](SimpleRenderPipeline& pipe, const Optional<GPUBlendState>& blend) {
             pipe.vstride = sizeof(BlendVertex);
@@ -198,10 +187,10 @@ struct BlendModesApp : public TestApp
                 pipe.init_color_state(get_backbuffer_format());
             }
 
-            pipe.init_vshader(device, module->get(), "vsmain");
-            pipe.init_fshader(device, module->get(), "fsmain");
-            pipe.init_playout(device, reflection->get());
-            pipe.init_pipeline(device, reflection->get());
+            pipe.init_vshader(device, shader, "vsmain");
+            pipe.init_fshader(device, shader, "fsmain");
+            pipe.init_playout(device, shader);
+            pipe.init_pipeline(device, shader);
         };
 
         // 1. Opaque pipeline (no blending)

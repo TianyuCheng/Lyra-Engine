@@ -287,6 +287,61 @@ float4 fsmain() : SV_Target
     CHECK_NE(*key_different_tag, *key);
 }
 
+TEST_CASE("ShaderCache restores inline vertex inputs and distinguishes edits in one compiler session")
+{
+    TempDirGuard       tmp("lyra_shader_cache_inline");
+    CompilerDescriptor compiler_desc{.flags = CompileFlag::REFLECT, .target = CompileTarget::SPIRV};
+    auto               compiler = Compiler::init(compiler_desc);
+    REQUIRE(compiler.get() != nullptr);
+    ShaderCache cache({.cache_dir = tmp.dir, .compile_flags = compiler_desc.flags});
+
+    constexpr StringView entries[] = {"vsmain"};
+    CompileDescriptor    desc{.source = R"(
+struct Vertex { float3 position : POSITION; };
+[shader("vertex")]
+float4 vsmain(Vertex input) : SV_Position { return float4(input.position, 1.0); }
+)"};
+    auto                 compile = [&]() {
+        auto asset = ShaderCache::compile(&cache, *compiler, nullptr, CompileTarget::SPIRV, desc, entries);
+        if (!asset) FAIL(asset.error());
+        return std::move(*asset);
+    };
+
+    auto uncached = ShaderCache::compile(nullptr, *compiler, nullptr, CompileTarget::SPIRV, desc, entries);
+    REQUIRE(uncached.has_value());
+    REQUIRE(uncached->vertex_inputs.size() == 1);
+    auto first = compile();
+    auto key   = cache.compute_key(nullptr, CompileTarget::SPIRV, desc, entries);
+    REQUIRE(key.has_value());
+    auto cached = cache.lookup(CompileTarget::SPIRV, *key);
+    REQUIRE(cached.has_value());
+    CHECK(cached->serialize_binary() == first.serialize_binary());
+    REQUIRE(cached->vertex_inputs.size() == 1);
+    ShaderAttribute attrs[]  = {{"position", 16}};
+    auto            resolved = resolve_vertex_attributes(cached->vertex_inputs, attrs);
+    REQUIRE(resolved.has_value());
+    REQUIRE(resolved->size() == 1);
+    CHECK(resolved->front().format == GPUVertexFormat::FLOAT32x3);
+    CHECK(resolved->front().shader_location == 0);
+    CHECK(StringView(resolved->front().shader_semantic) == "POSITION");
+    CHECK(resolved->front().offset == 16);
+
+    desc.module  = "shared_name";
+    desc.path    = "shared_name.slang";
+    auto named   = compile();
+    desc.source  = R"(
+struct Vertex { float2 uv : TEXCOORD; };
+[shader("vertex")]
+float4 vsmain(Vertex input) : SV_Position { return float4(input.uv, 0.0, 1.0); }
+)";
+    auto changed = compile();
+    CHECK(changed.entries.front().bytecode != named.entries.front().bytecode);
+    REQUIRE(changed.vertex_inputs.size() == 1);
+    CHECK(changed.vertex_inputs.front().name == "uv");
+    CHECK_FALSE(resolve_vertex_attributes(changed.vertex_inputs, attrs).has_value());
+    CHECK(compile().serialize_binary() == changed.serialize_binary());
+}
+
 TEST_CASE("ShaderCache invalidates generated shaders on source and transitive import changes")
 {
     TempDirGuard       tmp("lyra_shader_cache_generated");

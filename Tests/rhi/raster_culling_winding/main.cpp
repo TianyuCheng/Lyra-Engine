@@ -229,18 +229,7 @@ struct CullingWindingApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        auto module = execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "culling_winding_shader";
-            desc.path   = "culling_winding.slang";
-            desc.source = culling_winding_program;
-            return compiler->compile(desc);
-        });
-
-        auto reflection = compiler->reflect({
-            {*module, "vsmain"},
-            {*module, "fsmain"},
-        });
+        auto shader = compile_shader("culling_winding_shader", culling_winding_program, {"vsmain", "fsmain"});
 
         auto init_pipe = [&](SimpleRenderPipeline& pipe, GPUFrontFace front_face, GPUCullMode cull_mode) {
             pipe.vstride = sizeof(Vertex);
@@ -254,10 +243,10 @@ struct CullingWindingApp : public TestApp
             prim.cull_mode  = cull_mode;
             pipe.primitive  = prim;
 
-            pipe.init_vshader(device, module->get(), "vsmain");
-            pipe.init_fshader(device, module->get(), "fsmain");
-            pipe.init_playout(device, reflection->get());
-            pipe.init_pipeline(device, reflection->get());
+            pipe.init_vshader(device, shader, "vsmain");
+            pipe.init_fshader(device, shader, "fsmain");
+            pipe.init_playout(device, shader);
+            pipe.init_pipeline(device, shader);
         };
 
         // 1. Base pipeline: no culling

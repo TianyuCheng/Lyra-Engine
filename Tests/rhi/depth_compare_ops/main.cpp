@@ -197,18 +197,7 @@ struct DepthCompareOpsApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        auto module = execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "depth_compare_shader";
-            desc.path   = "depth_compare.slang";
-            desc.source = depth_compare_ops_program;
-            return compiler->compile(desc);
-        });
-
-        auto reflection = compiler->reflect({
-            {*module, "vsmain"},
-            {*module, "fsmain"},
-        });
+        auto shader = compile_shader("depth_compare_shader", depth_compare_ops_program, {"vsmain", "fsmain"});
 
         auto init_pipe = [&](SimpleRenderPipeline& pipe, GPUCompareFunction depth_comp, bool depth_write) {
             pipe.vstride = sizeof(DepthVertex);
@@ -218,10 +207,10 @@ struct DepthCompareOpsApp : public TestApp
             pipe.init_color_state(get_backbuffer_format());
             pipe.init_depth_state(GPUTextureFormat::DEPTH16UNORM, depth_comp, depth_write);
 
-            pipe.init_vshader(device, module->get(), "vsmain");
-            pipe.init_fshader(device, module->get(), "fsmain");
-            pipe.init_playout(device, reflection->get());
-            pipe.init_pipeline(device, reflection->get());
+            pipe.init_vshader(device, shader, "vsmain");
+            pipe.init_fshader(device, shader, "fsmain");
+            pipe.init_playout(device, shader);
+            pipe.init_pipeline(device, shader);
         };
 
         init_pipe(pipeline_base_card, GPUCompareFunction::ALWAYS, true);

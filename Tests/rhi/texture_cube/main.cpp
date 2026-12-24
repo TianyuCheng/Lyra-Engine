@@ -190,25 +190,14 @@ struct TextureCubeApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        auto module = execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "test_cube";
-            desc.path   = "test_cube.slang";
-            desc.source = texture_cube_program;
-            return compiler->compile(desc);
-        });
-
-        auto reflection = compiler->reflect({
-            {*module, "vsmain"},
-            {*module, "fsmain"},
-        });
+        auto shader = compile_shader("test_cube", texture_cube_program, {"vsmain", "fsmain"});
 
         pipeline.vstride = 0;
         pipeline.init_color_state(get_backbuffer_format());
-        pipeline.init_vshader(device, module->get(), "vsmain");
-        pipeline.init_fshader(device, module->get(), "fsmain");
-        pipeline.init_playout(device, reflection->get());
-        pipeline.init_pipeline(device, reflection->get());
+        pipeline.init_vshader(device, shader, "vsmain");
+        pipeline.init_fshader(device, shader, "fsmain");
+        pipeline.init_playout(device, shader);
+        pipeline.init_pipeline(device, shader);
     }
 
     void setup_descriptors()

@@ -66,27 +66,16 @@ struct GraphicsPipelineApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        auto module = execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "test";
-            desc.path   = "test.slang";
-            desc.source = graphics_pipeline_program;
-            return compiler->compile(desc);
-        });
-
-        auto reflection = compiler->reflect({
-            {*module, "vsmain"},
-            {*module, "fsmain"},
-        });
+        auto shader = compile_shader("test", graphics_pipeline_program, {"vsmain", "fsmain"});
 
         pipeline.vstride = sizeof(Vertex);
         pipeline.attributes.push_back({"position", offsetof(Vertex, position)});
         pipeline.attributes.push_back({"color", offsetof(Vertex, color)});
         pipeline.init_color_state(get_backbuffer_format());
-        pipeline.init_vshader(device, module->get(), "vsmain");
-        pipeline.init_fshader(device, module->get(), "fsmain");
-        pipeline.init_playout(device, reflection->get());
-        pipeline.init_pipeline(device, reflection->get());
+        pipeline.init_vshader(device, shader, "vsmain");
+        pipeline.init_fshader(device, shader, "fsmain");
+        pipeline.init_playout(device, shader);
+        pipeline.init_pipeline(device, shader);
 
         test_vertex_attribute_semantics(device);
     }
@@ -123,16 +112,10 @@ float4 fs_complex(ComplexVertexOutput input) : SV_Target
 }
 )""";
 
-        auto module = execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "test_complex";
-            desc.path   = "test_complex.slang";
-            desc.source = complex_shader_program;
-            return compiler->compile(desc);
-        });
+        auto shader = compile_shader("test_complex", complex_shader_program, {"vs_complex", "fs_complex"});
 
-        auto vs_code = (*module)->get_shader_blob("vs_complex");
-        auto fs_code = (*module)->get_shader_blob("fs_complex");
+        auto vs_code = shader.find_blob("vs_complex");
+        auto fs_code = shader.find_blob("fs_complex");
         REQUIRE(vs_code);
         REQUIRE(fs_code);
 
@@ -237,23 +220,14 @@ float4 vs_heap() : SV_Position { return float4(0, 0, 0, 1); }
 float4 fs_heap() : SV_Target { return float4(1, 1, 1, 1); }
 )""";
 
-        auto module = execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "test_heap";
-            desc.path   = "test_heap.slang";
-            desc.source = heap_shader_program;
-            return compiler->compile(desc);
-        });
+        auto shader = compile_shader("test_heap", heap_shader_program, {"vs_heap", "fs_heap"});
 
-        auto reflection = compiler->reflect({
-            {*module, "vs_heap"},
-            {*module, "fs_heap"},
-        });
-
-        auto blayouts = (*reflection)->get_bind_group_layouts();
-        REQUIRE(blayouts);
-        REQUIRE(!blayouts->empty());
-        auto blayout = device.create_bind_group_layout((*blayouts)[0]);
+        REQUIRE_FALSE(shader.bind_group_layouts.empty());
+        auto&                        layout = shader.bind_group_layouts.front();
+        GPUBindGroupLayoutDescriptor layout_desc{};
+        layout_desc.label   = layout.label.c_str();
+        layout_desc.entries = layout.entries;
+        auto blayout        = device.create_bind_group_layout(layout_desc);
         REQUIRE(blayout.valid());
 
         // create heap with small page size of 4 to force multi-pool allocations

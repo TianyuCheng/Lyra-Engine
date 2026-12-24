@@ -204,18 +204,7 @@ struct DepthBiasApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        auto module = execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "depth_bias_shader";
-            desc.path   = "depth_bias.slang";
-            desc.source = depth_bias_program;
-            return compiler->compile(desc);
-        });
-
-        auto reflection = compiler->reflect({
-            {*module, "vsmain"},
-            {*module, "fsmain"},
-        });
+        auto shader = compile_shader("depth_bias_shader", depth_bias_program, {"vsmain", "fsmain"});
 
         auto init_pipe = [&](SimpleRenderPipeline& pipe, GPUCompareFunction depth_compare, int32_t depth_bias, float depth_bias_slope) {
             pipe.vstride = sizeof(Vertex);
@@ -227,10 +216,10 @@ struct DepthBiasApp : public TestApp
             pipe.dsstate->depth_write_enabled    = true;
             pipe.dsstate->depth_bias             = depth_bias;
             pipe.dsstate->depth_bias_slope_scale = depth_bias_slope;
-            pipe.init_vshader(device, module->get(), "vsmain");
-            pipe.init_fshader(device, module->get(), "fsmain");
-            pipe.init_playout(device, reflection->get());
-            pipe.init_pipeline(device, reflection->get());
+            pipe.init_vshader(device, shader, "vsmain");
+            pipe.init_fshader(device, shader, "fsmain");
+            pipe.init_playout(device, shader);
+            pipe.init_pipeline(device, shader);
         };
 
         // 1. Base pipeline: always writes depth, zero bias

@@ -145,6 +145,15 @@ TestApp::TestApp(const TestAppDescriptor& app_desc) : desc(app_desc)
     resource_retire.init(desc.window && swp.valid() ? swp.get_image_count() : 3u);
 }
 
+ShaderAsset TestApp::compile_shader(CString name, CString source, InitList<StringView> entries)
+{
+    auto target = resolve_compile_target(desc.compile_target, desc.backend);
+    auto asset  = ShaderCache::compile(cache.get(), *compiler, loader, target,
+        {.module = name, .source = source}, {entries.begin(), entries.size()});
+    if (!asset) FAIL(asset.error());
+    return std::move(*asset);
+}
+
 RenderInitContext TestApp::make_init_context(SystemResources* resources) const
 {
     return {

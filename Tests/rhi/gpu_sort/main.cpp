@@ -415,18 +415,10 @@ struct GPUSortApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        auto module = execute([&]() {
-            auto cdesc   = CompileDescriptor{};
-            cdesc.module = "gpu_sort_visualize_shader";
-            cdesc.path   = "gpu_sort_visualize.slang";
-            cdesc.source = visualize_shader_source;
-            return compiler->compile(cdesc);
-        });
-
-        auto reflection = compiler->reflect({{*module, "csmain"}});
-        vis_pipeline.init_cshader(device, module->get(), "csmain");
-        vis_pipeline.init_playout(device, reflection->get());
-        vis_pipeline.init_pipeline(device, reflection->get());
+        auto shader = compile_shader("gpu_sort_visualize_shader", visualize_shader_source, {"csmain"});
+        vis_pipeline.init_cshader(device, shader, "csmain");
+        vis_pipeline.init_playout(device, shader);
+        vis_pipeline.init_pipeline(device);
 
         auto heap_desc      = GPUBindGroupHeapDescriptor{};
         heap_desc.page_size = 16;

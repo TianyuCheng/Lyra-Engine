@@ -189,6 +189,7 @@ Vector<ubyte> ShaderAsset::serialize_binary() const
     w.write(static_cast<uint>(immediate_size));
     w.write(static_cast<uint>(entries.size()));
     w.write(static_cast<uint>(bind_group_layouts.size()));
+    w.write(static_cast<uint>(vertex_inputs.size()));
 
     for (const auto& entry : entries) {
         write_shader_entry(w, entry);
@@ -198,12 +199,19 @@ Vector<ubyte> ShaderAsset::serialize_binary() const
         write_bind_group_layout(w, layout);
     }
 
+    for (const auto& input : vertex_inputs) {
+        w.write_string(input.name);
+        w.write_string(input.semantic);
+        w.write(static_cast<uint>(input.format));
+        w.write(input.location);
+    }
+
     return std::move(w.buffer);
 }
 
 Result<ShaderAsset> ShaderAsset::deserialize_binary(const ubyte* data, usize size)
 {
-    if (!data || size < sizeof(uint) * 6) {
+    if (!data || size < sizeof(uint) * 7) {
         return tl::make_unexpected("ShaderAsset: buffer too small");
     }
 
@@ -214,9 +222,10 @@ Result<ShaderAsset> ShaderAsset::deserialize_binary(const ubyte* data, usize siz
     uint         imm_size     = 0;
     uint         entry_count  = 0;
     uint         layout_count = 0;
+    uint         input_count  = 0;
 
     if (!r.read(magic) || !r.read(version) || !r.read(target_val) ||
-        !r.read(imm_size) || !r.read(entry_count) || !r.read(layout_count)) {
+        !r.read(imm_size) || !r.read(entry_count) || !r.read(layout_count) || !r.read(input_count)) {
         return tl::make_unexpected("ShaderAsset: failed to read header");
     }
 
@@ -241,6 +250,16 @@ Result<ShaderAsset> ShaderAsset::deserialize_binary(const ubyte* data, usize siz
     for (uint i = 0; i < layout_count; ++i) {
         auto res = read_bind_group_layout(r, asset.bind_group_layouts[i]);
         if (!res) return tl::make_unexpected(res.error());
+    }
+
+    for (uint i = 0; i < input_count; ++i) {
+        ShaderVertexInput input{};
+        uint              format = 0;
+        if (!r.read_string(input.name) || !r.read_string(input.semantic) || !r.read(format) || !r.read(input.location)) {
+            return tl::make_unexpected("ShaderAsset: failed to read vertex input");
+        }
+        input.format = static_cast<GPUVertexFormat>(format);
+        asset.vertex_inputs.push_back(std::move(input));
     }
 
     return asset;

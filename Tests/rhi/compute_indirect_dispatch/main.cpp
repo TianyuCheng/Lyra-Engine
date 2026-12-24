@@ -149,21 +149,11 @@ struct ComputeIndirectDispatchApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        auto module = execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "compute_indirect_dispatch_shader";
-            desc.path   = "compute_indirect_dispatch.slang";
-            desc.source = compute_shader_program;
-            return compiler->compile(desc);
-        });
+        auto shader = compile_shader("compute_indirect_dispatch_shader", compute_shader_program, {"csmain"});
 
-        auto reflection = compiler->reflect({
-            {*module, "csmain"},
-        });
-
-        pipeline.init_cshader(device, module->get(), "csmain");
-        pipeline.init_playout(device, reflection->get());
-        pipeline.init_pipeline(device, reflection->get());
+        pipeline.init_cshader(device, shader, "csmain");
+        pipeline.init_playout(device, shader);
+        pipeline.init_pipeline(device);
 
         auto heap_desc      = GPUBindGroupHeapDescriptor{};
         heap_desc.page_size = 64;

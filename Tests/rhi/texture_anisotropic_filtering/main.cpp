@@ -339,18 +339,7 @@ struct AnisotropicFilteringApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        auto module = execute([&] {
-            auto cdesc   = CompileDescriptor{};
-            cdesc.module = "anisotropic_filtering_shader";
-            cdesc.path   = "anisotropic_filtering.slang";
-            cdesc.source = anisotropic_filtering_program;
-            return compiler->compile(cdesc);
-        });
-
-        auto reflection = compiler->reflect({
-            {*module, "vsmain"},
-            {*module, "fsmain"},
-        });
+        auto shader = compile_shader("anisotropic_filtering_shader", anisotropic_filtering_program, {"vsmain", "fsmain"});
 
         pipeline.vstride = sizeof(AnisoVertex);
         pipeline.attributes.push_back({"position", offsetof(AnisoVertex, position)});
@@ -362,10 +351,10 @@ struct AnisotropicFilteringApp : public TestApp
         pipeline.primitive = prim;
 
         pipeline.init_color_state(get_backbuffer_format());
-        pipeline.init_vshader(device, module->get(), "vsmain");
-        pipeline.init_fshader(device, module->get(), "fsmain");
-        pipeline.init_playout(device, reflection->get());
-        pipeline.init_pipeline(device, reflection->get());
+        pipeline.init_vshader(device, shader, "vsmain");
+        pipeline.init_fshader(device, shader, "fsmain");
+        pipeline.init_playout(device, shader);
+        pipeline.init_pipeline(device, shader);
     }
 
     void setup_descriptors()

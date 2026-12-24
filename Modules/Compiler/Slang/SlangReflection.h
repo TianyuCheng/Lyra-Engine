@@ -106,19 +106,16 @@ struct ReflectResultInternal
 
     CompileTarget                       target;
     Vector<EntryMetadata>               metadata;
-    HashMap<String, uint>               name2attributes;
     HashMap<String, uint>               name2bindgroups;
     HashMap<uint, String>               bind_group_names;
     HashMap<String, ShaderStructLayout> struct_layouts;
-    List<String>                        semantic_names; // container to make sure const char* is not lost
     Bindings                            bind_groups;
-    Vector<GPUVertexAttribute>          vertex_attributes;
+    Vector<ShaderVertexInput>           vertex_inputs;
     uint                                immediate_size = 0;
     TraversalData                       traversal_data;
     uint                                num_immediate_buffers = 0;
     bool                                has_error             = false;
 
-    bool get_vertex_attributes(ShaderAttributes attrs, GPUVertexAttribute* attributes) const;
     bool get_bind_group_layouts(uint& count, GPUBindGroupLayoutDescriptor* layouts) const;
     bool get_bind_group_location(CString name, uint& group) const;
     bool get_immediate_size(uint& size) const;

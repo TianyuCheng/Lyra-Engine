@@ -236,26 +236,6 @@ static void print_slang_var_layout(const Vector<EntryMetadata>& metadata, const 
 }
 #endif // SLANG_DEBUG
 
-bool ReflectResultInternal::get_vertex_attributes(ShaderAttributes attrs, GPUVertexAttribute* attributes) const
-{
-    if (has_error) return false;
-
-    // assume attributes has been properly allocated
-    bool pass = true;
-    for (uint i = 0; i < attrs.size(); i++) {
-        auto& attr = attrs.at(i);
-        auto  iter = name2attributes.find(attr.name);
-        if (iter == name2attributes.end()) {
-            pass = false;
-            get_logger()->error("Failed to find vertex attribute with name: {}!", attr.name);
-        } else {
-            attributes[i]        = vertex_attributes.at(iter->second);
-            attributes[i].offset = attr.offset;
-        }
-    }
-    return pass;
-}
-
 bool ReflectResultInternal::get_bind_group_layouts(uint& count, GPUBindGroupLayoutDescriptor* layouts) const
 {
     if (has_error) return false;
@@ -536,16 +516,8 @@ void ReflectResultInternal::init_vertices(slang::ProgramLayout* program_layout)
                 if (semantic_index > 0) {
                     full_semantic += std::to_string(semantic_index);
                 }
-                semantic_names.push_back(std::move(full_semantic));
-
-                vertex_attributes.push_back(GPUVertexAttribute{});
-                auto& attribute           = vertex_attributes.back();
-                attribute.offset          = 0; // host-provided, cannot be reflected from shader
-                attribute.format          = infer_vertex_format(typ_layout);
-                attribute.shader_semantic = semantic_names.back().c_str();
-                attribute.shader_location = target == CompileTarget::DXIL ? semantic_index : binding_index;
-
-                name2attributes.emplace(name, static_cast<uint>(vertex_attributes.size() - 1));
+                vertex_inputs.push_back({name ? name : "", std::move(full_semantic), infer_vertex_format(typ_layout),
+                    target == CompileTarget::DXIL ? semantic_index : binding_index});
             }
         }
         return WalkAction::CONTINUE;
@@ -559,7 +531,7 @@ void ReflectResultInternal::init_vertices(slang::ProgramLayout* program_layout)
             walk(entry_point_reflect, AccessPath{}, callback);
     }
 
-    if (target == CompileTarget::HOST && vertex_attributes.empty()) {
+    if (target == CompileTarget::HOST && vertex_inputs.empty()) {
         for (uint i = 0; i < entry_point_count; ++i) {
             auto ep = program_layout->getEntryPointByIndex(i);
             if (!ep) continue;
@@ -576,16 +548,7 @@ void ReflectResultInternal::init_vertices(slang::ProgramLayout* program_layout)
                             if (!field) continue;
                             auto field_name = field->getName() ? field->getName() : "";
                             auto sem_name   = field->getSemanticName() ? field->getSemanticName() : "";
-                            semantic_names.push_back(sem_name);
-
-                            vertex_attributes.push_back(GPUVertexAttribute{});
-                            auto& attribute           = vertex_attributes.back();
-                            attribute.offset          = 0;
-                            attribute.format          = infer_vertex_format(field->getTypeLayout());
-                            attribute.shader_semantic = semantic_names.back().c_str();
-                            attribute.shader_location = f;
-
-                            name2attributes.emplace(field_name, static_cast<uint>(vertex_attributes.size() - 1));
+                            vertex_inputs.push_back({field_name, sem_name, infer_vertex_format(field->getTypeLayout()), f});
                         }
                     }
                 }

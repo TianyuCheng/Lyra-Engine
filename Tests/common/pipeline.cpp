@@ -1,4 +1,5 @@
 #include "pipeline.h"
+#include <doctest/doctest.h>
 
 static GPUShaderModule create_shader_from_blob(GPUDevice& device, CString label, const ShaderBlob& code)
 {
@@ -88,34 +89,10 @@ void SimplePipeline::init_depth_stencil_state(GPUTextureFormat format)
     state.stencil_back                = state.stencil_front;
 }
 
-void SimplePipeline::init_vshader(GPUDevice& device, ShaderModule* module, CString entry)
-{
-    auto code = module->get_shader_blob(entry);
-    if (!code) return;
-    vshader       = create_shader_from_blob(device, "vertex_shader", *code);
-    vshader_entry = entry;
-}
-
-void SimplePipeline::init_fshader(GPUDevice& device, ShaderModule* module, CString entry)
-{
-    auto code = module->get_shader_blob(entry);
-    if (!code) return;
-    fshader       = create_shader_from_blob(device, "fragment_shader", *code);
-    fshader_entry = entry;
-}
-
-void SimplePipeline::init_cshader(GPUDevice& device, ShaderModule* module, CString entry)
-{
-    auto code = module->get_shader_blob(entry);
-    if (!code) return;
-    cshader       = create_shader_from_blob(device, "compute_shader", *code);
-    cshader_entry = entry;
-}
-
 void SimplePipeline::init_vshader(GPUDevice& device, const ShaderAsset& asset, CString entry)
 {
     auto code = asset.find_blob(entry);
-    if (!code) return;
+    REQUIRE(code.has_value());
     vshader       = create_shader_from_blob(device, "vertex_shader", *code);
     vshader_entry = entry;
 }
@@ -123,7 +100,7 @@ void SimplePipeline::init_vshader(GPUDevice& device, const ShaderAsset& asset, C
 void SimplePipeline::init_fshader(GPUDevice& device, const ShaderAsset& asset, CString entry)
 {
     auto code = asset.find_blob(entry);
-    if (!code) return;
+    REQUIRE(code.has_value());
     fshader       = create_shader_from_blob(device, "fragment_shader", *code);
     fshader_entry = entry;
 }
@@ -131,24 +108,9 @@ void SimplePipeline::init_fshader(GPUDevice& device, const ShaderAsset& asset, C
 void SimplePipeline::init_cshader(GPUDevice& device, const ShaderAsset& asset, CString entry)
 {
     auto code = asset.find_blob(entry);
-    if (!code) return;
+    REQUIRE(code.has_value());
     cshader       = create_shader_from_blob(device, "compute_shader", *code);
     cshader_entry = entry;
-}
-
-void SimplePipeline::init_playout(GPUDevice& device, ShaderReflection* reflection)
-{
-    if (auto bg_layouts = reflection->get_bind_group_layouts()) {
-        for (auto& desc : *bg_layouts) {
-            auto blayout = device.create_bind_group_layout(desc);
-            blayouts.push_back(blayout);
-        }
-    }
-
-    auto desc               = GPUPipelineLayoutDescriptor{};
-    desc.bind_group_layouts = blayouts;
-    desc.immediate_size     = reflection->get_immediate_size().value_or(0);
-    playout                 = device.create_pipeline_layout(desc);
 }
 
 void SimplePipeline::init_playout(GPUDevice& device, const ShaderAsset& asset)
@@ -168,7 +130,7 @@ void SimplePipeline::init_playout(GPUDevice& device, const ShaderAsset& asset)
     playout                 = device.create_pipeline_layout(desc);
 }
 
-void SimpleComputePipeline::init_pipeline(GPUDevice& device, ShaderReflection* reflection)
+void SimpleComputePipeline::init_pipeline(GPUDevice& device)
 {
     auto desc                = GPUComputePipelineDescriptor{};
     desc.layout              = playout;
@@ -178,14 +140,13 @@ void SimpleComputePipeline::init_pipeline(GPUDevice& device, ShaderReflection* r
     pipeline = device.create_compute_pipeline(desc);
 }
 
-void SimpleRenderPipeline::init_pipeline(GPUDevice& device, ShaderReflection* reflection)
+void SimpleRenderPipeline::init_pipeline(GPUDevice& device, const ShaderAsset& asset)
 {
     // vertex buffer layout
-    auto attribs = reflection->get_vertex_attributes(this->attributes);
-    auto layout  = GPUVertexBufferLayout{};
-    if (attribs) {
-        layout.attributes = *attribs;
-    }
+    auto attribs = resolve_vertex_attributes(asset.vertex_inputs, attributes);
+    if (!attribs) FAIL(attribs.error());
+    auto layout         = GPUVertexBufferLayout{};
+    layout.attributes   = *attribs;
     layout.array_stride = vstride;
     layout.step_mode    = GPUVertexStepMode::VERTEX;
 

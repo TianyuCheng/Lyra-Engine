@@ -113,26 +113,13 @@ struct PostprocessFXAAApp : public TestApp
         auto& device = RHI::get_current_device();
 
         // 1. Setup scene generator pipeline
-        auto module = execute([&]() {
-            auto sdesc   = CompileDescriptor{};
-            sdesc.module = "fxaa_scene_generator";
-            sdesc.path   = "fxaa_scene_generator.slang";
-            sdesc.source = fxaa_scene_program;
-            return compiler->compile(sdesc);
-        });
-        REQUIRE(module != nullptr);
-
-        auto reflection = compiler->reflect({
-            {*module, "vsmain"},
-            {*module, "fsmain"},
-        });
-        REQUIRE(reflection != nullptr);
+        auto shader = compile_shader("fxaa_scene_generator", fxaa_scene_program, {"vsmain", "fsmain"});
 
         scene_pipeline.init_color_state(GPUTextureFormat::RGBA8UNORM);
-        scene_pipeline.init_vshader(device, module->get(), "vsmain");
-        scene_pipeline.init_fshader(device, module->get(), "fsmain");
-        scene_pipeline.init_playout(device, reflection->get());
-        scene_pipeline.init_pipeline(device, reflection->get());
+        scene_pipeline.init_vshader(device, shader, "vsmain");
+        scene_pipeline.init_fshader(device, shader, "fsmain");
+        scene_pipeline.init_playout(device, shader);
+        scene_pipeline.init_pipeline(device, shader);
         REQUIRE(scene_pipeline.pipeline.valid());
 
         // 2. Initialize FXAA pass

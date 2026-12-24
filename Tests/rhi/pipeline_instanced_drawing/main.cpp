@@ -141,18 +141,7 @@ struct InstancedDrawingApp : public TestApp
         auto mapped = card_vbuffer.get_mapped_range<CardVertex>();
         std::memcpy(mapped.data, card_vertices.data(), bdesc.size);
 
-        auto module = execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "instanced_cards_shader";
-            desc.path   = "instanced_cards.slang";
-            desc.source = card_shader_program;
-            return compiler->compile(desc);
-        });
-
-        auto reflection = compiler->reflect({
-            {*module, "vsmain"},
-            {*module, "fsmain"},
-        });
+        auto shader = compile_shader("instanced_cards_shader", card_shader_program, {"vsmain", "fsmain"});
 
         card_pipeline.vstride = sizeof(CardVertex);
         card_pipeline.attributes.push_back({"position", offsetof(CardVertex, position)});
@@ -164,10 +153,10 @@ struct InstancedDrawingApp : public TestApp
         card_pipeline.primitive = prim;
 
         card_pipeline.init_color_state(get_backbuffer_format());
-        card_pipeline.init_vshader(device, module->get(), "vsmain");
-        card_pipeline.init_fshader(device, module->get(), "fsmain");
-        card_pipeline.init_playout(device, reflection->get());
-        card_pipeline.init_pipeline(device, reflection->get());
+        card_pipeline.init_vshader(device, shader, "vsmain");
+        card_pipeline.init_fshader(device, shader, "fsmain");
+        card_pipeline.init_playout(device, shader);
+        card_pipeline.init_pipeline(device, shader);
     }
 
     void setup_instanced_geometry()
@@ -272,24 +261,13 @@ struct InstancedDrawingApp : public TestApp
         std::memcpy(mapped_inst.data, instances.data(), bdesc_inst.size);
 
         // Compile instanced shader
-        auto module = execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "instanced_drawing_shader";
-            desc.path   = "instanced_drawing.slang";
-            desc.source = instanced_shader_program;
-            return compiler->compile(desc);
-        });
-
-        auto reflection = compiler->reflect({
-            {*module, "vsmain"},
-            {*module, "fsmain"},
-        });
+        auto shader = compile_shader("instanced_drawing_shader", instanced_shader_program, {"vsmain", "fsmain"});
 
         SimplePipeline instanced_base;
         instanced_base.init_color_state(get_backbuffer_format());
-        instanced_base.init_vshader(device, module->get(), "vsmain");
-        instanced_base.init_fshader(device, module->get(), "fsmain");
-        instanced_base.init_playout(device, reflection->get());
+        instanced_base.init_vshader(device, shader, "vsmain");
+        instanced_base.init_fshader(device, shader, "fsmain");
+        instanced_base.init_playout(device, shader);
 
         // Multi-buffer layouts:
         // Slot 0: Per-vertex base geometry

@@ -215,18 +215,7 @@ struct PrimitiveTopologiesApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        auto module = execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "primitive_topologies_shader";
-            desc.path   = "primitive_topologies.slang";
-            desc.source = primitive_topologies_program;
-            return compiler->compile(desc);
-        });
-
-        auto reflection = compiler->reflect({
-            {*module, "vsmain"},
-            {*module, "fsmain"},
-        });
+        auto shader = compile_shader("primitive_topologies_shader", primitive_topologies_program, {"vsmain", "fsmain"});
 
         auto init_pipe = [&](SimpleRenderPipeline& pipe, GPUPrimitiveTopology topology) {
             pipe.vstride = sizeof(TopoVertex);
@@ -239,10 +228,10 @@ struct PrimitiveTopologiesApp : public TestApp
             pipe.primitive = prim;
 
             pipe.init_color_state(get_backbuffer_format());
-            pipe.init_vshader(device, module->get(), "vsmain");
-            pipe.init_fshader(device, module->get(), "fsmain");
-            pipe.init_playout(device, reflection->get());
-            pipe.init_pipeline(device, reflection->get());
+            pipe.init_vshader(device, shader, "vsmain");
+            pipe.init_fshader(device, shader, "fsmain");
+            pipe.init_playout(device, shader);
+            pipe.init_pipeline(device, shader);
         };
 
         init_pipe(pipeline_tri_list, GPUPrimitiveTopology::TRIANGLE_LIST);

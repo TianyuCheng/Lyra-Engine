@@ -367,8 +367,29 @@ Result<ShaderAsset> ShaderCache::compile(
     }
 
     // 2. cache miss -> compile & reflect via Slang
-    auto path_str        = cdesc.path ? cdesc.path : String("<inline>");
-    auto compiled_module = compiler.compile(cdesc);
+    String path_str = cdesc.path ? cdesc.path : (cdesc.module ? cdesc.module : "<inline>");
+    auto   desc     = cdesc;
+    String inline_name;
+    String inline_path;
+    if (cdesc.source && *cdesc.source) {
+        // Slang caches by name and path even when disk caching is disabled.
+        if (key) {
+            inline_name = "inline_" + *key;
+        } else {
+            Hash128 hash;
+            hash.mix_str(path_str);
+            hash.mix_str(cdesc.source);
+            for (const auto& def : cdesc.defines) {
+                hash.mix_str(def.key);
+                hash.mix_str(def.value);
+            }
+            inline_name = "inline_" + hash.hex();
+        }
+        inline_path = join_shader_path(parent_dir_of(cdesc.path ? cdesc.path : ""), inline_name + ".slang");
+        desc.module = inline_name.c_str();
+        desc.path   = inline_path.c_str();
+    }
+    auto compiled_module = compiler.compile(desc);
     if (!compiled_module) {
         return tl::make_unexpected("failed to compile shader module '" + path_str + "': " + compiled_module.error());
     }
@@ -397,6 +418,8 @@ Result<ShaderAsset> ShaderCache::compile(
         return tl::make_unexpected("failed to get bind group layouts for '" + path_str + "': " + bg_layouts.error());
     }
 
+    auto inputs = (*reflection)->get_vertex_inputs();
+    asset.vertex_inputs.assign(inputs.begin(), inputs.end());
     asset.immediate_size = (*reflection)->get_immediate_size().value_or(0);
 
     asset.bind_group_layouts.reserve(bg_layouts->size());

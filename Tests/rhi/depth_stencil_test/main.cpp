@@ -92,38 +92,27 @@ struct StencilTestApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        auto module = execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "test";
-            desc.path   = "test.slang";
-            desc.source = stencil_test_program;
-            return compiler->compile(desc);
-        });
-
-        auto reflection = compiler->reflect({
-            {*module, "vsmain"},
-            {*module, "fsmain"},
-        });
+        auto shader = compile_shader("test", stencil_test_program, {"vsmain", "fsmain"});
 
         pipeline_mask.vstride = sizeof(Vertex);
         pipeline_mask.attributes.push_back({"position", offsetof(Vertex, position)});
         pipeline_mask.attributes.push_back({"color", offsetof(Vertex, color)});
         pipeline_mask.init_color_state(get_backbuffer_format(), false);
         pipeline_mask.init_stencil_state(GPUTextureFormat::DEPTH32FLOAT_STENCIL8);
-        pipeline_mask.init_vshader(device, module->get(), "vsmain");
-        pipeline_mask.init_fshader(device, module->get(), "fsmain");
-        pipeline_mask.init_playout(device, reflection->get());
-        pipeline_mask.init_pipeline(device, reflection->get());
+        pipeline_mask.init_vshader(device, shader, "vsmain");
+        pipeline_mask.init_fshader(device, shader, "fsmain");
+        pipeline_mask.init_playout(device, shader);
+        pipeline_mask.init_pipeline(device, shader);
 
         pipeline_draw.vstride = sizeof(Vertex);
         pipeline_draw.attributes.push_back({"position", offsetof(Vertex, position)});
         pipeline_draw.attributes.push_back({"color", offsetof(Vertex, color)});
         pipeline_draw.init_color_state(get_backbuffer_format());
         pipeline_draw.init_depth_stencil_state(GPUTextureFormat::DEPTH32FLOAT_STENCIL8);
-        pipeline_draw.init_vshader(device, module->get(), "vsmain");
-        pipeline_draw.init_fshader(device, module->get(), "fsmain");
-        pipeline_draw.init_playout(device, reflection->get());
-        pipeline_draw.init_pipeline(device, reflection->get());
+        pipeline_draw.init_vshader(device, shader, "vsmain");
+        pipeline_draw.init_fshader(device, shader, "fsmain");
+        pipeline_draw.init_playout(device, shader);
+        pipeline_draw.init_pipeline(device, shader);
     }
 
     void setup_descriptors()

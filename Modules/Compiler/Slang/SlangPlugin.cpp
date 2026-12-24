@@ -74,10 +74,10 @@ bool get_shader_blob(ShaderEntryPoint entry, ShaderBlob& blob)
     return res->get_shader_blob(entry.entry, blob);
 }
 
-bool get_vertex_attributes(ShaderReflectionHandle reflection, ShaderAttributes attrs, GPUVertexAttribute* attributes)
+View<ShaderVertexInput> get_vertex_inputs(ShaderReflectionHandle reflection)
 {
     auto res = reinterpret_cast<ReflectResultInternal*>(reflection.pointer);
-    return res->get_vertex_attributes(attrs, attributes);
+    return res->vertex_inputs;
 }
 
 bool get_immediate_size(ShaderReflectionHandle reflection, uint& size)
@@ -128,7 +128,7 @@ LYRA_EXPORT auto create() -> ShaderAPI
     api.create_reflection       = create_reflection;
     api.delete_reflection       = delete_reflection;
     api.get_shader_blob         = get_shader_blob;
-    api.get_vertex_attributes   = get_vertex_attributes;
+    api.get_vertex_inputs       = get_vertex_inputs;
     api.get_bind_group_layouts  = get_bind_group_layouts;
     api.get_bind_group_location = get_bind_group_location;
     api.get_immediate_size      = get_immediate_size;

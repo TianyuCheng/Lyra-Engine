@@ -139,54 +139,32 @@ struct FrameGraphApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        auto module = execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "test";
-            desc.path   = "test.slang";
-            desc.source = frame_graph_program_pass1;
-            return compiler->compile(desc);
-        });
-
-        auto reflection = compiler->reflect({
-            {*module, "vsmain"},
-            {*module, "fsmain"},
-        });
+        auto shader = compile_shader("test", frame_graph_program_pass1, {"vsmain", "fsmain"});
 
         pipeline1.vstride = sizeof(Vertex);
         pipeline1.attributes.push_back({"position", offsetof(Vertex, position)});
         pipeline1.attributes.push_back({"color", offsetof(Vertex, color)});
         pipeline1.init_color_state(GPUTextureFormat::RGBA8UNORM);
-        pipeline1.init_vshader(device, module->get(), "vsmain");
-        pipeline1.init_fshader(device, module->get(), "fsmain");
-        pipeline1.init_playout(device, reflection->get());
-        pipeline1.init_pipeline(device, reflection->get());
+        pipeline1.init_vshader(device, shader, "vsmain");
+        pipeline1.init_fshader(device, shader, "fsmain");
+        pipeline1.init_playout(device, shader);
+        pipeline1.init_pipeline(device, shader);
     }
 
     void setup_pipeline2()
     {
         auto& device = RHI::get_current_device();
 
-        auto module = execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "test2";
-            desc.path   = "test2.slang";
-            desc.source = frame_graph_program_pass2;
-            return compiler->compile(desc);
-        });
-
-        auto reflection = compiler->reflect({
-            {*module, "vsmain"},
-            {*module, "fsmain"},
-        });
+        auto shader = compile_shader("test2", frame_graph_program_pass2, {"vsmain", "fsmain"});
 
         pipeline2.vstride = sizeof(Vertex);
         pipeline2.attributes.push_back({"position", offsetof(Vertex, position)});
         pipeline2.attributes.push_back({"uv", offsetof(Vertex, uv)});
         pipeline2.init_color_state(get_backbuffer_format());
-        pipeline2.init_vshader(device, module->get(), "vsmain");
-        pipeline2.init_fshader(device, module->get(), "fsmain");
-        pipeline2.init_playout(device, reflection->get());
-        pipeline2.init_pipeline(device, reflection->get());
+        pipeline2.init_vshader(device, shader, "vsmain");
+        pipeline2.init_fshader(device, shader, "fsmain");
+        pipeline2.init_playout(device, shader);
+        pipeline2.init_pipeline(device, shader);
     }
 
     void pass1(GPUCommandBuffer& command, GPUTextureView view)

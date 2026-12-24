@@ -106,18 +106,7 @@ struct IndirectDrawingApp : public TestApp
         auto mapped = card_vbuffer.get_mapped_range<BadgeVertex>();
         std::memcpy(mapped.data, card_vertices.data(), bdesc.size);
 
-        auto module = execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "indirect_cards_shader";
-            desc.path   = "indirect_cards.slang";
-            desc.source = indirect_shader_program;
-            return compiler->compile(desc);
-        });
-
-        auto reflection = compiler->reflect({
-            {*module, "vsmain"},
-            {*module, "fsmain"},
-        });
+        auto shader = compile_shader("indirect_cards_shader", indirect_shader_program, {"vsmain", "fsmain"});
 
         card_pipeline.vstride = sizeof(BadgeVertex);
         card_pipeline.attributes.push_back({"position", offsetof(BadgeVertex, position)});
@@ -129,10 +118,10 @@ struct IndirectDrawingApp : public TestApp
         card_pipeline.primitive = prim;
 
         card_pipeline.init_color_state(get_backbuffer_format());
-        card_pipeline.init_vshader(device, module->get(), "vsmain");
-        card_pipeline.init_fshader(device, module->get(), "fsmain");
-        card_pipeline.init_playout(device, reflection->get());
-        card_pipeline.init_pipeline(device, reflection->get());
+        card_pipeline.init_vshader(device, shader, "vsmain");
+        card_pipeline.init_fshader(device, shader, "fsmain");
+        card_pipeline.init_playout(device, shader);
+        card_pipeline.init_pipeline(device, shader);
     }
 
     void setup_geometry_and_indirect_buffers()
@@ -257,18 +246,7 @@ struct IndirectDrawingApp : public TestApp
         std::memcpy(mapped_ii.data, draw_indexed_cmds.data(), bdesc_ii.size);
 
         // Compile Badge Shader Pipeline
-        auto module = execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "indirect_badges_shader";
-            desc.path   = "indirect_badges.slang";
-            desc.source = indirect_shader_program;
-            return compiler->compile(desc);
-        });
-
-        auto reflection = compiler->reflect({
-            {*module, "vsmain"},
-            {*module, "fsmain"},
-        });
+        auto shader = compile_shader("indirect_badges_shader", indirect_shader_program, {"vsmain", "fsmain"});
 
         badge_pipeline.vstride = sizeof(BadgeVertex);
         badge_pipeline.attributes.push_back({"position", offsetof(BadgeVertex, position)});
@@ -280,10 +258,10 @@ struct IndirectDrawingApp : public TestApp
         badge_pipeline.primitive = prim;
 
         badge_pipeline.init_color_state(get_backbuffer_format());
-        badge_pipeline.init_vshader(device, module->get(), "vsmain");
-        badge_pipeline.init_fshader(device, module->get(), "fsmain");
-        badge_pipeline.init_playout(device, reflection->get());
-        badge_pipeline.init_pipeline(device, reflection->get());
+        badge_pipeline.init_vshader(device, shader, "vsmain");
+        badge_pipeline.init_fshader(device, shader, "fsmain");
+        badge_pipeline.init_playout(device, shader);
+        badge_pipeline.init_pipeline(device, shader);
     }
 
     void render(const GPUSurfaceTexture& backbuffer) override

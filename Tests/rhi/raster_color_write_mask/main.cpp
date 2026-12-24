@@ -186,18 +186,7 @@ struct ColorWriteMaskApp : public TestApp
     {
         auto& device = RHI::get_current_device();
 
-        auto module = execute([&]() {
-            auto desc   = CompileDescriptor{};
-            desc.module = "color_write_mask_shader";
-            desc.path   = "color_write_mask.slang";
-            desc.source = color_write_mask_program;
-            return compiler->compile(desc);
-        });
-
-        auto reflection = compiler->reflect({
-            {*module, "vsmain"},
-            {*module, "fsmain"},
-        });
+        auto shader = compile_shader("color_write_mask_shader", color_write_mask_program, {"vsmain", "fsmain"});
 
         auto init_pipe = [&](SimpleRenderPipeline& pipe, GPUColorWriteFlags write_mask) {
             pipe.vstride = sizeof(ColorWriteVertex);
@@ -205,10 +194,10 @@ struct ColorWriteMaskApp : public TestApp
             pipe.attributes.push_back({"color", offsetof(ColorWriteVertex, color)});
 
             pipe.init_color_state(get_backbuffer_format(), write_mask);
-            pipe.init_vshader(device, module->get(), "vsmain");
-            pipe.init_fshader(device, module->get(), "fsmain");
-            pipe.init_playout(device, reflection->get());
-            pipe.init_pipeline(device, reflection->get());
+            pipe.init_vshader(device, shader, "vsmain");
+            pipe.init_fshader(device, shader, "fsmain");
+            pipe.init_playout(device, shader);
+            pipe.init_pipeline(device, shader);
         };
 
         init_pipe(pipeline_base, GPUColorWrite::ALL);
