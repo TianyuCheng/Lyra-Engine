@@ -10,6 +10,7 @@ import Common.SphericalHarmonics;
 [[lyra::binding(0, 0)]] Texture2D<float4> gbuffer_albedo;
 [[lyra::binding(1, 0)]] Texture2D<float4> gbuffer_normal;
 [[lyra::binding(2, 0)]] Texture2D<float4> gbuffer_emissive;
+[format("rg8ui")]
 [[lyra::binding(3, 0)]] Texture2D<uint2>  gbuffer_shading_model;
 [[lyra::binding(4, 0)]] Texture2D<float>  gbuffer_depth;
 

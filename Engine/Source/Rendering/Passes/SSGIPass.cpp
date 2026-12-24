@@ -357,7 +357,9 @@ SSGIPassData SSGIPass::add(FrameGraphBuilder& builder, const SSGIPassParams& par
     imported_depth_read.texture = history.prev_depth_textures[read_idx];
     imported_depth_read.view    = history.prev_depth_views[read_idx];
     imported_depth_read.format  = GPUTextureFormat::R32FLOAT;
-    imported_depth_read.state   = shader_resource_texture_state(GPUBarrierSync::COMPUTE);
+    // The temporal pass is the last user of the previous frame's depth output.
+    imported_depth_read.state = use_hist ? unordered_access_texture_state(GPUBarrierSync::COMPUTE)
+                                         : shader_resource_texture_state(GPUBarrierSync::COMPUTE);
 
     FrameGraphTexture imported_depth_write{};
     imported_depth_write.texture = history.prev_depth_textures[write_idx];

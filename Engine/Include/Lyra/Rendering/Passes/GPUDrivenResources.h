@@ -58,11 +58,6 @@ namespace lyra
         GPUTexture     default_hiz_texture;
         GPUTextureView default_hiz_view;
 
-        // Bindless material texture table & fallback white texture
-        GPUResourceTable     material_texture_table;
-        GPUTextureViewHandle default_white_view;
-        GPUSamplerHandle     linear_sampler;
-
         uint current_instance_capacity  = 0;
         uint current_meshlet_capacity   = 0;
         uint current_mesh_task_capacity = 0;
@@ -140,7 +135,7 @@ namespace lyra
         Vector<RetiredStagingBuffer> retired_staging;
         GPUExtent2D                  hiz_history_extent{0, 0};
 
-        auto make_storage_buffer(GPUDevice device, usize size, CString label) const -> GPUBuffer;
+        auto make_storage_buffer(GPUDevice device, usize size, CString label, GPUBufferUsageFlags extra_usage = 0) const -> GPUBuffer;
         void create_default_hiz_texture(GPUDevice device);
     };
 

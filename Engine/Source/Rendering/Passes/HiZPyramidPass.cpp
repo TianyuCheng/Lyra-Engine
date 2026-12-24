@@ -72,7 +72,7 @@ HiZPyramidData HiZPyramidPass::add(
             hiz_desc.size.depth      = 1;
             hiz_desc.dimension       = GPUTextureDimension::x2D;
             hiz_desc.format          = GPUTextureFormat::R32FLOAT;
-            hiz_desc.usage           = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING;
+            hiz_desc.usage           = GPUTextureUsage::STORAGE_BINDING | GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::COPY_SRC;
             hiz_desc.mip_level_count = mips;
 
             data.hiz_texture = pass_builder.create<FrameGraphTexture>(hiz_desc);

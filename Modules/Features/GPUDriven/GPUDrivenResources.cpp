@@ -18,12 +18,12 @@ static uint compute_grown_capacity(uint current, uint target)
     return current == 0 ? target : std::max(current * 2, target);
 }
 
-GPUBuffer GPUDrivenResources::make_storage_buffer(GPUDevice device, usize size, CString label) const
+GPUBuffer GPUDrivenResources::make_storage_buffer(GPUDevice device, usize size, CString label, GPUBufferUsageFlags extra_usage) const
 {
     auto bdesc  = GPUBufferDescriptor{};
     bdesc.label = label;
     bdesc.size  = size;
-    bdesc.usage = GPUBufferUsage::STORAGE | GPUBufferUsage::INDIRECT | GPUBufferUsage::COPY_DST;
+    bdesc.usage = GPUBufferUsage::STORAGE | GPUBufferUsage::INDIRECT | GPUBufferUsage::COPY_DST | extra_usage;
     return device.create_buffer(bdesc);
 }
 
@@ -84,26 +84,6 @@ bool GPUDrivenResources::init(const RenderInitContext& ctx, const GPUDrivenResou
     dummy_storage_buffer     = make_storage_buffer(device, 64, "gpudriven_dummy_storage");
     vis_dispatch_args_buffer = make_storage_buffer(device, sizeof(GPUDispatchIndirectCommand) * 32, "gpudriven_vis_dispatch_args");
 
-    {
-        linear_sampler     = ctx.system_resources->samplers->get_linear_repeat();
-        default_white_view = ctx.system_resources->textures->get_white_view();
-
-        GPUResourceTableDescriptor table_desc{};
-        table_desc.label       = "gpudriven_material_texture_table";
-        table_desc.size        = 128;
-        material_texture_table = device.create_resource_table(table_desc);
-        if (material_texture_table.valid() && default_white_view.valid() && linear_sampler.valid()) {
-            Array<GPUResourceTableEntry, 2> entries{};
-            entries[0].index   = 0;
-            entries[0].type    = GPUResourceType::TEXTURE;
-            entries[0].texture = default_white_view;
-            entries[1].index   = 1;
-            entries[1].type    = GPUResourceType::SAMPLER;
-            entries[1].sampler = linear_sampler;
-            material_texture_table.update(entries);
-        }
-    }
-
     ensure_capacities(device, desc.settings, desc.settings.max_instances, desc.settings.max_meshlets, desc.settings.max_mesh_task_batches);
     return true;
 }
@@ -138,12 +118,6 @@ void GPUDrivenResources::destroy()
     }
     retired_staging.clear();
 
-    if (material_texture_table.valid()) {
-        material_texture_table.destroy();
-        material_texture_table = {};
-    }
-    default_white_view = {};
-    linear_sampler     = {};
     if (default_hiz_view.valid()) {
         default_hiz_view.destroy();
         default_hiz_view = {};
@@ -333,8 +307,8 @@ void GPUDrivenResources::ensure_capacities(
         destroy_buffer_if_valid(material_buffer);
 
         instance_buffer             = make_storage_buffer(device, sizeof(GPUDrivenInstanceData) * new_capacity, "gpudriven_instances");
-        indirect_draw_buffer_phase1 = make_storage_buffer(device, sizeof(GPUDrawIndexedIndirectCommand) * new_capacity, "gpudriven_indirect_p1");
-        indirect_draw_buffer_phase2 = make_storage_buffer(device, sizeof(GPUDrawIndexedIndirectCommand) * new_capacity, "gpudriven_indirect_p2");
+        indirect_draw_buffer_phase1 = make_storage_buffer(device, sizeof(GPUDrawIndexedIndirectCommand) * new_capacity, "gpudriven_indirect_p1", GPUBufferUsage::COPY_SRC);
+        indirect_draw_buffer_phase2 = make_storage_buffer(device, sizeof(GPUDrawIndexedIndirectCommand) * new_capacity, "gpudriven_indirect_p2", GPUBufferUsage::COPY_SRC);
         material_buffer             = make_storage_buffer(device, sizeof(MaterialParams) * new_capacity, "gpudriven_materials");
 
         auto rb_desc     = GPUBufferDescriptor{};

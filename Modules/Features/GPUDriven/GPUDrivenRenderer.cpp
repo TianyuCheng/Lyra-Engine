@@ -461,14 +461,13 @@ Result<void> GPUDrivenRenderer::init_visibility_pipelines()
     {
         if (descriptor.get_system_resources().valid()) {
             material_textures = descriptor.material_textures;
-            GPUBindGroupLayoutHandle mat_tex_bgl{};
-            if (material_textures && material_textures->valid()) {
-                mat_tex_bgl = material_textures->get_layout();
-            } else {
-                fallback_material_bgl = MaterialTextureTable::create_bind_group_layout(device);
-                if (!fallback_material_bgl.valid()) return make_unexpected("Failed to create material texture layout");
-                mat_tex_bgl = fallback_material_bgl.handle;
+            if (!material_textures || !material_textures->valid()) {
+                if (!fallback_material_textures.init(device, descriptor.get_system_resources(), MaterialTextureTable::FIRST_USER_SLOT + 1u)) {
+                    return make_unexpected("Failed to initialize material texture table");
+                }
+                material_textures = &fallback_material_textures;
             }
+            auto mat_tex_bgl = material_textures->get_layout();
 
             Array<GPUBindGroupLayoutEntry, 11> bgl_entries{};
             bgl_entries[0].binding     = GPUBindingIndex{0};
@@ -674,13 +673,10 @@ Result<void> GPUDrivenRenderer::init_visibility_pipelines()
                 vis_translucent_bgl = device.create_bind_group_layout(bgl_desc);
                 if (!vis_translucent_bgl.valid()) return make_unexpected("Failed to create vis_translucent_bgl");
 
-                GPUBindGroupLayoutHandle           mat_tex_bgl_translucent = (material_textures && material_textures->valid())
-                                                                                 ? material_textures->get_layout()
-                                                                                 : fallback_material_bgl.handle;
-                Array<GPUBindGroupLayoutHandle, 3> bgls                    = {
+                Array<GPUBindGroupLayoutHandle, 3> bgls = {
                     vis_translucent_bgl.handle,
                     vis_shading_params_bgl.handle,
-                    mat_tex_bgl_translucent,
+                    material_textures->get_layout(),
                 };
                 auto pl_desc               = GPUPipelineLayoutDescriptor{};
                 pl_desc.label              = "gpudriven_vis_translucent_pl";
@@ -1022,10 +1018,7 @@ void GPUDrivenRenderer::destroy_resources()
         vis_shading_params_bgl.destroy();
         vis_shading_params_bgl = {};
     }
-    if (fallback_material_bgl.valid()) {
-        fallback_material_bgl.destroy();
-        fallback_material_bgl = {};
-    }
+    fallback_material_textures.destroy();
     material_textures = nullptr;
     if (vis_shading_cs_bgl.valid()) {
         vis_shading_cs_bgl.destroy();
@@ -1863,7 +1856,7 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
 
                 GPUResourceTable mat_tex_table = ctx.scene.material_textures_table.valid()
                                                      ? ctx.scene.material_textures_table
-                                                     : (material_textures ? material_textures->get_resource_table() : GPUResourceTable{});
+                                                     : material_textures->get_resource_table();
 
                 cmd.set_pipeline(pipe);
                 cmd.set_bind_group(0, bg);
@@ -2057,7 +2050,7 @@ GBufferData GPUDrivenRenderer::add_vis_gbuffer_resolve_pass(
 
                 GPUResourceTable mat_tex_table = ctx.scene.material_textures_table.valid()
                                                      ? ctx.scene.material_textures_table
-                                                     : (material_textures ? material_textures->get_resource_table() : GPUResourceTable{});
+                                                     : material_textures->get_resource_table();
 
                 auto atts                   = make_attachments(first_pass ? GPULoadOp::CLEAR : GPULoadOp::LOAD);
                 auto pass_desc              = GPURenderPassDescriptor{};
@@ -2251,7 +2244,7 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_translucent_forward_p
 
                 GPUResourceTable mat_tex_table = ctx.scene.material_textures_table.valid()
                                                      ? ctx.scene.material_textures_table
-                                                     : (material_textures ? material_textures->get_resource_table() : GPUResourceTable{});
+                                                     : material_textures->get_resource_table();
                 cmd.set_bind_group(0, bg);
                 if (mat_tex_table.valid()) {
                     cmd.set_resource_table(2, mat_tex_table);

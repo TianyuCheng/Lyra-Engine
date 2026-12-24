@@ -201,9 +201,12 @@ void cmd::begin_render_pass(GPUCommandEncoderHandle cmdbuffer, const GPURenderPa
         has_depth_attachment   = view.aspects & VK_IMAGE_ASPECT_DEPTH_BIT;
         has_stencil_attachment = view.aspects & VK_IMAGE_ASPECT_STENCIL_BIT;
 
-        auto layout = descriptor.depth_stencil_attachment.depth_read_only
-                          ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
-                          : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        const auto& attachment = descriptor.depth_stencil_attachment;
+        bool        read_only  = (!has_depth_attachment || attachment.depth_read_only) &&
+                                 (!has_stencil_attachment || attachment.stencil_read_only);
+        auto        layout     = read_only
+                                     ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                                     : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
         // depth attachment
         depth_attachment.sType                         = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;

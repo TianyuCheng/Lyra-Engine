@@ -105,11 +105,15 @@ VulkanPipeline::VulkanPipeline(const GPURenderPipelineDescriptor& desc)
     vertex_input_state.pVertexAttributeDescriptions    = vertex_attribs.data();
     vertex_input_state.vertexAttributeDescriptionCount = static_cast<uint>(vertex_attribs.size());
 
-    auto input_assembly_state                   = VkPipelineInputAssemblyStateCreateInfo{};
-    input_assembly_state.sType                  = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-    input_assembly_state.pNext                  = nullptr;
-    input_assembly_state.topology               = vkenum(desc.primitive.topology);
-    input_assembly_state.primitiveRestartEnable = VK_FALSE;
+    auto input_assembly_state     = VkPipelineInputAssemblyStateCreateInfo{};
+    input_assembly_state.sType    = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    input_assembly_state.pNext    = nullptr;
+    input_assembly_state.topology = vkenum(desc.primitive.topology);
+#ifdef USE_PLATFORM_MACOS
+    // Metal always enables primitive restart for indexed strips.
+    input_assembly_state.primitiveRestartEnable = desc.primitive.topology == GPUPrimitiveTopology::LINE_STRIP ||
+                                                  desc.primitive.topology == GPUPrimitiveTopology::TRIANGLE_STRIP;
+#endif
 
     auto tessellation_state  = VkPipelineTessellationStateCreateInfo{};
     tessellation_state.sType = VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO;

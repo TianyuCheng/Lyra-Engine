@@ -224,8 +224,9 @@ void SystemTextures::init_solid_textures(GPUDevice dev)
     struct SolidJob
     {
         GPUTexture texture;
-        uint       pixel;
+        ulong      pixel;
         uint       offset;
+        uint       layers = 1;
     };
 
     Vector<SolidJob> jobs = {
@@ -236,6 +237,7 @@ void SystemTextures::init_solid_textures(GPUDevice dev)
         {default_pbr_texture, pbr_pixel, 0},
         {magenta_texture, magenta_pixel, 0},
         {blue_noise_texture, noise_pixel, 0},
+        {environment_cubemap_texture, 0x3C00000000000000ull, 0, 6}, // opaque black (RGBA16F)
     };
 
     // align staging offsets to 256 bytes for multi-hardware compliance
@@ -256,7 +258,7 @@ void SystemTextures::init_solid_textures(GPUDevice dev)
     auto dst_ptr        = static_cast<uint8_t*>(mapped_range.data);
 
     for (const auto& job : jobs) {
-        std::memcpy(dst_ptr + job.offset, &job.pixel, sizeof(uint));
+        std::memcpy(dst_ptr + job.offset, &job.pixel, sizeof(job.pixel));
     }
     staging_buffer.unmap();
 
@@ -266,7 +268,7 @@ void SystemTextures::init_solid_textures(GPUDevice dev)
     auto cmdbuf    = dev.create_command_buffer(cmd_desc);
 
     for (const auto& job : jobs) {
-        cmdbuf.resource_barrier(state_transition(job.texture, undefined_texture_state(), copy_dst_texture_state()));
+        cmdbuf.resource_barrier(state_transition(job.texture, undefined_texture_state(), copy_dst_texture_state(), 0, job.layers));
 
         GPUTexelCopyBufferInfo src{};
         src.buffer         = staging_buffer;
@@ -278,12 +280,13 @@ void SystemTextures::init_solid_textures(GPUDevice dev)
         dst.texture   = job.texture;
         dst.aspect    = GPUTextureAspect::COLOR;
         dst.mip_level = 0;
-        dst.origin    = {0, 0, 0};
 
-        GPUExtent3D extent{1, 1, 1};
-        cmdbuf.copy_buffer_to_texture(src, dst, extent);
+        for (uint layer = 0; layer < job.layers; ++layer) {
+            dst.origin = {0, 0, layer};
+            cmdbuf.copy_buffer_to_texture(src, dst, {1, 1, 1});
+        }
 
-        cmdbuf.resource_barrier(state_transition(job.texture, copy_dst_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING)));
+        cmdbuf.resource_barrier(state_transition(job.texture, copy_dst_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING), 0, job.layers));
     }
 
     cmdbuf.submit();

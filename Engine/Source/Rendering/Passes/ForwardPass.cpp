@@ -45,13 +45,13 @@ bool ForwardPass::init(const RenderInitContext& ctx, const ForwardPassDesc& desc
     canonical_shader = std::move(*shader);
 
     material_textures = ctx.system_resources->material_textures;
-    GPUBindGroupLayoutHandle mat_tex_bgl{};
-    if (material_textures && material_textures->valid()) {
-        mat_tex_bgl = material_textures->get_layout();
-    } else {
-        fallback_material_bgl = MaterialTextureTable::create_bind_group_layout(device);
-        mat_tex_bgl           = fallback_material_bgl.handle;
+    if (!material_textures || !material_textures->valid()) {
+        if (!fallback_material_textures.init(device, *ctx.system_resources, MaterialTextureTable::FIRST_USER_SLOT + 1u)) {
+            return false;
+        }
+        material_textures = &fallback_material_textures;
     }
+    auto mat_tex_bgl = material_textures->get_layout();
 
     ReflectedPipelineLayout layout{};
     for (usize i = 0; i < canonical_shader.bind_group_layouts.size(); ++i) {
@@ -183,6 +183,7 @@ bool ForwardPass::init(const RenderInitContext& ctx, const ForwardPassDesc& desc
         cmd_desc.label = "forward_default_env_transition_cmd";
         cmd_desc.queue = GPUQueueType::DEFAULT;
         auto cmdbuf    = device.create_command_buffer(cmd_desc);
+        cmdbuf.resource_barrier(state_transition(default_shadow_map, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING)));
         cmdbuf.resource_barrier(state_transition(default_spot_shadow_map, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING), 0, 1));
         cmdbuf.resource_barrier(state_transition(default_point_shadow_map, undefined_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING), 0, 6));
         cmdbuf.submit();
@@ -243,10 +244,7 @@ void ForwardPass::destroy()
     if (default_material_params_buffer.valid()) {
         default_material_params_buffer.destroy();
     }
-    if (fallback_material_bgl.valid()) {
-        fallback_material_bgl.destroy();
-        fallback_material_bgl = {};
-    }
+    fallback_material_textures.destroy();
     material_textures = nullptr;
 
     pipeline_layout.destroy();
@@ -657,7 +655,7 @@ ForwardPassData ForwardPass::add(
             // and engine-wide bindless material texture table (Set 2)
             GPUResourceTable mat_tex_table = params.scene.material_textures_table.valid()
                                                  ? params.scene.material_textures_table
-                                                 : (material_textures ? material_textures->get_resource_table() : GPUResourceTable{});
+                                                 : material_textures->get_resource_table();
             pass_meshes->draw(command, pass_bg, params.indirect_buffer, mat_tex_table);
 
             command.end_render_pass();

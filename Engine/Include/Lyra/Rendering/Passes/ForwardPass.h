@@ -191,7 +191,7 @@ namespace lyra
         GPUTextureViewHandle                          default_env_view;
         GPUTextureViewHandle                          default_brdf_lut_view;
         const MaterialTextureTable*                   material_textures = nullptr;
-        GPUBindGroupLayout                            fallback_material_bgl;
+        MaterialTextureTable                          fallback_material_textures;
 
         GPUTextureFormat cached_color_format = GPUTextureFormat::RGBA8UNORM;
         GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;

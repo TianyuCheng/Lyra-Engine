@@ -165,7 +165,7 @@ struct TextureCubeApp : public TestApp
             return device.create_command_buffer(cdesc);
         });
 
-        cmd.resource_barrier(state_transition(texture, undefined_texture_state(), copy_dst_texture_state()));
+        cmd.resource_barrier(state_transition(texture, undefined_texture_state(), copy_dst_texture_state(), 0, tdesc.array_layers));
         for (uint face = 0; face < 6; ++face) {
             auto src           = GPUTexelCopyBufferInfo{};
             src.buffer         = staging;
@@ -181,7 +181,7 @@ struct TextureCubeApp : public TestApp
 
             cmd.copy_buffer_to_texture(src, dst, {FACE_SIZE, FACE_SIZE, 1});
         }
-        cmd.resource_barrier(state_transition(texture, copy_dst_texture_state(), shader_resource_texture_state(GPUBarrierSync::PIXEL_SHADING)));
+        cmd.resource_barrier(state_transition(texture, copy_dst_texture_state(), shader_resource_texture_state(GPUBarrierSync::PIXEL_SHADING), 0, tdesc.array_layers));
         cmd.submit();
         device.wait();
     }

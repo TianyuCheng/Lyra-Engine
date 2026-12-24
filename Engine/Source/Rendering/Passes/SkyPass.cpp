@@ -485,7 +485,6 @@ SkyData SkyPass::add_atmosphere(
             depth_attachment.depth_clear_value = 1.0f;
             depth_attachment.depth_load_op     = depth_load_op;
             depth_attachment.depth_store_op    = GPUStoreOp::STORE;
-            depth_attachment.depth_read_only   = (depth_load_op == GPULoadOp::LOAD);
 
             auto desc                     = GPURenderPassDescriptor{};
             desc.color_attachments        = color_attachment;
@@ -559,7 +558,6 @@ SkyData SkyPass::add_cubemap(
             depth_attachment.depth_clear_value = 1.0f;
             depth_attachment.depth_load_op     = depth_load_op;
             depth_attachment.depth_store_op    = GPUStoreOp::STORE;
-            depth_attachment.depth_read_only   = (depth_load_op == GPULoadOp::LOAD);
 
             auto desc                     = GPURenderPassDescriptor{};
             desc.color_attachments        = color_attachment;

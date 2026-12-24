@@ -256,7 +256,7 @@ namespace lyra
         GPUBindGroupLayout                             vis_shading_params_bgl;
         GPUPipelineLayout                              vis_shading_cs_pl;
         const MaterialTextureTable*                    material_textures = nullptr;
-        GPUBindGroupLayout                             fallback_material_bgl;
+        MaterialTextureTable                           fallback_material_textures;
         HashMap<ShadingModelID, ComputePipelineBundle> vis_shading_cs_pipelines;
         GPUBindGroupLayout                             vis_gbuffer_bgl;
         GPUPipelineLayout                              vis_gbuffer_pl;
