@@ -290,9 +290,7 @@ TEST_CASE("rhi::metal::gpudriven_renderer" * doctest::description("GPUDriven ren
 }
 #endif
 
-// SoftGPU's Slang cpp target does not support compute atomics / groupshared barriers
-// required by MaterialClassify.slang; skip until SoftGPU compute support lands.
-TEST_CASE("rhi::softgpu::gpudriven_renderer" * doctest::description("GPUDriven renderer rendering procedural scene") * doctest::skip(true))
+TEST_CASE("rhi::softgpu::gpudriven_renderer" * doctest::description("GPUDriven renderer rendering procedural scene"))
 {
     TestAppDescriptor desc{};
     desc.name          = "softgpu";

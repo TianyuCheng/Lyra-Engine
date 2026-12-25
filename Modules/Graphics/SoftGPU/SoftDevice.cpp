@@ -26,7 +26,7 @@ bool SoftDevice::init(const RHIDescriptor& descriptor)
     adapter_props.features.acceleration_structure = true;
     adapter_props.features.ray_query              = true;
     adapter_props.features.bindless               = true;
-    adapter_props.features.mesh_shader            = true;
+    adapter_props.features.mesh_shader            = false;
     adapter_props.features.bgra8unorm_storage     = true;
 
     // properties

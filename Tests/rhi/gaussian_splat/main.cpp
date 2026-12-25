@@ -222,3 +222,16 @@ TEST_CASE("rhi::vulkan::gaussian_splat" * doctest::description("Render procedura
     desc.compile_flags = CompileFlag::DEBUG;
     GaussianSplatApp(desc).run();
 }
+
+TEST_CASE("rhi::softgpu::gaussian_splat" * doctest::description("Render procedural 3DGS cloud on SoftGPU"))
+{
+    TestAppDescriptor desc{};
+    desc.name          = "softgpu";
+    desc.window        = false;
+    desc.backend       = RHIBackend::SOFTGPU;
+    desc.width         = 640;
+    desc.height        = 480;
+    desc.rhi_flags     = RHIFlag::DEBUG;
+    desc.compile_flags = CompileFlag::DEBUG;
+    GaussianSplatApp(desc).run();
+}

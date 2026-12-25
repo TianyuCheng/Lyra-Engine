@@ -84,6 +84,11 @@ static StringView map_host_intrinsic_call(StringView tok)
 
 static String lower_host_compute_features(const String& src)
 {
+    if (src.find("[shader(\"mesh\")]") != String::npos ||
+        src.find("[shader(\"amplification\")]") != String::npos) {
+        return src;
+    }
+
     struct GroupsharedDecl
     {
         String type_str;
@@ -358,12 +363,31 @@ String SlangPreprocessor::process_host_target(const String& input, String& wrapp
             has_fragment_stage = true;
         }
 
-        // parse input parameter type
-        String in_type = "";
+        // parse input parameter type(s)
+        String in_type           = "";
+        bool   vs_dual_sys_ids   = false;
+        bool   vs_instance_first = false;
 
-        std::smatch pm;
-        if (std::regex_search(params, pm, param_type_re)) {
-            in_type = pm[1].str();
+        if (stage == "vertex" && params.find(',') != String::npos) {
+            usize  comma = params.find(',');
+            String p0    = params.substr(0, comma);
+            String p1    = params.substr(comma + 1);
+            bool   p0_vi = (p0.find("SV_VertexID") != String::npos || p0.find("SV_VERTEXID") != String::npos);
+            bool   p0_ii = (p0.find("SV_InstanceID") != String::npos || p0.find("SV_INSTANCEID") != String::npos);
+            bool   p1_vi = (p1.find("SV_VertexID") != String::npos || p1.find("SV_VERTEXID") != String::npos);
+            bool   p1_ii = (p1.find("SV_InstanceID") != String::npos || p1.find("SV_INSTANCEID") != String::npos);
+            if ((p0_vi && p1_ii) || (p0_ii && p1_vi)) {
+                in_type           = "uint2";
+                vs_dual_sys_ids   = true;
+                vs_instance_first = p0_ii;
+            }
+        }
+
+        if (in_type.empty()) {
+            std::smatch pm;
+            if (std::regex_search(params, pm, param_type_re)) {
+                in_type = pm[1].str();
+            }
         }
 
         bool is_void_ret = (ret_type == "void");
@@ -384,17 +408,19 @@ String SlangPreprocessor::process_host_target(const String& input, String& wrapp
         wrappers += ") {\n";
         if (stage == "fragment") {
             wrappers += "    uint __disc = 0;\n";
+            wrappers += "    __lyra_clear_discard();\n";
             if (!is_void_ret) {
                 wrappers += "    *out_v = " + func_name + "(" + (is_void_in ? "" : "*in_v, ") + "__disc);\n";
             } else {
                 wrappers += "    " + func_name + "(" + (is_void_in ? "" : "*in_v, ") + "__disc);\n";
             }
-            wrappers += "    if (is_discarded) *is_discarded = __disc;\n";
+            wrappers += "    if (is_discarded) *is_discarded = (__disc != 0u || __lyra_take_discard() != 0u) ? 1u : 0u;\n";
         } else {
+            String call_args = is_void_in ? "" : (vs_dual_sys_ids ? (vs_instance_first ? "(*in_v).y, (*in_v).x" : "(*in_v).x, (*in_v).y") : "*in_v");
             if (!is_void_ret) {
-                wrappers += "    *out_v = " + func_name + "(" + (is_void_in ? "" : "*in_v") + ");\n";
+                wrappers += "    *out_v = " + func_name + "(" + call_args + ");\n";
             } else {
-                wrappers += "    " + func_name + "(" + (is_void_in ? "" : "*in_v") + ");\n";
+                wrappers += "    " + func_name + "(" + call_args + ");\n";
             }
         }
         wrappers += "}\n";
@@ -424,6 +450,15 @@ String SlangPreprocessor::process_host_target(const String& input, String& wrapp
 
         // replace discard; with setting discard flag and early return
         result = std::regex_replace(result, std::regex(R"(\bdiscard\s*;)"), "{ __lyra_discard_flag = 1; return {}; }");
+    } else if (result.find("discard") != String::npos &&
+               result.find("[shader(\"mesh\")]") == String::npos &&
+               result.find("[shader(\"amplification\")]") == String::npos) {
+        // imported helper modules may call discard; inside functions invoked by fragment shaders
+        result = std::regex_replace(result, std::regex(R"(\bdiscard\s*;)"), "{ __lyra_mark_discard(); return {}; }");
+    }
+
+    if (has_fragment_stage && result.find("import lyra;") == String::npos && result.find("module lyra;") == String::npos) {
+        result = "import lyra;\n" + result;
     }
 
     // strip [shader("vertex")] and [shader("fragment")]
@@ -433,8 +468,9 @@ String SlangPreprocessor::process_host_target(const String& input, String& wrapp
     // strip : SV_Target or : SV_TARGET
     result = std::regex_replace(result, std::regex(R"(:\s*SV_[Tt][Aa][Rr][Gg][Ee][Tt]\d?)"), "");
 
-    // strip : SV_VertexID
+    // strip : SV_VertexID and : SV_InstanceID
     result = std::regex_replace(result, std::regex(R"(:\s*SV_[Vv][Ee][Rr][Tt][Ee][Xx][Ii][Dd])"), "");
+    result = std::regex_replace(result, std::regex(R"(:\s*SV_[Ii][Nn][Ss][Tt][Aa][Nn][Cc][Ee][Ii][Dd])"), "");
 
     return result;
 }

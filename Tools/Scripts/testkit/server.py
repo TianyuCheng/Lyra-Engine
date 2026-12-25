@@ -14,6 +14,7 @@ class SSEBroadcaster:
         self._lock = threading.Lock()
         self._clients = set()
         self._history = []
+        self._closed = False
 
     def add_client(self):
         q = queue.Queue(maxsize=2000)
@@ -23,7 +24,13 @@ class SSEBroadcaster:
                     q.put_nowait(item)
                 except queue.Full:
                     break
-            self._clients.add(q)
+            if self._closed:
+                try:
+                    q.put_nowait(None)
+                except queue.Full:
+                    pass
+            else:
+                self._clients.add(q)
         return q
 
     def remove_client(self, q):
@@ -38,6 +45,16 @@ class SSEBroadcaster:
                     q.put_nowait(data)
                 except queue.Full:
                     pass
+
+    def close_all(self):
+        with self._lock:
+            self._closed = True
+            for q in list(self._clients):
+                try:
+                    q.put_nowait(None)
+                except queue.Full:
+                    pass
+            self._clients.clear()
 
 class LiveTestRequestHandler(http.server.BaseHTTPRequestHandler):
     """HTTP request handler for the live test report, SSE stream, and test images."""
@@ -76,9 +93,13 @@ class LiveTestRequestHandler(http.server.BaseHTTPRequestHandler):
                 while True:
                     try:
                         msg = q.get(timeout=1.0)
+                        if msg is None:
+                            break
                         payload = f"data: {json.dumps(msg)}\n\n".encode("utf-8")
                         self.wfile.write(payload)
                         self.wfile.flush()
+                        if isinstance(msg, dict) and msg.get("type") == "finished":
+                            break
                     except queue.Empty:
                         self.wfile.write(b": ping\n\n")
                         self.wfile.flush()
@@ -86,7 +107,14 @@ class LiveTestRequestHandler(http.server.BaseHTTPRequestHandler):
                 pass
             finally:
                 self.server.broadcaster.remove_client(q)
+                self.close_connection = True
             return
+
+        if path == "/results.json":
+            full_path = os.path.abspath(os.path.join(self.server.runs_dir, "results.json"))
+            if os.path.isfile(full_path):
+                self._serve_file(full_path)
+                return
 
         if path.startswith("/runs/"):
             rel_path = urllib.parse.unquote(path[len("/runs/"):])
@@ -129,10 +157,16 @@ class LiveTestRequestHandler(http.server.BaseHTTPRequestHandler):
         except Exception:
             self.send_error(500, "Error reading file")
 
+class _LiveHTTPServer(http.server.ThreadingHTTPServer):
+    request_queue_size = 128
+    daemon_threads = True
+    allow_reuse_address = True
+
+
 def start_live_server(runs_dir, git_root, html_provider):
     """Start an ephemeral local HTTP server on an unoccupied port."""
     broadcaster = SSEBroadcaster()
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), LiveTestRequestHandler)
+    server = _LiveHTTPServer(("127.0.0.1", 0), LiveTestRequestHandler)
     server.broadcaster = broadcaster
     server.runs_dir = runs_dir
     server.git_root = git_root

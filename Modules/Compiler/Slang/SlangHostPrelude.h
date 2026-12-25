@@ -86,6 +86,39 @@ public uint64_t __lyra_get_lds_raw()
     }
 }
 
+public void __lyra_mark_discard()
+{
+    __target_switch
+    {
+    case cpp:
+        __intrinsic_asm "__lyra_mark_discard()";
+    default:
+        discard;
+    }
+}
+
+public void __lyra_clear_discard()
+{
+    __target_switch
+    {
+    case cpp:
+        __intrinsic_asm "__lyra_clear_discard()";
+    default:
+        break;
+    }
+}
+
+public uint __lyra_take_discard()
+{
+    __target_switch
+    {
+    case cpp:
+        __intrinsic_asm "__lyra_take_discard()";
+    default:
+        return 0u;
+    }
+}
+
 public void __lyra_interlocked_add(inout uint dest, uint value)
 {
     __target_switch
@@ -449,6 +482,25 @@ static inline void __lyra_group_barrier()
 static inline void* __lyra_get_lds()
 {
     return (__lyra_soft_rt && __lyra_soft_rt->get_lds) ? __lyra_soft_rt->get_lds() : nullptr;
+}
+
+static thread_local unsigned int __lyra_tls_discard = 0;
+
+static inline void __lyra_mark_discard()
+{
+    __lyra_tls_discard = 1;
+}
+
+static inline void __lyra_clear_discard()
+{
+    __lyra_tls_discard = 0;
+}
+
+static inline unsigned int __lyra_take_discard()
+{
+    unsigned int v = __lyra_tls_discard;
+    __lyra_tls_discard = 0;
+    return v;
 }
 
 #if defined(_MSC_VER) && !defined(__clang__)

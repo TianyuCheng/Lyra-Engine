@@ -707,14 +707,111 @@ _HTML_CSS = """
             transition: color 0.2s;
         }
         .close-docs:hover { color: var(--error); }
-        .docs-body { padding: 1.5rem; overflow-y: auto; }
-        #docsText {
+        .docs-body { padding: 1.5rem 2rem; overflow-y: auto; }
+        #docsText.md-content {
             margin: 0;
-            white-space: pre-wrap;
             font-family: var(--font-main);
-            font-size: 0.95rem;
+            font-size: 0.94rem;
             color: var(--text);
-            line-height: 1.7;
+            line-height: 1.65;
+        }
+        .md-content > :first-child { margin-top: 0; }
+        .md-content > :last-child { margin-bottom: 0; }
+        .md-content h1, .md-content h2, .md-content h3, .md-content h4 {
+            margin: 1.25rem 0 0.6rem;
+            font-weight: 700;
+            line-height: 1.3;
+            color: var(--text);
+        }
+        .md-content h1 {
+            font-size: 1.45rem;
+            padding-bottom: 0.4rem;
+            border-bottom: 1px solid var(--border);
+        }
+        .md-content h2 {
+            font-size: 1.15rem;
+            color: var(--accent);
+            padding-bottom: 0.25rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+        }
+        .md-content h3 { font-size: 1.02rem; }
+        .md-content p { margin: 0.65rem 0; }
+        .md-content ul, .md-content ol {
+            margin: 0.6rem 0;
+            padding-left: 1.5rem;
+        }
+        .md-content li { margin: 0.3rem 0; }
+        .md-content strong { color: #ffffff; font-weight: 600; }
+        .md-content a {
+            color: var(--accent);
+            text-decoration: none;
+            border-bottom: 1px solid transparent;
+        }
+        .md-content a:hover { border-bottom-color: var(--accent); }
+        .md-content code {
+            font-family: var(--font-code);
+            font-size: 0.85em;
+            background-color: var(--surface-low);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 0.12rem 0.35rem;
+            color: #e2e8f0;
+        }
+        .md-content pre {
+            margin: 0.85rem 0;
+            padding: 0.9rem 1.1rem;
+            background-color: var(--surface-low);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            overflow-x: auto;
+        }
+        .md-content pre code {
+            background: none;
+            border: none;
+            padding: 0;
+            font-size: 0.84rem;
+            line-height: 1.55;
+        }
+        .md-content blockquote {
+            margin: 0.85rem 0;
+            padding: 0.5rem 1rem;
+            border-left: 3px solid var(--accent);
+            background-color: rgba(255, 255, 255, 0.03);
+            color: var(--text-muted);
+            border-radius: 0 6px 6px 0;
+        }
+        .md-content blockquote p { margin: 0.25rem 0; }
+        .md-content hr {
+            border: none;
+            border-top: 1px solid var(--border);
+            margin: 1.1rem 0;
+        }
+        .md-content table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 0.85rem 0;
+            font-size: 0.88rem;
+        }
+        .md-content th, .md-content td {
+            border: 1px solid var(--border);
+            padding: 0.45rem 0.7rem;
+            text-align: left;
+            vertical-align: top;
+        }
+        .md-content th {
+            background-color: var(--surface-low);
+            color: var(--text);
+            font-weight: 600;
+            position: static;
+        }
+        .md-content img.md-img {
+            max-width: 100%;
+            max-height: 360px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            margin: 0.5rem 0;
+            display: block;
+            cursor: zoom-in;
         }
 
         ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -723,7 +820,7 @@ _HTML_CSS = """
         ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
 """
 
-_HTML_JS = """
+_HTML_JS = r"""
         const lightbox = document.getElementById('myLightbox');
         const lightboxImg = document.getElementById('lightboxImage');
         const lightboxTitle = document.getElementById('lightboxTitle');
@@ -772,10 +869,178 @@ _HTML_JS = """
             document.body.style.overflow = 'auto';
         }
 
-        function openDocs(encodedContent, title) {
+        function resolveMdUrl(url, assetBase) {
+            const trimmed = (url || '').trim();
+            if (!trimmed) return '';
+            if (/^(https?:|data:|\/)/i.test(trimmed)) return trimmed;
+            if (/^javascript:/i.test(trimmed)) return '';
+            return assetBase ? (assetBase.replace(/\/+$/, '') + '/' + trimmed.replace(/^\.\//, '')) : trimmed;
+        }
+
+        function renderInlineMarkdown(raw, assetBase) {
+            const codeTokens = [];
+            let text = raw.replace(/`([^`]+)`/g, (_, code) => {
+                const idx = codeTokens.length;
+                codeTokens.push('<code>' + escapeHtml(code) + '</code>');
+                return '\u0000CODE' + idx + '\u0000';
+            });
+
+            text = escapeHtml(text);
+
+            // Images: ![alt](src "optional title")
+            text = text.replace(/!\[([^\]]*)\]\(([^\s")]+)(?:\s+&quot;([^&]*)&quot;)?\)/g, (_, alt, src) => {
+                const resolved = resolveMdUrl(src, assetBase);
+                if (!resolved) return escapeHtml(alt);
+                return `<img class="md-img" src="${escapeHtml(resolved)}" alt="${alt}" onclick="openLightbox(this.src, this.alt || 'Reference')"/>`;
+            });
+
+            // Links: [label](url)
+            text = text.replace(/\[([^\]]+)\]\(([^\s")]+)(?:\s+&quot;[^&]*&quot;)?\)/g, (_, label, href) => {
+                const resolved = resolveMdUrl(href, assetBase);
+                if (!resolved) return label;
+                return `<a href="${escapeHtml(resolved)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+            });
+
+            // Bold, italic, strikethrough
+            text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+            text = text.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+            text = text.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+            text = text.replace(/(^|[^\w*])\*([^*]+)\*(?!\*)/g, '$1<em>$2</em>');
+            text = text.replace(/(^|[^\w_])_([^_]+)_(?!_)/g, '$1<em>$2</em>');
+
+            return text.replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => codeTokens[Number(idx)]);
+        }
+
+        function renderMarkdown(md, assetBase) {
+            const lines = (md || '').replace(/\r\n?/g, '\n').split('\n');
+            const out = [];
+            let i = 0;
+
+            const isTableSep = (line) => /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
+            const splitTableRow = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+
+            while (i < lines.length) {
+                const line = lines[i];
+
+                // Blank line
+                if (/^\s*$/.test(line)) {
+                    i++;
+                    continue;
+                }
+
+                // Fenced code block
+                const fenceMatch = line.match(/^\s*```(\w*)\s*$/);
+                if (fenceMatch) {
+                    const lang = fenceMatch[1] ? ` class="lang-${escapeHtml(fenceMatch[1])}"` : '';
+                    const codeLines = [];
+                    i++;
+                    while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
+                        codeLines.push(lines[i]);
+                        i++;
+                    }
+                    if (i < lines.length) i++;
+                    out.push(`<pre><code${lang}>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+                    continue;
+                }
+
+                // Horizontal rule
+                if (/^\s*(?:---+|\*\*\*+|___+)\s*$/.test(line)) {
+                    out.push('<hr/>');
+                    i++;
+                    continue;
+                }
+
+                // Heading
+                const headingMatch = line.match(/^\s*(#{1,6})\s+(.+?)\s*#*\s*$/);
+                if (headingMatch) {
+                    const level = headingMatch[1].length;
+                    out.push(`<h${level}>${renderInlineMarkdown(headingMatch[2], assetBase)}</h${level}>`);
+                    i++;
+                    continue;
+                }
+
+                // Blockquote
+                if (/^\s*>\s?/.test(line)) {
+                    const quoteLines = [];
+                    while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+                        quoteLines.push(lines[i].replace(/^\s*>\s?/, ''));
+                        i++;
+                    }
+                    out.push(`<blockquote>${renderMarkdown(quoteLines.join('\n'), assetBase)}</blockquote>`);
+                    continue;
+                }
+
+                // Markdown table
+                if (line.includes('|') && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+                    const headers = splitTableRow(line);
+                    i += 2;
+                    const bodyRows = [];
+                    while (i < lines.length && lines[i].includes('|') && !/^\s*$/.test(lines[i])) {
+                        bodyRows.push(splitTableRow(lines[i]));
+                        i++;
+                    }
+                    let tableHtml = '<table><thead><tr>' +
+                        headers.map(h => `<th>${renderInlineMarkdown(h, assetBase)}</th>`).join('') +
+                        '</tr></thead><tbody>';
+                    for (const row of bodyRows) {
+                        tableHtml += '<tr>' +
+                            headers.map((_, idx) => `<td>${renderInlineMarkdown(row[idx] || '', assetBase)}</td>`).join('') +
+                            '</tr>';
+                    }
+                    tableHtml += '</tbody></table>';
+                    out.push(tableHtml);
+                    continue;
+                }
+
+                // Unordered list
+                if (/^\s*[-*+]\s+/.test(line)) {
+                    const items = [];
+                    while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+                        items.push(lines[i].replace(/^\s*[-*+]\s+/, ''));
+                        i++;
+                    }
+                    out.push('<ul>' + items.map(it => `<li>${renderInlineMarkdown(it, assetBase)}</li>`).join('') + '</ul>');
+                    continue;
+                }
+
+                // Ordered list
+                if (/^\s*\d+\.\s+/.test(line)) {
+                    const items = [];
+                    while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+                        items.push(lines[i].replace(/^\s*\d+\.\s+/, ''));
+                        i++;
+                    }
+                    out.push('<ol>' + items.map(it => `<li>${renderInlineMarkdown(it, assetBase)}</li>`).join('') + '</ol>');
+                    continue;
+                }
+
+                // Paragraph (accumulate contiguous normal lines)
+                const paraLines = [];
+                while (
+                    i < lines.length &&
+                    !/^\s*$/.test(lines[i]) &&
+                    !/^\s*```/.test(lines[i]) &&
+                    !/^\s*#{1,6}\s+/.test(lines[i]) &&
+                    !/^\s*>\s?/.test(lines[i]) &&
+                    !/^\s*[-*+]\s+/.test(lines[i]) &&
+                    !/^\s*\d+\.\s+/.test(lines[i]) &&
+                    !/^\s*(?:---+|\*\*\*+|___+)\s*$/.test(lines[i])
+                ) {
+                    paraLines.push(lines[i].trim());
+                    i++;
+                }
+                if (paraLines.length > 0) {
+                    out.push(`<p>${renderInlineMarkdown(paraLines.join(' '), assetBase)}</p>`);
+                }
+            }
+
+            return out.join('\n');
+        }
+
+        function openDocs(encodedContent, title, assetBase) {
             docsModal.style.display = 'flex';
-            docsText.textContent = decodeUtf8Base64(encodedContent);
-            docsTitle.textContent = 'Documentation: ' + title;
+            docsText.innerHTML = renderMarkdown(decodeUtf8Base64(encodedContent), assetBase || '');
+            docsTitle.textContent = 'Explain: ' + title;
             document.body.style.overflow = 'hidden';
         }
 
@@ -890,14 +1155,163 @@ _HTML_JS = """
 
         applyRowFilters();
 
+        let evtSource = null;
+
+        function attachImageRetry(imgEl, baseUrl) {
+            if (!imgEl || !baseUrl) return;
+            imgEl.dataset.baseUrl = baseUrl;
+            imgEl.dataset.retries = '0';
+            imgEl.addEventListener('error', function() {
+                const retries = Number(imgEl.dataset.retries || '0');
+                if (retries >= 3) return;
+                imgEl.dataset.retries = String(retries + 1);
+                const delay = [150, 400, 800][retries] || 800;
+                const sep = baseUrl.includes('?') ? '&' : '?';
+                setTimeout(() => {
+                    imgEl.src = `${baseUrl}${sep}r=${retries + 1}&t=${Date.now()}`;
+                }, delay);
+            });
+        }
+
+        function renderCellResult(testName, backend, entry, forceUpdate) {
+            const cellId = `cell-${testName}-${backend}`;
+            const cell = document.getElementById(cellId);
+            if (!cell) return;
+            if (!forceUpdate && cell.dataset.finalized === '1') return;
+
+            const container = cell.querySelector('.img-cell') || cell;
+            const durVal = Number(entry.duration || 0);
+            const durText = durVal > 0 ? ` &bull; ${durVal.toFixed(2)}s` : '';
+
+            if (entry.skipped) {
+                const reason = escapeHtml(entry.skip_reason || 'Feature not supported');
+                container.innerHTML = `
+                    <div class="img-wrap empty-thumb">
+                        <span class="badge badge-skip">SKIPPED${durText}</span>
+                    </div>
+                    <div class="meta-wrap">
+                        <span class="skip-reason" title="${reason}">${reason}</span>
+                    </div>
+                `;
+                cell.dataset.finalized = '1';
+            } else if (entry.image_url) {
+                const rmseVal = Number(entry.rmse || 0);
+                const mismatchVal = Number(entry.mismatch_pct || 0);
+                let badgeHtml = '';
+                if (entry.passed) {
+                    badgeHtml = `<span class="badge badge-pass">PASS &bull; RMSE ${rmseVal.toFixed(2)} &bull; ${mismatchVal.toFixed(2)}%${durText}</span>`;
+                } else {
+                    const err = escapeHtml(entry.error || `RMSE ${rmseVal.toFixed(2)}`);
+                    badgeHtml = `<span class="badge badge-fail" title="${err}">FAIL &bull; ${err}${durText}</span>`;
+                }
+
+                const diffBtnHtml = entry.diff_url ? '<button class="diff-btn">View Diff</button>' : '';
+                container.innerHTML = `
+                    <div class="img-wrap">
+                        <img src="${escapeHtml(entry.image_url)}" class="test-img"/>
+                    </div>
+                    <div class="meta-wrap">
+                        ${badgeHtml}
+                        ${diffBtnHtml}
+                    </div>
+                `;
+                const imgEl = container.querySelector('.test-img');
+                if (imgEl) {
+                    attachImageRetry(imgEl, entry.image_url);
+                    imgEl.addEventListener('click', () => openLightbox(entry.image_url, `${testName} [${backend.toUpperCase()}]`));
+                }
+                if (entry.diff_url) {
+                    const diffBtn = container.querySelector('.diff-btn');
+                    if (diffBtn) {
+                        diffBtn.addEventListener('click', () => openLightbox(entry.diff_url, `${testName} [${backend.toUpperCase()} DIFF]`));
+                    }
+                }
+                cell.dataset.finalized = '1';
+            } else if (!entry.passed) {
+                const err = escapeHtml(entry.error || 'Execution failed');
+                container.innerHTML = `
+                    <div class="img-wrap empty-thumb">
+                        <span class="badge badge-fail" title="${err}">FAIL${durText}</span>
+                    </div>
+                    <div class="meta-wrap">
+                        <span class="badge badge-fail" title="${err}">${err}</span>
+                    </div>
+                `;
+                cell.dataset.finalized = '1';
+            }
+        }
+
+        function finalizePendingCells() {
+            document.querySelectorAll('.badge-pending').forEach(el => {
+                const wrap = el.closest('.img-wrap') || el;
+                wrap.innerHTML = '<span class="empty-state">Not Available</span>';
+            });
+            document.querySelectorAll('img.test-img').forEach(img => {
+                if (img.complete && img.naturalWidth === 0) {
+                    const base = img.dataset.baseUrl || img.getAttribute('src');
+                    if (base && Number(img.dataset.retries || '0') < 3) {
+                        const sep = base.includes('?') ? '&' : '?';
+                        img.dataset.retries = String(Number(img.dataset.retries || '0') + 1);
+                        img.src = `${base}${sep}reload=${Date.now()}`;
+                    }
+                }
+            });
+            applyRowFilters();
+        }
+
+        async function reconcileFromManifest() {
+            try {
+                const resp = await fetch(`/runs/results.json?t=${Date.now()}`, { cache: 'no-store' });
+                if (!resp.ok) {
+                    finalizePendingCells();
+                    return;
+                }
+                const manifest = await resp.json();
+                const tests = (manifest && manifest.tests) || {};
+                for (const [testName, backends] of Object.entries(tests)) {
+                    if (!backends || typeof backends !== 'object') continue;
+                    for (const [backend, res] of Object.entries(backends)) {
+                        if (!res || typeof res !== 'object') continue;
+                        const entry = {
+                            passed: Boolean(res.passed),
+                            skipped: Boolean(res.skipped),
+                            skip_reason: res.skip_reason || null,
+                            duration: res.duration || 0,
+                            rmse: res.rmse || 0,
+                            mismatch_pct: res.mismatch_pct || 0,
+                            error: res.error || null,
+                            image_url: res.image ? `/runs/${res.image}` : null,
+                            diff_url: res.diff ? `/runs/${res.diff}` : null,
+                        };
+                        renderCellResult(testName, backend, entry, false);
+                    }
+                }
+            } catch (err) {
+                console.error('Failed to reconcile final test manifest:', err);
+            } finally {
+                finalizePendingCells();
+            }
+        }
+
+        // Attach retry handlers to images rendered in the initial HTML snapshot
+        document.querySelectorAll('img.test-img').forEach(img => {
+            const src = img.getAttribute('src');
+            if (src) attachImageRetry(img, src);
+        });
+
         if (window.EventSource && location.protocol.startsWith('http')) {
-            const evtSource = new EventSource('/events');
+            evtSource = new EventSource('/events');
             evtSource.onmessage = function(e) {
+                let msg = null;
                 try {
-                    const msg = JSON.parse(e.data);
+                    msg = JSON.parse(e.data);
+                } catch (_) {
+                    return; // Ignore keepalive comments or non-JSON payloads
+                }
+                try {
                     handleLiveMessage(msg);
                 } catch (err) {
-                    // Ignore keepalive comments or non-JSON payloads
+                    console.error('Error handling live test update:', err, msg);
                 }
             };
         }
@@ -913,65 +1327,7 @@ _HTML_JS = """
             const statusElem = document.getElementById('stat-status');
 
             if (msg.type === 'progress') {
-                const cellId = `cell-${msg.test_name}-${msg.backend}`;
-                const cell = document.getElementById(cellId);
-                if (cell) {
-                    const container = cell.querySelector('.img-cell') || cell;
-                    const durText = (msg.duration !== undefined && msg.duration > 0) ? ` &bull; ${msg.duration.toFixed(2)}s` : '';
-
-                    if (msg.skipped) {
-                        const reason = escapeHtml(msg.skip_reason || 'Feature not supported');
-                        container.innerHTML = `
-                            <div class="img-wrap empty-thumb">
-                                <span class="badge badge-skip">SKIPPED${durText}</span>
-                            </div>
-                            <div class="meta-wrap">
-                                <span class="skip-reason" title="${reason}">${reason}</span>
-                            </div>
-                        `;
-                    } else if (msg.image_url) {
-                        let badgeHtml = '';
-                        if (msg.passed) {
-                            badgeHtml = `<span class="badge badge-pass">PASS &bull; RMSE ${msg.rmse.toFixed(2)} &bull; ${msg.mismatch_pct.toFixed(2)}%${durText}</span>`;
-                        } else {
-                            const err = escapeHtml(msg.error || `RMSE ${msg.rmse.toFixed(2)}`);
-                            badgeHtml = `<span class="badge badge-fail" title="${err}">FAIL &bull; ${err}${durText}</span>`;
-                        }
-
-                        const diffBtnHtml = msg.diff_url ? '<button class="diff-btn">View Diff</button>' : '';
-                        container.innerHTML = `
-                            <div class="img-wrap">
-                                <img src="${escapeHtml(msg.image_url)}" class="test-img"/>
-                            </div>
-                            <div class="meta-wrap">
-                                ${badgeHtml}
-                                ${diffBtnHtml}
-                            </div>
-                        `;
-                        const imgEl = container.querySelector('.test-img');
-                        if (imgEl) {
-                            imgEl.addEventListener('click', () => openLightbox(msg.image_url, `${msg.test_name} [${msg.backend.toUpperCase()}]`));
-                        }
-                        if (msg.diff_url) {
-                            const preload = new Image();
-                            preload.src = msg.diff_url;
-                            const diffBtn = container.querySelector('.diff-btn');
-                            if (diffBtn) {
-                                diffBtn.addEventListener('click', () => openLightbox(msg.diff_url, `${msg.test_name} [${msg.backend.toUpperCase()} DIFF]`));
-                            }
-                        }
-                    } else if (!msg.passed) {
-                        const err = escapeHtml(msg.error || 'Execution failed');
-                        container.innerHTML = `
-                            <div class="img-wrap empty-thumb">
-                                <span class="badge badge-fail" title="${err}">FAIL${durText}</span>
-                            </div>
-                            <div class="meta-wrap">
-                                <span class="badge badge-fail" title="${err}">${err}</span>
-                            </div>
-                        `;
-                    }
-                }
+                renderCellResult(msg.test_name, msg.backend, msg, false);
                 applyRowFilters();
             } else if (msg.type === 'unit_tests') {
                 if (!msg.passed && statusElem) {
@@ -979,10 +1335,10 @@ _HTML_JS = """
                     statusElem.className = 'stat-badge stat-failed';
                 }
             } else if (msg.type === 'finished') {
-                document.querySelectorAll('.badge-pending').forEach(el => {
-                    const wrap = el.closest('.img-wrap') || el;
-                    wrap.innerHTML = '<span class="empty-state">Not Available</span>';
-                });
+                if (evtSource) {
+                    evtSource.close();
+                    evtSource = null;
+                }
                 if (statusElem) {
                     if (msg.overall_passed) {
                         statusElem.textContent = 'ALL PASSED';
@@ -992,7 +1348,7 @@ _HTML_JS = """
                         statusElem.className = 'stat-badge stat-failed';
                     }
                 }
-                applyRowFilters();
+                reconcileFromManifest();
             }
         }
 """
@@ -1098,13 +1454,22 @@ def generate_html_report(args, results, unit_success=True, finished=True, for_we
         tier_int, complexity, tier_name, cfg_aspect = get_test_metadata(test_name, git_root)
         aspect_name = infer_test_aspect(test_name, cfg_aspect)
         is_expensive, expensive_backends = get_test_expensive_info(test_name, git_root)
-        readme_path = os.path.join(git_root, "Tests", test_name, "README.md")
+        readme_dir = os.path.join(git_root, "Tests", "rhi", test_name)
+        readme_path = os.path.join(readme_dir, "README.md")
+        if not os.path.exists(readme_path):
+            readme_dir = os.path.join(git_root, "Tests", test_name)
+            readme_path = os.path.join(readme_dir, "README.md")
         has_readme = os.path.exists(readme_path)
         readme_content = ""
         if has_readme:
             with open(readme_path, "r", encoding="utf-8") as f:
                 readme_content = f.read()
 
+        docs_asset_base = (
+            f"/Tests/rhi/{test_name}"
+            if for_web_server
+            else _static_rel_uri(readme_dir, args.directory)
+        )
         encoded_docs = base64.b64encode(readme_content.encode("utf-8")).decode("ascii")
         esc_test_name = html.escape(test_name, quote=True)
         esc_aspect = html.escape(aspect_name)
@@ -1147,10 +1512,10 @@ def generate_html_report(args, results, unit_success=True, finished=True, for_we
                     </div>{expensive_row_html}
                     <div class="test-docs-row">
                         <button class="docs-btn {"" if has_readme else "disabled"}"
-                                onclick="openDocs({_js_attr_arg(encoded_docs)}, {_js_attr_arg(test_name)})"
+                                onclick="openDocs({_js_attr_arg(encoded_docs)}, {_js_attr_arg(test_name)}, {_js_attr_arg(docs_asset_base)})"
                                 {"disabled" if not has_readme else ""}>
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px;margin-right:6px;"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
-                            View Docs
+                            Explain
                         </button>
                     </div>
                 </div>
@@ -1162,7 +1527,14 @@ def generate_html_report(args, results, unit_success=True, finished=True, for_we
         for key in sequence:
             esc_key = html.escape(key, quote=True)
             cell_id = f"cell-{esc_test_name}-{esc_key}"
-            html_content.append(f'<td id="{cell_id}"><div class="img-cell" id="container-{esc_test_name}-{esc_key}">')
+            is_cell_finalized = (
+                key == "reference"
+                or (key in metrics_map and metrics_map[key].get("skipped"))
+                or (key in buckets and buckets[key] and os.path.exists(buckets[key]))
+                or (key in metrics_map and not metrics_map[key].get("passed", False))
+            )
+            finalized_attr = ' data-finalized="1"' if is_cell_finalized else ""
+            html_content.append(f'<td id="{cell_id}"{finalized_attr}><div class="img-cell" id="container-{esc_test_name}-{esc_key}">')
 
             if key == "reference":
                 if "reference" in buckets and os.path.exists(buckets["reference"]):
@@ -1278,7 +1650,7 @@ def generate_html_report(args, results, unit_success=True, finished=True, for_we
                     <span class="close-docs" onclick="closeDocs()">&times;</span>
                 </div>
                 <div class="docs-body">
-                    <pre id="docsText"></pre>
+                    <div id="docsText" class="md-content"></div>
                 </div>
             </div>
         </div>

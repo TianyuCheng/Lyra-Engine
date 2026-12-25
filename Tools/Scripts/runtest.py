@@ -213,6 +213,15 @@ def main():
 
     overall_passed = unit_passed and rhi_passed
 
+    # Write final manifest and static HTML before broadcasting 'finished' so live
+    # clients can immediately reconcile from /runs/results.json.
+    manifest_path, _ = generate_results_json(
+        args, results, unit_passed=unit_passed, finished=True, results_lock=results_lock
+    )
+    report_path = save_static_html_report(
+        args, results, unit_success=unit_passed, finished=True, results_lock=results_lock
+    )
+
     if broadcaster:
         broadcaster.broadcast({
             "type": "finished",
@@ -223,13 +232,6 @@ def main():
             "skipped_count": final_counts["skipped_count"],
             "failed_count": final_counts["failed_count"],
         })
-
-    manifest_path, _ = generate_results_json(
-        args, results, unit_passed=unit_passed, finished=True, results_lock=results_lock
-    )
-    report_path = save_static_html_report(
-        args, results, unit_success=unit_passed, finished=True, results_lock=results_lock
-    )
 
     print("=" * 60)
     print(f"Lyra TestKit Result: {'SUCCESS' if overall_passed else 'FAILURE'}")
@@ -251,7 +253,9 @@ def main():
 
     if server is not None:
         if not args.serve:
-            time.sleep(2)
+            time.sleep(3)
+        if broadcaster:
+            broadcaster.close_all()
         server.shutdown()
         server.server_close()
 
