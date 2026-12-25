@@ -3,6 +3,8 @@
 
 #include <Lyra/FileSystem.hpp>
 #include <Lyra/Utilities/Hash.h>
+#include <Lyra/Compiler/HostShaderFormat.h>
+#include <Lyra/Compiler/MetalShaderFormat.h>
 
 #include "SlangCompiler.h"
 
@@ -104,9 +106,9 @@ static bool has_user_attribute(slang::VariableReflection* var, const char* name)
     return var && var->findUserAttributeByName(get_global_session(), name) != nullptr;
 }
 
-static void extract_host_param_bindings(slang::ProgramLayout* layout, HostCallableShader* header)
+static void extract_host_param_bindings(slang::ProgramLayout* layout, HostParamBinding* params, uint& out_param_count)
 {
-    if (!layout || !header) return;
+    if (!layout || !params) return;
 
     uint param_idx = 0;
     for (uint i = 0; i < layout->getParameterCount() && param_idx < 32; ++i) {
@@ -147,7 +149,7 @@ static void extract_host_param_bindings(slang::ProgramLayout* layout, HostCallab
                     usize f_size   = field->getTypeLayout()->getSize(SLANG_PARAMETER_CATEGORY_UNIFORM);
                     if (f_size == 0) f_size = sizeof(void*);
 
-                    auto& p         = header->params[param_idx++];
+                    auto& p         = params[param_idx++];
                     p.block_offset  = static_cast<ushort>(pb_offset);
                     p.offset        = static_cast<ushort>(f_offset);
                     p.size          = static_cast<ushort>(f_size);
@@ -171,7 +173,7 @@ static void extract_host_param_bindings(slang::ProgramLayout* layout, HostCallab
             usize offset = param_var_layout->getOffset(SLANG_PARAMETER_CATEGORY_UNIFORM);
             usize size   = type_layout->getSize(SLANG_PARAMETER_CATEGORY_UNIFORM);
 
-            auto& p         = header->params[param_idx++];
+            auto& p         = params[param_idx++];
             p.block_offset  = 0xFFFF;
             p.offset        = static_cast<ushort>(offset);
             p.size          = static_cast<ushort>(size);
@@ -180,7 +182,7 @@ static void extract_host_param_bindings(slang::ProgramLayout* layout, HostCallab
             p.is_immediates = is_imm ? 1 : 0;
         }
     }
-    header->param_count = param_idx;
+    out_param_count = param_idx;
 }
 
 static ushort find_depth_output_offset(slang::ProgramLayout* layout, CString entry, const String& source_text)
@@ -394,7 +396,7 @@ SlangCompileTarget CompilerWrapper::select_target(const CompilerDescriptor& desc
         case CompileTarget::DXIL:
             return SLANG_DXIL;
         case CompileTarget::HOST:
-            return SLANG_SHADER_HOST_CALLABLE;
+            return SLANG_SHADER_SHARED_LIBRARY;
         case CompileTarget::SPIRV:
         default:
             return SLANG_SPIRV;
@@ -415,10 +417,28 @@ void CompilerWrapper::init_builtin_module()
 
 CString CompilerWrapper::cache_tag()
 {
-    static constexpr uint kPreprocessVersion = 1u;
+    static constexpr uint kPreprocessVersion = 2u;
     static String         tag                = []() {
         Hash128 hasher;
         hasher.mix_u32(kPreprocessVersion);
+        hasher.mix_u32(HOST_SHADER_VERSION);
+        hasher.mix_u32(static_cast<uint>(sizeof(void*)));
+#if defined(_WIN32)
+        hasher.mix_str("windows");
+#elif defined(__APPLE__)
+        hasher.mix_str("macos");
+#elif defined(__linux__)
+        hasher.mix_str("linux");
+#else
+        hasher.mix_str("unknown");
+#endif
+#if defined(__aarch64__) || defined(_M_ARM64)
+        hasher.mix_str("arm64");
+#elif defined(__x86_64__) || defined(_M_X64)
+        hasher.mix_str("x64");
+#else
+        hasher.mix_str("other");
+#endif
         if (auto global = get_global_session()) {
             if (CString build_tag = global->getBuildTagString()) {
                 hasher.mix_str(build_tag);
@@ -738,47 +758,68 @@ ComPtr<slang::IComponentType> CompileResultInternal::get_composed_program(CStrin
     return composed_program;
 }
 
-bool CompileResultInternal::get_host_shader_blob(CString entry, slang::IComponentType* linked_program, uint entry_point_index, ShaderBlob& blob)
+static void append_host_shader_metadata(
+    slang::IComponentType* linked_program,
+    uint                   entry_point_index,
+    CString                entry,
+    const String&          module_name,
+    const String&          source_text,
+    Vector<uint8_t>&       cached)
 {
-    ComPtr<slang::IBlob>        diagnostics;
-    ComPtr<ISlangSharedLibrary> shared_lib;
-
-    SlangResult result = linked_program->getEntryPointHostCallable(
-        static_cast<SlangInt>(entry_point_index),
-        0,
-        shared_lib.writeRef(),
-        diagnostics.writeRef());
-    diagnose_if_needed(diagnostics, result);
-    SLANG_RETURN_FALSE_ON_FAIL(result);
-
-    static Vector<ComPtr<ISlangSharedLibrary>> s_kept_host_libs;
-    s_kept_host_libs.push_back(shared_lib);
-    compiled_host_libs[entry] = shared_lib;
-
-    auto func_ptr = shared_lib->findSymbolAddressByName(entry);
-    if (!func_ptr) {
-        String wrapper = String(entry) + "_Callable";
-        func_ptr       = shared_lib->findSymbolAddressByName(wrapper.c_str());
+    const usize code_size = cached.size();
+    if (code_size == 0) {
+        return;
     }
 
-    auto& cached = compiled_blobs[entry];
-    cached.resize(sizeof(HostCallableShader));
-    auto header          = reinterpret_cast<HostCallableShader*>(cached.data());
-    header->magic        = HOST_MAGIC;
-    header->library      = shared_lib.get();
-    header->entry_func   = func_ptr;
-    header->param_count  = 0;
-    header->depth_offset = find_depth_output_offset(linked_program->getLayout(), entry, source_text);
-    header->flags        = 0;
-    std::memset(header->params, 0, sizeof(header->params));
-    std::memset(header->name, 0, sizeof(header->name));
-    std::strncpy(header->name, module_name.c_str(), sizeof(header->name) - 1);
+    auto    layout      = linked_program ? linked_program->getLayout() : nullptr;
+    auto    ep_refl     = layout ? layout->getEntryPointByIndex(entry_point_index) : nullptr;
+    CString symbol_name = (ep_refl && ep_refl->getName() && ep_refl->getName()[0] != '\0') ? ep_refl->getName() : entry;
 
-    extract_host_param_bindings(linked_program->getLayout(), header);
+    Hash128 lib_hash;
+    lib_hash.mix_bytes(cached.data(), code_size);
 
-    blob.size = static_cast<uint>(cached.size());
-    blob.data = cached.data();
-    return true;
+    HostShaderMetadata meta{};
+    meta.param_count  = 0;
+    meta.depth_offset = find_depth_output_offset(layout, entry, source_text);
+    meta.flags        = 0;
+    meta.lib_hash_hi  = lib_hash.h1;
+    meta.lib_hash_lo  = lib_hash.h2;
+    meta.code_size    = static_cast<uint>(code_size);
+    meta.version      = HOST_SHADER_VERSION;
+    meta.magic        = HOST_SHADER_MAGIC;
+    std::memset(meta.params, 0, sizeof(meta.params));
+    std::memset(meta.name, 0, sizeof(meta.name));
+    std::memset(meta.symbol, 0, sizeof(meta.symbol));
+    std::strncpy(meta.name, module_name.c_str(), sizeof(meta.name) - 1);
+    std::strncpy(meta.symbol, symbol_name, sizeof(meta.symbol) - 1);
+
+    extract_host_param_bindings(layout, meta.params, meta.param_count);
+
+    cached.resize(code_size + sizeof(HostShaderMetadata));
+    std::memcpy(cached.data() + code_size, &meta, sizeof(HostShaderMetadata));
+}
+
+static void append_target_shader_metadata(
+    CompileTarget          target,
+    slang::IComponentType* linked_program,
+    uint                   entry_point_index,
+    CString                entry,
+    const String&          module_name,
+    const String&          source_text,
+    Vector<uint8_t>&       cached)
+{
+    switch (target) {
+        case CompileTarget::MSL:
+            append_metal_shader_metadata(linked_program, entry_point_index, cached);
+            break;
+        case CompileTarget::HOST:
+            append_host_shader_metadata(linked_program, entry_point_index, entry, module_name, source_text, cached);
+            break;
+        case CompileTarget::SPIRV:
+        case CompileTarget::DXIL:
+        case CompileTarget::AUTO:
+            break;
+    }
 }
 
 bool CompileResultInternal::get_shader_blob(CString entry, ShaderBlob& blob)
@@ -794,8 +835,9 @@ bool CompileResultInternal::get_shader_blob(CString entry, ShaderBlob& blob)
     }
 
     ComPtr<slang::IComponentType> linked_program;
-    uint                          entry_point_index = 0;
-    bool                          reused_linked     = false;
+
+    uint entry_point_index = 0;
+    bool reused_linked     = false;
 
     if (auto it = linked_programs.find(entry); it != linked_programs.end() && it->second.program != nullptr) {
         linked_program    = it->second.program;
@@ -808,39 +850,28 @@ bool CompileResultInternal::get_shader_blob(CString entry, ShaderBlob& blob)
     if (linked_program == nullptr)
         return false;
 
-    if (target == CompileTarget::HOST) {
-        bool ok = get_host_shader_blob(entry, linked_program.get(), entry_point_index, blob);
-        if (ok && reused_linked) {
-            linked_programs.erase(entry);
-        }
-        return ok;
-    }
-
     // kernel binary
-    ComPtr<slang::IBlob> spirv_code;
+    ComPtr<slang::IBlob> code_blob;
     ComPtr<slang::IBlob> diagnostics;
 
-    SlangResult result;
-    result = linked_program->getEntryPointCode(
+    SlangResult result = linked_program->getEntryPointCode(
         static_cast<SlangInt>(entry_point_index),
         0,
-        spirv_code.writeRef(),
+        code_blob.writeRef(),
         diagnostics.writeRef());
     diagnose_if_needed(diagnostics, result);
-    if (SLANG_FAILED(result)) {
+    if (SLANG_FAILED(result) || !code_blob || code_blob->getBufferSize() == 0) {
         get_logger()->error("getEntryPointCode for '{}' returned result: 0x{:08x}", entry, (uint)result);
+        return false;
     }
-    SLANG_RETURN_FALSE_ON_FAIL(result);
 
     // copy into engine-owned storage so callers get a stable non-owning view;
     // memory is freed when this CompileResultInternal is destroyed (delete_module).
     auto& cached = compiled_blobs[entry];
-    cached.resize(spirv_code->getBufferSize());
-    std::memcpy(cached.data(), spirv_code->getBufferPointer(), cached.size());
+    cached.resize(code_blob->getBufferSize());
+    std::memcpy(cached.data(), code_blob->getBufferPointer(), cached.size());
 
-    if (target == CompileTarget::MSL) {
-        append_metal_shader_metadata(linked_program.get(), entry_point_index, cached);
-    }
+    append_target_shader_metadata(target, linked_program.get(), entry_point_index, entry, module_name, source_text, cached);
 
     if (reused_linked) {
         linked_programs.erase(entry);

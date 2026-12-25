@@ -9,6 +9,10 @@ target_sources(lyra-private INTERFACE
     Lyra/Assets/AMSWatcher.h
     Lyra/Assets/AMSServerImpl.h
 
+    # compiler
+    Lyra/Compiler/HostShaderFormat.h
+    Lyra/Compiler/MetalShaderFormat.h
+
     # graphics
     Lyra/Graphics/RHIHeadlessOverlay.h
     Lyra/Graphics/RHIDiagnosticOverlay.h

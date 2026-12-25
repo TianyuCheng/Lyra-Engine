@@ -2,6 +2,12 @@
 #include <fstream>
 #include <algorithm>
 
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+
 #include <Lyra/Compiler/SLCAPI.h>
 #include <Lyra/FileSystem/VFSPath.h>
 #include <Lyra/Compiler/ShaderCache.h>
@@ -11,6 +17,15 @@
 #include <Lyra/Utilities/AppPaths.h>
 
 using namespace lyra;
+
+static ulong current_process_id()
+{
+#ifdef _WIN32
+    return static_cast<ulong>(_getpid());
+#else
+    return static_cast<ulong>(getpid());
+#endif
+}
 
 static Optional<String> read_shader_source(FileLoader* loader, const String& path)
 {
@@ -295,8 +310,9 @@ Result<void> ShaderCache::store(CompileTarget target, StringView key, const Shad
         return tl::make_unexpected("ShaderCache: failed to create cache dir: " + ec.message());
     }
 
+    auto pid      = current_process_id();
     auto tid      = std::hash<std::thread::id>{}(std::this_thread::get_id());
-    auto tmp_file = subdir / (String(key) + ".shader.tmp." + std::to_string(tid));
+    auto tmp_file = subdir / (String(key) + ".shader.tmp." + std::to_string(pid) + "." + std::to_string(tid));
     auto dst_file = subdir / (String(key) + ".shader");
 
     {
@@ -351,8 +367,7 @@ Result<ShaderAsset> ShaderCache::compile(
         return tl::make_unexpected("ShaderCache: no entry points specified");
     }
 
-    // HOST target blobs contain in-process HostCallableShader pointers and cannot be cached across processes.
-    bool cacheable = cache && cache->enabled && (target != CompileTarget::HOST);
+    bool cacheable = cache && cache->enabled;
 
     // 1. try cache lookup if enabled
     Optional<String> key;

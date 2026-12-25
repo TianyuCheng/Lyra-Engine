@@ -125,8 +125,7 @@ TestApp::TestApp(const TestAppDescriptor& app_desc) : desc(app_desc)
     cache = make_own<ShaderCache>(ShaderCacheDescriptor{
         .search_dirs   = {"sys://Shaders"},
         .compile_flags = app_desc.compile_flags,
-        // Host shaders contain process-local pointers and cannot be persisted.
-        .enabled = target != CompileTarget::HOST,
+        .enabled       = true,
     });
 
     // initialize bind group heap

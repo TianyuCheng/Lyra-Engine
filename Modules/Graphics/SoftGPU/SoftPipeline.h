@@ -9,7 +9,7 @@
 #include "SoftTexture.h"
 #include "SoftRaytracing.h"
 
-#include <Lyra/Compiler/SLCUtils.h>
+#include <Lyra/Compiler/HostShaderFormat.h>
 
 namespace lyra::softgpu
 {

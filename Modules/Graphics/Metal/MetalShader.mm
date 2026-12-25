@@ -1,5 +1,5 @@
 #include "MetalUtils.h"
-#include <Lyra/Compiler/SLCUtils.h>
+#include <Lyra/Compiler/MetalShaderFormat.h>
 
 using namespace lyra;
 

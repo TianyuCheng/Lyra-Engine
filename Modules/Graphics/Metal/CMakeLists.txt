@@ -38,6 +38,7 @@ target_link_libraries(lyra-metal PRIVATE
   ${METAL_LIBRARY}
   ${FOUNDATION_LIBRARY}
   ${QUARTZCORE_LIBRARY}
+  lyra::private
 )
 
 # platform-specific settings for macOS

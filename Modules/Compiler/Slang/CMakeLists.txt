@@ -18,4 +18,4 @@ target_sources(lyra-slang PRIVATE
 
 # link dependencies
 find_package(slang REQUIRED)
-target_link_libraries(lyra-slang PRIVATE slang::slang)
+target_link_libraries(lyra-slang PRIVATE slang::slang lyra::private)

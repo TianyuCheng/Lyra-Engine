@@ -411,3 +411,75 @@ TEST_CASE("ShaderCache stores the four procedural SystemTextures compute shaders
         CHECK(asset->find_blob("csmain").has_value());
     }
 }
+
+TEST_CASE("ShaderCache persists and reloads opaque HOST shaders")
+{
+    TempDirGuard tmp("lyra_shader_cache_host");
+    auto         shader_dir = tmp.dir / "shaders";
+    auto         cache_dir  = tmp.dir / "cache";
+    fs::create_directories(shader_dir);
+
+    auto shader_path = shader_dir / "host_compute.slang";
+    write_text_file(shader_path, R"(
+RWStructuredBuffer<float> output_buf;
+
+[shader("compute")]
+[numthreads(4, 1, 1)]
+void csmain(uint3 tid : SV_DispatchThreadID)
+{
+    output_buf[tid.x] = float(tid.x) * 2.0 + 1.0;
+}
+)");
+
+    auto compiler = Compiler::init({.target = CompileTarget::HOST, .flags = CompileFlag::REFLECT});
+    REQUIRE(compiler.get() != nullptr);
+
+    ShaderCache cache(ShaderCacheDescriptor{
+        .cache_dir     = cache_dir,
+        .compile_flags = CompileFlag::REFLECT,
+        .enabled       = true,
+    });
+
+    constexpr StringView entries[] = {"csmain"};
+    const String         path_str  = shader_path.string();
+    CompileDescriptor    desc{.path = path_str.c_str()};
+
+    auto key = cache.compute_key(nullptr, CompileTarget::HOST, desc, entries);
+    REQUIRE(key.has_value());
+    CHECK_FALSE(cache.lookup(CompileTarget::HOST, *key).has_value());
+
+    // 1. Cold miss -> compiles opaque blob and persists standard .shader artifact
+    auto first = ShaderCache::compile(&cache, *compiler, nullptr, CompileTarget::HOST, desc, entries);
+    REQUIRE(first.has_value());
+    REQUIRE(first->entries.size() == 1);
+    CHECK_FALSE(first->entries[0].bytecode.empty());
+
+    auto shader_file = cache_dir / "host" / (*key + ".shader");
+    CHECK(fs::exists(shader_file));
+
+    // 2. Warm hit -> deserializes identical opaque ShaderAsset from disk
+    auto second = ShaderCache::compile(&cache, *compiler, nullptr, CompileTarget::HOST, desc, entries);
+    REQUIRE(second.has_value());
+    CHECK(second->entries[0].bytecode == first->entries[0].bytecode);
+
+    // 3. SoftGPU accepts the cached opaque shader blob directly
+    auto rhi = RHI::init(RHIDescriptor{.backend = RHIBackend::SOFTGPU});
+    REQUIRE(rhi.get() != nullptr);
+    auto adapter = rhi->request_adapter(GPUAdapterDescriptor{});
+    REQUIRE(adapter.valid());
+    auto dev_desc  = GPUDeviceDescriptor{};
+    dev_desc.label = "host_cache_test";
+    auto device    = adapter.request_device(dev_desc);
+    REQUIRE(device.valid());
+
+    auto blob = second->find_blob("csmain");
+    REQUIRE(blob.has_value());
+    auto sm_desc  = GPUShaderModuleDescriptor{};
+    sm_desc.label = "cached_host_cs";
+    sm_desc.data  = blob->data;
+    sm_desc.size  = blob->size;
+    auto sm       = device.create_shader_module(sm_desc);
+    REQUIRE(sm.valid());
+    sm.destroy();
+    rhi.reset();
+}

@@ -1,6 +1,22 @@
+#include <thread>
+#include <fstream>
+
+#ifdef _WIN32
+#include <windows.h>
+#include <process.h>
+#else
+#include <dlfcn.h>
+#include <unistd.h>
+#endif
+
 #include <Lyra/Compiler.hpp>
+#include <Lyra/Utilities/Hash.h>
+#include <Lyra/Utilities/Path.h>
+#include <Lyra/Utilities/Sync.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Utilities/Plugin.h>
+#include <Lyra/Utilities/AppPaths.h>
+#include <Lyra/Compiler/HostShaderFormat.h>
 
 #include "SoftCommon.h"
 #include "SoftDevice.h"
@@ -8,6 +24,155 @@
 
 using namespace lyra;
 using namespace lyra::softgpu;
+
+static ulong softgpu_process_id()
+{
+#ifdef _WIN32
+    return static_cast<ulong>(_getpid());
+#else
+    return static_cast<ulong>(getpid());
+#endif
+}
+
+static StringView softgpu_platform_tag()
+{
+#if defined(_WIN32)
+    constexpr StringView os_name = "windows";
+#elif defined(__APPLE__)
+    constexpr StringView os_name = "macos";
+#elif defined(__linux__)
+    constexpr StringView os_name = "linux";
+#else
+    constexpr StringView os_name = "unknown";
+#endif
+
+#if defined(__aarch64__) || defined(_M_ARM64)
+    constexpr StringView arch_name = "arm64";
+#elif defined(__x86_64__) || defined(_M_X64)
+    constexpr StringView arch_name = "x64";
+#else
+    constexpr StringView arch_name = "other";
+#endif
+
+    static const String tag = String(os_name) + "-" + String(arch_name);
+    return tag;
+}
+
+static StringView softgpu_shared_lib_ext()
+{
+#if defined(_WIN32)
+    return ".dll";
+#elif defined(__APPLE__)
+    return ".dylib";
+#else
+    return ".so";
+#endif
+}
+
+static String format_lib_hash_key(ulong hi, ulong lo)
+{
+    std::ostringstream ss;
+    ss << std::hex << std::setfill('0') << std::setw(16) << hi << std::setw(16) << lo;
+    return ss.str();
+}
+
+static String materialize_host_library(const String& hash_key, const ubyte* bytes, usize size)
+{
+    Path            dir = user_cache_dir() / "SoftGPU" / String(softgpu_platform_tag());
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+
+    Path dst = dir / (hash_key + String(softgpu_shared_lib_ext()));
+    if (fs::exists(dst, ec)) {
+        return dst.string();
+    }
+
+    auto pid = softgpu_process_id();
+    auto tid = std::hash<std::thread::id>{}(std::this_thread::get_id());
+    Path tmp = dir / (dst.filename().string() + ".tmp." + std::to_string(pid) + "." + std::to_string(tid));
+
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out.is_open()) {
+            get_logger()->error("SoftGPU: failed to open cached host shader library '{}'", tmp.string());
+            return {};
+        }
+        out.write(reinterpret_cast<const char*>(bytes), static_cast<std::streamsize>(size));
+        if (out.fail()) {
+            out.close();
+            fs::remove(tmp, ec);
+            get_logger()->error("SoftGPU: failed to write cached host shader library '{}'", tmp.string());
+            return {};
+        }
+    }
+
+    fs::rename(tmp, dst, ec);
+    if (ec) {
+        fs::remove(tmp, ec);
+        if (!fs::exists(dst, ec)) {
+            get_logger()->error("SoftGPU: failed to rename cached host shader library '{}': {}", dst.string(), ec.message());
+            return {};
+        }
+    }
+    return dst.string();
+}
+
+static void* load_host_shared_library(const String& hash_key, const ubyte* bytes, usize size)
+{
+    static Mutex                  mtx;
+    static HashMap<String, void*> loaded_libs;
+
+    LockGuard<Mutex> lock(mtx);
+    auto             it = loaded_libs.find(hash_key);
+    if (it != loaded_libs.end()) {
+        return it->second;
+    }
+
+    String lib_path = materialize_host_library(hash_key, bytes, size);
+    if (lib_path.empty()) {
+        return nullptr;
+    }
+
+#ifdef _WIN32
+    void* handle = reinterpret_cast<void*>(LoadLibraryA(lib_path.c_str()));
+    if (!handle) {
+        get_logger()->error("SoftGPU: LoadLibraryA('{}') failed (error {})", lib_path, static_cast<uint>(GetLastError()));
+        return nullptr;
+    }
+#else
+    void* handle = dlopen(lib_path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!handle) {
+        const char* err = dlerror();
+        get_logger()->error("SoftGPU: dlopen('{}') failed: {}", lib_path, err ? err : "unknown error");
+        return nullptr;
+    }
+#endif
+
+    loaded_libs.emplace(hash_key, handle);
+    return handle;
+}
+
+static void* resolve_host_symbol(void* handle, CString symbol_name)
+{
+    if (!handle || !symbol_name || symbol_name[0] == '\0') {
+        return nullptr;
+    }
+
+    auto find_sym = [handle](CString name) -> void* {
+#ifdef _WIN32
+        return reinterpret_cast<void*>(GetProcAddress(reinterpret_cast<HMODULE>(handle), name));
+#else
+        return dlsym(handle, name);
+#endif
+    };
+
+    if (void* sym = find_sym(symbol_name)) {
+        return sym;
+    }
+
+    String wrapper = String(symbol_name) + "_Callable";
+    return find_sym(wrapper.c_str());
+}
 
 CString api::get_api_name()
 {
@@ -154,15 +319,29 @@ bool api::create_shader_module(GPUShaderModuleHandle& shader, const GPUShaderMod
     sm.label = desc.label;
     if (desc.data && desc.size > 0) {
         sm.bytecode.assign(desc.data, desc.data + desc.size);
-        if (desc.size == sizeof(HostCallableShader)) {
-            auto hcs = reinterpret_cast<const HostCallableShader*>(desc.data);
-            if (hcs->magic == HOST_MAGIC) {
-                sm.host_library = hcs->library;
-                sm.host_func    = hcs->entry_func;
-                sm.param_count  = hcs->param_count;
-                sm.depth_offset = hcs->depth_offset;
-                std::memcpy(sm.params, hcs->params, sizeof(hcs->params));
-                std::strncpy(sm.name, hcs->name, sizeof(sm.name) - 1);
+        if (desc.size > sizeof(HostShaderMetadata)) {
+            HostShaderMetadata meta{};
+            std::memcpy(&meta, desc.data + desc.size - sizeof(HostShaderMetadata), sizeof(HostShaderMetadata));
+            if (meta.magic == HOST_SHADER_MAGIC) {
+                if (meta.version != HOST_SHADER_VERSION ||
+                    meta.code_size == 0 ||
+                    meta.code_size != desc.size - sizeof(HostShaderMetadata)) {
+                    get_logger()->error("SoftGPU: invalid host shader metadata for '{}'", desc.label ? desc.label : "<unnamed>");
+                    return false;
+                }
+
+                String hash_key   = format_lib_hash_key(meta.lib_hash_hi, meta.lib_hash_lo);
+                void*  lib_handle = load_host_shared_library(hash_key, desc.data, meta.code_size);
+                if (!lib_handle) {
+                    return false;
+                }
+
+                sm.host_library = lib_handle;
+                sm.host_func    = resolve_host_symbol(lib_handle, meta.symbol);
+                sm.param_count  = meta.param_count;
+                sm.depth_offset = meta.depth_offset;
+                std::memcpy(sm.params, meta.params, sizeof(meta.params));
+                std::strncpy(sm.name, meta.name, sizeof(sm.name) - 1);
             }
         }
     }

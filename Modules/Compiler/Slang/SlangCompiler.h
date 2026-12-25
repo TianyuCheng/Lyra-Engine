@@ -28,8 +28,7 @@ struct CompileResultInternal
     // cached compiled binaries — keyed by entry point name.
     // blob.data pointers returned to callers are stable views into this storage;
     // they are freed automatically when this struct is destroyed (delete_module).
-    HashMap<String, Vector<uint8_t>>             compiled_blobs;
-    HashMap<String, ComPtr<ISlangSharedLibrary>> compiled_host_libs;
+    HashMap<String, Vector<uint8_t>> compiled_blobs;
 
     // linked programs populated during reflect() and reused by get_shader_blob()
     // so Slang does not re-run target codegen for the same entry point.
@@ -40,7 +39,6 @@ struct CompileResultInternal
     auto get_composed_program(CString entry) const -> ComPtr<slang::IComponentType>;
 
     bool get_shader_blob(CString entry, ShaderBlob& blob);
-    bool get_host_shader_blob(CString entry, slang::IComponentType* linked_program, uint entry_point_index, ShaderBlob& blob);
 };
 
 struct CompilerWrapper

@@ -10,13 +10,10 @@
 #include <Lyra/Utilities/Result.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Pointer.h>
-#include <Lyra/Utilities/BitFlags.h>
 #include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {
-    ENABLE_BIT_FLAGS(CompileFlag);
-
     struct Compiler;
     struct ShaderModule;
     struct ShaderReflection;
@@ -34,16 +31,6 @@ namespace lyra
     using ShaderEntryPoints      = Span<ShaderEntryPoint>;
     using ShaderAttributes       = Span<ShaderAttribute>;
     using CompileFlags           = BitFlags<CompileFlag>;
-
-    constexpr uint HOST_MAGIC       = 0x534C4843; // 'SLHC'
-    constexpr uint METAL_META_MAGIC = 0x534C4D54; // 'SLMT'
-
-    struct MetalShaderMetadata
-    {
-        uint threadgroup_size[3] = {0, 0, 0};
-        uint code_size           = 0;
-        uint magic               = METAL_META_MAGIC;
-    };
 
     struct ShaderDefine
     {
@@ -134,29 +121,6 @@ namespace lyra
         String          semantic;
         GPUVertexFormat format{};
         uint            location = 0;
-    };
-
-    struct HostParamBinding
-    {
-        ushort  block_offset  = 0xFFFF;
-        ushort  offset        = 0;
-        ushort  size          = 0;
-        uint8_t set           = 0;
-        uint8_t binding       = 0;
-        uint8_t is_immediates = 0;
-        uint8_t padding       = 0;
-    };
-
-    extern "C" struct HostCallableShader
-    {
-        uint             magic;
-        void*            library;
-        void*            entry_func;
-        uint             param_count;
-        HostParamBinding params[32];
-        char             name[64];
-        ushort           depth_offset = 0xFFFF;
-        ushort           flags        = 0;
     };
 
     constexpr CompileTarget resolve_compile_target(CompileTarget target, RHIBackend backend)

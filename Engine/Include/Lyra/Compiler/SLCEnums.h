@@ -4,6 +4,7 @@
 #define LYRA_ENGINE_COMPILER_SLCENUMS_H
 
 #include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/BitFlags.h>
 
 #undef DEBUG
 namespace lyra
@@ -15,6 +16,8 @@ namespace lyra
         DEBUG   = 0x1,
         REFLECT = 0x2,
     };
+
+    ENABLE_BIT_FLAGS(CompileFlag);
 
     enum struct CompileTarget : uint
     {
