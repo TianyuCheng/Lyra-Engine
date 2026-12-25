@@ -3,6 +3,7 @@
 #include <Lyra/Utilities/Collections.h>
 
 #include "SoftFiber.h"
+#include "SoftRaytracing.h"
 
 #if defined(__clang__) || defined(__GNUC__)
 #pragma GCC diagnostic push
@@ -84,6 +85,7 @@ const LyraSoftRuntime* lyra::softgpu::get_softgpu_runtime()
     static const LyraSoftRuntime runtime{
         softgpu_group_barrier,
         softgpu_get_lds,
+        softgpu_trace_ray_inline,
     };
     return &runtime;
 }

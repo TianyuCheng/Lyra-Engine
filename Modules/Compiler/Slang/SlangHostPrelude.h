@@ -448,6 +448,115 @@ public void __lyra_interlocked_cmpstore(inout int dest, int cmp, int value)
         InterlockedCompareStore(dest, cmp, value);
     }
 }
+
+public void __lyra_trace_ray_inline(
+    RaytracingAccelerationStructure tlas,
+    uint flags,
+    uint mask,
+    float ox,
+    float oy,
+    float oz,
+    float dx,
+    float dy,
+    float dz,
+    float t_min,
+    float t_max,
+    out uint out_status,
+    out float out_hit_t,
+    out float out_bary_u,
+    out float out_bary_v,
+    out uint out_inst_id,
+    out uint out_geom_id,
+    out uint out_prim_id,
+    out uint out_front_face)
+{
+    __target_switch
+    {
+    case cpp:
+        __intrinsic_asm "__lyra_trace_ray_inline($0, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)";
+    default:
+        out_status = 0u;
+        out_hit_t = t_max;
+        out_bary_u = 0.0;
+        out_bary_v = 0.0;
+        out_inst_id = 0u;
+        out_geom_id = 0u;
+        out_prim_id = 0u;
+        out_front_face = 1u;
+    }
+}
+
+public struct __LyraRayQuery<let StaticFlags : uint>
+{
+    uint   _status;
+    float  _hit_t;
+    float2 _bary;
+    uint   _inst_id;
+    uint   _geom_id;
+    uint   _prim_id;
+    uint   _front_face;
+    float3 _origin;
+    float3 _direction;
+    float  _t_min;
+
+    [mutating]
+    public void TraceRayInline(
+        RaytracingAccelerationStructure tlas,
+        uint rayFlags,
+        uint instanceInclusionMask,
+        RayDesc ray)
+    {
+        _origin    = ray.Origin;
+        _direction = ray.Direction;
+        _t_min     = ray.TMin;
+        float bu   = 0.0;
+        float bv   = 0.0;
+        __lyra_trace_ray_inline(
+            tlas,
+            StaticFlags | rayFlags,
+            instanceInclusionMask,
+            ray.Origin.x,
+            ray.Origin.y,
+            ray.Origin.z,
+            ray.Direction.x,
+            ray.Direction.y,
+            ray.Direction.z,
+            ray.TMin,
+            ray.TMax,
+            _status,
+            _hit_t,
+            bu,
+            bv,
+            _inst_id,
+            _geom_id,
+            _prim_id,
+            _front_face);
+        _bary = float2(bu, bv);
+    }
+
+    [mutating]
+    public bool Proceed() { return false; }
+
+    [mutating]
+    public void Abort() {}
+
+    public uint CandidateType() { return 0u; }
+
+    [mutating]
+    public void CommitNonOpaqueTriangleHit() {}
+
+    public uint CommittedStatus() { return _status; }
+    public float CommittedRayT() { return _hit_t; }
+    public float2 CommittedTriangleBarycentrics() { return _bary; }
+    public uint CommittedInstanceID() { return _inst_id; }
+    public uint CommittedInstanceIndex() { return _inst_id; }
+    public uint CommittedGeometryIndex() { return _geom_id; }
+    public uint CommittedPrimitiveIndex() { return _prim_id; }
+    public bool CommittedTriangleFrontFace() { return _front_face != 0u; }
+    public float RayTMin() { return _t_min; }
+    public float3 WorldRayOrigin() { return _origin; }
+    public float3 WorldRayDirection() { return _direction; }
+};
 #endif // LYRA_TARGET_HOST
 )""";
 
@@ -458,10 +567,33 @@ public void __lyra_interlocked_cmpstore(inout int dest, int cmp, int value)
 #include <intrin.h>
 #endif
 
+using RaytracingAccelerationStructure = const void*;
+
+struct __LyraRayQueryResult
+{
+    unsigned int status;
+    float        hit_t;
+    float        bary_u;
+    float        bary_v;
+    unsigned int instance_id;
+    unsigned int geometry_id;
+    unsigned int primitive_id;
+    unsigned int front_face;
+};
+
 struct __LyraSoftRuntime
 {
     void (*group_barrier)();
     void* (*get_lds)();
+    void (*trace_ray_inline)(
+        const void*           tlas,
+        unsigned int          flags,
+        unsigned int          ray_mask,
+        const float           origin[3],
+        const float           direction[3],
+        float                 t_min,
+        float                 t_max,
+        __LyraRayQueryResult* out_result);
 };
 
 static const __LyraSoftRuntime* __lyra_soft_rt = nullptr;
@@ -482,6 +614,44 @@ static inline void __lyra_group_barrier()
 static inline void* __lyra_get_lds()
 {
     return (__lyra_soft_rt && __lyra_soft_rt->get_lds) ? __lyra_soft_rt->get_lds() : nullptr;
+}
+
+static inline void __lyra_trace_ray_inline(
+    RaytracingAccelerationStructure tlas,
+    unsigned int                    flags,
+    unsigned int                    mask,
+    float                           ox,
+    float                           oy,
+    float                           oz,
+    float                           dx,
+    float                           dy,
+    float                           dz,
+    float                           t_min,
+    float                           t_max,
+    unsigned int*                   out_status,
+    float*                          out_hit_t,
+    float*                          out_bary_u,
+    float*                          out_bary_v,
+    unsigned int*                   out_inst_id,
+    unsigned int*                   out_geom_id,
+    unsigned int*                   out_prim_id,
+    unsigned int*                   out_front_face)
+{
+    __LyraRayQueryResult res = {0u, t_max, 0.0f, 0.0f, 0u, 0u, 0u, 1u};
+    if (__lyra_soft_rt && __lyra_soft_rt->trace_ray_inline && tlas)
+    {
+        float origin[3] = {ox, oy, oz};
+        float dir[3]    = {dx, dy, dz};
+        __lyra_soft_rt->trace_ray_inline(tlas, flags, mask, origin, dir, t_min, t_max, &res);
+    }
+    if (out_status) *out_status = res.status;
+    if (out_hit_t) *out_hit_t = res.hit_t;
+    if (out_bary_u) *out_bary_u = res.bary_u;
+    if (out_bary_v) *out_bary_v = res.bary_v;
+    if (out_inst_id) *out_inst_id = res.instance_id;
+    if (out_geom_id) *out_geom_id = res.geometry_id;
+    if (out_prim_id) *out_prim_id = res.primitive_id;
+    if (out_front_face) *out_front_face = res.front_face;
 }
 
 static thread_local unsigned int __lyra_tls_discard = 0;

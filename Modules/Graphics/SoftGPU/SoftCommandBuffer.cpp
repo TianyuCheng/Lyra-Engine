@@ -316,6 +316,12 @@ static void setup_draw_params(SoftDevice& device, const ExecutionContext& ctx, S
                             const void* ptr = s;
                             std::memcpy(target_buf + entry_offset, &ptr, sizeof(void*));
                         }
+                    } else if (entry.type == GPUResourceType::ACCELERATION_STRUCTURE && entry.tlas.valid()) {
+                        auto tlas = device.tlases.find(entry.tlas.to_slotmap_handle<SoftTlas>());
+                        if (tlas) {
+                            const void* ptr = tlas;
+                            std::memcpy(target_buf + entry_offset, &ptr, sizeof(void*));
+                        }
                     }
                 }
             }
@@ -1221,91 +1227,6 @@ static void execute_dispatch_workgroups(SoftDevice& device, ExecutionContext& ct
 {
     if (x == 0 || y == 0 || z == 0) return;
 
-    auto it_bg0 = ctx.bind_groups.find(0);
-    if (it_bg0 != ctx.bind_groups.end() && it_bg0->second.handle.valid()) {
-        auto bg = device.bind_groups.find(it_bg0->second.handle.to_slotmap_handle<SoftBindGroup>());
-        if (bg) {
-            const auto e_cam  = bg->find_entry(0);
-            const auto e_tlas = bg->find_entry(1);
-            const auto e_out2 = bg->find_entry(2);
-            const auto e_out3 = bg->find_entry(3);
-            const auto e_out  = e_out3 ? e_out3 : e_out2;
-
-            if (e_cam && e_tlas && e_out && e_cam->type == GPUResourceType::BUFFER &&
-                e_tlas->type == GPUResourceType::ACCELERATION_STRUCTURE &&
-                (e_out->type == GPUResourceType::TEXTURE || e_out->type == GPUResourceType::STORAGE_TEXTURE) &&
-                e_cam->buffer.buffer.valid() && e_tlas->tlas.valid() && e_out->texture.valid()) {
-                auto         ubuf    = device.buffers.find(e_cam->buffer.buffer.to_slotmap_handle<SoftBuffer>());
-                auto         tlas    = device.tlases.find(e_tlas->tlas.to_slotmap_handle<SoftTlas>());
-                auto         view    = device.texture_views.find(e_out->texture.to_slotmap_handle<SoftTextureView>());
-                SoftTexture* out_tex = view ? device.textures.find(view->texture.to_slotmap_handle<SoftTexture>()) : nullptr;
-
-                if (ubuf && tlas && out_tex) {
-                    struct CameraLegacyData
-                    {
-                        Matrix4x4 proj;
-                        Matrix4x4 view;
-                        Matrix4x4 view_inv;
-                        Matrix4x4 proj_inv;
-                    };
-                    struct CameraUniformsData
-                    {
-                        Matrix4x4 view;
-                        Matrix4x4 proj;
-                        Matrix4x4 view_proj;
-                        Matrix4x4 inv_view;
-                        Matrix4x4 inv_proj;
-                    };
-
-                    Matrix4x4 view_inv{1.0f};
-                    Matrix4x4 proj_inv{1.0f};
-                    bool      valid_cam = false;
-
-                    if (ubuf->data.size() - e_cam->buffer.offset >= sizeof(CameraUniformsData)) {
-                        const auto cam = reinterpret_cast<const CameraUniformsData*>(ubuf->data.data() + e_cam->buffer.offset);
-                        view_inv       = cam->inv_view;
-                        proj_inv       = cam->inv_proj;
-                        valid_cam      = true;
-                    } else if (ubuf->data.size() - e_cam->buffer.offset >= sizeof(CameraLegacyData)) {
-                        const auto cam = reinterpret_cast<const CameraLegacyData*>(ubuf->data.data() + e_cam->buffer.offset);
-                        view_inv       = cam->view_inv;
-                        proj_inv       = cam->proj_inv;
-                        valid_cam      = true;
-                    }
-
-                    if (valid_cam) {
-                        uint    width  = out_tex->extent.width;
-                        uint    height = out_tex->extent.height;
-                        Vector3 orig   = Vector3(view_inv * Vector4(0.0f, 0.0f, 0.0f, 1.0f));
-
-                        device.thread_pool.parallel_for(height, [&](uint py) {
-                            float v     = (static_cast<float>(py) + 0.5f) / static_cast<float>(height);
-                            float ndc_y = -(v * 2.0f - 1.0f);
-                            for (uint px = 0; px < width; ++px) {
-                                float u     = (static_cast<float>(px) + 0.5f) / static_cast<float>(width);
-                                float ndc_x = u * 2.0f - 1.0f;
-
-                                Vector4 target = proj_inv * Vector4(ndc_x, ndc_y, 1.0f, 1.0f);
-                                Vector3 dir    = Vector3(view_inv * Vector4(glm::normalize(Vector3(target) / target.w), 0.0f));
-
-                                SoftRayQuery q;
-                                q.trace_ray_inline(*tlas, 0, 0xFF, orig, glm::normalize(dir), 0.001f, 10000.0f, device.blases);
-                                if (q.committed_status() == SoftRayQueryStatus::TRIANGLE_HIT) {
-                                    Vector2 bary = q.committed_triangle_barycentrics();
-                                    Vector4 col(1.0f - bary.x - bary.y, bary.x, bary.y, 1.0f);
-                                    out_tex->write_rgba(px, py, col);
-                                } else {
-                                    out_tex->write_rgba(px, py, Vector4(0.0f, 0.0f, 0.0f, 0.0f));
-                                }
-                            }
-                        });
-                    }
-                    return;
-                }
-            }
-        }
-    }
-
     if (ctx.compute_pipeline && ctx.compute_pipeline->cshader_func && ctx.compute_pipeline->compute.module.valid()) {
         auto sm = device.shader_modules.find(ctx.compute_pipeline->compute.module.to_slotmap_handle<SoftShaderModule>());
         if (sm) {
@@ -1438,6 +1359,12 @@ static void execute_dispatch_workgroups(SoftDevice& device, ExecutionContext& ct
                             auto s = device.samplers.find(entry.sampler.to_slotmap_handle<SoftSampler>());
                             if (s) {
                                 const void* ptr = s;
+                                std::memcpy(target_buf + entry_offset, &ptr, sizeof(void*));
+                            }
+                        } else if (entry.type == GPUResourceType::ACCELERATION_STRUCTURE && entry.tlas.valid()) {
+                            auto tlas = device.tlases.find(entry.tlas.to_slotmap_handle<SoftTlas>());
+                            if (tlas) {
+                                const void* ptr = tlas;
                                 std::memcpy(target_buf + entry_offset, &ptr, sizeof(void*));
                             }
                         }

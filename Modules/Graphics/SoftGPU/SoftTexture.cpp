@@ -242,6 +242,11 @@ static inline Vector4 decode_texel(const ubyte* ptr, GPUTextureFormat format)
             const float* f = reinterpret_cast<const float*>(ptr);
             return Vector4(f[0], f[1], 0.0f, 1.0f);
         }
+        case GPUTextureFormat::RG16FLOAT:
+        {
+            const ushort* h = reinterpret_cast<const ushort*>(ptr);
+            return Vector4(glm::unpackHalf1x16(h[0]), glm::unpackHalf1x16(h[1]), 0.0f, 1.0f);
+        }
         case GPUTextureFormat::RGBA16FLOAT:
             return unpack_rgba16f(reinterpret_cast<const ushort*>(ptr));
         case GPUTextureFormat::RGBA16UNORM:
@@ -523,6 +528,13 @@ void SoftTexture::write_texel_direct(ubyte* ptr, const Vector4& color) const
             ptr[2] = static_cast<ubyte>(clamp01(color.r) * 255.0f + 0.5f);
             ptr[3] = static_cast<ubyte>(clamp01(color.a) * 255.0f + 0.5f);
             break;
+        case GPUTextureFormat::RG16FLOAT:
+        {
+            ushort* h = reinterpret_cast<ushort*>(ptr);
+            h[0]      = glm::packHalf1x16(color.r);
+            h[1]      = glm::packHalf1x16(color.g);
+            break;
+        }
         case GPUTextureFormat::RGBA16FLOAT:
             pack_rgba16f(reinterpret_cast<ushort*>(ptr), color);
             break;

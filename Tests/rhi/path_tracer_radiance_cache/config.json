@@ -1,5 +1,6 @@
 {
     "tier": "pathtracer",
     "complexity": 0.9,
-    "category": "Path Tracer"
+    "category": "Path Tracer",
+    "long": ["softgpu"]
 }

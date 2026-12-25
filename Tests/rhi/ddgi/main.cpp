@@ -46,9 +46,9 @@ struct DDGIApp : public TestApp
             return;
         }
         auto& device = RHI::get_current_device();
-        if (desc.backend == RHIBackend::SOFTGPU || !device.features.acceleration_structure) {
+        if (!device.features.acceleration_structure) {
             skipped     = true;
-            skip_reason = "DDGI requires hardware ray tracing (acceleration_structure)";
+            skip_reason = "DDGI requires ray tracing (acceleration_structure)";
             return;
         }
 
@@ -607,5 +607,6 @@ TEST_CASE("rhi::softgpu::ddgi" * doctest::description("Dynamic Diffuse Global Il
     desc.height        = 480;
     desc.rhi_flags     = RHIFlag::DEBUG | RHIFlag::VALIDATION;
     desc.compile_flags = CompileFlag::DEBUG;
+    desc.features      = {GPUFeatureName::ACCELERATION_STRUCTURE, GPUFeatureName::RAY_QUERY};
     DDGIApp(desc).run();
 }

@@ -100,6 +100,7 @@ static String lower_host_compute_features(const String& src)
 
     bool                    used_intrinsics = false;
     Vector<GroupsharedDecl> gs_decls;
+    HashSet<String>         tex2d_names;
 
     // Pass 1: Token-safely rewrite barrier & Interlocked* calls and collect groupshared declarations
     String pass1;
@@ -217,6 +218,42 @@ static String lower_host_compute_features(const String& src)
                     }
                 }
 
+                // Check for read-only Texture2D<...> declaration (Slang's C++ prelude omits Texture2D::operator[])
+                if (tok == "Texture2D") {
+                    usize cur = skip_ws_and_comments(src, i);
+                    if (cur < n && src[cur] == '<') {
+                        int depth = 1;
+                        ++cur;
+                        while (cur < n && depth > 0) {
+                            if (src[cur] == '<')
+                                ++depth;
+                            else if (src[cur] == '>')
+                                --depth;
+                            ++cur;
+                        }
+                        cur = skip_ws_and_comments(src, cur);
+                    }
+                    if (cur < n && is_ident_start(src[cur])) {
+                        usize name_start = cur++;
+                        while (cur < n && is_ident_char(src[cur]))
+                            ++cur;
+                        usize after = skip_ws_and_comments(src, cur);
+                        if (after >= n || (src[after] != '[' && src[after] != '(')) {
+                            tex2d_names.emplace(src.data() + name_start, cur - name_start);
+                        }
+                    }
+                }
+
+                // Check for RayQuery<...> type declaration
+                if (tok == "RayQuery") {
+                    usize next_tok = skip_ws_and_comments(src, i);
+                    if (next_tok < n && src[next_tok] == '<') {
+                        pass1.append("__LyraRayQuery");
+                        used_intrinsics = true;
+                        continue;
+                    }
+                }
+
                 // Check for barrier / Interlocked* function call
                 StringView mapped = map_host_intrinsic_call(tok);
                 if (!mapped.empty()) {
@@ -240,26 +277,33 @@ static String lower_host_compute_features(const String& src)
     String out = std::move(pass1);
 
     // Pass 2: Emit struct __LyraLDS + __lyra_lds() at the position of the last groupshared decl,
-    // and rewrite references to those groupshared variables in the remainder of the shader.
-    if (!gs_decls.empty()) {
+    // rewrite groupshared references, and lower Texture2D[coord] -> Texture2D.Load(int3(coord, 0)).
+    if (!gs_decls.empty() || !tex2d_names.empty()) {
         HashSet<String> gs_names;
-        String          lds_block = "\nstruct __LyraLDS\n{\n";
-        for (const auto& d : gs_decls) {
-            lds_block += "    " + d.type_str + " " + d.name + d.dims_str + ";\n";
-            gs_names.insert(d.name);
+        String          lds_block;
+        usize           insert_pos = 0;
+        if (!gs_decls.empty()) {
+            lds_block = "\nstruct __LyraLDS\n{\n";
+            for (const auto& d : gs_decls) {
+                lds_block += "    " + d.type_str + " " + d.name + d.dims_str + ";\n";
+                gs_names.insert(d.name);
+            }
+            lds_block += "};\n";
+            lds_block += "Ptr<__LyraLDS> __lyra_lds() { return reinterpret<Ptr<__LyraLDS>>(__lyra_get_lds_raw()); }\n";
+            insert_pos = gs_decls.back().end_pos;
         }
-        lds_block += "};\n";
-        lds_block += "Ptr<__LyraLDS> __lyra_lds() { return reinterpret<Ptr<__LyraLDS>>(__lyra_get_lds_raw()); }\n";
 
-        const usize insert_pos = gs_decls.back().end_pos;
-        String      rewritten;
+        String rewritten;
         rewritten.reserve(out.size() + lds_block.size() + 256);
-        rewritten.append(out, 0, insert_pos);
-        rewritten.append(lds_block);
 
-        const usize m = out.size();
-        usize       p = insert_pos;
+        const usize m            = out.size();
+        usize       p            = 0;
+        bool        lds_inserted = lds_block.empty();
         while (p < m) {
+            if (!lds_inserted && p >= insert_pos) {
+                rewritten.append(lds_block);
+                lds_inserted = true;
+            }
             char c = out[p];
             if (c == '/' && p + 1 < m && out[p + 1] == '/') {
                 usize start = p;
@@ -293,22 +337,57 @@ static String lower_host_compute_features(const String& src)
                 while (p < m && is_ident_char(out[p]))
                     ++p;
                 String tok(out.data() + start, p - start);
-                if (!preceded_by_member_op(out, start) && gs_names.find(tok) != gs_names.end()) {
-                    rewritten += "__lyra_lds().";
-                    rewritten += tok;
-                } else {
-                    rewritten.append(out, start, p - start);
+                if (!preceded_by_member_op(out, start)) {
+                    if (start >= insert_pos && !gs_names.empty() && gs_names.find(tok) != gs_names.end()) {
+                        rewritten += "__lyra_lds().";
+                        rewritten += tok;
+                        continue;
+                    }
+                    if (!tex2d_names.empty() && tex2d_names.find(tok) != tex2d_names.end()) {
+                        usize br = skip_ws_and_comments(out, p);
+                        if (br < m && out[br] == '[') {
+                            int   depth = 1;
+                            usize cur   = br + 1;
+                            while (cur < m && depth > 0) {
+                                if (out[cur] == '[')
+                                    ++depth;
+                                else if (out[cur] == ']')
+                                    --depth;
+                                ++cur;
+                            }
+                            if (depth == 0) {
+                                usize close_br = cur - 1;
+                                rewritten += tok;
+                                rewritten += ".Load(int3(";
+                                rewritten.append(out, br + 1, close_br - (br + 1));
+                                rewritten += ", 0))";
+                                p = cur;
+                                continue;
+                            }
+                        }
+                    }
                 }
+                rewritten.append(out, start, p - start);
                 continue;
             }
             rewritten.push_back(c);
             ++p;
         }
+        if (!lds_inserted) {
+            rewritten.append(lds_block);
+        }
         out = std::move(rewritten);
     }
 
     if (used_intrinsics && out.find("import lyra;") == String::npos && out.find("module lyra;") == String::npos) {
-        out = "import lyra;\n" + out;
+        static const std::regex module_decl_re(R"(^\s*module\s+[A-Za-z0-9_.]+\s*;\s*\r?\n?)");
+        std::smatch             mod_match;
+        if (std::regex_search(out, mod_match, module_decl_re)) {
+            usize insert_at = static_cast<usize>(mod_match.position() + mod_match.length());
+            out.insert(insert_at, "\nimport lyra;\n");
+        } else {
+            out = "import lyra;\n" + out;
+        }
     }
 
     return out;

@@ -415,7 +415,7 @@ void CompilerWrapper::init_builtin_module()
 
 CString CompilerWrapper::cache_tag()
 {
-    static constexpr uint kPreprocessVersion = 4u;
+    static constexpr uint kPreprocessVersion = 1u;
     static String         tag                = []() {
         Hash128 hasher;
         hasher.mix_u32(kPreprocessVersion);

@@ -3,5 +3,6 @@
     "complexity": 0.95,
     "category": "Path Tracer",
     "rmse_threshold": 2.0,
-    "mismatch_threshold": 2.5
+    "mismatch_threshold": 2.5,
+    "long": ["softgpu"]
 }

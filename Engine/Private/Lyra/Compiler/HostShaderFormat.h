@@ -14,14 +14,40 @@ namespace lyra
     constexpr ushort HOST_SHADER_FLAG_HAS_LDS     = 1u << 1;
 
     /**
+     * @brief Output payload for SoftGPU inline ray query calls (`RayQuery::TraceRayInline`).
+     *
+     * Must match `__LyraRayQueryResult` in Slang's host C++ prelude.
+     */
+    struct LyraRayQueryResult
+    {
+        uint  status       = 0;
+        float hit_t        = 0.0f;
+        float bary_u       = 0.0f;
+        float bary_v       = 0.0f;
+        uint  instance_id  = 0;
+        uint  geometry_id  = 0;
+        uint  primitive_id = 0;
+        uint  front_face   = 1;
+    };
+
+    /**
      * @brief Runtime callback table injected by SoftGPU into loaded host shader shared libraries.
      *
-     * Must match the `LyraSoftRuntime` layout defined in Slang's host C++ prelude.
+     * Must match the `__LyraSoftRuntime` layout defined in Slang's host C++ prelude.
      */
     struct LyraSoftRuntime
     {
         void (*group_barrier)() = nullptr;
         void* (*get_lds)()      = nullptr;
+        void (*trace_ray_inline)(
+            const void*         tlas,
+            uint                flags,
+            uint                ray_mask,
+            const float         origin[3],
+            const float         direction[3],
+            float               t_min,
+            float               t_max,
+            LyraRayQueryResult* out_result) = nullptr;
     };
 
     struct HostParamBinding

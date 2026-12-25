@@ -46,9 +46,9 @@ struct SurfelGIApp : public TestApp
             return;
         }
         auto& device = RHI::get_current_device();
-        if (desc.backend == RHIBackend::SOFTGPU || !device.features.acceleration_structure) {
+        if (!device.features.acceleration_structure) {
             skipped     = true;
-            skip_reason = "Surfel GI requires hardware ray tracing (acceleration_structure)";
+            skip_reason = "Surfel GI requires ray tracing (acceleration_structure)";
             return;
         }
 
@@ -602,5 +602,6 @@ TEST_CASE("rhi::softgpu::surfel_gi" * doctest::description("World-space Surfel G
     desc.height        = 480;
     desc.rhi_flags     = RHIFlag::DEBUG;
     desc.compile_flags = CompileFlag::DEBUG;
+    desc.features      = {GPUFeatureName::ACCELERATION_STRUCTURE, GPUFeatureName::RAY_QUERY};
     SurfelGIApp(desc).run();
 }

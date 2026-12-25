@@ -1,5 +1,6 @@
 {
     "tier": "gi",
     "complexity": 0.8,
-    "category": "Global Illumination"
+    "category": "Global Illumination",
+    "long": ["softgpu"]
 }

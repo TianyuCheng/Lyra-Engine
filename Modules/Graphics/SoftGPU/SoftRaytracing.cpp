@@ -228,9 +228,17 @@ void SoftTlas::build(const GPUTlasBuildEntry& entry, const SoftResourceManager<S
         rtcReleaseGeometry(inst_geom);
 
         SoftTlasInstance ti{};
-        ti.custom_index = desc_inst.custom_data;
-        ti.mask         = desc_inst.mask;
-        ti.blas         = desc_inst.blas;
+        ti.transform = Matrix4x4(
+            xfm[0], xfm[1], xfm[2], xfm[3],
+            xfm[4], xfm[5], xfm[6], xfm[7],
+            xfm[8], xfm[9], xfm[10], xfm[11],
+            xfm[12], xfm[13], xfm[14], xfm[15]);
+        float det        = glm::determinant(glm::mat3(ti.transform));
+        ti.det_sign      = (det < 0.0f) ? -1.0f : 1.0f;
+        ti.inv_transform = (std::abs(det) > 1e-12f) ? glm::inverse(ti.transform) : Matrix4x4(1.0f);
+        ti.custom_index  = desc_inst.custom_data;
+        ti.mask          = desc_inst.mask;
+        ti.blas          = desc_inst.blas;
         instances.push_back(ti);
     }
 
@@ -278,6 +286,119 @@ bool SoftTlas::intersect(const Vector3& origin, const Vector3& dir, float t_min,
         return true;
     }
     return false;
+}
+
+bool SoftTlas::intersect_inline(const Vector3& origin, const Vector3& dir, float t_min, float t_max, ubyte ray_mask,
+    uint flags, LyraRayQueryResult& out_result) const
+{
+    out_result            = {};
+    out_result.status     = 0u;
+    out_result.hit_t      = t_max;
+    out_result.front_face = 1u;
+
+    if (!scene || !built) return false;
+
+    // RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH (0x04) fast path for shadow/visibility rays
+    constexpr uint kRayFlagAcceptFirstHit = 0x04u;
+    if ((flags & kRayFlagAcceptFirstHit) != 0u) {
+        RTCOccludedArguments occ_args;
+        rtcInitOccludedArguments(&occ_args);
+        occ_args.flags = RTC_RAY_QUERY_FLAG_INCOHERENT;
+
+        alignas(16) RTCRay ray{};
+        ray.org_x = origin.x;
+        ray.org_y = origin.y;
+        ray.org_z = origin.z;
+        ray.dir_x = dir.x;
+        ray.dir_y = dir.y;
+        ray.dir_z = dir.z;
+        ray.tnear = t_min;
+        ray.tfar  = t_max;
+        ray.mask  = ray_mask;
+        ray.time  = 0.0f;
+
+        rtcOccluded1(scene, &ray, &occ_args);
+        if (ray.tfar < 0.0f) {
+            out_result.status = 1u;
+            out_result.hit_t  = t_min;
+            return true;
+        }
+        return false;
+    }
+
+    RTCIntersectArguments args;
+    rtcInitIntersectArguments(&args);
+    args.flags = RTC_RAY_QUERY_FLAG_INCOHERENT;
+
+    alignas(16) RTCRayHit rayhit{};
+    rayhit.ray.org_x  = origin.x;
+    rayhit.ray.org_y  = origin.y;
+    rayhit.ray.org_z  = origin.z;
+    rayhit.ray.dir_x  = dir.x;
+    rayhit.ray.dir_y  = dir.y;
+    rayhit.ray.dir_z  = dir.z;
+    rayhit.ray.tnear  = t_min;
+    rayhit.ray.tfar   = t_max;
+    rayhit.ray.mask   = ray_mask;
+    rayhit.ray.time   = 0.0f;
+    rayhit.hit.geomID = RTC_INVALID_GEOMETRY_ID;
+    rayhit.hit.primID = RTC_INVALID_GEOMETRY_ID;
+    for (unsigned int l = 0; l < RTC_MAX_INSTANCE_LEVEL_COUNT; ++l) {
+        rayhit.hit.instID[l] = RTC_INVALID_GEOMETRY_ID;
+    }
+
+    rtcIntersect1(scene, &rayhit, &args);
+
+    if (rayhit.hit.geomID != RTC_INVALID_GEOMETRY_ID) {
+        uint inst_idx           = (rayhit.hit.instID[0] != RTC_INVALID_GEOMETRY_ID) ? rayhit.hit.instID[0] : 0u;
+        out_result.status       = 1u;
+        out_result.hit_t        = rayhit.ray.tfar;
+        out_result.bary_u       = rayhit.hit.u;
+        out_result.bary_v       = rayhit.hit.v;
+        out_result.instance_id  = (inst_idx < instances.size()) ? instances[inst_idx].custom_index : inst_idx;
+        out_result.geometry_id  = rayhit.hit.geomID;
+        out_result.primitive_id = rayhit.hit.primID;
+        Vector3 ng(rayhit.hit.Ng_x, rayhit.hit.Ng_y, rayhit.hit.Ng_z);
+        Vector3 local_dir = dir;
+        float   det_sign  = 1.0f;
+        if (inst_idx < instances.size()) {
+            local_dir = Vector3(instances[inst_idx].inv_transform * Vector4(dir, 0.0f));
+            det_sign  = instances[inst_idx].det_sign;
+        }
+        float ng_dot_dir      = glm::dot(ng, local_dir) * det_sign;
+        out_result.front_face = (ng_dot_dir < 0.0f) ? 1u : 0u;
+        return true;
+    }
+    return false;
+}
+
+void lyra::softgpu::softgpu_trace_ray_inline(
+    const void*         tlas_ptr,
+    uint                flags,
+    uint                ray_mask,
+    const float         origin[3],
+    const float         direction[3],
+    float               t_min,
+    float               t_max,
+    LyraRayQueryResult* out_result)
+{
+    if (!out_result) return;
+    out_result->status     = 0u;
+    out_result->hit_t      = t_max;
+    out_result->bary_u     = 0.0f;
+    out_result->bary_v     = 0.0f;
+    out_result->front_face = 1u;
+    if (!tlas_ptr || !origin || !direction) return;
+
+    auto tlas = static_cast<const SoftTlas*>(tlas_ptr);
+    tlas->intersect_inline(
+        Vector3(origin[0], origin[1], origin[2]),
+        Vector3(direction[0], direction[1], direction[2]),
+        t_min,
+        t_max,
+        static_cast<ubyte>(ray_mask & 0xFFu),
+        flags,
+        *out_result);
 }
 
 void SoftRayQuery::trace_ray_inline(const SoftTlas& tlas, uint /*flags*/, ubyte ray_mask,

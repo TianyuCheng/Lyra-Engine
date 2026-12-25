@@ -276,11 +276,6 @@ struct PathTracerApp : public TestApp
     Fixture fixture;
     explicit PathTracerApp(const TestAppDescriptor& desc, Fixture mode = Fixture::Cornell) : TestApp(desc), fixture(mode)
     {
-        if (desc.backend == RHIBackend::SOFTGPU) {
-            skipped     = true;
-            skip_reason = "Path tracer requires hardware compute / ray tracing";
-            return;
-        }
         if (skipped) return;
         if (fixture == Fixture::Cornell) {
             setup_buffers();

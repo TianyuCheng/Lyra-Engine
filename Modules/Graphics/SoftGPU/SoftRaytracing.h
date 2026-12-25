@@ -6,6 +6,7 @@
 #include "SoftBuffer.h"
 #include "SoftCommon.h"
 #include <embree4/rtcore.h>
+#include <Lyra/Compiler/HostShaderFormat.h>
 
 namespace lyra::softgpu
 {
@@ -37,6 +38,8 @@ namespace lyra::softgpu
     struct SoftTlasInstance
     {
         Matrix4x4     transform{1.0f};
+        Matrix4x4     inv_transform{1.0f};
+        float         det_sign = 1.0f;
         GPUBlasHandle blas;
         uint          custom_index = 0;
         ubyte         mask         = 0xFF;
@@ -63,6 +66,8 @@ namespace lyra::softgpu
         void build(const GPUTlasBuildEntry& entry, const SoftResourceManager<SoftBlas>& blas_pool);
         bool intersect(const Vector3& origin, const Vector3& dir, float t_min, float t_max, ubyte ray_mask, const SoftResourceManager<SoftBlas>& blas_pool,
             float& hit_t, float& hit_u, float& hit_v, uint& hit_instance, uint& hit_geom, uint& hit_prim) const;
+        bool intersect_inline(const Vector3& origin, const Vector3& dir, float t_min, float t_max, ubyte ray_mask,
+            uint flags, LyraRayQueryResult& out_result) const;
         void destroy();
     };
 
@@ -94,6 +99,19 @@ namespace lyra::softgpu
         SoftRayQueryStatus committed_status() const { return status; }
         Vector2            committed_triangle_barycentrics() const { return barycentrics; }
     };
+
+    /**
+     * @brief Host shader runtime callback backing Slang's inline RayQuery::TraceRayInline on SoftGPU.
+     */
+    void softgpu_trace_ray_inline(
+        const void*         tlas_ptr,
+        uint                flags,
+        uint                ray_mask,
+        const float         origin[3],
+        const float         direction[3],
+        float               t_min,
+        float               t_max,
+        LyraRayQueryResult* out_result);
 } // namespace lyra::softgpu
 
 #endif // LYRA_MODULES_GRAPHICS_SOFTGPU_SOFTRAYTRACING_H

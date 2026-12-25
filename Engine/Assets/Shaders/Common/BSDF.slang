@@ -526,8 +526,14 @@ public struct PBRMaterial : IBSDF
         } else if (diff_weight <= 0.0) {
             float3 H = sample_ggx_vndf(u, roughness, V, N);
             out_L = normalize(2.0 * dot(V, H) * H - V);
-            float NoH = max(dot(N, H), 0.0);
-            float VoH = max(dot(V, H), 0.0);
+            float NoL = max(dot(N, out_L), 0.0);
+            if (NoL <= 0.0) {
+                out_pdf = 0.0;
+                return float3(0.0);
+            }
+            float3 H_eval = normalize(V + out_L);
+            float NoH = max(dot(N, H_eval), 0.0);
+            float VoH = max(dot(V, H_eval), 0.0);
             float D = distribution_ggx(NoH, roughness);
             out_pdf = pdf_ggx(D, NoH, VoH);
             return evaluate(V, out_L, N);

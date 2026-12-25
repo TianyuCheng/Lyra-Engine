@@ -353,7 +353,7 @@ TEST_CASE("rhi::softgpu::ray_tracing" * doctest::description("Basic ray tracing 
     desc.width          = 640;
     desc.height         = 480;
     desc.rhi_flags      = RHIFlag::DEBUG;
-    desc.compile_target = CompileTarget::SPIRV;
+    desc.compile_target = CompileTarget::HOST;
     desc.compile_flags  = CompileFlag::DEBUG | CompileFlag::REFLECT;
     desc.features       = {GPUFeatureName::ACCELERATION_STRUCTURE, GPUFeatureName::RAY_QUERY};
     RayTracingApp(desc).run();

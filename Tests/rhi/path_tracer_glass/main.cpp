@@ -296,11 +296,6 @@ struct PathTracerGlassApp : public TestApp
 
     explicit PathTracerGlassApp(const TestAppDescriptor& desc) : TestApp(desc)
     {
-        if (desc.backend == RHIBackend::SOFTGPU) {
-            skipped     = true;
-            skip_reason = "Path tracer requires hardware compute / ray tracing";
-            return;
-        }
         if (skipped) return;
         setup_buffers();
         setup_as();
