@@ -344,40 +344,51 @@ void api::delete_texture_view(GPUTextureViewHandle view)
 bool api::create_shader_module(GPUShaderModuleHandle& shader, const GPUShaderModuleDescriptor& desc)
 {
     SoftShaderModule sm{};
-    sm.label = desc.label;
-    if (desc.data && desc.size > 0) {
-        sm.bytecode.assign(desc.data, desc.data + desc.size);
-        if (desc.size > sizeof(HostShaderMetadata)) {
-            HostShaderMetadata meta{};
-            std::memcpy(&meta, desc.data + desc.size - sizeof(HostShaderMetadata), sizeof(HostShaderMetadata));
-            if (meta.magic == HOST_SHADER_MAGIC) {
-                if (meta.version != HOST_SHADER_VERSION ||
-                    meta.code_size == 0 ||
-                    meta.code_size != desc.size - sizeof(HostShaderMetadata)) {
-                    get_logger()->error("SoftGPU: invalid host shader metadata for '{}'", desc.label ? desc.label : "<unnamed>");
-                    return false;
-                }
-
-                String hash_key   = format_lib_hash_key(meta.lib_hash_hi, meta.lib_hash_lo);
-                void*  lib_handle = load_host_shared_library(hash_key, desc.data, meta.code_size);
-                if (!lib_handle) {
-                    return false;
-                }
-
-                sm.host_library        = lib_handle;
-                sm.host_func           = resolve_host_symbol(lib_handle, meta.symbol);
-                sm.host_thread_func    = resolve_host_thread_symbol(lib_handle, meta.symbol);
-                sm.param_count         = meta.param_count;
-                sm.depth_offset        = meta.depth_offset;
-                sm.flags               = meta.flags;
-                sm.threadgroup_size[0] = meta.threadgroup_size[0];
-                sm.threadgroup_size[1] = meta.threadgroup_size[1];
-                sm.threadgroup_size[2] = meta.threadgroup_size[2];
-                std::memcpy(sm.params, meta.params, sizeof(meta.params));
-                std::strncpy(sm.name, meta.name, sizeof(sm.name) - 1);
-            }
-        }
+    sm.label        = desc.label;
+    const char* lbl = desc.label ? desc.label : "<unnamed>";
+    if (!desc.data || desc.size <= sizeof(HostShaderMetadata)) {
+        get_logger()->error("SoftGPU: shader module '{}' has empty or truncated shader data", lbl);
+        return false;
     }
+
+    HostShaderMetadata meta{};
+    std::memcpy(&meta, desc.data + desc.size - sizeof(HostShaderMetadata), sizeof(HostShaderMetadata));
+    if (meta.magic != HOST_SHADER_MAGIC) {
+        get_logger()->error("SoftGPU: shader module '{}' is not a valid HOST-compiled shader binary", lbl);
+        return false;
+    }
+
+    if (meta.version != HOST_SHADER_VERSION ||
+        meta.code_size == 0 ||
+        meta.code_size != desc.size - sizeof(HostShaderMetadata) ||
+        meta.param_count > HOST_SHADER_MAX_PARAMS) {
+        get_logger()->error("SoftGPU: invalid host shader metadata for '{}'", lbl);
+        return false;
+    }
+
+    String hash_key   = format_lib_hash_key(meta.lib_hash_hi, meta.lib_hash_lo);
+    void*  lib_handle = load_host_shared_library(hash_key, desc.data, meta.code_size);
+    if (!lib_handle) {
+        return false;
+    }
+
+    sm.host_library     = lib_handle;
+    sm.host_func        = resolve_host_symbol(lib_handle, meta.symbol);
+    sm.host_thread_func = resolve_host_thread_symbol(lib_handle, meta.symbol);
+    if (!sm.host_func) {
+        get_logger()->error("SoftGPU: failed to resolve host shader symbol '{}' for '{}'", meta.symbol, lbl);
+        return false;
+    }
+
+    sm.param_count         = meta.param_count;
+    sm.depth_offset        = meta.depth_offset;
+    sm.flags               = meta.flags;
+    sm.threadgroup_size[0] = meta.threadgroup_size[0];
+    sm.threadgroup_size[1] = meta.threadgroup_size[1];
+    sm.threadgroup_size[2] = meta.threadgroup_size[2];
+    std::memcpy(sm.params, meta.params, sizeof(meta.params));
+    std::strncpy(sm.name, meta.name, sizeof(sm.name) - 1);
+
     auto ind = get_device()->shader_modules.add(sm);
     shader   = GPUShaderModuleHandle::create(ind);
     return true;

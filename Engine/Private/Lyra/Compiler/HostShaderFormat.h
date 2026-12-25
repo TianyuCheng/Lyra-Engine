@@ -10,6 +10,10 @@ namespace lyra
     constexpr uint HOST_SHADER_MAGIC   = 0x534C4843; // 'SLHC'
     constexpr uint HOST_SHADER_VERSION = 1;
 
+    constexpr uint  HOST_SHADER_MAX_PARAMS         = 32;
+    constexpr uint  HOST_SHADER_MAX_VARYING_FLOATS = 16;
+    constexpr usize HOST_SHADER_MAX_LDS_BYTES      = 65536;
+
     constexpr ushort HOST_SHADER_FLAG_HAS_BARRIER = 1u << 0;
     constexpr ushort HOST_SHADER_FLAG_HAS_LDS     = 1u << 1;
 
@@ -50,6 +54,9 @@ namespace lyra
             LyraRayQueryResult* out_result) = nullptr;
     };
 
+    static_assert(sizeof(LyraRayQueryResult) == 32, "LyraRayQueryResult must match __LyraRayQueryResult in SlangHostPrelude.h");
+    static_assert(sizeof(LyraSoftRuntime) == sizeof(void*) * 3, "LyraSoftRuntime must match __LyraSoftRuntime in SlangHostPrelude.h");
+
     struct HostParamBinding
     {
         ushort  block_offset  = 0xFFFF;
@@ -69,19 +76,19 @@ namespace lyra
      */
     struct HostShaderMetadata
     {
-        uint             param_count         = 0;
-        ushort           depth_offset        = 0xFFFF;
-        ushort           flags               = 0;
-        uint             threadgroup_size[3] = {1, 1, 1};
-        HostParamBinding params[32]          = {};
-        char             name[64]            = {};
-        char             symbol[64]          = {};
-        ulong            lib_hash_hi         = 0;
-        ulong            lib_hash_lo         = 0;
-        uint             code_size           = 0;
-        uint             version             = HOST_SHADER_VERSION;
-        uint             magic               = HOST_SHADER_MAGIC;
-        uint             reserved            = 0;
+        uint             param_count                    = 0;
+        ushort           depth_offset                   = 0xFFFF;
+        ushort           flags                          = 0;
+        uint             threadgroup_size[3]            = {1, 1, 1};
+        HostParamBinding params[HOST_SHADER_MAX_PARAMS] = {};
+        char             name[64]                       = {};
+        char             symbol[64]                     = {};
+        ulong            lib_hash_hi                    = 0;
+        ulong            lib_hash_lo                    = 0;
+        uint             code_size                      = 0;
+        uint             version                        = HOST_SHADER_VERSION;
+        uint             magic                          = HOST_SHADER_MAGIC;
+        uint             reserved                       = 0;
     };
 
 } // namespace lyra

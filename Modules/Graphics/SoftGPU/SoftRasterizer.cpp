@@ -17,11 +17,7 @@ static SoftShadedVertex interpolate_vertex(const SoftShadedVertex& a, const Soft
 {
     SoftShadedVertex v;
     v.position = glm::mix(a.position, b.position, t);
-    v.color    = glm::mix(a.color, b.color, t);
-    v.texcoord = glm::mix(a.texcoord, b.texcoord, t);
-    v.normal   = glm::mix(a.normal, b.normal, t);
-    v.extra    = glm::mix(a.extra, b.extra, t);
-    for (int k = 0; k < 16; ++k) {
+    for (uint k = 0; k < HOST_SHADER_MAX_VARYING_FLOATS; ++k) {
         v.varyings[k] = a.varyings[k] + t * (b.varyings[k] - a.varyings[k]);
     }
     return v;
@@ -407,35 +403,16 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
     const bool  need_stencil        = do_stencil_test || do_stencil_write;
     const bool  has_colors          = !ctx.color_attachments.empty() || ctx.color_attachment != nullptr;
     const bool  has_fshader_func    = (ctx.fshader_func != nullptr);
-    const bool  has_custom_fshader  = has_fshader_func || bool(ctx.fragment_shader_mrt) || bool(ctx.fragment_shader);
-    const bool  need_legacy_attribs = !has_fshader_func && (has_colors || bool(ctx.fragment_shader_mrt) || bool(ctx.fragment_shader));
+    const bool  compute_gradients   = has_fshader_func && ctx.has_samplers;
+    const bool  single_rt_fast_zero = (ctx.depth_offset == 0xFFFF) && (ctx.color_attachments.size() <= 1);
     const bool  has_depth_bias      = (depth_bias_val != 0.0f);
     const float min_d               = std::min(ctx.viewport.min_depth, ctx.viewport.max_depth);
     const float max_d               = std::max(ctx.viewport.min_depth, ctx.viewport.max_depth);
 
-    Vector4 v0_col_w{}, v1_col_w{}, v2_col_w{};
-    Vector4 v0_uv_w{}, v1_uv_w{}, v2_uv_w{};
-    Vector4 v0_norm_w{}, v1_norm_w{}, v2_norm_w{};
-    Vector4 v0_ext_w{}, v1_ext_w{}, v2_ext_w{};
-    if (need_legacy_attribs) {
-        v0_col_w  = v0.color * v0.inv_w;
-        v1_col_w  = v1.color * v1.inv_w;
-        v2_col_w  = v2.color * v2.inv_w;
-        v0_uv_w   = v0.texcoord * v0.inv_w;
-        v1_uv_w   = v1.texcoord * v1.inv_w;
-        v2_uv_w   = v2.texcoord * v2.inv_w;
-        v0_norm_w = v0.normal * v0.inv_w;
-        v1_norm_w = v1.normal * v1.inv_w;
-        v2_norm_w = v2.normal * v2.inv_w;
-        v0_ext_w  = v0.extra * v0.inv_w;
-        v1_ext_w  = v1.extra * v1.inv_w;
-        v2_ext_w  = v2.extra * v2.inv_w;
-    }
-
     float dD_dx = 0.0f, dD_dy = 0.0f;
     float dNu_dx = 0.0f, dNu_dy = 0.0f;
     float dNv_dx = 0.0f, dNv_dy = 0.0f;
-    if (has_fshader_func) {
+    if (compute_gradients) {
         float v0_u = v0.varyings[0], v0_v = v0.varyings[1];
         float v1_u = v1.varyings[0], v1_v = v1.varyings[1];
         float v2_u = v2.varyings[0], v2_v = v2.varyings[1];
@@ -550,7 +527,7 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
         }
 
         // Fast path for depth-only passes with no fragment shader (e.g. shadow maps)
-        if (!has_colors && !has_custom_fshader) {
+        if (!has_colors && !has_fshader_func) {
             if (do_stencil_write && ctx.depth_stencil.stencil_front.pass_op != GPUStencilOperation::KEEP) {
                 ubyte new_val = apply_stencil_op(ctx.depth_stencil.stencil_front.pass_op,
                     curr_stencil,
@@ -569,10 +546,16 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
         }
 
         Vector4 out_colors[8];
+        if (single_rt_fast_zero) {
+            out_colors[0] = Vector4(0.0f);
+        } else {
+            std::memset(out_colors, 0, sizeof(out_colors));
+        }
+
         if (has_fshader_func) {
             FragmentShaderInput fin{};
             fin.position = Vector4(px, py, z, w);
-            for (int k = 0; k < 16; ++k) {
+            for (uint k = 0; k < HOST_SHADER_MAX_VARYING_FLOATS; ++k) {
                 if (const_varyings_mask & (1u << k)) {
                     fin.varyings[k] = v0.varyings[k];
                 } else {
@@ -580,50 +563,55 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
                 }
             }
 
-            float u_coord = fin.varyings[0];
-            float v_coord = fin.varyings[1];
+            bool discarded = false;
+            if (compute_gradients) {
+                float u_coord = fin.varyings[0];
+                float v_coord = fin.varyings[1];
 
-            float z_inv = (std::abs(w) > 1e-8f) ? (1.0f / w) : 1.0f;
-            float Nu    = u_coord * z_inv;
-            float Nv    = v_coord * z_inv;
+                float z_inv = (std::abs(w) > 1e-8f) ? (1.0f / w) : 1.0f;
+                float Nu    = u_coord * z_inv;
+                float Nv    = v_coord * z_inv;
 
-            int32_t shift_x = (x & 1);
-            int32_t shift_y = (y & 1);
+                int32_t shift_x = (x & 1);
+                int32_t shift_y = (y & 1);
 
-            float z_inv_00 = z_inv - shift_x * dD_dx - shift_y * dD_dy;
-            float w_00     = (std::abs(z_inv_00) > 1e-8f) ? (1.0f / z_inv_00) : 1.0f;
-            float Nu_00    = Nu - shift_x * dNu_dx - shift_y * dNu_dy;
-            float Nv_00    = Nv - shift_x * dNv_dx - shift_y * dNv_dy;
+                float z_inv_00 = z_inv - shift_x * dD_dx - shift_y * dD_dy;
+                float w_00     = (std::abs(z_inv_00) > 1e-8f) ? (1.0f / z_inv_00) : 1.0f;
+                float Nu_00    = Nu - shift_x * dNu_dx - shift_y * dNu_dy;
+                float Nv_00    = Nv - shift_x * dNv_dx - shift_y * dNv_dy;
 
-            float z_inv_10 = z_inv_00 + dD_dx;
-            float w_10     = (std::abs(z_inv_10) > 1e-8f) ? (1.0f / z_inv_10) : 1.0f;
-            float Nu_10    = Nu_00 + dNu_dx;
-            float Nv_10    = Nv_00 + dNv_dx;
+                float z_inv_10 = z_inv_00 + dD_dx;
+                float w_10     = (std::abs(z_inv_10) > 1e-8f) ? (1.0f / z_inv_10) : 1.0f;
+                float Nu_10    = Nu_00 + dNu_dx;
+                float Nv_10    = Nv_00 + dNv_dx;
 
-            float z_inv_01 = z_inv_00 + dD_dy;
-            float w_01     = (std::abs(z_inv_01) > 1e-8f) ? (1.0f / z_inv_01) : 1.0f;
-            float Nu_01    = Nu_00 + dNu_dy;
-            float Nv_01    = Nv_00 + dNv_dy;
+                float z_inv_01 = z_inv_00 + dD_dy;
+                float w_01     = (std::abs(z_inv_01) > 1e-8f) ? (1.0f / z_inv_01) : 1.0f;
+                float Nu_01    = Nu_00 + dNu_dy;
+                float Nv_01    = Nv_00 + dNv_dy;
 
-            float z_inv_11 = z_inv_00 + dD_dx + dD_dy;
-            float w_11     = (std::abs(z_inv_11) > 1e-8f) ? (1.0f / z_inv_11) : 1.0f;
-            float Nu_11    = Nu_00 + dNu_dx + dNu_dy;
-            float Nv_11    = Nv_00 + dNv_dx + dNv_dy;
+                float z_inv_11 = z_inv_00 + dD_dx + dD_dy;
+                float w_11     = (std::abs(z_inv_11) > 1e-8f) ? (1.0f / z_inv_11) : 1.0f;
+                float Nu_11    = Nu_00 + dNu_dx + dNu_dy;
+                float Nv_11    = Nv_00 + dNv_dx + dNv_dy;
 
-            float u_00 = Nu_00 * w_00, v_00 = Nv_00 * w_00;
-            float u_10 = Nu_10 * w_10, v_10 = Nv_10 * w_10;
-            float u_01 = Nu_01 * w_01, v_01 = Nv_01 * w_01;
-            float u_11 = Nu_11 * w_11, v_11 = Nv_11 * w_11;
+                float u_00 = Nu_00 * w_00, v_00 = Nv_00 * w_00;
+                float u_10 = Nu_10 * w_10, v_10 = Nv_10 * w_10;
+                float u_01 = Nu_01 * w_01, v_01 = Nv_01 * w_01;
+                float u_11 = Nu_11 * w_11, v_11 = Nv_11 * w_11;
 
-            float dudx = (shift_y == 0) ? (u_10 - u_00) : (u_11 - u_01);
-            float dvdx = (shift_y == 0) ? (v_10 - v_00) : (v_11 - v_01);
-            float dudy = (shift_x == 0) ? (u_01 - u_00) : (u_11 - u_10);
-            float dvdy = (shift_x == 0) ? (v_01 - v_00) : (v_11 - v_10);
+                float dudx = (shift_y == 0) ? (u_10 - u_00) : (u_11 - u_01);
+                float dvdx = (shift_y == 0) ? (v_10 - v_00) : (v_11 - v_01);
+                float dudy = (shift_x == 0) ? (u_01 - u_00) : (u_11 - u_10);
+                float dvdy = (shift_x == 0) ? (v_01 - v_00) : (v_11 - v_10);
 
-            ScopedPixelGradients scoped_gradients(dudx, dvdx, dudy, dvdy, x, y);
+                ScopedPixelGradients scoped_gradients(dudx, dvdx, dudy, dvdy, x, y);
+                discarded = invoke_fragment_shader(ctx.fshader_func, fin, out_colors, ctx.uniform_state);
+            } else {
+                discarded = invoke_fragment_shader(ctx.fshader_func, fin, out_colors, ctx.uniform_state);
+            }
 
-            std::memset(out_colors, 0, sizeof(out_colors));
-            if (invoke_fragment_shader(ctx.fshader_func, fin, out_colors, ctx.uniform_state)) {
+            if (discarded) {
                 return;
             }
             if (ctx.depth_offset != 0xFFFF) {
@@ -644,41 +632,6 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
                         return;
                     }
                 }
-            }
-        } else {
-            SoftShadedVertex interp;
-            interp.position = Vector4(px, py, z, w);
-            interp.screen   = Vector3(px, py, z);
-            interp.color    = (w0 * v0_col_w + w1 * v1_col_w + w2 * v2_col_w) * w;
-            interp.texcoord = (w0 * v0_uv_w + w1 * v1_uv_w + w2 * v2_uv_w) * w;
-            interp.normal   = (w0 * v0_norm_w + w1 * v1_norm_w + w2 * v2_norm_w) * w;
-            interp.extra    = (w0 * v0_ext_w + w1 * v1_ext_w + w2 * v2_ext_w) * w;
-            for (int k = 0; k < 16; ++k) {
-                if (const_varyings_mask & (1u << k)) {
-                    interp.varyings[k] = v0.varyings[k];
-                } else {
-                    interp.varyings[k] = (w0 * v0_var_w[k] + w1 * v1_var_w[k] + w2 * v2_var_w[k]) * w;
-                }
-            }
-
-            out_colors[0] = interp.color;
-            for (int i = 1; i < 8; ++i)
-                out_colors[i] = Vector4(0.0f);
-            if (ctx.color_targets.size() > 1) {
-                for (usize i = 0; i < std::min(ctx.color_targets.size(), usize(4)); ++i) {
-                    Vector4 c = *reinterpret_cast<const Vector4*>(&interp.varyings[i * 4]);
-                    if (c.r != 0.0f || c.g != 0.0f || c.b != 0.0f || c.a != 0.0f) {
-                        out_colors[i] = c;
-                    } else {
-                        out_colors[i] = interp.color;
-                    }
-                }
-            }
-
-            if (ctx.fragment_shader_mrt) {
-                ctx.fragment_shader_mrt(interp, out_colors, 8);
-            } else if (ctx.fragment_shader) {
-                out_colors[0] = ctx.fragment_shader(interp);
             }
         }
 

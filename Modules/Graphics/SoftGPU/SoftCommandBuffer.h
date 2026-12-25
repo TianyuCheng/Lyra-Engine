@@ -30,7 +30,24 @@ namespace lyra::softgpu
     struct SoftBoundBindGroup
     {
         GPUBindGroupHandle handle;
-        Vector<uint>       dynamic_offsets;
+        Span<uint>         dynamic_offsets;
+    };
+
+    struct HostParamArena
+    {
+        static constexpr usize kUniformBytesSize = 4096;
+        static constexpr usize kPbBytesSize      = 2048;
+        static constexpr usize kMaxSets          = 8;
+        static constexpr usize kMaxRwTextures    = 16;
+
+        alignas(16) Array<ubyte, kUniformBytesSize> uniform_bytes{};
+        alignas(16) Array<Array<ubyte, kPbBytesSize>, kMaxSets> pb_bytes{};
+        Array<Vector<ubyte>, kMaxSets>                  pb_overflow_bytes{};
+        Vector<SoftHostTextureWrapper>                  host_textures{};
+        Array<SoftHostRWTextureWrapper, kMaxRwTextures> host_rw_textures{};
+        uint                                            host_tex_count    = 0;
+        uint                                            host_rw_tex_count = 0;
+        bool                                            has_samplers      = false;
     };
 
     struct ExecutionContext
@@ -53,6 +70,167 @@ namespace lyra::softgpu
         uint                 color_layer              = 0;
         SoftTexture*         depth_stencil_attachment = nullptr;
         uint                 depth_layer              = 0;
+
+        HostParamArena* param_arena = nullptr;
+    };
+
+    enum struct SoftCommandType : uint
+    {
+        BEGIN_RENDER_PASS,
+        END_RENDER_PASS,
+        SET_VIEWPORT,
+        SET_SCISSOR,
+        SET_RENDER_PIPELINE,
+        SET_COMPUTE_PIPELINE,
+        SET_RAYTRACING_PIPELINE,
+        SET_BIND_GROUP,
+        SET_RESOURCE_TABLE,
+        SET_STENCIL_REFERENCE,
+        SET_IMMEDIATES,
+        SET_VERTEX_BUFFER,
+        SET_INDEX_BUFFER,
+        DRAW,
+        DRAW_INDEXED,
+        DRAW_INDIRECT,
+        DRAW_INDEXED_INDIRECT,
+        DISPATCH_WORKGROUPS,
+        DISPATCH_WORKGROUPS_INDIRECT,
+        COPY_BUFFER_TO_BUFFER,
+        COPY_BUFFER_TO_TEXTURE,
+        COPY_TEXTURE_TO_BUFFER,
+        COPY_TEXTURE_TO_TEXTURE,
+        CLEAR_BUFFER,
+        CLEAR_TEXTURE,
+        BUILD_BLASES,
+        BUILD_TLASES,
+    };
+
+    struct SoftCommand
+    {
+        SoftCommandType type = SoftCommandType::END_RENDER_PASS;
+        union
+        {
+            struct
+            {
+                uint color_begin;
+                uint color_count;
+                uint ds_index;
+            } begin_render_pass;
+            struct
+            {
+                float x, y, w, h, min_d, max_d;
+            } set_viewport;
+            struct
+            {
+                int32_t x, y, w, h;
+            } set_scissor;
+            struct
+            {
+                GPURenderPipelineHandle pipeline;
+            } set_render_pipeline;
+            struct
+            {
+                GPUComputePipelineHandle pipeline;
+            } set_compute_pipeline;
+            struct
+            {
+                GPURayTracingPipelineHandle pipeline;
+            } set_raytracing_pipeline;
+            struct
+            {
+                uint               index;
+                GPUBindGroupHandle bind_group;
+                uint               offsets_begin;
+                uint               offsets_count;
+            } set_bind_group;
+            struct
+            {
+                uint                   index;
+                GPUResourceTableHandle table;
+            } set_resource_table;
+            struct
+            {
+                uint reference;
+            } set_stencil_reference;
+            struct
+            {
+                uint offset;
+                uint data_begin;
+                uint data_size;
+            } set_immediates;
+            struct
+            {
+                uint            slot;
+                GPUBufferHandle buffer;
+                GPUSize64       offset;
+                GPUSize64       size;
+            } set_vertex_buffer;
+            struct
+            {
+                GPUBufferHandle buffer;
+                GPUIndexFormat  format;
+                GPUSize64       offset;
+                GPUSize64       size;
+            } set_index_buffer;
+            struct
+            {
+                uint vertex_count;
+                uint instance_count;
+                uint first_vertex;
+                uint first_instance;
+            } draw;
+            struct
+            {
+                uint    index_count;
+                uint    instance_count;
+                uint    first_index;
+                int32_t base_vertex;
+                uint    first_instance;
+            } draw_indexed;
+            struct
+            {
+                GPUBufferHandle indirect_buffer;
+                GPUSize64       indirect_offset;
+                GPUSize32       draw_count;
+            } draw_indirect;
+            struct
+            {
+                uint x, y, z;
+            } dispatch_workgroups;
+            struct
+            {
+                GPUBufferHandle indirect_buffer;
+                GPUSize64       indirect_offset;
+            } dispatch_workgroups_indirect;
+            struct
+            {
+                GPUBufferHandle src;
+                GPUSize64       src_off;
+                GPUBufferHandle dst;
+                GPUSize64       dst_off;
+                GPUSize64       size;
+            } copy_buffer_to_buffer;
+            struct
+            {
+                uint pool_index;
+            } copy_op;
+            struct
+            {
+                GPUBufferHandle buffer;
+                GPUSize64       offset;
+                GPUSize64       size;
+            } clear_buffer;
+            struct
+            {
+                GPUTextureHandle           texture;
+                GPUTextureSubresourceRange range;
+            } clear_texture;
+            struct
+            {
+                uint entry_begin;
+                uint entry_count;
+            } build_as;
+        };
     };
 
     struct SoftCommandBuffer
@@ -104,7 +282,50 @@ namespace lyra::softgpu
         void execute_commands(SoftDevice& device);
 
     private:
-        Vector<Function<void(SoftDevice&, ExecutionContext&)>> commands;
+        struct CopyBufTexData
+        {
+            GPUTexelCopyBufferInfo  src;
+            GPUTexelCopyTextureInfo dst;
+            GPUExtent3D             copy_size;
+        };
+
+        struct CopyTexBufData
+        {
+            GPUTexelCopyTextureInfo src;
+            GPUTexelCopyBufferInfo  dst;
+            GPUExtent3D             copy_size;
+        };
+
+        struct CopyTexTexData
+        {
+            GPUTexelCopyTextureInfo src;
+            GPUTexelCopyTextureInfo dst;
+            GPUExtent3D             copy_size;
+        };
+
+        struct StoredBlasEntry
+        {
+            GPUBlasHandle                   blas;
+            Vector<GPUBlasTriangleGeometry> triangles;
+        };
+
+        struct StoredTlasEntry
+        {
+            GPUTlasHandle           tlas;
+            Vector<GPUTlasInstance> instances;
+        };
+
+        Vector<SoftCommand>                         commands;
+        Vector<GPURenderPassColorAttachment>        rp_color_pool;
+        Vector<GPURenderPassDepthStencilAttachment> rp_ds_pool;
+        Vector<uint>                                dynamic_offsets_pool;
+        Vector<ubyte>                               immediates_pool;
+        Vector<CopyBufTexData>                      copy_buf_tex_pool;
+        Vector<CopyTexBufData>                      copy_tex_buf_pool;
+        Vector<CopyTexTexData>                      copy_tex_tex_pool;
+        Vector<StoredBlasEntry>                     blas_pool;
+        Vector<StoredTlasEntry>                     tlas_pool;
+        HostParamArena                              param_arena;
     };
 } // namespace lyra::softgpu
 

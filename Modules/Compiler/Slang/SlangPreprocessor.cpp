@@ -411,6 +411,64 @@ static String regex_replace_callback(const String& input, const std::regex& re, 
     return result;
 }
 
+static String replace_discard_statements(const String& src, StringView replacement)
+{
+    String out;
+    out.reserve(src.size() + 64);
+
+    const usize n = src.size();
+    usize       i = 0;
+    while (i < n) {
+        char c = src[i];
+        if (c == '/' && i + 1 < n && src[i + 1] == '/') {
+            usize start = i;
+            i += 2;
+            while (i < n && src[i] != '\n')
+                ++i;
+            out.append(src, start, i - start);
+            continue;
+        }
+        if (c == '/' && i + 1 < n && src[i + 1] == '*') {
+            usize start = i;
+            i += 2;
+            while (i + 1 < n && !(src[i] == '*' && src[i + 1] == '/'))
+                ++i;
+            if (i + 1 < n) i += 2;
+            out.append(src, start, i - start);
+            continue;
+        }
+        if (c == '"') {
+            usize start = i++;
+            while (i < n && src[i] != '"') {
+                if (src[i] == '\\' && i + 1 < n) ++i;
+                ++i;
+            }
+            if (i < n) ++i;
+            out.append(src, start, i - start);
+            continue;
+        }
+        if (is_ident_start(c)) {
+            usize start = i++;
+            while (i < n && is_ident_char(src[i]))
+                ++i;
+            StringView tok(src.data() + start, i - start);
+            if (tok == "discard" && !preceded_by_member_op(src, start)) {
+                usize semi = skip_ws_and_comments(src, i);
+                if (semi < n && src[semi] == ';') {
+                    out.append(replacement.data(), replacement.size());
+                    i = semi + 1;
+                    continue;
+                }
+            }
+            out.append(src, start, i - start);
+            continue;
+        }
+        out.push_back(c);
+        ++i;
+    }
+    return out;
+}
+
 char SlangPreprocessor::get_reg_type(const String& d)
 {
     if (d.find("Sampler") != String::npos) return 's';
@@ -527,13 +585,13 @@ String SlangPreprocessor::process_host_target(const String& input, String& wrapp
             return sm[1].str() + "\n    __lyra_discard_flag = 0;";
         });
 
-        // replace discard; with setting discard flag and early return
-        result = std::regex_replace(result, std::regex(R"(\bdiscard\s*;)"), "{ __lyra_discard_flag = 1; return {}; }");
+        // replace discard; with setting discard flag and early return (token-safe, skipping comments/strings)
+        result = replace_discard_statements(result, "{ __lyra_discard_flag = 1; return {}; }");
     } else if (result.find("discard") != String::npos &&
                result.find("[shader(\"mesh\")]") == String::npos &&
                result.find("[shader(\"amplification\")]") == String::npos) {
         // imported helper modules may call discard; inside functions invoked by fragment shaders
-        result = std::regex_replace(result, std::regex(R"(\bdiscard\s*;)"), "{ __lyra_mark_discard(); return {}; }");
+        result = replace_discard_statements(result, "{ __lyra_mark_discard(); return {}; }");
     }
 
     if (has_fragment_stage && result.find("import lyra;") == String::npos && result.find("module lyra;") == String::npos) {

@@ -193,31 +193,41 @@ def get_test_metadata(test_name, git_root):
 
     return tier_int, complexity, tier_name, aspect_str
 
-def is_test_expensive_for_backend(test_name, backend, git_root):
-    """Return True if Tests/<test_name>/config.json marks this backend as expensive."""
+DEFAULT_PIXEL_TOLERANCE = 2
+DEFAULT_MISMATCH_THRESHOLD = 1.0
+DEFAULT_RMSE_THRESHOLD = 2.0
+
+def is_test_long_for_backend(test_name, backend, git_root):
+    """Return True if Tests/rhi/<test_name>/config.json marks this backend as a long test."""
     data = load_test_config(test_name, git_root)
-    exp_val = data.get("expensive") if "expensive" in data else data.get("long")
-    if exp_val is True:
+    long_val = data.get("long")
+    if long_val is True:
         return True
-    if isinstance(exp_val, list):
-        return backend.lower() in [str(b).strip().lower() for b in exp_val]
-    if isinstance(exp_val, str):
-        return backend.lower() == exp_val.strip().lower()
+    if isinstance(long_val, list):
+        return backend.lower() in [str(b).strip().lower() for b in long_val]
+    if isinstance(long_val, str):
+        return backend.lower() == long_val.strip().lower()
     return False
 
-def get_test_expensive_info(test_name, git_root):
-    """Return (is_expensive_any, expensive_desc) for display in the test card."""
+def get_test_long_info(test_name, git_root):
+    """Return (is_long_any, long_desc) for display in the test card."""
     data = load_test_config(test_name, git_root)
-    exp_val = data.get("expensive") if "expensive" in data else data.get("long")
-    if exp_val is True:
+    long_val = data.get("long")
+    if long_val is True:
         return True, "all"
-    if isinstance(exp_val, list) and exp_val:
-        return True, ", ".join(str(b).strip() for b in exp_val)
-    if isinstance(exp_val, str) and exp_val:
-        return True, exp_val.strip()
+    if isinstance(long_val, list) and long_val:
+        return True, ", ".join(str(b).strip() for b in long_val)
+    if isinstance(long_val, str) and long_val:
+        return True, long_val.strip()
     return False, None
 
-def get_test_thresholds(test_name, git_root, default_pixel_tol, default_mismatch_pct, default_rmse):
+def get_test_thresholds(
+    test_name,
+    git_root,
+    default_pixel_tol=DEFAULT_PIXEL_TOLERANCE,
+    default_mismatch_pct=DEFAULT_MISMATCH_THRESHOLD,
+    default_rmse=DEFAULT_RMSE_THRESHOLD,
+):
     """Return (pixel_tolerance, mismatch_threshold, rmse_threshold) with per-test overrides."""
     data = load_test_config(test_name, git_root)
     return (

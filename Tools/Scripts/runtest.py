@@ -29,14 +29,7 @@ def parse_args(argv=None):
     parser.add_argument("--directory", default=None, help="target directory for the generated test output and report")
     parser.add_argument("-j", "--jobs", type=int, default=None, help="number of parallel test worker processes (default: min(cpu_count, 8))")
     parser.add_argument("--timeout", type=int, default=300, help="per-batch / unit-test timeout in seconds, 0 to disable (default: 300)")
-    parser.add_argument("--pixel-tolerance", type=int, default=2, help="per-channel threshold for imperceptible noise (default: 2)")
-    parser.add_argument("--mismatch-threshold", type=float, default=1.0, help="max percentage of mismatched pixels allowed (default: 1.0%%)")
-    parser.add_argument("--rmse-threshold", type=float, default=2.0, help="max allowed RMSE across RGB channels (default: 2.0)")
-
-    mode_group = parser.add_mutually_exclusive_group()
-    mode_group.add_argument("--interactive", action="store_true", default=None, help="open browser immediately and stream results live via local HTTP server")
-    mode_group.add_argument("--non-interactive", "--headless", dest="non_interactive", action="store_true", default=False, help="run in non-interactive / headless mode without opening the browser")
-
+    parser.add_argument("--headless", action="store_true", default=False, help="run without opening the browser or starting the live HTTP server")
     parser.add_argument("--serve", action="store_true", default=False, help="keep the live HTTP server running after tests finish until Ctrl+C")
     parser.add_argument(
         "--stage",
@@ -47,13 +40,10 @@ def parse_args(argv=None):
         default="all",
         help="filter tests by stage tier (default: all)",
     )
-
     parser.add_argument("--exclude", metavar="REGEX", default=os.environ.get("LYRA_TESTKIT_EXCLUDE"),
                         help="exclude full RHI test names matching this regular expression")
-
-    exp_group = parser.add_mutually_exclusive_group()
-    exp_group.add_argument("--skip-expensive", "--skip-long", dest="skip_expensive", action="store_true", default=None, help="skip computationally expensive tests marked in their config.json")
-    exp_group.add_argument("--no-skip-expensive", "--include-expensive", "--no-skip-long", "--include-long", dest="skip_expensive", action="store_false", default=None, help="do not skip expensive tests")
+    parser.add_argument("--include-long", action="store_true", default=False,
+                        help="include long-running tests marked in their config.json (skipped by default)")
 
     args = parser.parse_args(argv)
     if args.exclude:
@@ -65,26 +55,22 @@ def parse_args(argv=None):
     base_dir = args.directory if args.directory else os.path.dirname(args.executable)
     args.directory = os.path.join(os.path.abspath(base_dir), "runs")
 
-    if args.skip_expensive is None:
-        env_skip = os.environ.get("LYRA_TESTKIT_SKIP_EXPENSIVE") or os.environ.get("LYRA_TESTKIT_SKIP_LONG")
-        if env_skip is not None:
-            args.skip_expensive = env_skip.strip().lower() in ("1", "true", "yes", "on")
-        else:
-            args.skip_expensive = False
+    if not args.include_long:
+        env_include = os.environ.get("LYRA_TESTKIT_INCLUDE_LONG")
+        if env_include is not None:
+            args.include_long = env_include.strip().lower() in ("1", "true", "yes", "on")
 
     print("TestKit executable:", args.executable)
     print("TestKit directory:", args.directory)
-    print("TestKit skip expensive tests:", args.skip_expensive)
+    print("TestKit include long tests:", args.include_long)
     print("TestKit NumPy acceleration:", HAS_NUMPY)
     return args
 
 
 def _resolve_interactive(args):
-    if args.non_interactive:
+    if args.headless:
         return False
-    if args.interactive is True:
-        return True
-    if os.environ.get("CI") or os.environ.get("LYRA_TESTKIT_NON_INTERACTIVE"):
+    if os.environ.get("CI") or os.environ.get("LYRA_TESTKIT_HEADLESS"):
         return False
     return True
 

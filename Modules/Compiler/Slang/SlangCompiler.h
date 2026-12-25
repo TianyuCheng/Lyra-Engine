@@ -19,12 +19,13 @@ struct CompileResultInternal
         uint entry_point_index = 0;
     };
 
-    ComPtr<slang::ISession> session;
-    ComPtr<slang::IModule>  module;
-    CompileTarget           target     = CompileTarget::SPIRV;
-    ushort                  host_flags = 0;
-    String                  module_name;
-    String                  source_text;
+    ComPtr<slang::ISession>         session;
+    ComPtr<slang::IModule>          module;
+    CompileTarget                   target     = CompileTarget::SPIRV;
+    ushort                          host_flags = 0;
+    String                          module_name;
+    String                          source_text;
+    HashMap<String, GPUShaderStage> host_entry_stages;
 
     // cached compiled binaries — keyed by entry point name.
     // blob.data pointers returned to callers are stable views into this storage;
@@ -53,9 +54,10 @@ struct CompilerWrapper
 
     struct CachedModule
     {
-        ComPtr<slang::IModule> module;
-        String                 source_text;
-        ushort                 host_flags = 0;
+        ComPtr<slang::IModule>          module;
+        String                          source_text;
+        ushort                          host_flags = 0;
+        HashMap<String, GPUShaderStage> host_entry_stages;
     };
 
     HashMap<String, CachedModule> module_cache;

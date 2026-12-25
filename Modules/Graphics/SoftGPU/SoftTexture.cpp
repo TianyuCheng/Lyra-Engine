@@ -432,6 +432,17 @@ Vector4 SoftTexture::sample_mip_bilinear(uint cx0, uint cx1, uint cy0, uint cy1,
                 (p00[0] * w00 + p10[0] * w10 + p01[0] * w01 + p11[0] * w11) * INV_255,
                 (p00[3] * w00 + p10[3] * w10 + p01[3] * w01 + p11[3] * w11) * INV_255);
         }
+        case GPUTextureFormat::RG16FLOAT:
+        {
+            const ushort* h00 = reinterpret_cast<const ushort*>(row0 + cx0 * 4);
+            const ushort* h10 = reinterpret_cast<const ushort*>(row0 + cx1 * 4);
+            const ushort* h01 = reinterpret_cast<const ushort*>(row1 + cx0 * 4);
+            const ushort* h11 = reinterpret_cast<const ushort*>(row1 + cx1 * 4);
+            return Vector4(
+                glm::unpackHalf1x16(h00[0]) * w00 + glm::unpackHalf1x16(h10[0]) * w10 + glm::unpackHalf1x16(h01[0]) * w01 + glm::unpackHalf1x16(h11[0]) * w11,
+                glm::unpackHalf1x16(h00[1]) * w00 + glm::unpackHalf1x16(h10[1]) * w10 + glm::unpackHalf1x16(h01[1]) * w01 + glm::unpackHalf1x16(h11[1]) * w11,
+                0.0f, 1.0f);
+        }
         case GPUTextureFormat::RGBA16FLOAT:
         {
             Vector4 c00 = unpack_rgba16f(reinterpret_cast<const ushort*>(row0 + cx0 * 8));
@@ -1015,10 +1026,44 @@ void SoftHostTextureWrapper::SampleLevel(void* samplerState, const float* loc, f
 }
 
 SoftHostRWTextureWrapper::SoftHostRWTextureWrapper(SoftTexture* t, const SoftTextureView* v, SoftThreadPool* thread_pool)
-    : tex(t), view(v), pool(thread_pool)
 {
-    mip   = view ? view->base_mip_level : 0;
-    layer = view ? view->base_array_layer : 0;
+    reset(t, v, thread_pool);
+}
+
+void SoftHostRWTextureWrapper::release_binding()
+{
+    tex           = nullptr;
+    view          = nullptr;
+    pool          = nullptr;
+    direct_base   = nullptr;
+    row_pitch     = 0;
+    slice_pitch   = 0;
+    bpp           = 0;
+    mip           = 0;
+    layer         = 0;
+    width         = 0;
+    height        = 0;
+    depth         = 1;
+    is_3d         = false;
+    direct_access = false;
+}
+
+void SoftHostRWTextureWrapper::reset(SoftTexture* t, const SoftTextureView* v, SoftThreadPool* thread_pool)
+{
+    tex           = t;
+    view          = v;
+    pool          = thread_pool;
+    direct_base   = nullptr;
+    row_pitch     = 0;
+    slice_pitch   = 0;
+    bpp           = 0;
+    mip           = view ? view->base_mip_level : 0;
+    layer         = view ? view->base_array_layer : 0;
+    width         = 0;
+    height        = 0;
+    depth         = 1;
+    is_3d         = false;
+    direct_access = false;
     if (!tex) return;
 
     const auto& ml = (mip < tex->mips.size()) ? tex->mips[mip] : SoftMipLevel{std::max(1u, tex->extent.width >> mip), std::max(1u, tex->extent.height >> mip), std::max(1u, tex->extent.depth >> mip)};
@@ -1039,7 +1084,9 @@ SoftHostRWTextureWrapper::SoftHostRWTextureWrapper(SoftTexture* t, const SoftTex
     }
 
     const usize total_texels = static_cast<usize>(width) * height * depth;
-    storage.resize(total_texels);
+    if (storage.size() < total_texels) {
+        storage.resize(total_texels);
+    }
 
     const ubyte* base_ptr = tex->get_texel_ptr(0, 0, 0, mip, layer);
     if (!base_ptr) return;
@@ -1060,6 +1107,12 @@ SoftHostRWTextureWrapper::SoftHostRWTextureWrapper(SoftTexture* t, const SoftTex
                 for (uint x = 0; x < width; ++x) {
                     const ubyte* p = src + x * 4;
                     dst[x]         = Vector4(p[2] * (1.0f / 255.0f), p[1] * (1.0f / 255.0f), p[0] * (1.0f / 255.0f), p[3] * (1.0f / 255.0f));
+                }
+                break;
+            case GPUTextureFormat::RG16FLOAT:
+                for (uint x = 0; x < width; ++x) {
+                    const ushort* h = reinterpret_cast<const ushort*>(src + x * 4);
+                    dst[x]          = Vector4(glm::unpackHalf1x16(h[0]), glm::unpackHalf1x16(h[1]), 0.0f, 1.0f);
                 }
                 break;
             case GPUTextureFormat::RGBA16FLOAT:
@@ -1167,7 +1220,8 @@ void* SoftHostRWTextureWrapper::refAt(const uint* loc)
 
 void SoftHostRWTextureWrapper::flush()
 {
-    if (!tex || direct_access || storage.empty()) return;
+    const usize total_texels = static_cast<usize>(width) * height * depth;
+    if (!tex || direct_access || total_texels == 0 || storage.size() < total_texels) return;
 
     ubyte* base_ptr = tex->get_texel_ptr(0, 0, 0, mip, layer);
     if (!base_ptr) return;
@@ -1198,6 +1252,13 @@ void SoftHostRWTextureWrapper::flush()
                     p[3]             = static_cast<ubyte>(std::clamp(c.a, 0.0f, 1.0f) * 255.0f + 0.5f);
                 }
                 break;
+            case GPUTextureFormat::RG16FLOAT:
+                for (uint x = 0; x < width; ++x) {
+                    ushort* h = reinterpret_cast<ushort*>(dst + x * 4);
+                    h[0]      = glm::packHalf1x16(src[x].r);
+                    h[1]      = glm::packHalf1x16(src[x].g);
+                }
+                break;
             case GPUTextureFormat::RGBA16FLOAT:
                 for (uint x = 0; x < width; ++x) {
                     pack_rgba16f(reinterpret_cast<ushort*>(dst + x * 8), src[x]);
@@ -1211,8 +1272,7 @@ void SoftHostRWTextureWrapper::flush()
         }
     };
 
-    const usize total_texels = static_cast<usize>(width) * height * depth;
-    const uint  total_rows   = height * depth;
+    const uint total_rows = height * depth;
     if (pool && pool->thread_count() > 1 && total_texels >= 16384) {
         pool->parallel_for(total_rows, [&](uint row_idx) {
             pack_row(row_idx / height, row_idx % height);

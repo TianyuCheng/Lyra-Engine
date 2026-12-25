@@ -63,12 +63,12 @@ static bool has_user_attribute(slang::VariableReflection* var, const char* name)
     return var && var->findUserAttributeByName(get_global_session(), name) != nullptr;
 }
 
-static void extract_host_param_bindings(slang::ProgramLayout* layout, HostParamBinding* params, uint& out_param_count)
+static bool extract_host_param_bindings(slang::ProgramLayout* layout, HostParamBinding* params, uint& out_param_count)
 {
-    if (!layout || !params) return;
+    if (!layout || !params) return true;
 
     uint param_idx = 0;
-    for (uint i = 0; i < layout->getParameterCount() && param_idx < 32; ++i) {
+    for (uint i = 0; i < layout->getParameterCount(); ++i) {
         auto param_var_layout = layout->getParameterByIndex(i);
         if (!param_var_layout) continue;
 
@@ -91,9 +91,13 @@ static void extract_host_param_bindings(slang::ProgramLayout* layout, HostParamB
             auto elem_type = elem_var ? elem_var->getTypeLayout() : nullptr;
             if (elem_type) {
                 uint field_count = elem_type->getFieldCount();
-                for (uint f = 0; f < field_count && param_idx < 32; ++f) {
+                for (uint f = 0; f < field_count; ++f) {
                     auto field = elem_type->getFieldByIndex(f);
                     if (!field) continue;
+                    if (param_idx >= HOST_SHADER_MAX_PARAMS) {
+                        get_logger()->error("Host shader exceeds HOST_SHADER_MAX_PARAMS ({})", HOST_SHADER_MAX_PARAMS);
+                        return false;
+                    }
                     auto fvar = field->getVariable();
 
                     int binding = get_user_attribute_int(fvar, "binding");
@@ -116,6 +120,10 @@ static void extract_host_param_bindings(slang::ProgramLayout* layout, HostParamB
                 }
             }
         } else {
+            if (param_idx >= HOST_SHADER_MAX_PARAMS) {
+                get_logger()->error("Host shader exceeds HOST_SHADER_MAX_PARAMS ({})", HOST_SHADER_MAX_PARAMS);
+                return false;
+            }
             bool is_imm = has_user_attribute(var, "immediates") || has_user_attribute(var, "lyra_immediates");
             int  set    = get_user_attribute_int(var, "group");
             if (set < 0) set = get_user_attribute_int(var, "lyra_group");
@@ -140,6 +148,33 @@ static void extract_host_param_bindings(slang::ProgramLayout* layout, HostParamB
         }
     }
     out_param_count = param_idx;
+    return true;
+}
+
+static void extract_host_entry_stages(const String& source_text, HashMap<String, GPUShaderStage>& out_stages)
+{
+    out_stages.clear();
+    if (source_text.empty()) return;
+
+    static const std::regex entry_stage_re(
+        R"re(\[shader\("(vertex|fragment|compute|mesh|amplification)"\)\]\s*(?:public\s+)?[A-Za-z0-9_<>]+\s+([A-Za-z0-9_]+)\s*\()re");
+    auto begin = std::sregex_iterator(source_text.begin(), source_text.end(), entry_stage_re);
+    auto end   = std::sregex_iterator();
+    for (auto it = begin; it != end; ++it) {
+        String st   = (*it)[1].str();
+        String name = (*it)[2].str();
+        if (st == "vertex") {
+            out_stages[name] = GPUShaderStage::VERTEX;
+        } else if (st == "fragment") {
+            out_stages[name] = GPUShaderStage::FRAGMENT;
+        } else if (st == "compute") {
+            out_stages[name] = GPUShaderStage::COMPUTE;
+        } else if (st == "mesh") {
+            out_stages[name] = GPUShaderStage::MESH;
+        } else if (st == "amplification") {
+            out_stages[name] = GPUShaderStage::TASK;
+        }
+    }
 }
 
 static ushort find_depth_output_offset(slang::ProgramLayout* layout, CString entry, const String& source_text)
@@ -471,9 +506,10 @@ bool CompilerWrapper::compile(const CompileDescriptor& desc, CompileResultIntern
         if (key.empty()) return false;
         auto it = module_cache.find(key + "#" + def_str);
         if (it != module_cache.end() && it->second.module != nullptr) {
-            result.module      = it->second.module;
-            result.source_text = it->second.source_text;
-            result.host_flags  = it->second.host_flags;
+            result.module            = it->second.module;
+            result.source_text       = it->second.source_text;
+            result.host_flags        = it->second.host_flags;
+            result.host_entry_stages = it->second.host_entry_stages;
             return true;
         }
         return false;
@@ -547,10 +583,12 @@ bool CompilerWrapper::compile(const CompileDescriptor& desc, CompileResultIntern
     // create shader module
     ComPtr<slang::IBlob> diagnostics;
     result.host_flags = 0;
+    result.host_entry_stages.clear();
     if (!source_text.empty()) {
         result.source_text      = source_text;
         String processed_source = preprocess_lyra_shader_source(source_text, target);
         if (target == CompileTarget::HOST) {
+            extract_host_entry_stages(source_text, result.host_entry_stages);
             if (processed_source.find("__lyra_group_barrier(") != String::npos) {
                 result.host_flags |= HOST_SHADER_FLAG_HAS_BARRIER;
             }
@@ -571,7 +609,7 @@ bool CompilerWrapper::compile(const CompileDescriptor& desc, CompileResultIntern
     diagnose_if_needed(diagnostics, result.module != nullptr ? SLANG_OK : SLANG_FAIL);
 
     if (result.module != nullptr) {
-        CachedModule cached{result.module, result.source_text, result.host_flags};
+        CachedModule cached{result.module, result.source_text, result.host_flags, result.host_entry_stages};
         if (desc.path && desc.path[0]) {
             module_cache[String("path:") + desc.path + "#" + def_str] = cached;
         }
@@ -665,11 +703,11 @@ bool CompilerWrapper::reflect(ShaderEntryPoints entries, ReflectResultInternal& 
         uint index = get_shader_entry_point_index(layout, refl);
         auto stage = to_stage(refl->getStage());
         if (target == CompileTarget::HOST && stage == GPUShaderStage::COMPUTE) {
-            String name = entry.entry;
-            if (name.rfind("vs", 0) == 0 || name.find("vert") != String::npos) {
-                stage = GPUShaderStage::VERTEX;
-            } else if (name.rfind("fs", 0) == 0 || name.find("frag") != String::npos) {
-                stage = GPUShaderStage::FRAGMENT;
+            auto mod_ptr = reinterpret_cast<CompileResultInternal*>(entry.module.pointer);
+            if (mod_ptr) {
+                if (auto st_it = mod_ptr->host_entry_stages.find(entry.entry); st_it != mod_ptr->host_entry_stages.end()) {
+                    stage = st_it->second;
+                }
             }
         }
 
@@ -768,23 +806,64 @@ ComPtr<slang::IComponentType> CompileResultInternal::get_composed_program(CStrin
     return composed_program;
 }
 
-static void append_host_shader_metadata(
-    slang::IComponentType* linked_program,
-    uint                   entry_point_index,
-    CString                entry,
-    const String&          module_name,
-    const String&          source_text,
-    ushort                 host_flags,
-    Vector<uint8_t>&       cached)
+static bool append_host_shader_metadata(
+    slang::IComponentType*                 linked_program,
+    uint                                   entry_point_index,
+    CString                                entry,
+    const String&                          module_name,
+    const String&                          source_text,
+    ushort                                 host_flags,
+    const HashMap<String, GPUShaderStage>& host_entry_stages,
+    Vector<uint8_t>&                       cached)
 {
     const usize code_size = cached.size();
     if (code_size == 0) {
-        return;
+        return false;
     }
 
     auto    layout      = linked_program ? linked_program->getLayout() : nullptr;
     auto    ep_refl     = layout ? layout->getEntryPointByIndex(entry_point_index) : nullptr;
     CString symbol_name = (ep_refl && ep_refl->getName() && ep_refl->getName()[0] != '\0') ? ep_refl->getName() : entry;
+
+    // Validate host vertex shader output size against ShadedVertexOutput (float4 position + HOST_SHADER_MAX_VARYING_FLOATS)
+    if (ep_refl) {
+        auto st_it = host_entry_stages.find(entry ? entry : "");
+        if (st_it != host_entry_stages.end() && st_it->second == GPUShaderStage::VERTEX) {
+            constexpr usize kMaxVsOutputBytes = sizeof(float) * (4u + HOST_SHADER_MAX_VARYING_FLOATS);
+            for (uint p = 0; p < ep_refl->getParameterCount(); ++p) {
+                auto param = ep_refl->getParameterByIndex(p);
+                if (!param || !param->getName() || std::strcmp(param->getName(), "out_v") != 0) continue;
+                auto tl = param->getTypeLayout();
+                if (tl && tl->getKind() == slang::TypeReflection::Kind::Pointer) {
+                    auto elem = tl->getElementTypeLayout();
+                    if (elem) {
+                        usize out_size = elem->getSize(SLANG_PARAMETER_CATEGORY_UNIFORM);
+                        if (out_size > kMaxVsOutputBytes) {
+                            get_logger()->error(
+                                "Host vertex shader '{}' output struct size ({} bytes) exceeds ShadedVertexOutput limit ({} bytes)",
+                                entry, out_size, kMaxVsOutputBytes);
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Validate host groupshared __LyraLDS size against HOST_SHADER_MAX_LDS_BYTES
+    if ((host_flags & HOST_SHADER_FLAG_HAS_LDS) != 0 && layout) {
+        if (auto lds_type = layout->findTypeByName("__LyraLDS")) {
+            if (auto lds_layout = layout->getTypeLayout(lds_type)) {
+                usize lds_size = lds_layout->getSize(SLANG_PARAMETER_CATEGORY_UNIFORM);
+                if (lds_size > HOST_SHADER_MAX_LDS_BYTES) {
+                    get_logger()->error(
+                        "Host compute shader '{}' groupshared LDS size ({} bytes) exceeds limit ({} bytes)",
+                        entry, lds_size, HOST_SHADER_MAX_LDS_BYTES);
+                    return false;
+                }
+            }
+        }
+    }
 
     Hash128 lib_hash;
     lib_hash.mix_bytes(cached.data(), code_size);
@@ -811,34 +890,38 @@ static void append_host_shader_metadata(
     std::strncpy(meta.name, module_name.c_str(), sizeof(meta.name) - 1);
     std::strncpy(meta.symbol, symbol_name, sizeof(meta.symbol) - 1);
 
-    extract_host_param_bindings(layout, meta.params, meta.param_count);
+    if (!extract_host_param_bindings(layout, meta.params, meta.param_count)) {
+        return false;
+    }
 
     cached.resize(code_size + sizeof(HostShaderMetadata));
     std::memcpy(cached.data() + code_size, &meta, sizeof(HostShaderMetadata));
+    return true;
 }
 
-static void append_target_shader_metadata(
-    CompileTarget          target,
-    slang::IComponentType* linked_program,
-    uint                   entry_point_index,
-    CString                entry,
-    const String&          module_name,
-    const String&          source_text,
-    ushort                 host_flags,
-    Vector<uint8_t>&       cached)
+static bool append_target_shader_metadata(
+    CompileTarget                          target,
+    slang::IComponentType*                 linked_program,
+    uint                                   entry_point_index,
+    CString                                entry,
+    const String&                          module_name,
+    const String&                          source_text,
+    ushort                                 host_flags,
+    const HashMap<String, GPUShaderStage>& host_entry_stages,
+    Vector<uint8_t>&                       cached)
 {
     switch (target) {
         case CompileTarget::MSL:
             append_metal_shader_metadata(linked_program, entry_point_index, cached);
-            break;
+            return true;
         case CompileTarget::HOST:
-            append_host_shader_metadata(linked_program, entry_point_index, entry, module_name, source_text, host_flags, cached);
-            break;
+            return append_host_shader_metadata(linked_program, entry_point_index, entry, module_name, source_text, host_flags, host_entry_stages, cached);
         case CompileTarget::SPIRV:
         case CompileTarget::DXIL:
         case CompileTarget::AUTO:
-            break;
+            return true;
     }
+    return true;
 }
 
 bool CompileResultInternal::get_shader_blob(CString entry, ShaderBlob& blob)
@@ -890,7 +973,10 @@ bool CompileResultInternal::get_shader_blob(CString entry, ShaderBlob& blob)
     cached.resize(code_blob->getBufferSize());
     std::memcpy(cached.data(), code_blob->getBufferPointer(), cached.size());
 
-    append_target_shader_metadata(target, linked_program.get(), entry_point_index, entry, module_name, source_text, host_flags, cached);
+    if (!append_target_shader_metadata(target, linked_program.get(), entry_point_index, entry, module_name, source_text, host_flags, host_entry_stages, cached)) {
+        compiled_blobs.erase(entry);
+        return false;
+    }
 
     if (reused_linked) {
         linked_programs.erase(entry);

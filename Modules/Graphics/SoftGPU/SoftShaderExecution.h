@@ -6,6 +6,7 @@
 #include <cstring>
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Compiler/HostShaderFormat.h>
 
 namespace lyra::softgpu
 {
@@ -38,13 +39,13 @@ namespace lyra::softgpu
     struct ShadedVertexOutput
     {
         Vector4 position;
-        float   varyings[16];
+        float   varyings[HOST_SHADER_MAX_VARYING_FLOATS];
     };
 
     struct FragmentShaderInput
     {
         Vector4 position;
-        float   varyings[16];
+        float   varyings[HOST_SHADER_MAX_VARYING_FLOATS];
     };
 
     struct ComputeThreadVaryingInput

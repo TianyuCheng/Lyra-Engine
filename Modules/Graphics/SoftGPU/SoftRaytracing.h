@@ -39,7 +39,8 @@ namespace lyra::softgpu
     {
         Matrix4x4     transform{1.0f};
         Matrix4x4     inv_transform{1.0f};
-        float         det_sign = 1.0f;
+        float         det_sign    = 1.0f;
+        bool          is_identity = true;
         GPUBlasHandle blas;
         uint          custom_index = 0;
         ubyte         mask         = 0xFF;

@@ -71,10 +71,11 @@ void SoftThreadPool::shutdown()
 
 void SoftThreadPool::dispatch_work(uint count, SoftTaskDesc task)
 {
-    current_task = task;
-    total_count  = count;
+    const uint num_threads = thread_count();
+    current_task           = task;
+    total_count            = count;
+    chunk_size             = std::clamp(count / (num_threads * 16u), 1u, 16u);
     next_index.store(0, memory_order_relaxed);
-    remaining.store(count, memory_order_relaxed);
     active_workers.store(static_cast<uint>(workers.size()), memory_order_release);
     generation.fetch_add(1, memory_order_seq_cst);
 
@@ -83,30 +84,31 @@ void SoftThreadPool::dispatch_work(uint count, SoftTaskDesc task)
         cv_work.notify_all();
     }
 
-    // calling thread participates
+    // calling thread participates using adaptive chunking
+    const uint step = chunk_size;
     while (true) {
-        uint idx = next_index.fetch_add(1, memory_order_relaxed);
-        if (idx >= count) break;
-        task.execute(idx);
-        remaining.fetch_sub(1, memory_order_acq_rel);
+        uint start = next_index.fetch_add(step, memory_order_relaxed);
+        if (start >= count) break;
+        uint end = std::min(start + step, count);
+        for (uint idx = start; idx < end; ++idx) {
+            task.execute(idx);
+        }
     }
 
     // short spin-wait before parking on condition variable
-    constexpr int MAX_SPINS = 2000;
+    constexpr int MAX_SPINS = 256;
     for (int spin = 0; spin < MAX_SPINS; ++spin) {
-        if (remaining.load(memory_order_acquire) == 0 &&
-            active_workers.load(memory_order_acquire) == 0) {
+        if (active_workers.load(memory_order_acquire) == 0) {
             current_task = {};
             return;
         }
         cpu_relax();
     }
 
-    // wait until all work is done and all workers have exited their loop
+    // wait until all workers have exited their loop
     UniqueLock lock(mutex);
     cv_done.wait(lock, [&] {
-        return remaining.load(memory_order_acquire) == 0 &&
-               active_workers.load(memory_order_acquire) == 0;
+        return active_workers.load(memory_order_acquire) == 0;
     });
     current_task = {};
 }
@@ -117,7 +119,7 @@ void SoftThreadPool::worker_loop(uint worker_id)
     uint local_gen = 0;
     while (true) {
         // short spin-wait to catch back-to-back dispatches without kernel wake latency
-        constexpr int MAX_SPINS = 4000;
+        constexpr int MAX_SPINS = 256;
         bool          ready     = false;
         for (int spin = 0; spin < MAX_SPINS; ++spin) {
             if (stop.load(memory_order_acquire) || generation.load(memory_order_acquire) != local_gen) {
@@ -143,12 +145,15 @@ void SoftThreadPool::worker_loop(uint worker_id)
         local_gen               = generation.load(memory_order_acquire);
         SoftTaskDesc local_task = current_task;
         uint         count      = total_count;
+        uint         step       = chunk_size;
 
         while (true) {
-            uint idx = next_index.fetch_add(1, memory_order_relaxed);
-            if (idx >= count) break;
-            local_task.execute(idx);
-            remaining.fetch_sub(1, memory_order_acq_rel);
+            uint start = next_index.fetch_add(step, memory_order_relaxed);
+            if (start >= count) break;
+            uint end = std::min(start + step, count);
+            for (uint idx = start; idx < end; ++idx) {
+                local_task.execute(idx);
+            }
         }
 
         if (active_workers.fetch_sub(1, memory_order_acq_rel) == 1) {

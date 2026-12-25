@@ -60,10 +60,10 @@ namespace lyra::softgpu
 
         SoftTaskDesc current_task{};
         Atomic<uint> next_index{0};
-        Atomic<uint> remaining{0};
         Atomic<uint> active_workers{0};
         Atomic<uint> sleeping_workers{0};
         uint         total_count{0};
+        uint         chunk_size{1};
         Atomic<uint> generation{0};
         Atomic<bool> stop{false};
     };

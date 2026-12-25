@@ -13,7 +13,7 @@ from .config import (
     check_vulkan_info,
     find_git_root,
     format_tier_label,
-    get_test_expensive_info,
+    get_test_long_info,
     get_test_metadata,
     infer_test_aspect,
 )
@@ -1453,7 +1453,7 @@ def generate_html_report(args, results, unit_success=True, finished=True, for_we
     for test_name, buckets in snap.items():
         tier_int, complexity, tier_name, cfg_aspect = get_test_metadata(test_name, git_root)
         aspect_name = infer_test_aspect(test_name, cfg_aspect)
-        is_expensive, expensive_backends = get_test_expensive_info(test_name, git_root)
+        is_long, long_backends = get_test_long_info(test_name, git_root)
         readme_dir = os.path.join(git_root, "Tests", "rhi", test_name)
         readme_path = os.path.join(readme_dir, "README.md")
         if not os.path.exists(readme_path):
@@ -1490,11 +1490,11 @@ def generate_html_report(args, results, unit_success=True, finished=True, for_we
             </td>
         </tr>''')
 
-        expensive_row_html = f'''
+        long_row_html = f'''
                     <div class="test-row">
-                        <span class="test-row-label">Expensive</span>
-                        <span class="test-row-val">{html.escape(expensive_backends)}</span>
-                    </div>''' if is_expensive else ""
+                        <span class="test-row-label">Long</span>
+                        <span class="test-row-val">{html.escape(long_backends)}</span>
+                    </div>''' if is_long else ""
 
         html_content.append(f'<tr class="test-row-item" data-test-name="{esc_test_name}" data-tier="{esc_tier}" data-category="{html.escape(aspect_name, quote=True)}">')
         html_content.append(f'''
@@ -1509,7 +1509,7 @@ def generate_html_report(args, results, unit_success=True, finished=True, for_we
                     <div class="test-row">
                         <span class="test-row-label">Complexity</span>
                         <span class="test-row-val">{complexity:.2f}</span>
-                    </div>{expensive_row_html}
+                    </div>{long_row_html}
                     <div class="test-docs-row">
                         <button class="docs-btn {"" if has_readme else "disabled"}"
                                 onclick="openDocs({_js_attr_arg(encoded_docs)}, {_js_attr_arg(test_name)}, {_js_attr_arg(docs_asset_base)})"

@@ -5,6 +5,7 @@
 
 #include "SoftCommon.h"
 #include "SoftTexture.h"
+#include <Lyra/Compiler/HostShaderFormat.h>
 
 namespace lyra::softgpu
 {
@@ -13,11 +14,7 @@ namespace lyra::softgpu
     struct SoftShadedVertex
     {
         Vector4 position{0.0f}; // clip space (X, Y, Z, W)
-        Vector4 color{1.0f};
-        Vector4 texcoord{0.0f};
-        Vector4 normal{0.0f};
-        Vector4 extra{0.0f};
-        float   varyings[16]{};
+        float   varyings[HOST_SHADER_MAX_VARYING_FLOATS]{};
         float   inv_w = 1.0f;
         Vector3 screen{0.0f}; // screen space (x, y, z)
     };
@@ -66,11 +63,10 @@ namespace lyra::softgpu
         uint                 depth_layer              = 0;
 
         // fragment shader callable
-        void*                                                                                  fshader_func  = nullptr;
-        ushort                                                                                 depth_offset  = 0xFFFF;
-        void*                                                                                  uniform_state = nullptr;
-        mutable Function<Vector4(const SoftShadedVertex&)>                                     fragment_shader;
-        mutable Function<void(const SoftShadedVertex&, Vector4* out_colors, uint max_targets)> fragment_shader_mrt;
+        void*  fshader_func  = nullptr;
+        ushort depth_offset  = 0xFFFF;
+        void*  uniform_state = nullptr;
+        bool   has_samplers  = false;
     };
 
     struct SoftRasterizer

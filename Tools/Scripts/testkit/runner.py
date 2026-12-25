@@ -13,7 +13,7 @@ from .config import (
     get_test_metadata,
     get_test_sort_key,
     get_test_thresholds,
-    is_test_expensive_for_backend,
+    is_test_long_for_backend,
 )
 from .image import check_perceptual_mismatch
 
@@ -187,8 +187,8 @@ def run_rhi_tests(args, buckets, on_progress=None, results=None, results_lock=No
             item = (test_name, variant, directory, ref_image, complexity)
             if variant.get("skipped"):
                 pre_skipped_tasks.append((item, "Skipped by Catch2 test configuration"))
-            elif getattr(args, "skip_expensive", False) and is_test_expensive_for_backend(test_name, backend, git_root):
-                pre_skipped_tasks.append((item, "Skipped (configured as expensive test)"))
+            elif not getattr(args, "include_long", False) and is_test_long_for_backend(test_name, backend, git_root):
+                pre_skipped_tasks.append((item, "Skipped (configured as long test)"))
             else:
                 staged_tasks[tier_int][1].append(item)
 
@@ -248,9 +248,6 @@ def run_rhi_tests(args, buckets, on_progress=None, results=None, results_lock=No
             cur_pixel_tol, cur_mismatch_thresh, cur_rmse_thresh = get_test_thresholds(
                 test_name,
                 git_root,
-                args.pixel_tolerance,
-                args.mismatch_threshold,
-                args.rmse_threshold,
             )
             metrics = check_perceptual_mismatch(
                 ref_image,

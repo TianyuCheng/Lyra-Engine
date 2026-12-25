@@ -69,14 +69,13 @@ namespace lyra::softgpu
 
     struct SoftShaderModule
     {
-        Vector<ubyte>    bytecode;
         void*            host_library     = nullptr;
         void*            host_func        = nullptr;
         void*            host_thread_func = nullptr;
         CString          label            = "";
         char             name[64]{};
         uint             param_count = 0;
-        HostParamBinding params[32]{};
+        HostParamBinding params[HOST_SHADER_MAX_PARAMS]{};
         ushort           depth_offset        = 0xFFFF;
         ushort           flags               = 0;
         uint             threadgroup_size[3] = {1, 1, 1};

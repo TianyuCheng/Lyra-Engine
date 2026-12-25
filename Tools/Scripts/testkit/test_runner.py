@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+import runtest
 from testkit.runner import filter_rhi_tests, run_rhi_tests
 
 
@@ -21,20 +22,31 @@ def _make_exec(directory, name, body):
     return path
 
 
-def _make_args(runs_dir, executable):
+def _make_args(runs_dir, executable, include_long=False):
     return types.SimpleNamespace(
         directory=runs_dir,
         executable=executable,
         jobs=1,
         timeout=10,
-        skip_expensive=False,
-        pixel_tolerance=1,
-        mismatch_threshold=0.1,
-        rmse_threshold=1.0,
+        include_long=include_long,
     )
 
 
 class RunnerRegressionTests(unittest.TestCase):
+    def test_cli_defaults_and_flags(self):
+        with patch.dict(os.environ, {}, clear=True):
+            args = runtest.parse_args(["/tmp/lyra-rhi-tests"])
+            self.assertFalse(args.headless)
+            self.assertFalse(args.include_long)
+
+            args = runtest.parse_args(["/tmp/lyra-rhi-tests", "--headless", "--include-long"])
+            self.assertTrue(args.headless)
+            self.assertTrue(args.include_long)
+
+        with patch.dict(os.environ, {"LYRA_TESTKIT_INCLUDE_LONG": "1", "LYRA_TESTKIT_HEADLESS": "1"}, clear=True):
+            args = runtest.parse_args(["/tmp/lyra-rhi-tests"])
+            self.assertTrue(args.include_long)
+            self.assertFalse(runtest._resolve_interactive(args))
     @patch.dict(os.environ, {"LYRA_TESTKIT_FILTER": "metal"})
     def test_exclude_regex_combines_with_name_filter(self):
         names = ["rhi::metal::path_tracer", "rhi::metal::ray_tracing", "rhi::metal::forward", "rhi::vulkan::forward"]

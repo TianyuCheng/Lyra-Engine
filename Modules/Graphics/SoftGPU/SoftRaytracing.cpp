@@ -66,7 +66,6 @@ void SoftBlas::build(const GPUBlasBuildEntry& entry, const SoftResourceManager<S
     }
 
     scene = rtcNewScene(device);
-    rtcSetSceneFlags(scene, RTC_SCENE_FLAG_ROBUST);
     fallback_indices.clear();
 
     for (const auto& tri_geom : entry.geometries.triangles) {
@@ -203,7 +202,6 @@ void SoftTlas::build(const GPUTlasBuildEntry& entry, const SoftResourceManager<S
     }
 
     scene = rtcNewScene(device);
-    rtcSetSceneFlags(scene, RTC_SCENE_FLAG_ROBUST);
     instances.clear();
 
     for (const auto& desc_inst : entry.instances) {
@@ -233,12 +231,18 @@ void SoftTlas::build(const GPUTlasBuildEntry& entry, const SoftResourceManager<S
             xfm[4], xfm[5], xfm[6], xfm[7],
             xfm[8], xfm[9], xfm[10], xfm[11],
             xfm[12], xfm[13], xfm[14], xfm[15]);
-        float det        = glm::determinant(glm::mat3(ti.transform));
-        ti.det_sign      = (det < 0.0f) ? -1.0f : 1.0f;
-        ti.inv_transform = (std::abs(det) > 1e-12f) ? glm::inverse(ti.transform) : Matrix4x4(1.0f);
-        ti.custom_index  = desc_inst.custom_data;
-        ti.mask          = desc_inst.mask;
-        ti.blas          = desc_inst.blas;
+        ti.is_identity = (ti.transform == Matrix4x4(1.0f));
+        if (ti.is_identity) {
+            ti.det_sign      = 1.0f;
+            ti.inv_transform = Matrix4x4(1.0f);
+        } else {
+            float det        = glm::determinant(glm::mat3(ti.transform));
+            ti.det_sign      = (det < 0.0f) ? -1.0f : 1.0f;
+            ti.inv_transform = (std::abs(det) > 1e-12f) ? glm::inverse(ti.transform) : Matrix4x4(1.0f);
+        }
+        ti.custom_index = desc_inst.custom_data;
+        ti.mask         = desc_inst.mask;
+        ti.blas         = desc_inst.blas;
         instances.push_back(ti);
     }
 
@@ -361,7 +365,7 @@ bool SoftTlas::intersect_inline(const Vector3& origin, const Vector3& dir, float
         Vector3 ng(rayhit.hit.Ng_x, rayhit.hit.Ng_y, rayhit.hit.Ng_z);
         Vector3 local_dir = dir;
         float   det_sign  = 1.0f;
-        if (inst_idx < instances.size()) {
+        if (inst_idx < instances.size() && !instances[inst_idx].is_identity) {
             local_dir = Vector3(instances[inst_idx].inv_transform * Vector4(dir, 0.0f));
             det_sign  = instances[inst_idx].det_sign;
         }

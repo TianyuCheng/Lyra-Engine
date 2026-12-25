@@ -139,6 +139,8 @@ namespace lyra::softgpu
         SoftHostRWTextureWrapper() = default;
         SoftHostRWTextureWrapper(SoftTexture* t, const SoftTextureView* v, SoftThreadPool* thread_pool = nullptr);
 
+        void  reset(SoftTexture* t, const SoftTextureView* v, SoftThreadPool* thread_pool = nullptr);
+        void  release_binding();
         auto  GetDimensions(int mipLevel = -1) -> SlangTextureDimensions override;
         void  Load(const int32_t* v, void* outData, usize dataSize) override;
         void  Sample(void* samplerState, const float* loc, void* outData, usize dataSize) override;

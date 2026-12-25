@@ -274,30 +274,20 @@ def do_test(args: argparse.Namespace):
     # Handle extra positional/flag args
     extra_args = getattr(args, "extra_args", [])
     for extra in extra_args:
-        if extra in ("--non-interactive", "--headless"):
-            args.non_interactive = True
-        elif extra == "--interactive":
-            args.interactive = True
-        elif extra in ("--skip-expensive", "--skip-long"):
-            args.skip_expensive = True
-        elif extra in ("--no-skip-expensive", "--include-expensive", "--no-skip-long", "--include-long"):
-            args.skip_expensive = False
+        if extra == "--headless":
+            args.headless = True
+        elif extra == "--include-long":
+            args.include_long = True
         elif not extra.startswith("-") and args.target in ("all", None):
             args.target = extra
 
     if not args.target:
         args.target = "all"
-    elif args.target in ("--non-interactive", "--headless"):
-        args.non_interactive = True
+    elif args.target == "--headless":
+        args.headless = True
         args.target = "all"
-    elif args.target == "--interactive":
-        args.interactive = True
-        args.target = "all"
-    elif args.target in ("--skip-expensive", "--skip-long"):
-        args.skip_expensive = True
-        args.target = "all"
-    elif args.target in ("--no-skip-expensive", "--include-expensive", "--no-skip-long", "--include-long"):
-        args.skip_expensive = False
+    elif args.target == "--include-long":
+        args.include_long = True
         args.target = "all"
 
     target = args.target if args.target in ("unit-tests", "rhi-tests", "testkit") else "testkit"
@@ -307,14 +297,10 @@ def do_test(args: argparse.Namespace):
         env_vars["LYRA_TESTKIT_FILTER"] = args.target
     if args.exclude:
         env_vars["LYRA_TESTKIT_EXCLUDE"] = args.exclude
-    if getattr(args, "non_interactive", False):
-        env_vars["LYRA_TESTKIT_NON_INTERACTIVE"] = "1"
-    elif getattr(args, "interactive", None) is True:
-        env_vars["LYRA_TESTKIT_INTERACTIVE"] = "1"
-    if getattr(args, "skip_expensive", None) is True:
-        env_vars["LYRA_TESTKIT_SKIP_EXPENSIVE"] = "1"
-    elif getattr(args, "skip_expensive", None) is False:
-        env_vars["LYRA_TESTKIT_SKIP_EXPENSIVE"] = "0"
+    if getattr(args, "headless", False):
+        env_vars["LYRA_TESTKIT_HEADLESS"] = "1"
+    if getattr(args, "include_long", False):
+        env_vars["LYRA_TESTKIT_INCLUDE_LONG"] = "1"
     execute(command, env_vars, check=True)
 
 def do_amalgamate(args: argparse.Namespace):
@@ -409,10 +395,8 @@ def parse_args():
     test_parser = subparsers.add_parser("test")
     test_parser.add_argument("--target", nargs="?", default="all")
     test_parser.add_argument("--exclude", metavar="REGEX", help="exclude RHI test names matching a regular expression")
-    test_parser.add_argument("--interactive", action="store_true", default=None)
-    test_parser.add_argument("--non-interactive", "--headless", dest="non_interactive", action="store_true", default=False)
-    test_parser.add_argument("--skip-expensive", "--skip-long", dest="skip_expensive", action="store_true", default=None)
-    test_parser.add_argument("--no-skip-expensive", "--include-expensive", "--no-skip-long", "--include-long", dest="skip_expensive", action="store_false", default=None)
+    test_parser.add_argument("--headless", action="store_true", default=False)
+    test_parser.add_argument("--include-long", action="store_true", default=False)
     test_parser.add_argument("extra_args", nargs="*")
 
     # just amalgamate headers
