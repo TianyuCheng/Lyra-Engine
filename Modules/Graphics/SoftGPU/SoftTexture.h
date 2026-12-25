@@ -45,6 +45,11 @@ namespace lyra::softgpu
         Vector4 read_rgba(uint x, uint y, uint z = 0, uint mip = 0, uint layer = 0) const;
         void    write_rgba(uint x, uint y, const Vector4& color, uint z = 0, uint mip = 0, uint layer = 0);
 
+        // Fast format-specialized bilinear/nearest helpers avoiding per-texel get_texel_ptr + format switches
+        Vector4 sample_mip_nearest(uint cx, uint cy, uint cz, uint mip, uint layer) const;
+        Vector4 sample_mip_bilinear(uint cx0, uint cx1, uint cy0, uint cy1, float fx, float fy, uint cz, uint mip, uint layer) const;
+        void    write_texel_direct(ubyte* ptr, const Vector4& color) const;
+
         float read_depth(uint x, uint y, uint mip = 0, uint layer = 0) const;
         void  write_depth(uint x, uint y, float depth, uint mip = 0, uint layer = 0);
 

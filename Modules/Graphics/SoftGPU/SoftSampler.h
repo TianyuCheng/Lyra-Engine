@@ -59,7 +59,11 @@ namespace lyra::softgpu
 
         float   wrap_coord(float coord, GPUAddressMode mode) const;
         Vector4 sample_2d(const SoftTexture& tex, const SoftTextureView& view, float u, float v, float lod = 0.0f) const;
+        Vector4 sample_2d_fast(const SoftTexture& tex, uint base_mip, uint mip_count, uint layer, float u, float v, float lod = 0.0f) const;
+        Vector4 sample_3d_fast(const SoftTexture& tex, uint base_mip, uint mip_count, float u, float v, float w, float lod = 0.0f) const;
         Vector4 sample_2d_grad(const SoftTexture& tex, const SoftTextureView& view, float u, float v,
+            float dudx, float dvdx, float dudy, float dvdy) const;
+        Vector4 sample_2d_grad_fast(const SoftTexture& tex, uint base_mip, uint mip_count, uint layer, float u, float v,
             float dudx, float dvdx, float dudy, float dvdy) const;
 
         void destroy() {}

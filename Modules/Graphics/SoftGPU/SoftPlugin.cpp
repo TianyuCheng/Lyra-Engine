@@ -170,6 +170,13 @@ static void* resolve_host_symbol(void* handle, CString symbol_name)
         return sym;
     }
 
+    // Prefer Slang's direct per-thread entry for [numthreads(1,1,1)] VS/FS wrappers
+    // to avoid 3-level nested workgroup loop overhead on every vertex/fragment call.
+    String thread_wrapper = String(symbol_name) + "_Callable_Thread";
+    if (void* sym = find_sym(thread_wrapper.c_str())) {
+        return sym;
+    }
+
     String wrapper = String(symbol_name) + "_Callable";
     return find_sym(wrapper.c_str());
 }

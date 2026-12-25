@@ -699,36 +699,79 @@ static void execute_draw(SoftDevice& device, ExecutionContext& ctx, uint vertex_
 
     bool is_strip = (p.r_ctx.primitive.topology == GPUPrimitiveTopology::TRIANGLE_STRIP);
     uint num_tris = is_strip ? (vertex_count >= 3 ? vertex_count - 2 : 0) : (vertex_count / 3);
+    if (num_tris == 0) return;
 
-    Vector<SoftRasterTriangle> draw_tris;
+    static thread_local Vector<SoftRasterTriangle> tls_draw_tris;
+    Vector<SoftRasterTriangle>&                    draw_tris = tls_draw_tris;
+    draw_tris.clear();
+
+    static thread_local Vector<SoftShadedVertex> tls_verts;
+    Vector<SoftShadedVertex>&                    verts = tls_verts;
+
     for (uint inst = 0; inst < instance_count; ++inst) {
         uint current_inst = first_instance + inst;
-        for (uint t = 0; t < num_tris; ++t) {
-            uint off0, off1, off2;
-            if (is_strip) {
-                if (t % 2 == 0) {
-                    off0 = t;
-                    off1 = t + 1;
-                    off2 = t + 2;
-                } else {
-                    off0 = t + 1;
-                    off1 = t;
-                    off2 = t + 2;
+        if (vertex_count >= 256 && device.thread_pool.thread_count() > 1) {
+            verts.resize(vertex_count);
+            constexpr uint CHUNK_SIZE = 64;
+            uint           num_chunks = (vertex_count + CHUNK_SIZE - 1) / CHUNK_SIZE;
+            device.thread_pool.parallel_for(num_chunks, [&verts, &read_vert, vertex_count, current_inst](uint chunk) {
+                uint start = chunk * CHUNK_SIZE;
+                uint end   = std::min(start + CHUNK_SIZE, vertex_count);
+                for (uint i = start; i < end; ++i) {
+                    verts[i] = read_vert(i, current_inst);
                 }
-            } else {
-                off0 = t * 3 + 0;
-                off1 = t * 3 + 1;
-                off2 = t * 3 + 2;
+            });
+            for (uint t = 0; t < num_tris; ++t) {
+                uint off0, off1, off2;
+                if (is_strip) {
+                    if ((t & 1u) == 0u) {
+                        off0 = t;
+                        off1 = t + 1;
+                        off2 = t + 2;
+                    } else {
+                        off0 = t + 1;
+                        off1 = t;
+                        off2 = t + 2;
+                    }
+                } else {
+                    off0 = t * 3 + 0;
+                    off1 = t * 3 + 1;
+                    off2 = t * 3 + 2;
+                }
+                SoftRasterizer::clip_and_project_triangle(verts[off0], verts[off1], verts[off2], ctx.viewport, draw_tris);
+                if (draw_tris.size() >= 4096) {
+                    SoftRasterizer::rasterize_triangles(draw_tris, p.r_ctx, &device.thread_pool);
+                    draw_tris.clear();
+                }
             }
+        } else {
+            for (uint t = 0; t < num_tris; ++t) {
+                uint off0, off1, off2;
+                if (is_strip) {
+                    if ((t & 1u) == 0u) {
+                        off0 = t;
+                        off1 = t + 1;
+                        off2 = t + 2;
+                    } else {
+                        off0 = t + 1;
+                        off1 = t;
+                        off2 = t + 2;
+                    }
+                } else {
+                    off0 = t * 3 + 0;
+                    off1 = t * 3 + 1;
+                    off2 = t * 3 + 2;
+                }
 
-            SoftShadedVertex v0 = read_vert(off0, current_inst);
-            SoftShadedVertex v1 = read_vert(off1, current_inst);
-            SoftShadedVertex v2 = read_vert(off2, current_inst);
+                SoftShadedVertex v0 = read_vert(off0, current_inst);
+                SoftShadedVertex v1 = read_vert(off1, current_inst);
+                SoftShadedVertex v2 = read_vert(off2, current_inst);
 
-            SoftRasterizer::clip_and_project_triangle(v0, v1, v2, ctx.viewport, draw_tris);
-            if (draw_tris.size() >= 4096) {
-                SoftRasterizer::rasterize_triangles(draw_tris, p.r_ctx, &device.thread_pool);
-                draw_tris.clear();
+                SoftRasterizer::clip_and_project_triangle(v0, v1, v2, ctx.viewport, draw_tris);
+                if (draw_tris.size() >= 4096) {
+                    SoftRasterizer::rasterize_triangles(draw_tris, p.r_ctx, &device.thread_pool);
+                    draw_tris.clear();
+                }
             }
         }
     }
@@ -1028,41 +1071,143 @@ static void execute_draw_indexed(SoftDevice& device, ExecutionContext& ctx, uint
         return sv;
     };
 
-    bool                       is_strip = (p.r_ctx.primitive.topology == GPUPrimitiveTopology::TRIANGLE_STRIP);
-    uint                       num_tris = is_strip ? (index_count >= 3 ? index_count - 2 : 0) : (index_count / 3);
-    Vector<SoftRasterTriangle> draw_tris;
-    for (uint inst = 0; inst < instance_count; ++inst) {
-        uint current_inst = first_instance + inst;
-        for (uint t = 0; t < num_tris; ++t) {
-            uint off0, off1, off2;
-            if (is_strip) {
-                if (t % 2 == 0) {
-                    off0 = t;
-                    off1 = t + 1;
-                    off2 = t + 2;
-                } else {
-                    off0 = t + 1;
-                    off1 = t;
-                    off2 = t + 2;
-                }
+    bool is_strip = (p.r_ctx.primitive.topology == GPUPrimitiveTopology::TRIANGLE_STRIP);
+    uint num_tris = is_strip ? (index_count >= 3 ? index_count - 2 : 0) : (index_count / 3);
+    if (num_tris == 0) return;
+
+    static thread_local Vector<SoftRasterTriangle> tls_draw_tris;
+    Vector<SoftRasterTriangle>&                    draw_tris = tls_draw_tris;
+    draw_tris.clear();
+
+    // Post-transform vertex cache + parallel vertex shading for indexed meshes:
+    // shade each unique referenced vertex once per instance instead of once per triangle corner.
+    const uint used_index_count = is_strip ? index_count : (num_tris * 3);
+    bool       use_vcache       = false;
+    uint       min_idx          = UINT32_MAX;
+    uint       max_idx          = 0;
+
+    if (used_index_count >= 12) {
+        for (uint i = 0; i < used_index_count; ++i) {
+            uint v = read_index(first_index + i) + static_cast<uint>(base_vertex);
+            if (v < min_idx) min_idx = v;
+            if (v > max_idx) max_idx = v;
+        }
+        if (max_idx >= min_idx) {
+            ulong span = static_cast<ulong>(max_idx - min_idx) + 1u;
+            if (span <= 262144u && span <= static_cast<ulong>(used_index_count) * 2u) {
+                use_vcache = true;
+            }
+        }
+    }
+
+    if (use_vcache) {
+        const uint span = max_idx - min_idx + 1u;
+
+        static thread_local Vector<ubyte>            tls_used;
+        static thread_local Vector<uint>             tls_unique_verts;
+        static thread_local Vector<SoftShadedVertex> tls_verts;
+
+        Vector<ubyte>&            used         = tls_used;
+        Vector<uint>&             unique_verts = tls_unique_verts;
+        Vector<SoftShadedVertex>& verts        = tls_verts;
+
+        used.assign(span, 0u);
+        unique_verts.clear();
+        for (uint i = 0; i < used_index_count; ++i) {
+            uint v   = read_index(first_index + i) + static_cast<uint>(base_vertex);
+            uint rel = v - min_idx;
+            if (!used[rel]) {
+                used[rel] = 1u;
+                unique_verts.push_back(v);
+            }
+        }
+        verts.resize(span);
+
+        const uint unique_count = static_cast<uint>(unique_verts.size());
+        for (uint inst = 0; inst < instance_count; ++inst) {
+            uint current_inst = first_instance + inst;
+
+            if (unique_count >= 128 && device.thread_pool.thread_count() > 1) {
+                constexpr uint CHUNK_SIZE = 64;
+                uint           num_chunks = (unique_count + CHUNK_SIZE - 1) / CHUNK_SIZE;
+                device.thread_pool.parallel_for(num_chunks, [&verts, &unique_verts, &read_vertex, unique_count, min_idx, current_inst](uint chunk) {
+                    uint start = chunk * CHUNK_SIZE;
+                    uint end   = std::min(start + CHUNK_SIZE, unique_count);
+                    for (uint k = start; k < end; ++k) {
+                        uint v             = unique_verts[k];
+                        verts[v - min_idx] = read_vertex(v, current_inst);
+                    }
+                });
             } else {
-                off0 = t * 3 + 0;
-                off1 = t * 3 + 1;
-                off2 = t * 3 + 2;
+                for (uint k = 0; k < unique_count; ++k) {
+                    uint v             = unique_verts[k];
+                    verts[v - min_idx] = read_vertex(v, current_inst);
+                }
             }
 
-            uint i0 = read_index(first_index + off0) + base_vertex;
-            uint i1 = read_index(first_index + off1) + base_vertex;
-            uint i2 = read_index(first_index + off2) + base_vertex;
+            for (uint t = 0; t < num_tris; ++t) {
+                uint off0, off1, off2;
+                if (is_strip) {
+                    if ((t & 1u) == 0u) {
+                        off0 = t;
+                        off1 = t + 1;
+                        off2 = t + 2;
+                    } else {
+                        off0 = t + 1;
+                        off1 = t;
+                        off2 = t + 2;
+                    }
+                } else {
+                    off0 = t * 3 + 0;
+                    off1 = t * 3 + 1;
+                    off2 = t * 3 + 2;
+                }
 
-            SoftShadedVertex v0 = read_vertex(i0, current_inst);
-            SoftShadedVertex v1 = read_vertex(i1, current_inst);
-            SoftShadedVertex v2 = read_vertex(i2, current_inst);
+                uint i0 = read_index(first_index + off0) + static_cast<uint>(base_vertex) - min_idx;
+                uint i1 = read_index(first_index + off1) + static_cast<uint>(base_vertex) - min_idx;
+                uint i2 = read_index(first_index + off2) + static_cast<uint>(base_vertex) - min_idx;
 
-            SoftRasterizer::clip_and_project_triangle(v0, v1, v2, ctx.viewport, draw_tris);
-            if (draw_tris.size() >= 4096) {
-                SoftRasterizer::rasterize_triangles(draw_tris, p.r_ctx, &device.thread_pool);
-                draw_tris.clear();
+                SoftRasterizer::clip_and_project_triangle(verts[i0], verts[i1], verts[i2], ctx.viewport, draw_tris);
+                if (draw_tris.size() >= 4096) {
+                    SoftRasterizer::rasterize_triangles(draw_tris, p.r_ctx, &device.thread_pool);
+                    draw_tris.clear();
+                }
+            }
+        }
+    } else {
+        for (uint inst = 0; inst < instance_count; ++inst) {
+            uint current_inst = first_instance + inst;
+            for (uint t = 0; t < num_tris; ++t) {
+                uint off0, off1, off2;
+                if (is_strip) {
+                    if ((t & 1u) == 0u) {
+                        off0 = t;
+                        off1 = t + 1;
+                        off2 = t + 2;
+                    } else {
+                        off0 = t + 1;
+                        off1 = t;
+                        off2 = t + 2;
+                    }
+                } else {
+                    off0 = t * 3 + 0;
+                    off1 = t * 3 + 1;
+                    off2 = t * 3 + 2;
+                }
+
+                uint i0 = read_index(first_index + off0) + base_vertex;
+                uint i1 = read_index(first_index + off1) + base_vertex;
+                uint i2 = read_index(first_index + off2) + base_vertex;
+
+                SoftShadedVertex v0 = read_vertex(i0, current_inst);
+                SoftShadedVertex v1 = read_vertex(i1, current_inst);
+                SoftShadedVertex v2 = read_vertex(i2, current_inst);
+
+                SoftRasterizer::clip_and_project_triangle(v0, v1, v2, ctx.viewport, draw_tris);
+                if (draw_tris.size() >= 4096) {
+                    SoftRasterizer::rasterize_triangles(draw_tris, p.r_ctx, &device.thread_pool);
+                    draw_tris.clear();
+                }
             }
         }
     }

@@ -27,11 +27,7 @@ struct VolumetricFogApp : public TestApp
 
     explicit VolumetricFogApp(const TestAppDescriptor& desc) : TestApp(desc)
     {
-        if (desc.backend == RHIBackend::SOFTGPU) {
-            skipped     = true;
-            skip_reason = "Froxel volumetric fog skipped on SoftGPU to keep regression test duration fast";
-            return;
-        }
+        if (skipped) return;
 
         REQUIRE(plugin.load("lyra-forward"));
         auto api = plugin.get_api();

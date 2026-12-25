@@ -38,7 +38,7 @@ struct VoxelGIApp : public TestApp
     {
         if (desc.backend == RHIBackend::SOFTGPU) {
             skipped     = true;
-            skip_reason = "Voxel GI skipped on SoftGPU to keep regression test duration fast";
+            skip_reason = "Voxel GI requires InterlockedAdd atomics (unsupported on CPU host target)";
             return;
         }
 

@@ -5,6 +5,9 @@
 #if defined(__AVX2__)
 #include <immintrin.h>
 #define LYRA_USE_AVX2 1
+#elif defined(__ARM_NEON) || defined(_M_ARM64)
+#include <arm_neon.h>
+#define LYRA_USE_NEON 1
 #endif
 
 using namespace lyra;
@@ -460,7 +463,41 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
         }
     }
 
-    auto process_pixel = [&](int32_t x, int32_t y, float px, float py, float w0, float w1, float w2, float z, float w, float* depth_row) {
+    // Precompute direct color plane pointer for the common single-target unblended ALL-write-mask path
+    SoftTexture* fast_color_tex   = nullptr;
+    ubyte*       fast_color_base  = nullptr;
+    usize        fast_color_pitch = 0;
+    usize        fast_color_bpp   = 0;
+    uint         fast_color_w     = 0;
+    uint         fast_color_h     = 0;
+    bool         fast_color_raw   = false;
+    if (has_colors && (ctx.color_attachments.size() == 1 || (ctx.color_attachments.empty() && ctx.color_attachment != nullptr))) {
+        SoftTexture* ctex   = !ctx.color_attachments.empty() ? ctx.color_attachments[0] : ctx.color_attachment;
+        uint         clayer = (!ctx.color_attachments.empty() && !ctx.color_layers.empty()) ? ctx.color_layers[0] : ctx.color_layer;
+        const auto&  ct     = (!ctx.color_targets.empty()) ? ctx.color_targets[0] : ctx.color_target;
+        if (ctex && !ct.blend_enable && ct.write_mask == GPUColorWrite::ALL &&
+            clayer < ctex->array_layers && !ctex->mips.empty()) {
+            auto fmt = ctex->format;
+            if (fmt != GPUTextureFormat::RG8UINT && fmt != GPUTextureFormat::RG8SINT &&
+                fmt != GPUTextureFormat::R8UINT && fmt != GPUTextureFormat::R8SINT) {
+                const auto& cm  = ctex->mips[0];
+                usize       off = cm.byte_offset + clayer * cm.layer_pitch;
+                if (off < ctex->data.size()) {
+                    fast_color_tex   = ctex;
+                    fast_color_base  = ctex->data.data() + off;
+                    fast_color_pitch = cm.row_pitch;
+                    fast_color_bpp   = ctex->bpp;
+                    fast_color_w     = cm.width;
+                    fast_color_h     = cm.height;
+                    fast_color_raw   = (fmt == GPUTextureFormat::RGBA32UINT || fmt == GPUTextureFormat::RGBA32SINT || fmt == GPUTextureFormat::RGBA32FLOAT ||
+                                        fmt == GPUTextureFormat::RG32UINT || fmt == GPUTextureFormat::RG32SINT || fmt == GPUTextureFormat::RG32FLOAT ||
+                                        fmt == GPUTextureFormat::R32UINT || fmt == GPUTextureFormat::R32SINT || fmt == GPUTextureFormat::R32FLOAT);
+                }
+            }
+        }
+    }
+
+    auto process_pixel = [&](int32_t x, int32_t y, float px, float py, float w0, float w1, float w2, float z, float w, float* depth_row, ubyte* color_row) {
         // apply depth bias
         float test_write_z = has_depth_bias ? std::clamp(z + depth_bias_val, min_d, max_d) : z;
 
@@ -663,8 +700,14 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
         }
 
         if (has_colors) {
-
-            if (!ctx.color_attachments.empty()) {
+            if (color_row) {
+                ubyte* dst_ptr = color_row + static_cast<usize>(x) * fast_color_bpp;
+                if (fast_color_raw) {
+                    std::memcpy(dst_ptr, &out_colors[0], fast_color_bpp);
+                } else {
+                    fast_color_tex->write_texel_direct(dst_ptr, out_colors[0]);
+                }
+            } else if (!ctx.color_attachments.empty()) {
                 for (usize i = 0; i < ctx.color_attachments.size(); ++i) {
                     auto tex   = ctx.color_attachments[i];
                     uint layer = (i < ctx.color_layers.size()) ? ctx.color_layers[i] : 0u;
@@ -788,6 +831,10 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
                                min_x >= 0 && static_cast<uint>(max_x) < depth32_width)
                                ? (depth32_base + static_cast<usize>(y) * depth32_row_elems)
                                : nullptr;
+        ubyte* color_row = (fast_color_base && y >= 0 && static_cast<uint>(y) < fast_color_h &&
+                               min_x >= 0 && static_cast<uint>(max_x) < fast_color_w)
+                               ? (fast_color_base + static_cast<usize>(y) * fast_color_pitch)
+                               : nullptr;
 
         int32_t x = min_x;
 #if LYRA_USE_AVX2
@@ -838,7 +885,67 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
 
             for (int k = 0; k < 8; ++k) {
                 if (mask & (1 << k)) {
-                    process_pixel(x + k, y, x + k + 0.5f, py, ar_w0[k], ar_w1[k], ar_w2[k], ar_z[k], ar_w[k], depth_row);
+                    process_pixel(x + k, y, x + k + 0.5f, py, ar_w0[k], ar_w1[k], ar_w2[k], ar_z[k], ar_w[k], depth_row, color_row);
+                }
+            }
+        }
+#elif LYRA_USE_NEON
+        // ARM64 NEON 4-wide SIMD rasterization
+        static constexpr float kNeonSteps[4] = {0.0f, 1.0f, 2.0f, 3.0f};
+        const float32x4_t      v_steps       = vld1q_f32(kNeonSteps);
+        const float32x4_t      v_A0          = vdupq_n_f32(A0);
+        const float32x4_t      v_A1          = vdupq_n_f32(A1);
+        const float32x4_t      v_A2          = vdupq_n_f32(A2);
+        const float32x4_t      v_w0_row      = vdupq_n_f32(w0_row);
+        const float32x4_t      v_w1_row      = vdupq_n_f32(w1_row);
+        const float32x4_t      v_w2_row      = vdupq_n_f32(w2_row);
+        const float32x4_t      v_bias0       = vdupq_n_f32(bias0);
+        const float32x4_t      v_bias1       = vdupq_n_f32(bias1);
+        const float32x4_t      v_bias2       = vdupq_n_f32(bias2);
+        const float32x4_t      v_inv_w0      = vdupq_n_f32(v0.inv_w);
+        const float32x4_t      v_inv_w1      = vdupq_n_f32(v1.inv_w);
+        const float32x4_t      v_inv_w2      = vdupq_n_f32(v2.inv_w);
+        const float32x4_t      v_z0          = vdupq_n_f32(v0.screen.z);
+        const float32x4_t      v_z1          = vdupq_n_f32(v1.screen.z);
+        const float32x4_t      v_z2          = vdupq_n_f32(v2.screen.z);
+        const float32x4_t      v_one         = vdupq_n_f32(1.0f);
+
+        for (; x + 3 <= max_x; x += 4) {
+            float       dx0  = (x + 0.5f) - v0.screen.x;
+            float32x4_t v_dx = vaddq_f32(vdupq_n_f32(dx0), v_steps);
+
+            float32x4_t v_w0 = vaddq_f32(v_w0_row, vmulq_f32(v_A0, v_dx));
+            float32x4_t v_w1 = vaddq_f32(v_w1_row, vmulq_f32(v_A1, v_dx));
+            float32x4_t v_w2 = vaddq_f32(v_w2_row, vmulq_f32(v_A2, v_dx));
+
+            uint32x4_t m0      = vcgeq_f32(v_w0, v_bias0);
+            uint32x4_t m1      = vcgeq_f32(v_w1, v_bias1);
+            uint32x4_t m2      = vcgeq_f32(v_w2, v_bias2);
+            uint32x4_t in_mask = vandq_u32(vandq_u32(m0, m1), m2);
+
+            if (vmaxvq_u32(in_mask) == 0) continue; // all 4 pixels outside triangle
+
+            float32x4_t v_inv_w = vaddq_f32(vaddq_f32(vmulq_f32(v_w0, v_inv_w0), vmulq_f32(v_w1, v_inv_w1)), vmulq_f32(v_w2, v_inv_w2));
+            float32x4_t v_w     = vdivq_f32(v_one, v_inv_w);
+            float32x4_t v_z     = vaddq_f32(vaddq_f32(vmulq_f32(v_w0, v_z0), vmulq_f32(v_w1, v_z1)), vmulq_f32(v_w2, v_z2));
+
+            alignas(16) float ar_w0[4];
+            alignas(16) float ar_w1[4];
+            alignas(16) float ar_w2[4];
+            alignas(16) float ar_z[4];
+            alignas(16) float ar_w[4];
+            alignas(16) uint  ar_mask[4];
+
+            vst1q_f32(ar_w0, v_w0);
+            vst1q_f32(ar_w1, v_w1);
+            vst1q_f32(ar_w2, v_w2);
+            vst1q_f32(ar_z, v_z);
+            vst1q_f32(ar_w, v_w);
+            vst1q_u32(ar_mask, in_mask);
+
+            for (int k = 0; k < 4; ++k) {
+                if (ar_mask[k]) {
+                    process_pixel(x + k, y, x + k + 0.5f, py, ar_w0[k], ar_w1[k], ar_w2[k], ar_z[k], ar_w[k], depth_row, color_row);
                 }
             }
         }
@@ -855,7 +962,7 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
                 float z_inv = w0 * v0.inv_w + w1 * v1.inv_w + w2 * v2.inv_w;
                 float w     = (std::abs(z_inv) > 1e-8f) ? (1.0f / z_inv) : 1.0f;
                 float z     = w0 * v0.screen.z + w1 * v1.screen.z + w2 * v2.screen.z;
-                process_pixel(x, y, x + 0.5f, py, w0, w1, w2, z, w, depth_row);
+                process_pixel(x, y, x + 0.5f, py, w0, w1, w2, z, w, depth_row, color_row);
             }
         }
     }

@@ -20,12 +20,6 @@ struct VolumetricCloudsApp : public TestApp
 
     explicit VolumetricCloudsApp(const TestAppDescriptor& desc) : TestApp(desc)
     {
-        if (desc.backend == RHIBackend::SOFTGPU) {
-            skipped     = true;
-            skip_reason = "Volumetric cloud procedural raymarching skipped on SoftGPU to keep regression test duration fast";
-            return;
-        }
-
         if (skipped) return;
 
         auto sys_res  = get_system_resources();

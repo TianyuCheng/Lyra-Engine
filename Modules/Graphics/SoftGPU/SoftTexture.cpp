@@ -172,37 +172,6 @@ static void dir_to_cube_face_uv(float dx, float dy, float dz, uint& out_face, fl
     out_v = 0.5f * (tc / ma + 1.0f);
 }
 
-static void resolve_view_sample_coords(
-    const SoftTexture&     tex,
-    const SoftTextureView& view,
-    const float*           loc,
-    SoftTextureView&       out_view,
-    float&                 out_u,
-    float&                 out_v)
-{
-    out_view = view;
-    out_u    = loc[0];
-    out_v    = loc[1];
-
-    if (view.dimension == GPUTextureViewDimension::x2D_ARRAY) {
-        uint layer = static_cast<uint>(std::max(0.0f, std::round(loc[2])));
-        if (view.array_layer_count > 0) {
-            layer = std::min(layer, view.array_layer_count - 1);
-        }
-        out_view.base_array_layer = std::min(view.base_array_layer + layer, tex.array_layers - 1);
-    } else if (view.dimension == GPUTextureViewDimension::CUBE) {
-        uint face = 0;
-        dir_to_cube_face_uv(loc[0], loc[1], loc[2], face, out_u, out_v);
-        out_view.base_array_layer = std::min(view.base_array_layer + face, tex.array_layers - 1);
-    } else if (view.dimension == GPUTextureViewDimension::CUBE_ARRAY) {
-        uint face = 0;
-        dir_to_cube_face_uv(loc[0], loc[1], loc[2], face, out_u, out_v);
-        uint cube_idx             = static_cast<uint>(std::max(0.0f, std::round(loc[3])));
-        uint layer                = cube_idx * 6 + face;
-        out_view.base_array_layer = std::min(view.base_array_layer + layer, tex.array_layers - 1);
-    }
-}
-
 static usize get_bytes_per_pixel(GPUTextureFormat format)
 {
     switch (format) {
@@ -240,6 +209,100 @@ static usize get_bytes_per_pixel(GPUTextureFormat format)
             return 16;
         default:
             return 4;
+    }
+}
+
+static inline Vector4 decode_texel(const ubyte* ptr, GPUTextureFormat format)
+{
+    constexpr float INV_255   = 1.0f / 255.0f;
+    constexpr float INV_65535 = 1.0f / 65535.0f;
+    switch (format) {
+        case GPUTextureFormat::RGBA8UNORM:
+        case GPUTextureFormat::RGBA8UNORM_SRGB:
+            return Vector4(ptr[0] * INV_255, ptr[1] * INV_255, ptr[2] * INV_255, ptr[3] * INV_255);
+        case GPUTextureFormat::BGRA8UNORM:
+        case GPUTextureFormat::BGRA8UNORM_SRGB:
+            return Vector4(ptr[2] * INV_255, ptr[1] * INV_255, ptr[0] * INV_255, ptr[3] * INV_255);
+        case GPUTextureFormat::R8UNORM:
+            return Vector4(ptr[0] * INV_255, 0.0f, 0.0f, 1.0f);
+        case GPUTextureFormat::RG8UNORM:
+            return Vector4(ptr[0] * INV_255, ptr[1] * INV_255, 0.0f, 1.0f);
+        case GPUTextureFormat::RGBA32FLOAT:
+        {
+            const float* f = reinterpret_cast<const float*>(ptr);
+            return Vector4(f[0], f[1], f[2], f[3]);
+        }
+        case GPUTextureFormat::R32FLOAT:
+        {
+            const float* f = reinterpret_cast<const float*>(ptr);
+            return Vector4(f[0], 0.0f, 0.0f, 1.0f);
+        }
+        case GPUTextureFormat::RG32FLOAT:
+        {
+            const float* f = reinterpret_cast<const float*>(ptr);
+            return Vector4(f[0], f[1], 0.0f, 1.0f);
+        }
+        case GPUTextureFormat::RGBA16FLOAT:
+            return unpack_rgba16f(reinterpret_cast<const ushort*>(ptr));
+        case GPUTextureFormat::RGBA16UNORM:
+        {
+            const ushort* u = reinterpret_cast<const ushort*>(ptr);
+            return Vector4(u[0] * INV_65535, u[1] * INV_65535, u[2] * INV_65535, u[3] * INV_65535);
+        }
+        case GPUTextureFormat::RGBA16SNORM:
+        {
+            const short* s = reinterpret_cast<const short*>(ptr);
+            return Vector4(
+                std::clamp(s[0] / 32767.0f, -1.0f, 1.0f),
+                std::clamp(s[1] / 32767.0f, -1.0f, 1.0f),
+                std::clamp(s[2] / 32767.0f, -1.0f, 1.0f),
+                std::clamp(s[3] / 32767.0f, -1.0f, 1.0f));
+        }
+        case GPUTextureFormat::RG11B10UFLOAT:
+        {
+            uint      packed = *reinterpret_cast<const uint*>(ptr);
+            glm::vec3 rgb    = glm::unpackF2x11_1x10(packed);
+            return Vector4(rgb.r, rgb.g, rgb.b, 1.0f);
+        }
+        case GPUTextureFormat::R8UINT:
+            return Vector4(static_cast<float>(ptr[0]), 0.0f, 0.0f, 1.0f);
+        case GPUTextureFormat::RG8UINT:
+            return Vector4(static_cast<float>(ptr[0]), static_cast<float>(ptr[1]), 0.0f, 1.0f);
+        case GPUTextureFormat::RGBA32UINT:
+        {
+            const uint* u = reinterpret_cast<const uint*>(ptr);
+            return Vector4(static_cast<float>(u[0]), static_cast<float>(u[1]), static_cast<float>(u[2]), static_cast<float>(u[3]));
+        }
+        case GPUTextureFormat::RG32UINT:
+        {
+            const uint* u = reinterpret_cast<const uint*>(ptr);
+            return Vector4(static_cast<float>(u[0]), static_cast<float>(u[1]), 0.0f, 1.0f);
+        }
+        case GPUTextureFormat::R32UINT:
+        {
+            const uint* u = reinterpret_cast<const uint*>(ptr);
+            return Vector4(static_cast<float>(u[0]), 0.0f, 0.0f, 1.0f);
+        }
+        case GPUTextureFormat::DEPTH32FLOAT:
+        case GPUTextureFormat::DEPTH32FLOAT_STENCIL8:
+        {
+            float d = *reinterpret_cast<const float*>(ptr);
+            return Vector4(d, d, d, 1.0f);
+        }
+        case GPUTextureFormat::DEPTH24PLUS_STENCIL8:
+        {
+            uint  val = *reinterpret_cast<const uint*>(ptr);
+            float d   = static_cast<float>(val & 0x00FFFFFFu) / 16777215.0f;
+            return Vector4(d, d, d, 1.0f);
+        }
+        case GPUTextureFormat::DEPTH16UNORM:
+        {
+            ushort d16 = *reinterpret_cast<const ushort*>(ptr);
+            float  d   = static_cast<float>(d16) * INV_65535;
+            return Vector4(d, d, d, 1.0f);
+        }
+        default:
+            return Vector4(ptr[0] * INV_255, ptr[1] * INV_255, ptr[2] * INV_255, ptr[3] * INV_255);
     }
 }
 
@@ -311,118 +374,138 @@ Vector4 SoftTexture::read_rgba(uint x, uint y, uint z, uint mip, uint layer) con
 {
     const ubyte* ptr = get_texel_ptr(x, y, z, mip, layer);
     if (!ptr) return Vector4(0.0f);
+    return decode_texel(ptr, format);
+}
+
+Vector4 SoftTexture::sample_mip_nearest(uint cx, uint cy, uint cz, uint mip, uint layer) const
+{
+    const auto&  m   = mips[mip];
+    const usize  off = m.byte_offset + layer * m.layer_pitch + cz * (m.row_pitch * m.height) + cy * m.row_pitch + cx * bpp;
+    const ubyte* ptr = data.data() + off;
+    return decode_texel(ptr, format);
+}
+
+Vector4 SoftTexture::sample_mip_bilinear(uint cx0, uint cx1, uint cy0, uint cy1, float fx, float fy, uint cz, uint mip, uint layer) const
+{
+    const auto&  m     = mips[mip];
+    const usize  base  = m.byte_offset + layer * m.layer_pitch + cz * (m.row_pitch * m.height);
+    const ubyte* row0  = data.data() + base + cy0 * m.row_pitch;
+    const ubyte* row1  = data.data() + base + cy1 * m.row_pitch;
+    const float  inv_x = 1.0f - fx;
+    const float  inv_y = 1.0f - fy;
+    const float  w00   = inv_x * inv_y;
+    const float  w10   = fx * inv_y;
+    const float  w01   = inv_x * fy;
+    const float  w11   = fx * fy;
+
+    constexpr float INV_255 = 1.0f / 255.0f;
 
     switch (format) {
         case GPUTextureFormat::RGBA8UNORM:
         case GPUTextureFormat::RGBA8UNORM_SRGB:
-            return Vector4(ptr[0] / 255.0f, ptr[1] / 255.0f, ptr[2] / 255.0f, ptr[3] / 255.0f);
+        {
+            const ubyte* p00 = row0 + cx0 * 4;
+            const ubyte* p10 = row0 + cx1 * 4;
+            const ubyte* p01 = row1 + cx0 * 4;
+            const ubyte* p11 = row1 + cx1 * 4;
+            return Vector4(
+                (p00[0] * w00 + p10[0] * w10 + p01[0] * w01 + p11[0] * w11) * INV_255,
+                (p00[1] * w00 + p10[1] * w10 + p01[1] * w01 + p11[1] * w11) * INV_255,
+                (p00[2] * w00 + p10[2] * w10 + p01[2] * w01 + p11[2] * w11) * INV_255,
+                (p00[3] * w00 + p10[3] * w10 + p01[3] * w01 + p11[3] * w11) * INV_255);
+        }
         case GPUTextureFormat::BGRA8UNORM:
         case GPUTextureFormat::BGRA8UNORM_SRGB:
-            return Vector4(ptr[2] / 255.0f, ptr[1] / 255.0f, ptr[0] / 255.0f, ptr[3] / 255.0f);
-        case GPUTextureFormat::R8UNORM:
-            return Vector4(ptr[0] / 255.0f, 0.0f, 0.0f, 1.0f);
-        case GPUTextureFormat::RG8UNORM:
-            return Vector4(ptr[0] / 255.0f, ptr[1] / 255.0f, 0.0f, 1.0f);
-        case GPUTextureFormat::RGBA32FLOAT:
         {
-            const float* f = reinterpret_cast<const float*>(ptr);
-            return Vector4(f[0], f[1], f[2], f[3]);
-        }
-        case GPUTextureFormat::R32FLOAT:
-        {
-            const float* f = reinterpret_cast<const float*>(ptr);
-            return Vector4(f[0], 0.0f, 0.0f, 1.0f);
-        }
-        case GPUTextureFormat::RG32FLOAT:
-        {
-            const float* f = reinterpret_cast<const float*>(ptr);
-            return Vector4(f[0], f[1], 0.0f, 1.0f);
+            const ubyte* p00 = row0 + cx0 * 4;
+            const ubyte* p10 = row0 + cx1 * 4;
+            const ubyte* p01 = row1 + cx0 * 4;
+            const ubyte* p11 = row1 + cx1 * 4;
+            return Vector4(
+                (p00[2] * w00 + p10[2] * w10 + p01[2] * w01 + p11[2] * w11) * INV_255,
+                (p00[1] * w00 + p10[1] * w10 + p01[1] * w01 + p11[1] * w11) * INV_255,
+                (p00[0] * w00 + p10[0] * w10 + p01[0] * w01 + p11[0] * w11) * INV_255,
+                (p00[3] * w00 + p10[3] * w10 + p01[3] * w01 + p11[3] * w11) * INV_255);
         }
         case GPUTextureFormat::RGBA16FLOAT:
         {
-            return unpack_rgba16f(reinterpret_cast<const ushort*>(ptr));
+            Vector4 c00 = unpack_rgba16f(reinterpret_cast<const ushort*>(row0 + cx0 * 8));
+            Vector4 c10 = unpack_rgba16f(reinterpret_cast<const ushort*>(row0 + cx1 * 8));
+            Vector4 c01 = unpack_rgba16f(reinterpret_cast<const ushort*>(row1 + cx0 * 8));
+            Vector4 c11 = unpack_rgba16f(reinterpret_cast<const ushort*>(row1 + cx1 * 8));
+            return c00 * w00 + c10 * w10 + c01 * w01 + c11 * w11;
         }
-        case GPUTextureFormat::RGBA16UNORM:
+        case GPUTextureFormat::RGBA32FLOAT:
         {
-            const ushort* u = reinterpret_cast<const ushort*>(ptr);
+            const float* f00 = reinterpret_cast<const float*>(row0 + cx0 * 16);
+            const float* f10 = reinterpret_cast<const float*>(row0 + cx1 * 16);
+            const float* f01 = reinterpret_cast<const float*>(row1 + cx0 * 16);
+            const float* f11 = reinterpret_cast<const float*>(row1 + cx1 * 16);
             return Vector4(
-                u[0] / 65535.0f,
-                u[1] / 65535.0f,
-                u[2] / 65535.0f,
-                u[3] / 65535.0f);
-        }
-        case GPUTextureFormat::RGBA16SNORM:
-        {
-            const short* s = reinterpret_cast<const short*>(ptr);
-            return Vector4(
-                std::clamp(s[0] / 32767.0f, -1.0f, 1.0f),
-                std::clamp(s[1] / 32767.0f, -1.0f, 1.0f),
-                std::clamp(s[2] / 32767.0f, -1.0f, 1.0f),
-                std::clamp(s[3] / 32767.0f, -1.0f, 1.0f));
-        }
-        case GPUTextureFormat::RG11B10UFLOAT:
-        {
-            uint      packed = *reinterpret_cast<const uint*>(ptr);
-            glm::vec3 rgb    = glm::unpackF2x11_1x10(packed);
-            return Vector4(rgb.r, rgb.g, rgb.b, 1.0f);
-        }
-        case GPUTextureFormat::R8UINT:
-        {
-            return Vector4(static_cast<float>(ptr[0]), 0.0f, 0.0f, 1.0f);
-        }
-        case GPUTextureFormat::RG8UINT:
-        {
-            return Vector4(static_cast<float>(ptr[0]), static_cast<float>(ptr[1]), 0.0f, 1.0f);
-        }
-        case GPUTextureFormat::RGBA32UINT:
-        {
-            const uint* u = reinterpret_cast<const uint*>(ptr);
-            return Vector4(
-                static_cast<float>(u[0]),
-                static_cast<float>(u[1]),
-                static_cast<float>(u[2]),
-                static_cast<float>(u[3]));
-        }
-        case GPUTextureFormat::RG32UINT:
-        {
-            const uint* u = reinterpret_cast<const uint*>(ptr);
-            return Vector4(static_cast<float>(u[0]), static_cast<float>(u[1]), 0.0f, 1.0f);
-        }
-        case GPUTextureFormat::R32UINT:
-        {
-            const uint* u = reinterpret_cast<const uint*>(ptr);
-            return Vector4(static_cast<float>(u[0]), 0.0f, 0.0f, 1.0f);
+                f00[0] * w00 + f10[0] * w10 + f01[0] * w01 + f11[0] * w11,
+                f00[1] * w00 + f10[1] * w10 + f01[1] * w01 + f11[1] * w11,
+                f00[2] * w00 + f10[2] * w10 + f01[2] * w01 + f11[2] * w11,
+                f00[3] * w00 + f10[3] * w10 + f01[3] * w01 + f11[3] * w11);
         }
         case GPUTextureFormat::DEPTH32FLOAT:
-        case GPUTextureFormat::DEPTH32FLOAT_STENCIL8:
         {
-            float d = *reinterpret_cast<const float*>(ptr);
+            float d00 = *reinterpret_cast<const float*>(row0 + cx0 * 4);
+            float d10 = *reinterpret_cast<const float*>(row0 + cx1 * 4);
+            float d01 = *reinterpret_cast<const float*>(row1 + cx0 * 4);
+            float d11 = *reinterpret_cast<const float*>(row1 + cx1 * 4);
+            float d   = d00 * w00 + d10 * w10 + d01 * w01 + d11 * w11;
             return Vector4(d, d, d, 1.0f);
         }
-        case GPUTextureFormat::DEPTH24PLUS_STENCIL8:
+        case GPUTextureFormat::R32FLOAT:
         {
-            uint  val = *reinterpret_cast<const uint*>(ptr);
-            float d   = static_cast<float>(val & 0x00FFFFFF) / 16777215.0f;
-            return Vector4(d, d, d, 1.0f);
+            float r00 = *reinterpret_cast<const float*>(row0 + cx0 * 4);
+            float r10 = *reinterpret_cast<const float*>(row0 + cx1 * 4);
+            float r01 = *reinterpret_cast<const float*>(row1 + cx0 * 4);
+            float r11 = *reinterpret_cast<const float*>(row1 + cx1 * 4);
+            return Vector4(r00 * w00 + r10 * w10 + r01 * w01 + r11 * w11, 0.0f, 0.0f, 1.0f);
         }
-        case GPUTextureFormat::DEPTH16UNORM:
+        case GPUTextureFormat::RG32FLOAT:
         {
-            ushort d16 = *reinterpret_cast<const ushort*>(ptr);
-            float  d   = static_cast<float>(d16) / 65535.0f;
-            return Vector4(d, d, d, 1.0f);
+            const float* f00 = reinterpret_cast<const float*>(row0 + cx0 * 8);
+            const float* f10 = reinterpret_cast<const float*>(row0 + cx1 * 8);
+            const float* f01 = reinterpret_cast<const float*>(row1 + cx0 * 8);
+            const float* f11 = reinterpret_cast<const float*>(row1 + cx1 * 8);
+            return Vector4(
+                f00[0] * w00 + f10[0] * w10 + f01[0] * w01 + f11[0] * w11,
+                f00[1] * w00 + f10[1] * w10 + f01[1] * w01 + f11[1] * w11,
+                0.0f, 1.0f);
+        }
+        case GPUTextureFormat::R8UNORM:
+        {
+            float r = (row0[cx0] * w00 + row0[cx1] * w10 + row1[cx0] * w01 + row1[cx1] * w11) * INV_255;
+            return Vector4(r, 0.0f, 0.0f, 1.0f);
+        }
+        case GPUTextureFormat::RG8UNORM:
+        {
+            const ubyte* p00 = row0 + cx0 * 2;
+            const ubyte* p10 = row0 + cx1 * 2;
+            const ubyte* p01 = row1 + cx0 * 2;
+            const ubyte* p11 = row1 + cx1 * 2;
+            return Vector4(
+                (p00[0] * w00 + p10[0] * w10 + p01[0] * w01 + p11[0] * w11) * INV_255,
+                (p00[1] * w00 + p10[1] * w10 + p01[1] * w01 + p11[1] * w11) * INV_255,
+                0.0f, 1.0f);
         }
         default:
-            return Vector4(ptr[0] / 255.0f, ptr[1] / 255.0f, ptr[2] / 255.0f, ptr[3] / 255.0f);
+        {
+            Vector4 c00 = decode_texel(row0 + cx0 * bpp, format);
+            Vector4 c10 = decode_texel(row0 + cx1 * bpp, format);
+            Vector4 c01 = decode_texel(row1 + cx0 * bpp, format);
+            Vector4 c11 = decode_texel(row1 + cx1 * bpp, format);
+            return c00 * w00 + c10 * w10 + c01 * w01 + c11 * w11;
+        }
     }
 }
 
-void SoftTexture::write_rgba(uint x, uint y, const Vector4& color, uint z, uint mip, uint layer)
+void SoftTexture::write_texel_direct(ubyte* ptr, const Vector4& color) const
 {
-    ubyte* ptr = get_texel_ptr(x, y, z, mip, layer);
-    if (!ptr) return;
-
     auto clamp01 = [](float v) -> float {
-        return std::clamp(v, 0.0f, 1.0f);
+        return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
     };
 
     switch (format) {
@@ -440,12 +523,8 @@ void SoftTexture::write_rgba(uint x, uint y, const Vector4& color, uint z, uint 
             ptr[2] = static_cast<ubyte>(clamp01(color.r) * 255.0f + 0.5f);
             ptr[3] = static_cast<ubyte>(clamp01(color.a) * 255.0f + 0.5f);
             break;
-        case GPUTextureFormat::R8UNORM:
-            ptr[0] = static_cast<ubyte>(clamp01(color.r) * 255.0f + 0.5f);
-            break;
-        case GPUTextureFormat::RG8UNORM:
-            ptr[0] = static_cast<ubyte>(clamp01(color.r) * 255.0f + 0.5f);
-            ptr[1] = static_cast<ubyte>(clamp01(color.g) * 255.0f + 0.5f);
+        case GPUTextureFormat::RGBA16FLOAT:
+            pack_rgba16f(reinterpret_cast<ushort*>(ptr), color);
             break;
         case GPUTextureFormat::RGBA32FLOAT:
         {
@@ -457,11 +536,8 @@ void SoftTexture::write_rgba(uint x, uint y, const Vector4& color, uint z, uint 
             break;
         }
         case GPUTextureFormat::R32FLOAT:
-        {
-            float* f = reinterpret_cast<float*>(ptr);
-            f[0]     = color.r;
+            *reinterpret_cast<float*>(ptr) = color.r;
             break;
-        }
         case GPUTextureFormat::RG32FLOAT:
         {
             float* f = reinterpret_cast<float*>(ptr);
@@ -469,11 +545,16 @@ void SoftTexture::write_rgba(uint x, uint y, const Vector4& color, uint z, uint 
             f[1]     = color.g;
             break;
         }
-        case GPUTextureFormat::RGBA16FLOAT:
-        {
-            pack_rgba16f(reinterpret_cast<ushort*>(ptr), color);
+        case GPUTextureFormat::RG11B10UFLOAT:
+            *reinterpret_cast<uint*>(ptr) = glm::packF2x11_1x10(glm::vec3(std::max(0.0f, color.r), std::max(0.0f, color.g), std::max(0.0f, color.b)));
             break;
-        }
+        case GPUTextureFormat::R8UNORM:
+            ptr[0] = static_cast<ubyte>(clamp01(color.r) * 255.0f + 0.5f);
+            break;
+        case GPUTextureFormat::RG8UNORM:
+            ptr[0] = static_cast<ubyte>(clamp01(color.r) * 255.0f + 0.5f);
+            ptr[1] = static_cast<ubyte>(clamp01(color.g) * 255.0f + 0.5f);
+            break;
         case GPUTextureFormat::RGBA16UNORM:
         {
             ushort* u = reinterpret_cast<ushort*>(ptr);
@@ -495,23 +576,13 @@ void SoftTexture::write_rgba(uint x, uint y, const Vector4& color, uint z, uint 
             s[3] = clamp_snorm(color.a);
             break;
         }
-        case GPUTextureFormat::RG11B10UFLOAT:
-        {
-            uint* u = reinterpret_cast<uint*>(ptr);
-            *u      = glm::packF2x11_1x10(glm::vec3(std::max(0.0f, color.r), std::max(0.0f, color.g), std::max(0.0f, color.b)));
-            break;
-        }
         case GPUTextureFormat::R8UINT:
-        {
             ptr[0] = static_cast<ubyte>(std::clamp(color.r, 0.0f, 255.0f) + 0.5f);
             break;
-        }
         case GPUTextureFormat::RG8UINT:
-        {
             ptr[0] = static_cast<ubyte>(std::clamp(color.r, 0.0f, 255.0f) + 0.5f);
             ptr[1] = static_cast<ubyte>(std::clamp(color.g, 0.0f, 255.0f) + 0.5f);
             break;
-        }
         case GPUTextureFormat::RGBA32UINT:
         {
             uint* u = reinterpret_cast<uint*>(ptr);
@@ -529,11 +600,8 @@ void SoftTexture::write_rgba(uint x, uint y, const Vector4& color, uint z, uint 
             break;
         }
         case GPUTextureFormat::R32UINT:
-        {
-            uint* u = reinterpret_cast<uint*>(ptr);
-            u[0]    = static_cast<uint>(color.r);
+            *reinterpret_cast<uint*>(ptr) = static_cast<uint>(color.r);
             break;
-        }
         default:
             ptr[0] = static_cast<ubyte>(clamp01(color.r) * 255.0f + 0.5f);
             ptr[1] = static_cast<ubyte>(clamp01(color.g) * 255.0f + 0.5f);
@@ -541,6 +609,13 @@ void SoftTexture::write_rgba(uint x, uint y, const Vector4& color, uint z, uint 
             ptr[3] = static_cast<ubyte>(clamp01(color.a) * 255.0f + 0.5f);
             break;
     }
+}
+
+void SoftTexture::write_rgba(uint x, uint y, const Vector4& color, uint z, uint mip, uint layer)
+{
+    ubyte* ptr = get_texel_ptr(x, y, z, mip, layer);
+    if (!ptr) return;
+    write_texel_direct(ptr, color);
 }
 
 float SoftTexture::read_depth(uint x, uint y, uint mip, uint layer) const
@@ -726,44 +801,49 @@ SoftTextureView::SoftTextureView(GPUTextureHandle tex, const GPUTextureViewDescr
 SlangTextureDimensions SoftHostTextureWrapper::GetDimensions(int mipLevel)
 {
     if (!tex) return {2, 0, 0, 0, 0, 0};
-    uint        m   = (mipLevel >= 0) ? std::min(static_cast<uint>(mipLevel), tex->mip_level_count - 1) : 0;
-    const auto& mip = (m < tex->mips.size()) ? tex->mips[m] : SoftMipLevel{tex->extent.width, tex->extent.height, tex->extent.depth};
-    return {2, mip.width, mip.height, mip.depth, tex->mip_level_count, 0};
+    uint        m     = (mipLevel >= 0) ? std::min(static_cast<uint>(mipLevel), tex->mip_level_count - 1) : 0;
+    const auto& mip   = (m < tex->mips.size()) ? tex->mips[m] : SoftMipLevel{tex->extent.width, tex->extent.height, tex->extent.depth};
+    bool        is_3d = (tex->dimension == GPUTextureDimension::x3D) || (view && view->dimension == GPUTextureViewDimension::x3D);
+    uint        shape = is_3d ? 3u : 2u;
+    return {shape, mip.width, mip.height, mip.depth, tex->mip_level_count, tex->array_layers};
 }
 
 void SoftHostTextureWrapper::Load(const int32_t* v, void* outData, usize dataSize)
 {
     if (!tex || !outData || !v) return;
-    int32_t x   = v[0];
-    int32_t y   = v[1];
-    int32_t mip = (v[2] >= 0) ? v[2] : 0;
-    if (x < 0 || y < 0) return;
+    const bool is_3d = (tex->dimension == GPUTextureDimension::x3D) || (view && view->dimension == GPUTextureViewDimension::x3D);
+    int32_t    x     = v[0];
+    int32_t    y     = v[1];
+    int32_t    z     = is_3d ? v[2] : 0;
+    int32_t    mip   = is_3d ? ((v[3] >= 0) ? v[3] : 0) : ((v[2] >= 0) ? v[2] : 0);
+    uint       layer = view ? view->base_array_layer : 0u;
+    if (x < 0 || y < 0 || z < 0) return;
 
     if (tex->format == GPUTextureFormat::DEPTH32FLOAT ||
         tex->format == GPUTextureFormat::DEPTH24PLUS_STENCIL8 ||
         tex->format == GPUTextureFormat::DEPTH16UNORM) {
-        float d = tex->read_depth(static_cast<uint>(x), static_cast<uint>(y), mip);
+        float d = tex->read_depth(static_cast<uint>(x), static_cast<uint>(y), static_cast<uint>(mip), layer);
         if (dataSize == sizeof(float)) {
             *reinterpret_cast<float*>(outData) = d;
         } else if (dataSize >= sizeof(Vector4)) {
             *reinterpret_cast<Vector4*>(outData) = Vector4(d, d, d, 1.0f);
         }
     } else if (tex->format == GPUTextureFormat::RGBA32UINT) {
-        const ubyte* ptr = tex->get_texel_ptr(static_cast<uint>(x), static_cast<uint>(y), 0, mip);
+        const ubyte* ptr = tex->get_texel_ptr(static_cast<uint>(x), static_cast<uint>(y), static_cast<uint>(z), static_cast<uint>(mip), layer);
         if (ptr) {
             std::memcpy(outData, ptr, std::min(dataSize, sizeof(uint) * 4));
         } else {
             std::memset(outData, 0, dataSize);
         }
     } else if (tex->format == GPUTextureFormat::RG32UINT) {
-        const ubyte* ptr = tex->get_texel_ptr(static_cast<uint>(x), static_cast<uint>(y), 0, mip);
+        const ubyte* ptr = tex->get_texel_ptr(static_cast<uint>(x), static_cast<uint>(y), static_cast<uint>(z), static_cast<uint>(mip), layer);
         if (ptr) {
             std::memcpy(outData, ptr, std::min(dataSize, sizeof(uint) * 2));
         } else {
             std::memset(outData, 0, dataSize);
         }
     } else if (tex->format == GPUTextureFormat::R8UINT) {
-        const ubyte* ptr = tex->get_texel_ptr(static_cast<uint>(x), static_cast<uint>(y), 0, mip);
+        const ubyte* ptr = tex->get_texel_ptr(static_cast<uint>(x), static_cast<uint>(y), static_cast<uint>(z), static_cast<uint>(mip), layer);
         uint         val = ptr ? static_cast<uint>(*ptr) : 0u;
         if (dataSize == sizeof(uint)) {
             *reinterpret_cast<uint*>(outData) = val;
@@ -773,7 +853,7 @@ void SoftHostTextureWrapper::Load(const int32_t* v, void* outData, usize dataSiz
             std::memcpy(outData, &val, std::min(dataSize, sizeof(uint)));
         }
     } else if (tex->format == GPUTextureFormat::RG8UINT) {
-        const ubyte* ptr     = tex->get_texel_ptr(static_cast<uint>(x), static_cast<uint>(y), 0, mip);
+        const ubyte* ptr     = tex->get_texel_ptr(static_cast<uint>(x), static_cast<uint>(y), static_cast<uint>(z), static_cast<uint>(mip), layer);
         uint         vals[2] = {ptr ? static_cast<uint>(ptr[0]) : 0u, ptr ? static_cast<uint>(ptr[1]) : 0u};
         if (dataSize == sizeof(uint) * 2) {
             std::memcpy(outData, vals, sizeof(uint) * 2);
@@ -785,7 +865,7 @@ void SoftHostTextureWrapper::Load(const int32_t* v, void* outData, usize dataSiz
             std::memcpy(outData, vals, std::min(dataSize, sizeof(vals)));
         }
     } else {
-        Vector4 c = tex->read_rgba(static_cast<uint>(x), static_cast<uint>(y), 0, mip);
+        Vector4 c = tex->read_rgba(static_cast<uint>(x), static_cast<uint>(y), static_cast<uint>(z), static_cast<uint>(mip), layer);
         if (dataSize == sizeof(float)) {
             *reinterpret_cast<float*>(outData) = c.r;
         } else if (dataSize >= sizeof(Vector4)) {
@@ -799,27 +879,55 @@ void SoftHostTextureWrapper::Load(const int32_t* v, void* outData, usize dataSiz
 void SoftHostTextureWrapper::Sample(void* samplerState, const float* loc, void* outData, usize dataSize)
 {
     if (!tex || !outData || !loc) return;
-    const SoftSampler*     s = reinterpret_cast<const SoftSampler*>(samplerState);
-    SoftTextureView        default_view;
-    const SoftTextureView* vptr = view ? view : &default_view;
-
-    SoftTextureView effective_view;
-    float           u = 0.0f;
-    float           v = 0.0f;
-    resolve_view_sample_coords(*tex, *vptr, loc, effective_view, u, v);
+    const SoftSampler*            s        = reinterpret_cast<const SoftSampler*>(samplerState);
+    const GPUTextureViewDimension dim      = view ? view->dimension : GPUTextureViewDimension::x2D;
+    const uint                    base_mip = view ? view->base_mip_level : 0u;
+    const uint                    mip_cnt  = view ? view->mip_level_count : tex->mip_level_count;
+    uint                          layer    = view ? view->base_array_layer : 0u;
+    float                         u        = loc[0];
+    float                         v        = loc[1];
 
     Vector4 c;
-    if (s) {
-        if (SoftSamplerTLS::current_gradients.has_gradients && vptr->dimension != GPUTextureViewDimension::CUBE && vptr->dimension != GPUTextureViewDimension::CUBE_ARRAY) {
-            const auto& g = SoftSamplerTLS::current_gradients;
-            c             = s->sample_2d_grad(*tex, effective_view, u, v, g.dudx, g.dvdx, g.dudy, g.dvdy);
+    if (dim == GPUTextureViewDimension::x3D || tex->dimension == GPUTextureDimension::x3D) {
+        if (s) {
+            c = s->sample_3d_fast(*tex, base_mip, mip_cnt, u, v, loc[2], 0.0f);
         } else {
-            c = s->sample_2d(*tex, effective_view, u, v, 0.0f);
+            uint px = static_cast<uint>(std::clamp(u * tex->extent.width, 0.0f, float(tex->extent.width > 0 ? tex->extent.width - 1 : 0)));
+            uint py = static_cast<uint>(std::clamp(v * tex->extent.height, 0.0f, float(tex->extent.height > 0 ? tex->extent.height - 1 : 0)));
+            uint pz = static_cast<uint>(std::clamp(loc[2] * tex->extent.depth, 0.0f, float(tex->extent.depth > 0 ? tex->extent.depth - 1 : 0)));
+            c       = tex->read_rgba(px, py, pz, base_mip, 0);
         }
     } else {
-        uint px = static_cast<uint>(std::clamp(u * tex->extent.width, 0.0f, float(tex->extent.width > 0 ? tex->extent.width - 1 : 0)));
-        uint py = static_cast<uint>(std::clamp(v * tex->extent.height, 0.0f, float(tex->extent.height > 0 ? tex->extent.height - 1 : 0)));
-        c       = tex->read_rgba(px, py, 0, effective_view.base_mip_level, effective_view.base_array_layer);
+        if (dim != GPUTextureViewDimension::x2D) {
+            if (dim == GPUTextureViewDimension::x2D_ARRAY) {
+                uint l = static_cast<uint>(std::max(0.0f, std::round(loc[2])));
+                if (view && view->array_layer_count > 0) l = std::min(l, view->array_layer_count - 1);
+                layer = std::min(layer + l, tex->array_layers - 1);
+            } else if (dim == GPUTextureViewDimension::CUBE) {
+                uint face = 0;
+                dir_to_cube_face_uv(loc[0], loc[1], loc[2], face, u, v);
+                layer = std::min(layer + face, tex->array_layers - 1);
+            } else if (dim == GPUTextureViewDimension::CUBE_ARRAY) {
+                uint face = 0;
+                dir_to_cube_face_uv(loc[0], loc[1], loc[2], face, u, v);
+                uint cube_idx = static_cast<uint>(std::max(0.0f, std::round(loc[3])));
+                layer         = std::min(layer + cube_idx * 6 + face, tex->array_layers - 1);
+            }
+        }
+
+        if (s) {
+            if (SoftSamplerTLS::current_gradients.has_gradients &&
+                dim != GPUTextureViewDimension::CUBE && dim != GPUTextureViewDimension::CUBE_ARRAY) {
+                const auto& g = SoftSamplerTLS::current_gradients;
+                c             = s->sample_2d_grad_fast(*tex, base_mip, mip_cnt, layer, u, v, g.dudx, g.dvdx, g.dudy, g.dvdy);
+            } else {
+                c = s->sample_2d_fast(*tex, base_mip, mip_cnt, layer, u, v, 0.0f);
+            }
+        } else {
+            uint px = static_cast<uint>(std::clamp(u * tex->extent.width, 0.0f, float(tex->extent.width > 0 ? tex->extent.width - 1 : 0)));
+            uint py = static_cast<uint>(std::clamp(v * tex->extent.height, 0.0f, float(tex->extent.height > 0 ? tex->extent.height - 1 : 0)));
+            c       = tex->read_rgba(px, py, 0, base_mip, layer);
+        }
     }
 
     if (dataSize == sizeof(float)) {
@@ -834,22 +942,51 @@ void SoftHostTextureWrapper::Sample(void* samplerState, const float* loc, void* 
 void SoftHostTextureWrapper::SampleLevel(void* samplerState, const float* loc, float level, void* outData, usize dataSize)
 {
     if (!tex || !outData || !loc) return;
-    const SoftSampler*     s = reinterpret_cast<const SoftSampler*>(samplerState);
-    SoftTextureView        default_view;
-    const SoftTextureView* vptr = view ? view : &default_view;
-
-    SoftTextureView effective_view;
-    float           u = 0.0f;
-    float           v = 0.0f;
-    resolve_view_sample_coords(*tex, *vptr, loc, effective_view, u, v);
+    const SoftSampler*            s        = reinterpret_cast<const SoftSampler*>(samplerState);
+    const GPUTextureViewDimension dim      = view ? view->dimension : GPUTextureViewDimension::x2D;
+    const uint                    base_mip = view ? view->base_mip_level : 0u;
+    const uint                    mip_cnt  = view ? view->mip_level_count : tex->mip_level_count;
+    uint                          layer    = view ? view->base_array_layer : 0u;
+    float                         u        = loc[0];
+    float                         v        = loc[1];
 
     Vector4 c;
-    if (s) {
-        c = s->sample_2d(*tex, effective_view, u, v, level);
+    if (dim == GPUTextureViewDimension::x3D || tex->dimension == GPUTextureDimension::x3D) {
+        if (s) {
+            c = s->sample_3d_fast(*tex, base_mip, mip_cnt, u, v, loc[2], level);
+        } else {
+            uint        mip = std::min(static_cast<uint>(std::max(0.0f, level)), tex->mip_level_count - 1);
+            const auto& m   = tex->mips[mip];
+            uint        px  = static_cast<uint>(std::clamp(u * m.width, 0.0f, float(m.width > 0 ? m.width - 1 : 0)));
+            uint        py  = static_cast<uint>(std::clamp(v * m.height, 0.0f, float(m.height > 0 ? m.height - 1 : 0)));
+            uint        pz  = static_cast<uint>(std::clamp(loc[2] * m.depth, 0.0f, float(m.depth > 0 ? m.depth - 1 : 0)));
+            c               = tex->read_rgba(px, py, pz, mip, 0);
+        }
     } else {
-        uint px = static_cast<uint>(std::clamp(u * tex->extent.width, 0.0f, float(tex->extent.width > 0 ? tex->extent.width - 1 : 0)));
-        uint py = static_cast<uint>(std::clamp(v * tex->extent.height, 0.0f, float(tex->extent.height > 0 ? tex->extent.height - 1 : 0)));
-        c       = tex->read_rgba(px, py, 0, static_cast<uint>(std::max(0.0f, level)), effective_view.base_array_layer);
+        if (dim != GPUTextureViewDimension::x2D) {
+            if (dim == GPUTextureViewDimension::x2D_ARRAY) {
+                uint l = static_cast<uint>(std::max(0.0f, std::round(loc[2])));
+                if (view && view->array_layer_count > 0) l = std::min(l, view->array_layer_count - 1);
+                layer = std::min(layer + l, tex->array_layers - 1);
+            } else if (dim == GPUTextureViewDimension::CUBE) {
+                uint face = 0;
+                dir_to_cube_face_uv(loc[0], loc[1], loc[2], face, u, v);
+                layer = std::min(layer + face, tex->array_layers - 1);
+            } else if (dim == GPUTextureViewDimension::CUBE_ARRAY) {
+                uint face = 0;
+                dir_to_cube_face_uv(loc[0], loc[1], loc[2], face, u, v);
+                uint cube_idx = static_cast<uint>(std::max(0.0f, std::round(loc[3])));
+                layer         = std::min(layer + cube_idx * 6 + face, tex->array_layers - 1);
+            }
+        }
+
+        if (s) {
+            c = s->sample_2d_fast(*tex, base_mip, mip_cnt, layer, u, v, level);
+        } else {
+            uint px = static_cast<uint>(std::clamp(u * tex->extent.width, 0.0f, float(tex->extent.width > 0 ? tex->extent.width - 1 : 0)));
+            uint py = static_cast<uint>(std::clamp(v * tex->extent.height, 0.0f, float(tex->extent.height > 0 ? tex->extent.height - 1 : 0)));
+            c       = tex->read_rgba(px, py, 0, static_cast<uint>(std::max(0.0f, level)), layer);
+        }
     }
 
     if (dataSize == sizeof(float)) {
