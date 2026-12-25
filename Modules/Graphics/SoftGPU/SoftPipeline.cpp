@@ -166,7 +166,12 @@ SoftComputePipeline::SoftComputePipeline(const GPUComputePipelineDescriptor& des
         auto dev = get_device();
         auto sm  = dev ? dev->shader_modules.find(desc.compute.module.to_slotmap_handle<SoftShaderModule>()) : nullptr;
         if (sm) {
-            cshader_func = sm->host_func;
+            cshader_func        = sm->host_func;
+            cshader_thread_func = sm->host_thread_func;
+            flags               = sm->flags;
+            threadgroup_size[0] = sm->threadgroup_size[0];
+            threadgroup_size[1] = sm->threadgroup_size[1];
+            threadgroup_size[2] = sm->threadgroup_size[2];
         }
     }
 }

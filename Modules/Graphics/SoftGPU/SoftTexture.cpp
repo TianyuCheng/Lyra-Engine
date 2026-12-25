@@ -801,49 +801,53 @@ SoftTextureView::SoftTextureView(GPUTextureHandle tex, const GPUTextureViewDescr
 SlangTextureDimensions SoftHostTextureWrapper::GetDimensions(int mipLevel)
 {
     if (!tex) return {2, 0, 0, 0, 0, 0};
-    uint        m     = (mipLevel >= 0) ? std::min(static_cast<uint>(mipLevel), tex->mip_level_count - 1) : 0;
+    uint base_mip = view ? view->base_mip_level : 0u;
+    uint mip_cnt  = view ? view->mip_level_count : tex->mip_level_count;
+    uint m        = base_mip + ((mipLevel >= 0) ? static_cast<uint>(mipLevel) : 0u);
+    if (m >= tex->mip_level_count) m = tex->mip_level_count - 1;
     const auto& mip   = (m < tex->mips.size()) ? tex->mips[m] : SoftMipLevel{tex->extent.width, tex->extent.height, tex->extent.depth};
     bool        is_3d = (tex->dimension == GPUTextureDimension::x3D) || (view && view->dimension == GPUTextureViewDimension::x3D);
     uint        shape = is_3d ? 3u : 2u;
-    return {shape, mip.width, mip.height, mip.depth, tex->mip_level_count, tex->array_layers};
+    return {shape, mip.width, mip.height, mip.depth, mip_cnt, tex->array_layers};
 }
 
 void SoftHostTextureWrapper::Load(const int32_t* v, void* outData, usize dataSize)
 {
     if (!tex || !outData || !v) return;
-    const bool is_3d = (tex->dimension == GPUTextureDimension::x3D) || (view && view->dimension == GPUTextureViewDimension::x3D);
-    int32_t    x     = v[0];
-    int32_t    y     = v[1];
-    int32_t    z     = is_3d ? v[2] : 0;
-    int32_t    mip   = is_3d ? ((v[3] >= 0) ? v[3] : 0) : ((v[2] >= 0) ? v[2] : 0);
-    uint       layer = view ? view->base_array_layer : 0u;
+    const bool is_3d    = (tex->dimension == GPUTextureDimension::x3D) || (view && view->dimension == GPUTextureViewDimension::x3D);
+    int32_t    x        = v[0];
+    int32_t    y        = v[1];
+    int32_t    z        = is_3d ? v[2] : 0;
+    uint       base_mip = view ? view->base_mip_level : 0u;
+    uint       mip      = base_mip + static_cast<uint>(is_3d ? ((v[3] >= 0) ? v[3] : 0) : ((v[2] >= 0) ? v[2] : 0));
+    uint       layer    = view ? view->base_array_layer : 0u;
     if (x < 0 || y < 0 || z < 0) return;
 
     if (tex->format == GPUTextureFormat::DEPTH32FLOAT ||
         tex->format == GPUTextureFormat::DEPTH24PLUS_STENCIL8 ||
         tex->format == GPUTextureFormat::DEPTH16UNORM) {
-        float d = tex->read_depth(static_cast<uint>(x), static_cast<uint>(y), static_cast<uint>(mip), layer);
+        float d = tex->read_depth(static_cast<uint>(x), static_cast<uint>(y), mip, layer);
         if (dataSize == sizeof(float)) {
             *reinterpret_cast<float*>(outData) = d;
         } else if (dataSize >= sizeof(Vector4)) {
             *reinterpret_cast<Vector4*>(outData) = Vector4(d, d, d, 1.0f);
         }
     } else if (tex->format == GPUTextureFormat::RGBA32UINT) {
-        const ubyte* ptr = tex->get_texel_ptr(static_cast<uint>(x), static_cast<uint>(y), static_cast<uint>(z), static_cast<uint>(mip), layer);
+        const ubyte* ptr = tex->get_texel_ptr(static_cast<uint>(x), static_cast<uint>(y), static_cast<uint>(z), mip, layer);
         if (ptr) {
             std::memcpy(outData, ptr, std::min(dataSize, sizeof(uint) * 4));
         } else {
             std::memset(outData, 0, dataSize);
         }
     } else if (tex->format == GPUTextureFormat::RG32UINT) {
-        const ubyte* ptr = tex->get_texel_ptr(static_cast<uint>(x), static_cast<uint>(y), static_cast<uint>(z), static_cast<uint>(mip), layer);
+        const ubyte* ptr = tex->get_texel_ptr(static_cast<uint>(x), static_cast<uint>(y), static_cast<uint>(z), mip, layer);
         if (ptr) {
             std::memcpy(outData, ptr, std::min(dataSize, sizeof(uint) * 2));
         } else {
             std::memset(outData, 0, dataSize);
         }
     } else if (tex->format == GPUTextureFormat::R8UINT) {
-        const ubyte* ptr = tex->get_texel_ptr(static_cast<uint>(x), static_cast<uint>(y), static_cast<uint>(z), static_cast<uint>(mip), layer);
+        const ubyte* ptr = tex->get_texel_ptr(static_cast<uint>(x), static_cast<uint>(y), static_cast<uint>(z), mip, layer);
         uint         val = ptr ? static_cast<uint>(*ptr) : 0u;
         if (dataSize == sizeof(uint)) {
             *reinterpret_cast<uint*>(outData) = val;
@@ -853,7 +857,7 @@ void SoftHostTextureWrapper::Load(const int32_t* v, void* outData, usize dataSiz
             std::memcpy(outData, &val, std::min(dataSize, sizeof(uint)));
         }
     } else if (tex->format == GPUTextureFormat::RG8UINT) {
-        const ubyte* ptr     = tex->get_texel_ptr(static_cast<uint>(x), static_cast<uint>(y), static_cast<uint>(z), static_cast<uint>(mip), layer);
+        const ubyte* ptr     = tex->get_texel_ptr(static_cast<uint>(x), static_cast<uint>(y), static_cast<uint>(z), mip, layer);
         uint         vals[2] = {ptr ? static_cast<uint>(ptr[0]) : 0u, ptr ? static_cast<uint>(ptr[1]) : 0u};
         if (dataSize == sizeof(uint) * 2) {
             std::memcpy(outData, vals, sizeof(uint) * 2);
@@ -865,7 +869,7 @@ void SoftHostTextureWrapper::Load(const int32_t* v, void* outData, usize dataSiz
             std::memcpy(outData, vals, std::min(dataSize, sizeof(vals)));
         }
     } else {
-        Vector4 c = tex->read_rgba(static_cast<uint>(x), static_cast<uint>(y), static_cast<uint>(z), static_cast<uint>(mip), layer);
+        Vector4 c = tex->read_rgba(static_cast<uint>(x), static_cast<uint>(y), static_cast<uint>(z), mip, layer);
         if (dataSize == sizeof(float)) {
             *reinterpret_cast<float*>(outData) = c.r;
         } else if (dataSize >= sizeof(Vector4)) {
@@ -955,7 +959,7 @@ void SoftHostTextureWrapper::SampleLevel(void* samplerState, const float* loc, f
         if (s) {
             c = s->sample_3d_fast(*tex, base_mip, mip_cnt, u, v, loc[2], level);
         } else {
-            uint        mip = std::min(static_cast<uint>(std::max(0.0f, level)), tex->mip_level_count - 1);
+            uint        mip = std::min(base_mip + static_cast<uint>(std::max(0.0f, level)), tex->mip_level_count - 1);
             const auto& m   = tex->mips[mip];
             uint        px  = static_cast<uint>(std::clamp(u * m.width, 0.0f, float(m.width > 0 ? m.width - 1 : 0)));
             uint        py  = static_cast<uint>(std::clamp(v * m.height, 0.0f, float(m.height > 0 ? m.height - 1 : 0)));

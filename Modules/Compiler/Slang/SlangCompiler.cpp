@@ -7,52 +7,9 @@
 #include <Lyra/Compiler/MetalShaderFormat.h>
 
 #include "SlangCompiler.h"
+#include "SlangHostPrelude.h"
 
 using namespace lyra;
-
-static CString builtin_module_source = R"""(
-module lyra;
-
-// a custom attribute to indicate if a constant buffer is dynamic uniform buffer
-// example usage: [lyra::dynamic]
-[__AttributeUsage(_AttributeTargets.Var)]
-public struct lyra_dynamicAttribute { };
-[__AttributeUsage(_AttributeTargets.Var)]
-public struct dynamicAttribute { };
-
-// a custom attribute to mark immediates
-// example usage: [[lyra::immediates]] or [lyra::immediates]
-[__AttributeUsage(_AttributeTargets.Var)]
-public struct lyra_immediatesAttribute { };
-[__AttributeUsage(_AttributeTargets.Var)]
-public struct immediatesAttribute { };
-
-// explicit bind group / descriptor set assignment for ParameterBlock
-// example usage: [[lyra::group(0)]] or [[lyra::set(0)]]
-[__AttributeUsage(_AttributeTargets.Var)]
-public struct lyra_groupAttribute { public int index; };
-[__AttributeUsage(_AttributeTargets.Var)]
-public struct groupAttribute { public int index; };
-
-[__AttributeUsage(_AttributeTargets.Var)]
-public struct lyra_setAttribute { public int index; };
-[__AttributeUsage(_AttributeTargets.Var)]
-public struct setAttribute { public int index; };
-
-// explicit binding slot assignment
-// example usage: [[lyra::binding(0)]]
-[__AttributeUsage(_AttributeTargets.Var)]
-public struct lyra_bindingAttribute { public int index; };
-[__AttributeUsage(_AttributeTargets.Var)]
-public struct bindingAttribute { public int index; };
-
-// material parameter UI range hint
-// example usage: [[lyra::range(0.0, 1.0)]]
-[__AttributeUsage(_AttributeTargets.Var)]
-public struct lyra_rangeAttribute { public float min_val; public float max_val; };
-[__AttributeUsage(_AttributeTargets.Var)]
-public struct rangeAttribute { public float min_val; public float max_val; };
-)""";
 
 static uint get_shader_entry_point_index(slang::ProgramLayout* layout, slang::EntryPointReflection* refl)
 {
@@ -258,6 +215,20 @@ static ushort find_depth_output_offset(slang::ProgramLayout* layout, CString ent
 void CompilerWrapper::init()
 {
     createGlobalSession(get_global_session().writeRef());
+    if (auto global = get_global_session()) {
+        ComPtr<ISlangBlob> existing;
+        global->getLanguagePrelude(SLANG_SOURCE_LANGUAGE_CPP, existing.writeRef());
+        String prelude;
+        if (existing && existing->getBufferPointer() && existing->getBufferSize() > 0) {
+            prelude.assign(static_cast<const char*>(existing->getBufferPointer()), existing->getBufferSize());
+            while (!prelude.empty() && prelude.back() == '\0') {
+                prelude.pop_back();
+            }
+        }
+        prelude += "\n";
+        prelude += SLANG_HOST_CPP_PRELUDE;
+        global->setLanguagePrelude(SLANG_SOURCE_LANGUAGE_CPP, prelude.c_str());
+    }
 }
 
 CompilerWrapper::CompilerWrapper(const CompilerDescriptor& descriptor)
@@ -337,6 +308,13 @@ CompilerWrapper::CompilerWrapper(const CompilerDescriptor& descriptor)
 
     // optimize host CPU kernels and strip debug info for faster runtime execution
     if (target == CompileTarget::HOST) {
+        auto host_macro               = slang::CompilerOptionEntry{};
+        host_macro.name               = slang::CompilerOptionName::MacroDefine;
+        host_macro.value.kind         = slang::CompilerOptionValueKind::String;
+        host_macro.value.stringValue0 = "LYRA_TARGET_HOST";
+        host_macro.value.stringValue1 = "1";
+        options.push_back(host_macro);
+
         auto opt            = slang::CompilerOptionEntry{};
         opt.name            = slang::CompilerOptionName::Optimization;
         opt.value.kind      = slang::CompilerOptionValueKind::Int;
@@ -420,19 +398,24 @@ SlangCompileTarget CompilerWrapper::select_target(const CompilerDescriptor& desc
 
 void CompilerWrapper::init_builtin_module()
 {
+    String module_source = SLANG_BUILTIN_MODULE_SOURCE;
+    if (target == CompileTarget::HOST) {
+        module_source += SLANG_HOST_INTRINSICS_SOURCE;
+    }
+
     // create shader module
     ComPtr<slang::IBlob> diagnostics;
     builtin = session->loadModuleFromSourceString(
         "lyra",                  // module name
         "lyra.slang",            // module path
-        builtin_module_source,   // shader source code
+        module_source.c_str(),   // shader source code
         diagnostics.writeRef()); // optional diagnostic container
     diagnose_if_needed(diagnostics, builtin != nullptr ? SLANG_OK : SLANG_FAIL);
 }
 
 CString CompilerWrapper::cache_tag()
 {
-    static constexpr uint kPreprocessVersion = 3u;
+    static constexpr uint kPreprocessVersion = 4u;
     static String         tag                = []() {
         Hash128 hasher;
         hasher.mix_u32(kPreprocessVersion);
@@ -459,7 +442,9 @@ CString CompilerWrapper::cache_tag()
                 hasher.mix_str(build_tag);
             }
         }
-        hasher.mix_str(builtin_module_source ? builtin_module_source : "");
+        hasher.mix_str(SLANG_BUILTIN_MODULE_SOURCE);
+        hasher.mix_str(SLANG_HOST_INTRINSICS_SOURCE);
+        hasher.mix_str(SLANG_HOST_CPP_PRELUDE);
         return String("Slang-") + hasher.hex();
     }();
     return tag.c_str();
@@ -488,6 +473,7 @@ bool CompilerWrapper::compile(const CompileDescriptor& desc, CompileResultIntern
         if (it != module_cache.end() && it->second.module != nullptr) {
             result.module      = it->second.module;
             result.source_text = it->second.source_text;
+            result.host_flags  = it->second.host_flags;
             return true;
         }
         return false;
@@ -560,10 +546,19 @@ bool CompilerWrapper::compile(const CompileDescriptor& desc, CompileResultIntern
 
     // create shader module
     ComPtr<slang::IBlob> diagnostics;
+    result.host_flags = 0;
     if (!source_text.empty()) {
         result.source_text      = source_text;
         String processed_source = preprocess_lyra_shader_source(source_text, target);
-        result.module           = session->loadModuleFromSourceString(
+        if (target == CompileTarget::HOST) {
+            if (processed_source.find("__lyra_group_barrier(") != String::npos) {
+                result.host_flags |= HOST_SHADER_FLAG_HAS_BARRIER;
+            }
+            if (processed_source.find("struct __LyraLDS") != String::npos) {
+                result.host_flags |= HOST_SHADER_FLAG_HAS_LDS;
+            }
+        }
+        result.module = session->loadModuleFromSourceString(
             desc.module,                         // module name
             desc.path ? desc.path : desc.module, // module path
             processed_source.c_str(),            // shader source code
@@ -576,7 +571,7 @@ bool CompilerWrapper::compile(const CompileDescriptor& desc, CompileResultIntern
     diagnose_if_needed(diagnostics, result.module != nullptr ? SLANG_OK : SLANG_FAIL);
 
     if (result.module != nullptr) {
-        CachedModule cached{result.module, result.source_text};
+        CachedModule cached{result.module, result.source_text, result.host_flags};
         if (desc.path && desc.path[0]) {
             module_cache[String("path:") + desc.path + "#" + def_str] = cached;
         }
@@ -779,6 +774,7 @@ static void append_host_shader_metadata(
     CString                entry,
     const String&          module_name,
     const String&          source_text,
+    ushort                 host_flags,
     Vector<uint8_t>&       cached)
 {
     const usize code_size = cached.size();
@@ -796,12 +792,19 @@ static void append_host_shader_metadata(
     HostShaderMetadata meta{};
     meta.param_count  = 0;
     meta.depth_offset = find_depth_output_offset(layout, entry, source_text);
-    meta.flags        = 0;
-    meta.lib_hash_hi  = lib_hash.h1;
-    meta.lib_hash_lo  = lib_hash.h2;
-    meta.code_size    = static_cast<uint>(code_size);
-    meta.version      = HOST_SHADER_VERSION;
-    meta.magic        = HOST_SHADER_MAGIC;
+    meta.flags        = host_flags;
+    if (ep_refl && ep_refl->getStage() == SLANG_STAGE_COMPUTE) {
+        SlangUInt tg[3] = {1, 1, 1};
+        ep_refl->getComputeThreadGroupSize(3, tg);
+        meta.threadgroup_size[0] = tg[0] > 0 ? static_cast<uint>(tg[0]) : 1u;
+        meta.threadgroup_size[1] = tg[1] > 0 ? static_cast<uint>(tg[1]) : 1u;
+        meta.threadgroup_size[2] = tg[2] > 0 ? static_cast<uint>(tg[2]) : 1u;
+    }
+    meta.lib_hash_hi = lib_hash.h1;
+    meta.lib_hash_lo = lib_hash.h2;
+    meta.code_size   = static_cast<uint>(code_size);
+    meta.version     = HOST_SHADER_VERSION;
+    meta.magic       = HOST_SHADER_MAGIC;
     std::memset(meta.params, 0, sizeof(meta.params));
     std::memset(meta.name, 0, sizeof(meta.name));
     std::memset(meta.symbol, 0, sizeof(meta.symbol));
@@ -821,6 +824,7 @@ static void append_target_shader_metadata(
     CString                entry,
     const String&          module_name,
     const String&          source_text,
+    ushort                 host_flags,
     Vector<uint8_t>&       cached)
 {
     switch (target) {
@@ -828,7 +832,7 @@ static void append_target_shader_metadata(
             append_metal_shader_metadata(linked_program, entry_point_index, cached);
             break;
         case CompileTarget::HOST:
-            append_host_shader_metadata(linked_program, entry_point_index, entry, module_name, source_text, cached);
+            append_host_shader_metadata(linked_program, entry_point_index, entry, module_name, source_text, host_flags, cached);
             break;
         case CompileTarget::SPIRV:
         case CompileTarget::DXIL:
@@ -886,7 +890,7 @@ bool CompileResultInternal::get_shader_blob(CString entry, ShaderBlob& blob)
     cached.resize(code_blob->getBufferSize());
     std::memcpy(cached.data(), code_blob->getBufferPointer(), cached.size());
 
-    append_target_shader_metadata(target, linked_program.get(), entry_point_index, entry, module_name, source_text, cached);
+    append_target_shader_metadata(target, linked_program.get(), entry_point_index, entry, module_name, source_text, host_flags, cached);
 
     if (reused_linked) {
         linked_programs.erase(entry);

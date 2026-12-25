@@ -1,5 +1,6 @@
 #include <cstring>
 
+#include "SoftFiber.h"
 #include "SoftSampler.h"
 #include "SoftPipeline.h"
 #include "SoftCommandBuffer.h"
@@ -1444,44 +1445,83 @@ static void execute_dispatch_workgroups(SoftDevice& device, ExecutionContext& ct
                 }
             }
 
-            auto func     = reinterpret_cast<SlangComputeCallable>(ctx.compute_pipeline->cshader_func);
-            uint max_axis = std::max({x, y, z});
-            uint total_wg = x * y * z;
-            if (max_axis <= 1 || total_wg < 4 || device.thread_pool.thread_count() <= 1) {
-                ComputeVaryingInput vi{{0, 0, 0}, {x, y, z}};
-                func(&vi, nullptr, uniform_bytes.data());
-            } else {
-                uint num_threads = device.thread_pool.thread_count();
-                if (z >= y && z >= x) {
-                    uint chunk_count = std::min(z, num_threads * 4);
-                    device.thread_pool.parallel_for(chunk_count, [&](uint chunk) {
-                        uint z0 = (chunk * z) / chunk_count;
-                        uint z1 = ((chunk + 1) * z) / chunk_count;
-                        if (z0 < z1) {
-                            ComputeVaryingInput vi{{0, 0, z0}, {x, y, z1}};
-                            func(&vi, nullptr, uniform_bytes.data());
+            if (x == 0 || y == 0 || z == 0) {
+                return;
+            }
+
+            const bool needs_workgroup_runtime =
+                (ctx.compute_pipeline->flags & (HOST_SHADER_FLAG_HAS_BARRIER | HOST_SHADER_FLAG_HAS_LDS)) != 0 &&
+                ctx.compute_pipeline->cshader_thread_func != nullptr;
+
+            if (needs_workgroup_runtime) {
+                auto       thread_fn   = reinterpret_cast<SlangComputeThreadCallable>(ctx.compute_pipeline->cshader_thread_func);
+                const bool has_barrier = (ctx.compute_pipeline->flags & HOST_SHADER_FLAG_HAS_BARRIER) != 0;
+                const uint tg[3]       = {
+                    ctx.compute_pipeline->threadgroup_size[0],
+                    ctx.compute_pipeline->threadgroup_size[1],
+                    ctx.compute_pipeline->threadgroup_size[2],
+                };
+                const uint total_wg = x * y * z;
+                const uint xy       = x * y;
+                if (total_wg <= 1 || device.thread_pool.thread_count() <= 1) {
+                    for (uint gz = 0; gz < z; ++gz) {
+                        for (uint gy = 0; gy < y; ++gy) {
+                            for (uint gx = 0; gx < x; ++gx) {
+                                uint gid[3] = {gx, gy, gz};
+                                execute_workgroup(thread_fn, gid, tg, uniform_bytes.data(), has_barrier);
+                            }
                         }
-                    });
-                } else if (y >= x) {
-                    uint chunk_count = std::min(y, num_threads * 4);
-                    device.thread_pool.parallel_for(chunk_count, [&](uint chunk) {
-                        uint y0 = (chunk * y) / chunk_count;
-                        uint y1 = ((chunk + 1) * y) / chunk_count;
-                        if (y0 < y1) {
-                            ComputeVaryingInput vi{{0, y0, 0}, {x, y1, z}};
-                            func(&vi, nullptr, uniform_bytes.data());
-                        }
-                    });
+                    }
                 } else {
-                    uint chunk_count = std::min(x, num_threads * 4);
-                    device.thread_pool.parallel_for(chunk_count, [&](uint chunk) {
-                        uint x0 = (chunk * x) / chunk_count;
-                        uint x1 = ((chunk + 1) * x) / chunk_count;
-                        if (x0 < x1) {
-                            ComputeVaryingInput vi{{x0, 0, 0}, {x1, y, z}};
-                            func(&vi, nullptr, uniform_bytes.data());
-                        }
+                    device.thread_pool.parallel_for(total_wg, [&](uint wg) {
+                        uint gz     = wg / xy;
+                        uint rem    = wg - gz * xy;
+                        uint gy     = rem / x;
+                        uint gx     = rem - gy * x;
+                        uint gid[3] = {gx, gy, gz};
+                        execute_workgroup(thread_fn, gid, tg, uniform_bytes.data(), has_barrier);
                     });
+                }
+            } else {
+                auto func     = reinterpret_cast<SlangComputeCallable>(ctx.compute_pipeline->cshader_func);
+                uint max_axis = std::max({x, y, z});
+                uint total_wg = x * y * z;
+                if (max_axis <= 1 || total_wg < 4 || device.thread_pool.thread_count() <= 1) {
+                    ComputeVaryingInput vi{{0, 0, 0}, {x, y, z}};
+                    func(&vi, nullptr, uniform_bytes.data());
+                } else {
+                    uint num_threads = device.thread_pool.thread_count();
+                    if (z >= y && z >= x) {
+                        uint chunk_count = std::min(z, num_threads * 4);
+                        device.thread_pool.parallel_for(chunk_count, [&](uint chunk) {
+                            uint z0 = (chunk * z) / chunk_count;
+                            uint z1 = ((chunk + 1) * z) / chunk_count;
+                            if (z0 < z1) {
+                                ComputeVaryingInput vi{{0, 0, z0}, {x, y, z1}};
+                                func(&vi, nullptr, uniform_bytes.data());
+                            }
+                        });
+                    } else if (y >= x) {
+                        uint chunk_count = std::min(y, num_threads * 4);
+                        device.thread_pool.parallel_for(chunk_count, [&](uint chunk) {
+                            uint y0 = (chunk * y) / chunk_count;
+                            uint y1 = ((chunk + 1) * y) / chunk_count;
+                            if (y0 < y1) {
+                                ComputeVaryingInput vi{{0, y0, 0}, {x, y1, z}};
+                                func(&vi, nullptr, uniform_bytes.data());
+                            }
+                        });
+                    } else {
+                        uint chunk_count = std::min(x, num_threads * 4);
+                        device.thread_pool.parallel_for(chunk_count, [&](uint chunk) {
+                            uint x0 = (chunk * x) / chunk_count;
+                            uint x1 = ((chunk + 1) * x) / chunk_count;
+                            if (x0 < x1) {
+                                ComputeVaryingInput vi{{x0, 0, 0}, {x1, y, z}};
+                                func(&vi, nullptr, uniform_bytes.data());
+                            }
+                        });
+                    }
                 }
             }
 

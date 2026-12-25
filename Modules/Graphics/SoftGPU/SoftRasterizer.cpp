@@ -336,9 +336,11 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
     float A2 = (v0.screen.y - v1.screen.y) * inv_area;
     float B2 = (v1.screen.x - v0.screen.x) * inv_area;
 
-    float bias0 = tl0 ? 0.0f : 1e-7f;
-    float bias1 = tl1 ? 0.0f : 1e-7f;
-    float bias2 = tl2 ? 0.0f : 1e-7f;
+    // Cap non-top-left tie-break tolerance at 1e-7 (matching small/UI triangles)
+    // while scaling down by ||grad w|| on huge near-clipped triangles to avoid seams.
+    float bias0 = tl0 ? 0.0f : std::min(1e-7f, 1e-4f * std::hypot(A0, B0));
+    float bias1 = tl1 ? 0.0f : std::min(1e-7f, 1e-4f * std::hypot(A1, B1));
+    float bias2 = tl2 ? 0.0f : std::min(1e-7f, 1e-4f * std::hypot(A2, B2));
 
     // depth bias calculation
     float constant_factor = ctx.depth_stencil.depth_bias_constant != 0.0f

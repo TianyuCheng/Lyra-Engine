@@ -1,10 +1,11 @@
 # setup plugin
 lyra_module(miniaudio OBJECT)
 
+find_path(MINIAUDIO_INCLUDE_DIRS "miniaudio.h" REQUIRED)
+
 # plugin sources
 target_sources(lyra-miniaudio PRIVATE
   MiniaudioPlugin.cpp
 )
 
-# miniaudio single header is vendored next to the plugin
-target_include_directories(lyra-miniaudio PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(lyra-miniaudio PRIVATE ${MINIAUDIO_INCLUDE_DIRS})

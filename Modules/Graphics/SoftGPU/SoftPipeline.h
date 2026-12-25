@@ -70,13 +70,16 @@ namespace lyra::softgpu
     struct SoftShaderModule
     {
         Vector<ubyte>    bytecode;
-        void*            host_library = nullptr;
-        void*            host_func    = nullptr;
-        CString          label        = "";
+        void*            host_library     = nullptr;
+        void*            host_func        = nullptr;
+        void*            host_thread_func = nullptr;
+        CString          label            = "";
         char             name[64]{};
         uint             param_count = 0;
         HostParamBinding params[32]{};
-        ushort           depth_offset = 0xFFFF;
+        ushort           depth_offset        = 0xFFFF;
+        ushort           flags               = 0;
+        uint             threadgroup_size[3] = {1, 1, 1};
 
         void destroy() {}
     };
@@ -126,7 +129,10 @@ namespace lyra::softgpu
         GPUProgrammableStage    compute;
         CString                 label = "";
 
-        void* cshader_func = nullptr;
+        void*  cshader_func        = nullptr;
+        void*  cshader_thread_func = nullptr;
+        ushort flags               = 0;
+        uint   threadgroup_size[3] = {1, 1, 1};
 
         SoftComputePipeline() = default;
         explicit SoftComputePipeline(const GPUComputePipelineDescriptor& desc);

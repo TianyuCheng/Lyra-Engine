@@ -18,6 +18,7 @@
 #include <Lyra/Utilities/AppPaths.h>
 #include <Lyra/Compiler/HostShaderFormat.h>
 
+#include "SoftFiber.h"
 #include "SoftCommon.h"
 #include "SoftDevice.h"
 #include "SoftCommandBuffer.h"
@@ -139,6 +140,8 @@ static void* load_host_shared_library(const String& hash_key, const ubyte* bytes
         get_logger()->error("SoftGPU: LoadLibraryA('{}') failed (error {})", lib_path, static_cast<uint>(GetLastError()));
         return nullptr;
     }
+    auto bind_fn = reinterpret_cast<void (*)(const LyraSoftRuntime*)>(
+        GetProcAddress(reinterpret_cast<HMODULE>(handle), "__lyra_bind_runtime"));
 #else
     void* handle = dlopen(lib_path.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!handle) {
@@ -146,10 +149,28 @@ static void* load_host_shared_library(const String& hash_key, const ubyte* bytes
         get_logger()->error("SoftGPU: dlopen('{}') failed: {}", lib_path, err ? err : "unknown error");
         return nullptr;
     }
+    auto bind_fn = reinterpret_cast<void (*)(const LyraSoftRuntime*)>(dlsym(handle, "__lyra_bind_runtime"));
 #endif
+
+    if (bind_fn) {
+        bind_fn(get_softgpu_runtime());
+    }
 
     loaded_libs.emplace(hash_key, handle);
     return handle;
+}
+
+static void* resolve_host_thread_symbol(void* handle, CString symbol_name)
+{
+    if (!handle || !symbol_name || symbol_name[0] == '\0') {
+        return nullptr;
+    }
+    String thread_sym = String(symbol_name) + "_Thread";
+#ifdef _WIN32
+    return reinterpret_cast<void*>(GetProcAddress(reinterpret_cast<HMODULE>(handle), thread_sym.c_str()));
+#else
+    return dlsym(handle, thread_sym.c_str());
+#endif
 }
 
 static void* resolve_host_symbol(void* handle, CString symbol_name)
@@ -343,10 +364,15 @@ bool api::create_shader_module(GPUShaderModuleHandle& shader, const GPUShaderMod
                     return false;
                 }
 
-                sm.host_library = lib_handle;
-                sm.host_func    = resolve_host_symbol(lib_handle, meta.symbol);
-                sm.param_count  = meta.param_count;
-                sm.depth_offset = meta.depth_offset;
+                sm.host_library        = lib_handle;
+                sm.host_func           = resolve_host_symbol(lib_handle, meta.symbol);
+                sm.host_thread_func    = resolve_host_thread_symbol(lib_handle, meta.symbol);
+                sm.param_count         = meta.param_count;
+                sm.depth_offset        = meta.depth_offset;
+                sm.flags               = meta.flags;
+                sm.threadgroup_size[0] = meta.threadgroup_size[0];
+                sm.threadgroup_size[1] = meta.threadgroup_size[1];
+                sm.threadgroup_size[2] = meta.threadgroup_size[2];
                 std::memcpy(sm.params, meta.params, sizeof(meta.params));
                 std::strncpy(sm.name, meta.name, sizeof(sm.name) - 1);
             }

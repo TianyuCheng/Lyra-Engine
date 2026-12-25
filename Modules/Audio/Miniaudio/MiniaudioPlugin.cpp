@@ -1,7 +1,7 @@
 // miniaudio implementation (single translation unit)
 // Include before Lyra headers so Compatibility.h's #undef GENERIC_READ does not break miniaudio.
 #define MINIAUDIO_IMPLEMENTATION
-#include "miniaudio.h"
+#include <miniaudio.h>
 
 #include <Lyra/Audio.hpp>
 #include <Lyra/Utilities.hpp>

@@ -2,6 +2,7 @@
 lyra_module(softgpu MODULE)
 
 find_package(embree 4 CONFIG REQUIRED)
+find_package(minicoro REQUIRED)
 
 # plugin sources
 target_sources(lyra-softgpu PRIVATE
@@ -9,6 +10,8 @@ target_sources(lyra-softgpu PRIVATE
   SoftCommon.h
   SoftThreadPool.h
   SoftThreadPool.cpp
+  SoftFiber.h
+  SoftFiber.cpp
   SoftBuffer.h
   SoftBuffer.cpp
   SoftTexture.h
@@ -31,7 +34,7 @@ target_sources(lyra-softgpu PRIVATE
   SoftCommandBuffer.cpp
 )
 
-target_link_libraries(lyra-softgpu PRIVATE embree lyra::private)
+target_link_libraries(lyra-softgpu PRIVATE embree minicoro::minicoro lyra::private)
 
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
   target_compile_options(lyra-softgpu PRIVATE

@@ -21,6 +21,7 @@
     "magic-enum",
     "meshoptimizer",
     "mikktspace",
+    "miniaudio",
     "miniz",
     "nlohmann-json",
     "physfs",

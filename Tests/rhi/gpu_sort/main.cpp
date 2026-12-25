@@ -491,3 +491,16 @@ TEST_CASE("rhi::vulkan::gpu_sort" * doctest::description("Verify and visualize P
     desc.compile_flags = CompileFlag::DEBUG;
     GPUSortApp(desc).run();
 }
+
+TEST_CASE("rhi::softgpu::gpu_sort" * doctest::description("Verify and visualize PrefixSumPass, BitonicSortPass, and RadixSortPass on SoftGPU"))
+{
+    TestAppDescriptor desc{};
+    desc.name          = "softgpu";
+    desc.window        = false;
+    desc.backend       = RHIBackend::SOFTGPU;
+    desc.width         = 640;
+    desc.height        = 480;
+    desc.rhi_flags     = RHIFlag::DEBUG;
+    desc.compile_flags = CompileFlag::DEBUG;
+    GPUSortApp(desc).run();
+}

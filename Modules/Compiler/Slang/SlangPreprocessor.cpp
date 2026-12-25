@@ -5,6 +5,310 @@
 
 using namespace lyra;
 
+static bool is_ident_start(char c)
+{
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
+}
+
+static bool is_ident_char(char c)
+{
+    return is_ident_start(c) || (c >= '0' && c <= '9');
+}
+
+static String trim_ws(StringView sv)
+{
+    usize b = 0;
+    usize e = sv.size();
+    while (b < e && (sv[b] == ' ' || sv[b] == '\t' || sv[b] == '\r' || sv[b] == '\n'))
+        ++b;
+    while (e > b && (sv[e - 1] == ' ' || sv[e - 1] == '\t' || sv[e - 1] == '\r' || sv[e - 1] == '\n'))
+        --e;
+    return String(sv.substr(b, e - b));
+}
+
+static usize skip_ws_and_comments(const String& s, usize pos)
+{
+    const usize n = s.size();
+    while (pos < n) {
+        char c = s[pos];
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+            ++pos;
+        } else if (c == '/' && pos + 1 < n && s[pos + 1] == '/') {
+            pos += 2;
+            while (pos < n && s[pos] != '\n')
+                ++pos;
+        } else if (c == '/' && pos + 1 < n && s[pos + 1] == '*') {
+            pos += 2;
+            while (pos + 1 < n && !(s[pos] == '*' && s[pos + 1] == '/'))
+                ++pos;
+            if (pos + 1 < n) pos += 2;
+        } else {
+            break;
+        }
+    }
+    return pos;
+}
+
+static bool preceded_by_member_op(const String& s, usize tok_start)
+{
+    usize i = tok_start;
+    while (i > 0 && (s[i - 1] == ' ' || s[i - 1] == '\t' || s[i - 1] == '\r' || s[i - 1] == '\n'))
+        --i;
+    if (i == 0) return false;
+    if (s[i - 1] == '.') return true;
+    if (i >= 2 && s[i - 2] == '-' && s[i - 1] == '>') return true;
+    return false;
+}
+
+static StringView map_host_intrinsic_call(StringView tok)
+{
+    if (tok == "GroupMemoryBarrierWithGroupSync" ||
+        tok == "AllMemoryBarrierWithGroupSync" ||
+        tok == "DeviceMemoryBarrierWithGroupSync" ||
+        tok == "GroupMemoryBarrier" ||
+        tok == "AllMemoryBarrier" ||
+        tok == "DeviceMemoryBarrier") {
+        return "__lyra_group_barrier";
+    }
+    if (tok == "InterlockedAdd") return "__lyra_interlocked_add";
+    if (tok == "InterlockedOr") return "__lyra_interlocked_or";
+    if (tok == "InterlockedAnd") return "__lyra_interlocked_and";
+    if (tok == "InterlockedXor") return "__lyra_interlocked_xor";
+    if (tok == "InterlockedMin") return "__lyra_interlocked_min";
+    if (tok == "InterlockedMax") return "__lyra_interlocked_max";
+    if (tok == "InterlockedExchange") return "__lyra_interlocked_exchange";
+    if (tok == "InterlockedCompareExchange") return "__lyra_interlocked_cmpxchg";
+    if (tok == "InterlockedCompareStore") return "__lyra_interlocked_cmpstore";
+    return {};
+}
+
+static String lower_host_compute_features(const String& src)
+{
+    struct GroupsharedDecl
+    {
+        String type_str;
+        String name;
+        String dims_str;
+        usize  start_pos = 0;
+        usize  end_pos   = 0;
+    };
+
+    bool                    used_intrinsics = false;
+    Vector<GroupsharedDecl> gs_decls;
+
+    // Pass 1: Token-safely rewrite barrier & Interlocked* calls and collect groupshared declarations
+    String pass1;
+    pass1.reserve(src.size() + 256);
+
+    const usize n = src.size();
+    usize       i = 0;
+    while (i < n) {
+        char c = src[i];
+        // Line comment
+        if (c == '/' && i + 1 < n && src[i + 1] == '/') {
+            usize start = i;
+            i += 2;
+            while (i < n && src[i] != '\n')
+                ++i;
+            pass1.append(src, start, i - start);
+            continue;
+        }
+        // Block comment
+        if (c == '/' && i + 1 < n && src[i + 1] == '*') {
+            usize start = i;
+            i += 2;
+            while (i + 1 < n && !(src[i] == '*' && src[i + 1] == '/'))
+                ++i;
+            if (i + 1 < n) i += 2;
+            pass1.append(src, start, i - start);
+            continue;
+        }
+        // String literal
+        if (c == '"') {
+            usize start = i++;
+            while (i < n && src[i] != '"') {
+                if (src[i] == '\\' && i + 1 < n) ++i;
+                ++i;
+            }
+            if (i < n) ++i;
+            pass1.append(src, start, i - start);
+            continue;
+        }
+        // Identifier
+        if (is_ident_start(c)) {
+            usize start = i++;
+            while (i < n && is_ident_char(src[i]))
+                ++i;
+            StringView tok(src.data() + start, i - start);
+
+            if (!preceded_by_member_op(src, start)) {
+                // Check for groupshared declaration
+                if (tok == "groupshared") {
+                    usize semi = i;
+                    while (semi < n && src[semi] != ';') {
+                        if (src[semi] == '/' && semi + 1 < n && src[semi + 1] == '/') {
+                            semi += 2;
+                            while (semi < n && src[semi] != '\n')
+                                ++semi;
+                        } else if (src[semi] == '/' && semi + 1 < n && src[semi + 1] == '*') {
+                            semi += 2;
+                            while (semi + 1 < n && !(src[semi] == '*' && src[semi + 1] == '/'))
+                                ++semi;
+                            if (semi + 1 < n) semi += 2;
+                        } else {
+                            ++semi;
+                        }
+                    }
+
+                    if (semi < n && src[semi] == ';') {
+                        String body = trim_ws(StringView(src.data() + i, semi - i));
+                        // Split trailing [dim0][dim1]... dimensions from the end
+                        usize dim_pos = body.size();
+                        while (dim_pos > 0) {
+                            usize probe = dim_pos;
+                            while (probe > 0 && (body[probe - 1] == ' ' || body[probe - 1] == '\t'))
+                                --probe;
+                            if (probe == 0 || body[probe - 1] != ']') break;
+                            int   depth = 0;
+                            usize j     = probe;
+                            while (j > 0) {
+                                --j;
+                                if (body[j] == ']')
+                                    ++depth;
+                                else if (body[j] == '[') {
+                                    --depth;
+                                    if (depth == 0) break;
+                                }
+                            }
+                            if (depth != 0) break;
+                            dim_pos = j;
+                        }
+
+                        String before_dims = trim_ws(StringView(body.data(), dim_pos));
+                        String dims_str    = trim_ws(StringView(body.data() + dim_pos, body.size() - dim_pos));
+
+                        // Extract trailing identifier as variable name
+                        usize name_end   = before_dims.size();
+                        usize name_start = name_end;
+                        while (name_start > 0 && is_ident_char(before_dims[name_start - 1]))
+                            --name_start;
+
+                        if (name_start < name_end && is_ident_start(before_dims[name_start])) {
+                            String type_str = trim_ws(StringView(before_dims.data(), name_start));
+                            String var_name = before_dims.substr(name_start, name_end - name_start);
+                            if (!type_str.empty() && !var_name.empty()) {
+                                GroupsharedDecl decl{};
+                                decl.type_str  = std::move(type_str);
+                                decl.name      = std::move(var_name);
+                                decl.dims_str  = std::move(dims_str);
+                                decl.start_pos = pass1.size();
+                                decl.end_pos   = pass1.size();
+                                gs_decls.push_back(std::move(decl));
+                                used_intrinsics = true;
+                                i               = semi + 1;
+                                continue;
+                            }
+                        }
+                    }
+                }
+
+                // Check for barrier / Interlocked* function call
+                StringView mapped = map_host_intrinsic_call(tok);
+                if (!mapped.empty()) {
+                    usize next_tok = skip_ws_and_comments(src, i);
+                    if (next_tok < n && src[next_tok] == '(') {
+                        pass1.append(mapped.data(), mapped.size());
+                        used_intrinsics = true;
+                        continue;
+                    }
+                }
+            }
+
+            pass1.append(src, start, i - start);
+            continue;
+        }
+
+        pass1.push_back(c);
+        ++i;
+    }
+
+    String out = std::move(pass1);
+
+    // Pass 2: Emit struct __LyraLDS + __lyra_lds() at the position of the last groupshared decl,
+    // and rewrite references to those groupshared variables in the remainder of the shader.
+    if (!gs_decls.empty()) {
+        HashSet<String> gs_names;
+        String          lds_block = "\nstruct __LyraLDS\n{\n";
+        for (const auto& d : gs_decls) {
+            lds_block += "    " + d.type_str + " " + d.name + d.dims_str + ";\n";
+            gs_names.insert(d.name);
+        }
+        lds_block += "};\n";
+        lds_block += "Ptr<__LyraLDS> __lyra_lds() { return reinterpret<Ptr<__LyraLDS>>(__lyra_get_lds_raw()); }\n";
+
+        const usize insert_pos = gs_decls.back().end_pos;
+        String      rewritten;
+        rewritten.reserve(out.size() + lds_block.size() + 256);
+        rewritten.append(out, 0, insert_pos);
+        rewritten.append(lds_block);
+
+        const usize m = out.size();
+        usize       p = insert_pos;
+        while (p < m) {
+            char c = out[p];
+            if (c == '/' && p + 1 < m && out[p + 1] == '/') {
+                usize start = p;
+                p += 2;
+                while (p < m && out[p] != '\n')
+                    ++p;
+                rewritten.append(out, start, p - start);
+                continue;
+            }
+            if (c == '/' && p + 1 < m && out[p + 1] == '*') {
+                usize start = p;
+                p += 2;
+                while (p + 1 < m && !(out[p] == '*' && out[p + 1] == '/'))
+                    ++p;
+                if (p + 1 < m) p += 2;
+                rewritten.append(out, start, p - start);
+                continue;
+            }
+            if (c == '"') {
+                usize start = p++;
+                while (p < m && out[p] != '"') {
+                    if (out[p] == '\\' && p + 1 < m) ++p;
+                    ++p;
+                }
+                if (p < m) ++p;
+                rewritten.append(out, start, p - start);
+                continue;
+            }
+            if (is_ident_start(c)) {
+                usize start = p++;
+                while (p < m && is_ident_char(out[p]))
+                    ++p;
+                String tok(out.data() + start, p - start);
+                if (!preceded_by_member_op(out, start) && gs_names.find(tok) != gs_names.end()) {
+                    rewritten += "__lyra_lds().";
+                    rewritten += tok;
+                } else {
+                    rewritten.append(out, start, p - start);
+                }
+                continue;
+            }
+            rewritten.push_back(c);
+            ++p;
+        }
+        out = std::move(rewritten);
+    }
+
+    if (used_intrinsics && out.find("import lyra;") == String::npos && out.find("module lyra;") == String::npos) {
+        out = "import lyra;\n" + out;
+    }
+
+    return out;
+}
+
 template <typename Callback>
 static String regex_replace_callback(const String& input, const std::regex& re, Callback&& callback)
 {
@@ -370,6 +674,7 @@ String SlangPreprocessor::process(const String& input, CompileTarget target)
         result = process_host_target(result, wrappers);
         result += wrappers;
         result = lower_host_sample_grad(result);
+        result = lower_host_compute_features(result);
         // Slang's upstream C++ target prelude omits ddx/ddy in compute-wrapped fragment shaders
         result = "#define ddx(x) ((x) - (x))\n#define ddy(x) ((x) - (x))\n" + result;
     }

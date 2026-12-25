@@ -122,11 +122,6 @@ struct ComputeSharedMemoryApp : public TestApp
 
     explicit ComputeSharedMemoryApp(const TestAppDescriptor& desc) : TestApp(desc)
     {
-        if (desc.backend == RHIBackend::SOFTGPU) {
-            skipped     = true;
-            skip_reason = "Workgroup barriers (GroupMemoryBarrierWithGroupSync) are unsupported on CPU host target";
-            return;
-        }
         if (skipped) return;
         setup_compute_pipeline();
     }

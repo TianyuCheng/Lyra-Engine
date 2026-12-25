@@ -349,7 +349,7 @@ def do_format(args: argparse.Namespace):
         ]
 
     exclude_dirs = {"ThirdParty", "Vendors", "external", "_deps", "Scratch", "build"}
-    exclude_files = {"miniaudio.h"}
+    exclude_files: set = set()
     target_files = [
         str(PROJECT_ROOT / f)
         for f in all_files

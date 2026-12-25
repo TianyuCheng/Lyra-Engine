@@ -47,7 +47,14 @@ namespace lyra::softgpu
         float   varyings[16];
     };
 
-    using SlangComputeCallable = void (*)(ComputeVaryingInput* varying_input, void* entry_point_params, void* uniform_state);
+    struct ComputeThreadVaryingInput
+    {
+        ComputeVaryingInput::GroupID group_id{0, 0, 0};
+        ComputeVaryingInput::GroupID group_thread_id{0, 0, 0};
+    };
+
+    using SlangComputeCallable       = void (*)(ComputeVaryingInput* varying_input, void* entry_point_params, void* uniform_state);
+    using SlangComputeThreadCallable = void (*)(ComputeThreadVaryingInput* varying_input, void* entry_point_params, void* uniform_state);
 
     inline void invoke_vertex_shader(void* func_ptr, const void* in_vertex, ShadedVertexOutput& out_vertex, void* uniform_state)
     {

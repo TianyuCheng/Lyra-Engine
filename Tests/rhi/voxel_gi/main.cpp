@@ -36,12 +36,6 @@ struct VoxelGIApp : public TestApp
 
     explicit VoxelGIApp(const TestAppDescriptor& desc) : TestApp(desc)
     {
-        if (desc.backend == RHIBackend::SOFTGPU) {
-            skipped     = true;
-            skip_reason = "Voxel GI requires InterlockedAdd atomics (unsupported on CPU host target)";
-            return;
-        }
-
         auto& device = RHI::get_current_device();
         retire.init(3);
         arena.init(device);

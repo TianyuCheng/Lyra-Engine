@@ -21,7 +21,8 @@ struct CompileResultInternal
 
     ComPtr<slang::ISession> session;
     ComPtr<slang::IModule>  module;
-    CompileTarget           target = CompileTarget::SPIRV;
+    CompileTarget           target     = CompileTarget::SPIRV;
+    ushort                  host_flags = 0;
     String                  module_name;
     String                  source_text;
 
@@ -54,6 +55,7 @@ struct CompilerWrapper
     {
         ComPtr<slang::IModule> module;
         String                 source_text;
+        ushort                 host_flags = 0;
     };
 
     HashMap<String, CachedModule> module_cache;

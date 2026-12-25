@@ -13,6 +13,7 @@ target_sources(lyra-slang PRIVATE
   SlangReflection.cpp
   SlangCompiler.h
   SlangCompiler.cpp
+  SlangHostPrelude.h
   SlangPlugin.cpp
 )
 

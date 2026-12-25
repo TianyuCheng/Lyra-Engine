@@ -20,9 +20,7 @@ EXCLUDE_DIRS: Set[str] = {
     ".git",
 }
 
-EXCLUDE_FILES: Set[str] = {
-    "miniaudio.h",
-}
+EXCLUDE_FILES: Set[str] = set()
 
 SUBSYSTEM_NAMES: Set[str] = {
     "Utilities",
