@@ -335,6 +335,21 @@ CompilerWrapper::CompilerWrapper(const CompilerDescriptor& descriptor)
         options.push_back(bindless_space);
     }
 
+    // optimize host CPU kernels and strip debug info for faster runtime execution
+    if (target == CompileTarget::HOST) {
+        auto opt            = slang::CompilerOptionEntry{};
+        opt.name            = slang::CompilerOptionName::Optimization;
+        opt.value.kind      = slang::CompilerOptionValueKind::Int;
+        opt.value.intValue0 = SLANG_OPTIMIZATION_LEVEL_HIGH;
+        options.push_back(opt);
+
+        auto dbg            = slang::CompilerOptionEntry{};
+        dbg.name            = slang::CompilerOptionName::DebugInformation;
+        dbg.value.kind      = slang::CompilerOptionValueKind::Int;
+        dbg.value.intValue0 = SLANG_DEBUG_INFO_LEVEL_NONE;
+        options.push_back(dbg);
+    }
+
     auto target_desc                        = slang::TargetDesc{};
     target_desc.format                      = select_target(descriptor);
     target_desc.profile                     = select_profile(descriptor);
@@ -417,7 +432,7 @@ void CompilerWrapper::init_builtin_module()
 
 CString CompilerWrapper::cache_tag()
 {
-    static constexpr uint kPreprocessVersion = 2u;
+    static constexpr uint kPreprocessVersion = 3u;
     static String         tag                = []() {
         Hash128 hasher;
         hasher.mix_u32(kPreprocessVersion);

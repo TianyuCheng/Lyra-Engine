@@ -7,6 +7,8 @@
 
 namespace lyra::softgpu
 {
+    struct SoftThreadPool;
+
     struct SoftMipLevel
     {
         uint  width       = 0;
@@ -27,6 +29,7 @@ namespace lyra::softgpu
         GPUTextureFormat     format          = GPUTextureFormat::RGBA8UNORM;
         GPUTextureUsageFlags usage           = 0;
         CString              label           = "";
+        usize                bpp             = 4;
 
         Vector<ubyte>        data;
         Vector<SoftMipLevel> mips;
@@ -34,7 +37,7 @@ namespace lyra::softgpu
         SoftTexture() = default;
         explicit SoftTexture(const GPUTextureDescriptor& desc);
 
-        usize  pixel_bytes() const;
+        usize  pixel_bytes() const { return bpp; }
         auto   get_mip(uint mip) const -> const SoftMipLevel&;
         ubyte* get_texel_ptr(uint x, uint y, uint z = 0, uint mip = 0, uint layer = 0);
         auto   get_texel_ptr(uint x, uint y, uint z = 0, uint mip = 0, uint layer = 0) const -> const ubyte*;
@@ -113,14 +116,23 @@ namespace lyra::softgpu
     {
         SoftTexture*           tex  = nullptr;
         const SoftTextureView* view = nullptr;
+        SoftThreadPool*        pool = nullptr;
         Vector<Vector4>        storage;
-        uint                   mip    = 0;
-        uint                   width  = 0;
-        uint                   height = 0;
+        ubyte*                 direct_base   = nullptr;
+        usize                  row_pitch     = 0;
+        usize                  slice_pitch   = 0;
+        usize                  bpp           = 0;
+        uint                   mip           = 0;
+        uint                   layer         = 0;
+        uint                   width         = 0;
+        uint                   height        = 0;
+        uint                   depth         = 1;
+        bool                   is_3d         = false;
+        bool                   direct_access = false;
         Vector4                dummy{0.0f};
 
         SoftHostRWTextureWrapper() = default;
-        SoftHostRWTextureWrapper(SoftTexture* t, const SoftTextureView* v);
+        SoftHostRWTextureWrapper(SoftTexture* t, const SoftTextureView* v, SoftThreadPool* thread_pool = nullptr);
 
         auto  GetDimensions(int mipLevel = -1) -> SlangTextureDimensions override;
         void  Load(const int32_t* v, void* outData, usize dataSize) override;

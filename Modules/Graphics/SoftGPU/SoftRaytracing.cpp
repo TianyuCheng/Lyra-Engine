@@ -11,7 +11,7 @@ RTCDevice lyra::softgpu::get_or_create_embree_device()
 {
     LockGuard lock(s_embree_mutex);
     if (!s_embree_device) {
-        s_embree_device = rtcNewDevice("isa=avx2");
+        s_embree_device = rtcNewDevice("");
     }
     return s_embree_device;
 }

@@ -1,9 +1,128 @@
+#include <cstring>
+#include <glm/gtc/packing.hpp>
+
 #include "SoftSampler.h"
 #include "SoftTexture.h"
-#include <glm/gtc/packing.hpp>
+#include "SoftThreadPool.h"
+
+#if defined(__AVX2__)
+#include <immintrin.h>
+#elif defined(__ARM_NEON) || defined(_M_ARM64)
+#include <arm_neon.h>
+#endif
 
 using namespace lyra;
 using namespace lyra::softgpu;
+
+static inline Vector4 unpack_rgba16f(const ushort* h)
+{
+#if defined(__AVX2__)
+    __m128i           v16 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(h));
+    __m128            v32 = _mm_cvtph_ps(v16);
+    alignas(16) float f[4];
+    _mm_store_ps(f, v32);
+    return Vector4(f[0], f[1], f[2], f[3]);
+#elif (defined(__ARM_NEON) || defined(_M_ARM64)) && !defined(_MSC_VER)
+    float16x4_t       v16 = vld1_f16(reinterpret_cast<const __fp16*>(h));
+    float32x4_t       v32 = vcvt_f32_f16(v16);
+    alignas(16) float f[4];
+    vst1q_f32(f, v32);
+    return Vector4(f[0], f[1], f[2], f[3]);
+#else
+    return Vector4(
+        glm::unpackHalf1x16(h[0]),
+        glm::unpackHalf1x16(h[1]),
+        glm::unpackHalf1x16(h[2]),
+        glm::unpackHalf1x16(h[3]));
+#endif
+}
+
+static inline void pack_rgba16f(ushort* h, const Vector4& c)
+{
+#if defined(__AVX2__)
+    __m128  v32 = _mm_setr_ps(c.r, c.g, c.b, c.a);
+    __m128i v16 = _mm_cvtps_ph(v32, _MM_FROUND_TO_NEAREST_INT);
+    _mm_storel_epi64(reinterpret_cast<__m128i*>(h), v16);
+#elif (defined(__ARM_NEON) || defined(_M_ARM64)) && !defined(_MSC_VER)
+    alignas(16) float f[4] = {c.r, c.g, c.b, c.a};
+    float32x4_t       v32  = vld1q_f32(f);
+    float16x4_t       v16  = vcvt_f16_f32(v32);
+    vst1_f16(reinterpret_cast<__fp16*>(h), v16);
+#else
+    h[0] = glm::packHalf1x16(c.r);
+    h[1] = glm::packHalf1x16(c.g);
+    h[2] = glm::packHalf1x16(c.b);
+    h[3] = glm::packHalf1x16(c.a);
+#endif
+}
+
+static inline bool is_direct_rw_format(GPUTextureFormat format)
+{
+    switch (format) {
+        case GPUTextureFormat::RGBA32FLOAT:
+        case GPUTextureFormat::RGBA32UINT:
+        case GPUTextureFormat::RGBA32SINT:
+        case GPUTextureFormat::RG32FLOAT:
+        case GPUTextureFormat::RG32UINT:
+        case GPUTextureFormat::RG32SINT:
+        case GPUTextureFormat::R32FLOAT:
+        case GPUTextureFormat::R32UINT:
+        case GPUTextureFormat::R32SINT:
+            return true;
+        default:
+            return false;
+    }
+}
+
+static void fill_pattern_rect(ubyte* base, usize width, usize height, usize depth, usize row_pitch, usize bpp, const ubyte* pattern)
+{
+    if (width == 0 || height == 0 || depth == 0 || bpp == 0) return;
+
+    bool all_same_byte = true;
+    for (usize i = 1; i < bpp; ++i) {
+        if (pattern[i] != pattern[0]) {
+            all_same_byte = false;
+            break;
+        }
+    }
+
+    const usize slice_pitch = row_pitch * height;
+    if (all_same_byte) {
+        std::memset(base, pattern[0], slice_pitch * depth);
+        return;
+    }
+
+    // Fill row 0 once
+    if (bpp == 4) {
+        uint v;
+        std::memcpy(&v, pattern, 4);
+        std::fill_n(reinterpret_cast<uint*>(base), width, v);
+    } else if (bpp == 8) {
+        ulong v;
+        std::memcpy(&v, pattern, 8);
+        std::fill_n(reinterpret_cast<ulong*>(base), width, v);
+    } else if (bpp == 2) {
+        ushort v;
+        std::memcpy(&v, pattern, 2);
+        std::fill_n(reinterpret_cast<ushort*>(base), width, v);
+    } else if (bpp == 1) {
+        std::memset(base, pattern[0], width);
+    } else {
+        for (usize x = 0; x < width; ++x) {
+            std::memcpy(base + x * bpp, pattern, bpp);
+        }
+    }
+
+    // Replicate row 0 to remaining rows of slice 0
+    for (usize y = 1; y < height; ++y) {
+        std::memcpy(base + y * row_pitch, base, row_pitch);
+    }
+
+    // Replicate slice 0 to remaining slices
+    for (usize z = 1; z < depth; ++z) {
+        std::memcpy(base + z * slice_pitch, base, slice_pitch);
+    }
+}
 
 static void dir_to_cube_face_uv(float dx, float dy, float dz, uint& out_face, float& out_u, float& out_v)
 {
@@ -101,6 +220,7 @@ static usize get_bytes_per_pixel(GPUTextureFormat format)
         case GPUTextureFormat::BGRA8UNORM_SRGB:
         case GPUTextureFormat::R32FLOAT:
         case GPUTextureFormat::R32UINT:
+        case GPUTextureFormat::R32SINT:
         case GPUTextureFormat::RG16FLOAT:
         case GPUTextureFormat::RG11B10UFLOAT:
         case GPUTextureFormat::DEPTH32FLOAT:
@@ -116,6 +236,7 @@ static usize get_bytes_per_pixel(GPUTextureFormat format)
             return 8;
         case GPUTextureFormat::RGBA32FLOAT:
         case GPUTextureFormat::RGBA32UINT:
+        case GPUTextureFormat::RGBA32SINT:
             return 16;
         default:
             return 4;
@@ -129,9 +250,9 @@ SoftTexture::SoftTexture(const GPUTextureDescriptor& desc)
       dimension(desc.dimension),
       format(desc.format),
       usage(desc.usage),
-      label(desc.label)
+      label(desc.label),
+      bpp(get_bytes_per_pixel(desc.format))
 {
-    usize bpp = get_bytes_per_pixel(format);
     mips.resize(mip_level_count);
 
     usize current_offset = 0;
@@ -154,11 +275,6 @@ SoftTexture::SoftTexture(const GPUTextureDescriptor& desc)
     }
 
     data.resize(current_offset, 0);
-}
-
-usize SoftTexture::pixel_bytes() const
-{
-    return get_bytes_per_pixel(format);
 }
 
 const SoftMipLevel& SoftTexture::get_mip(uint mip) const
@@ -224,12 +340,7 @@ Vector4 SoftTexture::read_rgba(uint x, uint y, uint z, uint mip, uint layer) con
         }
         case GPUTextureFormat::RGBA16FLOAT:
         {
-            const ushort* h = reinterpret_cast<const ushort*>(ptr);
-            return Vector4(
-                glm::unpackHalf1x16(h[0]),
-                glm::unpackHalf1x16(h[1]),
-                glm::unpackHalf1x16(h[2]),
-                glm::unpackHalf1x16(h[3]));
+            return unpack_rgba16f(reinterpret_cast<const ushort*>(ptr));
         }
         case GPUTextureFormat::RGBA16UNORM:
         {
@@ -360,11 +471,7 @@ void SoftTexture::write_rgba(uint x, uint y, const Vector4& color, uint z, uint 
         }
         case GPUTextureFormat::RGBA16FLOAT:
         {
-            ushort* h = reinterpret_cast<ushort*>(ptr);
-            h[0]      = glm::packHalf1x16(color.r);
-            h[1]      = glm::packHalf1x16(color.g);
-            h[2]      = glm::packHalf1x16(color.b);
-            h[3]      = glm::packHalf1x16(color.a);
+            pack_rgba16f(reinterpret_cast<ushort*>(ptr), color);
             break;
         }
         case GPUTextureFormat::RGBA16UNORM:
@@ -499,26 +606,97 @@ void SoftTexture::clear_color(const GPUColor& color, uint mip, uint layer)
 {
     if (mip >= mip_level_count || layer >= array_layers) return;
     const auto& m = mips[mip];
-    Vector4     c(static_cast<float>(color.r), static_cast<float>(color.g), static_cast<float>(color.b), static_cast<float>(color.a));
+    if (m.width == 0 || m.height == 0 || m.depth == 0) return;
 
-    for (uint y = 0; y < m.height; ++y) {
-        for (uint x = 0; x < m.width; ++x) {
-            write_rgba(x, y, c, 0, mip, layer);
-        }
-    }
+    ubyte* base = get_texel_ptr(0, 0, 0, mip, layer);
+    if (!base) return;
+
+    Vector4 c(static_cast<float>(color.r), static_cast<float>(color.g), static_cast<float>(color.b), static_cast<float>(color.a));
+    // Pack pixel (0, 0) once using format-exact conversion, then replicate across rows/slices
+    write_rgba(0, 0, c, 0, mip, layer);
+    ubyte pattern[16] = {};
+    std::memcpy(pattern, base, std::min(bpp, sizeof(pattern)));
+    fill_pattern_rect(base, m.width, m.height, m.depth, m.row_pitch, bpp, pattern);
 }
 
 void SoftTexture::clear_depth_stencil(float depth, ubyte stencil, bool clear_d, bool clear_s, int target_layer)
 {
+    if (!clear_d && !clear_s) return;
+
     for (uint mip = 0; mip < mip_level_count; ++mip) {
-        const auto& m           = mips[mip];
-        uint        start_layer = (target_layer >= 0 && static_cast<uint>(target_layer) < array_layers) ? static_cast<uint>(target_layer) : 0u;
-        uint        end_layer   = (target_layer >= 0 && static_cast<uint>(target_layer) < array_layers) ? (start_layer + 1u) : array_layers;
+        const auto& m = mips[mip];
+        if (m.width == 0 || m.height == 0) continue;
+
+        uint start_layer = (target_layer >= 0 && static_cast<uint>(target_layer) < array_layers) ? static_cast<uint>(target_layer) : 0u;
+        uint end_layer   = (target_layer >= 0 && static_cast<uint>(target_layer) < array_layers) ? (start_layer + 1u) : array_layers;
+
         for (uint layer = start_layer; layer < end_layer; ++layer) {
-            for (uint y = 0; y < m.height; ++y) {
-                for (uint x = 0; x < m.width; ++x) {
-                    if (clear_d) write_depth(x, y, depth, mip, layer);
-                    if (clear_s) write_stencil(x, y, stencil, mip, layer);
+            ubyte* base = get_texel_ptr(0, 0, 0, mip, layer);
+            if (!base) continue;
+
+            if (format == GPUTextureFormat::DEPTH32FLOAT) {
+                if (clear_d) {
+                    ubyte pattern[4];
+                    std::memcpy(pattern, &depth, 4);
+                    fill_pattern_rect(base, m.width, m.height, 1, m.row_pitch, 4, pattern);
+                }
+            } else if (format == GPUTextureFormat::DEPTH16UNORM) {
+                if (clear_d) {
+                    ushort d16 = static_cast<ushort>(std::clamp(depth, 0.0f, 1.0f) * 65535.0f);
+                    ubyte  pattern[2];
+                    std::memcpy(pattern, &d16, 2);
+                    fill_pattern_rect(base, m.width, m.height, 1, m.row_pitch, 2, pattern);
+                }
+            } else if (format == GPUTextureFormat::DEPTH24PLUS_STENCIL8) {
+                if (clear_d && clear_s) {
+                    uint  d24 = static_cast<uint>(std::clamp(depth, 0.0f, 1.0f) * 16777215.0f);
+                    uint  val = (static_cast<uint>(stencil) << 24) | (d24 & 0x00FFFFFFu);
+                    ubyte pattern[4];
+                    std::memcpy(pattern, &val, 4);
+                    fill_pattern_rect(base, m.width, m.height, 1, m.row_pitch, 4, pattern);
+                } else if (clear_d) {
+                    uint d24 = static_cast<uint>(std::clamp(depth, 0.0f, 1.0f) * 16777215.0f) & 0x00FFFFFFu;
+                    for (uint y = 0; y < m.height; ++y) {
+                        uint* row = reinterpret_cast<uint*>(base + y * m.row_pitch);
+                        for (uint x = 0; x < m.width; ++x) {
+                            row[x] = (row[x] & 0xFF000000u) | d24;
+                        }
+                    }
+                } else if (clear_s) {
+                    for (uint y = 0; y < m.height; ++y) {
+                        ubyte* row = base + y * m.row_pitch;
+                        for (uint x = 0; x < m.width; ++x) {
+                            row[x * 4 + 3] = stencil;
+                        }
+                    }
+                }
+            } else if (format == GPUTextureFormat::DEPTH32FLOAT_STENCIL8) {
+                if (clear_d && clear_s) {
+                    ubyte pattern[8] = {};
+                    std::memcpy(pattern, &depth, 4);
+                    pattern[4] = stencil;
+                    fill_pattern_rect(base, m.width, m.height, 1, m.row_pitch, 8, pattern);
+                } else if (clear_d) {
+                    for (uint y = 0; y < m.height; ++y) {
+                        ubyte* row = base + y * m.row_pitch;
+                        for (uint x = 0; x < m.width; ++x) {
+                            std::memcpy(row + x * 8, &depth, 4);
+                        }
+                    }
+                } else if (clear_s) {
+                    for (uint y = 0; y < m.height; ++y) {
+                        ubyte* row = base + y * m.row_pitch;
+                        for (uint x = 0; x < m.width; ++x) {
+                            row[x * 8 + 4] = stencil;
+                        }
+                    }
+                }
+            } else {
+                for (uint y = 0; y < m.height; ++y) {
+                    for (uint x = 0; x < m.width; ++x) {
+                        if (clear_d) write_depth(x, y, depth, mip, layer);
+                        if (clear_s) write_stencil(x, y, stencil, mip, layer);
+                    }
                 }
             }
         }
@@ -683,17 +861,76 @@ void SoftHostTextureWrapper::SampleLevel(void* samplerState, const float* loc, f
     }
 }
 
-SoftHostRWTextureWrapper::SoftHostRWTextureWrapper(SoftTexture* t, const SoftTextureView* v)
-    : tex(t), view(v)
+SoftHostRWTextureWrapper::SoftHostRWTextureWrapper(SoftTexture* t, const SoftTextureView* v, SoftThreadPool* thread_pool)
+    : tex(t), view(v), pool(thread_pool)
 {
-    mip = view ? view->base_mip_level : 0;
-    if (tex) {
-        width  = (mip < tex->mips.size()) ? tex->mips[mip].width : std::max(1u, tex->extent.width >> mip);
-        height = (mip < tex->mips.size()) ? tex->mips[mip].height : std::max(1u, tex->extent.height >> mip);
-        storage.resize(width * height);
-        for (uint y = 0; y < height; ++y) {
-            for (uint x = 0; x < width; ++x) {
-                storage[y * width + x] = tex->read_rgba(x, y, 0, mip);
+    mip   = view ? view->base_mip_level : 0;
+    layer = view ? view->base_array_layer : 0;
+    if (!tex) return;
+
+    const auto& ml = (mip < tex->mips.size()) ? tex->mips[mip] : SoftMipLevel{std::max(1u, tex->extent.width >> mip), std::max(1u, tex->extent.height >> mip), std::max(1u, tex->extent.depth >> mip)};
+    width          = ml.width;
+    height         = ml.height;
+    depth          = std::max(1u, ml.depth);
+    is_3d          = (tex->dimension == GPUTextureDimension::x3D) || (view && view->dimension == GPUTextureViewDimension::x3D);
+    bpp            = tex->bpp;
+    row_pitch      = ml.row_pitch;
+    slice_pitch    = ml.row_pitch * ml.height;
+
+    if (is_direct_rw_format(tex->format)) {
+        direct_base = tex->get_texel_ptr(0, 0, 0, mip, layer);
+        if (direct_base) {
+            direct_access = true;
+            return;
+        }
+    }
+
+    const usize total_texels = static_cast<usize>(width) * height * depth;
+    storage.resize(total_texels);
+
+    const ubyte* base_ptr = tex->get_texel_ptr(0, 0, 0, mip, layer);
+    if (!base_ptr) return;
+
+    auto unpack_row = [&](uint z, uint y) {
+        Vector4*     dst = storage.data() + (static_cast<usize>(z) * height + y) * width;
+        const ubyte* src = base_ptr + static_cast<usize>(z) * slice_pitch + static_cast<usize>(y) * row_pitch;
+        switch (tex->format) {
+            case GPUTextureFormat::RGBA8UNORM:
+            case GPUTextureFormat::RGBA8UNORM_SRGB:
+                for (uint x = 0; x < width; ++x) {
+                    const ubyte* p = src + x * 4;
+                    dst[x]         = Vector4(p[0] * (1.0f / 255.0f), p[1] * (1.0f / 255.0f), p[2] * (1.0f / 255.0f), p[3] * (1.0f / 255.0f));
+                }
+                break;
+            case GPUTextureFormat::BGRA8UNORM:
+            case GPUTextureFormat::BGRA8UNORM_SRGB:
+                for (uint x = 0; x < width; ++x) {
+                    const ubyte* p = src + x * 4;
+                    dst[x]         = Vector4(p[2] * (1.0f / 255.0f), p[1] * (1.0f / 255.0f), p[0] * (1.0f / 255.0f), p[3] * (1.0f / 255.0f));
+                }
+                break;
+            case GPUTextureFormat::RGBA16FLOAT:
+                for (uint x = 0; x < width; ++x) {
+                    dst[x] = unpack_rgba16f(reinterpret_cast<const ushort*>(src + x * 8));
+                }
+                break;
+            default:
+                for (uint x = 0; x < width; ++x) {
+                    dst[x] = tex->read_rgba(x, y, z, mip, layer);
+                }
+                break;
+        }
+    };
+
+    const uint total_rows = height * depth;
+    if (pool && pool->thread_count() > 1 && total_texels >= 16384) {
+        pool->parallel_for(total_rows, [&](uint row_idx) {
+            unpack_row(row_idx / height, row_idx % height);
+        });
+    } else {
+        for (uint z = 0; z < depth; ++z) {
+            for (uint y = 0; y < height; ++y) {
+                unpack_row(z, y);
             }
         }
     }
@@ -704,7 +941,8 @@ SlangTextureDimensions SoftHostRWTextureWrapper::GetDimensions(int mipLevel)
     if (!tex) return {2, 0, 0, 0, 0, 0};
     uint        m  = (mipLevel >= 0) ? std::min(static_cast<uint>(mipLevel), tex->mip_level_count - 1) : mip;
     const auto& ml = (m < tex->mips.size()) ? tex->mips[m] : SoftMipLevel{tex->extent.width, tex->extent.height, tex->extent.depth};
-    return {2, ml.width, ml.height, ml.depth, tex->mip_level_count, 0};
+    uint        sh = is_3d ? 3u : 2u;
+    return {sh, ml.width, ml.height, ml.depth, tex->mip_level_count, 0};
 }
 
 void SoftHostRWTextureWrapper::Load(const int32_t* v, void* outData, usize dataSize)
@@ -712,9 +950,30 @@ void SoftHostRWTextureWrapper::Load(const int32_t* v, void* outData, usize dataS
     if (!outData || !v) return;
     int32_t x = v[0];
     int32_t y = v[1];
+    int32_t z = is_3d ? v[2] : 0;
+
+    if (direct_access) {
+        if (x >= 0 && x < static_cast<int32_t>(width) &&
+            y >= 0 && y < static_cast<int32_t>(height) &&
+            z >= 0 && z < static_cast<int32_t>(depth)) {
+            const ubyte* ptr = direct_base + static_cast<usize>(z) * slice_pitch + static_cast<usize>(y) * row_pitch + static_cast<usize>(x) * bpp;
+            if (dataSize <= bpp) {
+                std::memcpy(outData, ptr, dataSize);
+            } else {
+                std::memset(outData, 0, dataSize);
+                std::memcpy(outData, ptr, bpp);
+            }
+        } else {
+            std::memset(outData, 0, dataSize);
+        }
+        return;
+    }
+
     Vector4 c(0.0f);
-    if (x >= 0 && x < static_cast<int32_t>(width) && y >= 0 && y < static_cast<int32_t>(height)) {
-        c = storage[y * width + x];
+    if (x >= 0 && x < static_cast<int32_t>(width) &&
+        y >= 0 && y < static_cast<int32_t>(height) &&
+        z >= 0 && z < static_cast<int32_t>(depth)) {
+        c = storage[(static_cast<usize>(z) * height + static_cast<usize>(y)) * width + static_cast<usize>(x)];
     }
     if (dataSize == sizeof(float)) {
         *reinterpret_cast<float*>(outData) = c.r;
@@ -742,8 +1001,12 @@ void* SoftHostRWTextureWrapper::refAt(const uint* loc)
     if (loc) {
         uint x = loc[0];
         uint y = loc[1];
-        if (x < width && y < height) {
-            return &storage[y * width + x];
+        uint z = is_3d ? loc[2] : 0;
+        if (x < width && y < height && z < depth) {
+            if (direct_access) {
+                return direct_base + static_cast<usize>(z) * slice_pitch + static_cast<usize>(y) * row_pitch + static_cast<usize>(x) * bpp;
+            }
+            return &storage[(static_cast<usize>(z) * height + y) * width + x];
         }
     }
     return &dummy;
@@ -751,10 +1014,60 @@ void* SoftHostRWTextureWrapper::refAt(const uint* loc)
 
 void SoftHostRWTextureWrapper::flush()
 {
-    if (tex) {
-        for (uint y = 0; y < height; ++y) {
-            for (uint x = 0; x < width; ++x) {
-                tex->write_rgba(x, y, storage[y * width + x], 0, mip);
+    if (!tex || direct_access || storage.empty()) return;
+
+    ubyte* base_ptr = tex->get_texel_ptr(0, 0, 0, mip, layer);
+    if (!base_ptr) return;
+
+    auto pack_row = [&](uint z, uint y) {
+        const Vector4* src = storage.data() + (static_cast<usize>(z) * height + y) * width;
+        ubyte*         dst = base_ptr + static_cast<usize>(z) * slice_pitch + static_cast<usize>(y) * row_pitch;
+        switch (tex->format) {
+            case GPUTextureFormat::RGBA8UNORM:
+            case GPUTextureFormat::RGBA8UNORM_SRGB:
+                for (uint x = 0; x < width; ++x) {
+                    const Vector4& c = src[x];
+                    ubyte*         p = dst + x * 4;
+                    p[0]             = static_cast<ubyte>(std::clamp(c.r, 0.0f, 1.0f) * 255.0f + 0.5f);
+                    p[1]             = static_cast<ubyte>(std::clamp(c.g, 0.0f, 1.0f) * 255.0f + 0.5f);
+                    p[2]             = static_cast<ubyte>(std::clamp(c.b, 0.0f, 1.0f) * 255.0f + 0.5f);
+                    p[3]             = static_cast<ubyte>(std::clamp(c.a, 0.0f, 1.0f) * 255.0f + 0.5f);
+                }
+                break;
+            case GPUTextureFormat::BGRA8UNORM:
+            case GPUTextureFormat::BGRA8UNORM_SRGB:
+                for (uint x = 0; x < width; ++x) {
+                    const Vector4& c = src[x];
+                    ubyte*         p = dst + x * 4;
+                    p[0]             = static_cast<ubyte>(std::clamp(c.b, 0.0f, 1.0f) * 255.0f + 0.5f);
+                    p[1]             = static_cast<ubyte>(std::clamp(c.g, 0.0f, 1.0f) * 255.0f + 0.5f);
+                    p[2]             = static_cast<ubyte>(std::clamp(c.r, 0.0f, 1.0f) * 255.0f + 0.5f);
+                    p[3]             = static_cast<ubyte>(std::clamp(c.a, 0.0f, 1.0f) * 255.0f + 0.5f);
+                }
+                break;
+            case GPUTextureFormat::RGBA16FLOAT:
+                for (uint x = 0; x < width; ++x) {
+                    pack_rgba16f(reinterpret_cast<ushort*>(dst + x * 8), src[x]);
+                }
+                break;
+            default:
+                for (uint x = 0; x < width; ++x) {
+                    tex->write_rgba(x, y, src[x], z, mip, layer);
+                }
+                break;
+        }
+    };
+
+    const usize total_texels = static_cast<usize>(width) * height * depth;
+    const uint  total_rows   = height * depth;
+    if (pool && pool->thread_count() > 1 && total_texels >= 16384) {
+        pool->parallel_for(total_rows, [&](uint row_idx) {
+            pack_row(row_idx / height, row_idx % height);
+        });
+    } else {
+        for (uint z = 0; z < depth; ++z) {
+            for (uint y = 0; y < height; ++y) {
+                pack_row(z, y);
             }
         }
     }

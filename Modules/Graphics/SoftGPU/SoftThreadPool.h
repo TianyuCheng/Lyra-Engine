@@ -62,8 +62,9 @@ namespace lyra::softgpu
         Atomic<uint> next_index{0};
         Atomic<uint> remaining{0};
         Atomic<uint> active_workers{0};
+        Atomic<uint> sleeping_workers{0};
         uint         total_count{0};
-        uint         generation{0};
+        Atomic<uint> generation{0};
         Atomic<bool> stop{false};
     };
 } // namespace lyra::softgpu

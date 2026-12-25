@@ -326,35 +326,36 @@ static void setup_draw_params(SoftDevice& device, const ExecutionContext& ctx, S
         populate_params(ctx.render_pipeline->fshader_module);
     }
 
-    bool dual_sample = false;
-    if (ctx.render_pipeline && ctx.render_pipeline->fshader_module.valid()) {
-        auto dev = &device;
-        auto sm  = dev->shader_modules.find(ctx.render_pipeline->fshader_module.to_slotmap_handle<SoftShaderModule>());
-        if (sm && sm->bytecode.size() >= 20) {
-            usize       sample_count = 0;
-            const uint* spv          = reinterpret_cast<const uint*>(sm->bytecode.data());
-            usize       spv_len      = sm->bytecode.size() / 4;
-            for (usize i = 5; i < spv_len;) {
-                uint   word = spv[i];
-                ushort op   = word & 0xFFFF;
-                ushort len  = (word >> 16) & 0xFFFF;
-                if (op == 87) { // OpImageSampleImplicitLod
-                    sample_count++;
-                }
-                if (len == 0) break;
-                i += len;
-            }
-            if (sample_count >= 2) {
-                dual_sample = true;
-            }
-        }
-    }
-
     p.r_ctx.fshader_func  = ctx.render_pipeline ? ctx.render_pipeline->fshader_func : nullptr;
     p.r_ctx.depth_offset  = ctx.render_pipeline ? ctx.render_pipeline->depth_offset : 0xFFFF;
     p.r_ctx.uniform_state = p.uniform_bytes.data();
 
     if (!p.r_ctx.fshader_func && p.bound_tex && bound_view && bound_samp) {
+        bool dual_sample = false;
+        if (ctx.render_pipeline && ctx.render_pipeline->fshader_module.valid()) {
+            auto sm = device.shader_modules.find(ctx.render_pipeline->fshader_module.to_slotmap_handle<SoftShaderModule>());
+            if (sm && sm->bytecode.size() >= 20) {
+                const uint* spv     = reinterpret_cast<const uint*>(sm->bytecode.data());
+                usize       spv_len = sm->bytecode.size() / 4;
+                if (spv[0] == 0x07230203u) {
+                    usize sample_count = 0;
+                    for (usize i = 5; i < spv_len;) {
+                        uint   word = spv[i];
+                        ushort op   = word & 0xFFFF;
+                        ushort len  = (word >> 16) & 0xFFFF;
+                        if (op == 87) { // OpImageSampleImplicitLod
+                            sample_count++;
+                        }
+                        if (len == 0) break;
+                        i += len;
+                    }
+                    if (sample_count >= 2) {
+                        dual_sample = true;
+                    }
+                }
+            }
+        }
+
         if (dual_sample) {
             p.r_ctx.fragment_shader = [t = p.bound_tex, v = bound_view, s = bound_samp](const SoftShadedVertex& vert) -> Vector4 {
                 Vector4 c0  = s->sample_2d(*t, *v, vert.texcoord.x, vert.texcoord.y);
@@ -1127,19 +1128,19 @@ static void execute_dispatch_workgroups(SoftDevice& device, ExecutionContext& ct
                     }
 
                     if (valid_cam) {
-                        uint width  = out_tex->extent.width;
-                        uint height = out_tex->extent.height;
+                        uint    width  = out_tex->extent.width;
+                        uint    height = out_tex->extent.height;
+                        Vector3 orig   = Vector3(view_inv * Vector4(0.0f, 0.0f, 0.0f, 1.0f));
 
-                        for (uint py = 0; py < height; ++py) {
+                        device.thread_pool.parallel_for(height, [&](uint py) {
+                            float v     = (static_cast<float>(py) + 0.5f) / static_cast<float>(height);
+                            float ndc_y = -(v * 2.0f - 1.0f);
                             for (uint px = 0; px < width; ++px) {
                                 float u     = (static_cast<float>(px) + 0.5f) / static_cast<float>(width);
-                                float v     = (static_cast<float>(py) + 0.5f) / static_cast<float>(height);
                                 float ndc_x = u * 2.0f - 1.0f;
-                                float ndc_y = -(v * 2.0f - 1.0f);
 
                                 Vector4 target = proj_inv * Vector4(ndc_x, ndc_y, 1.0f, 1.0f);
                                 Vector3 dir    = Vector3(view_inv * Vector4(glm::normalize(Vector3(target) / target.w), 0.0f));
-                                Vector3 orig   = Vector3(view_inv * Vector4(0.0f, 0.0f, 0.0f, 1.0f));
 
                                 SoftRayQuery q;
                                 q.trace_ray_inline(*tlas, 0, 0xFF, orig, glm::normalize(dir), 0.001f, 10000.0f, device.blases);
@@ -1151,7 +1152,7 @@ static void execute_dispatch_workgroups(SoftDevice& device, ExecutionContext& ct
                                     out_tex->write_rgba(px, py, Vector4(0.0f, 0.0f, 0.0f, 0.0f));
                                 }
                             }
-                        }
+                        });
                     }
                     return;
                 }
@@ -1282,7 +1283,7 @@ static void execute_dispatch_workgroups(SoftDevice& device, ExecutionContext& ct
                                 auto t = device.textures.find(v->texture.to_slotmap_handle<SoftTexture>());
                                 if (t && host_rw_tex_count < host_rw_textures.size()) {
                                     uint tex_idx              = host_rw_tex_count++;
-                                    host_rw_textures[tex_idx] = SoftHostRWTextureWrapper(t, v);
+                                    host_rw_textures[tex_idx] = SoftHostRWTextureWrapper(t, v, &device.thread_pool);
                                     const void* ptr           = &host_rw_textures[tex_idx];
                                     std::memcpy(target_buf + entry_offset, &ptr, sizeof(void*));
                                 }
@@ -1619,13 +1620,15 @@ void SoftCommandBuffer::copy_buffer_to_texture(const GPUTexelCopyBufferInfo& src
             for (uint layer = 0; layer < copy_size.depth; ++layer) {
                 uint dst_layer = dst.origin.z + layer;
                 for (uint y = 0; y < copy_size.height; ++y) {
-                    uint dst_y = dst.origin.y + y;
-                    for (uint x = 0; x < copy_size.width; ++x) {
-                        uint         dst_x   = dst.origin.x + x;
-                        const ubyte* p       = src_bytes + layer * (src_row_pitch * copy_size.height) + y * src_row_pitch + x * bpp;
-                        ubyte*       dst_ptr = d->get_texel_ptr(dst_x, dst_y, 0, dst.mip_level, dst_layer);
-                        if (dst_ptr) {
-                            std::memcpy(dst_ptr, p, bpp);
+                    uint         dst_y   = dst.origin.y + y;
+                    const ubyte* src_row = src_bytes + layer * (src_row_pitch * copy_size.height) + y * src_row_pitch;
+                    ubyte*       dst_row = d->get_texel_ptr(dst.origin.x, dst_y, 0, dst.mip_level, dst_layer);
+                    if (dst_row && copy_size.width > 0) {
+                        const auto& m         = d->get_mip(dst.mip_level);
+                        uint        max_w     = (dst.origin.x < m.width) ? std::min(copy_size.width, m.width - dst.origin.x) : 0u;
+                        usize       row_bytes = static_cast<usize>(max_w) * bpp;
+                        if (row_bytes > 0) {
+                            std::memcpy(dst_row, src_row, row_bytes);
                         }
                     }
                 }
@@ -1653,16 +1656,19 @@ void SoftCommandBuffer::copy_texture_to_buffer(const GPUTexelCopyTextureInfo& sr
                 }
             }
 
+            const ubyte* dst_end = d->data.data() + d->data.size();
             for (uint layer = 0; layer < copy_size.depth; ++layer) {
                 uint src_layer = src.origin.z + layer;
                 for (uint y = 0; y < copy_size.height; ++y) {
-                    uint src_y = src.origin.y + y;
-                    for (uint x = 0; x < copy_size.width; ++x) {
-                        uint         src_x   = src.origin.x + x;
-                        const ubyte* p       = s->get_texel_ptr(src_x, src_y, 0, src.mip_level, src_layer);
-                        ubyte*       dst_ptr = dst_bytes + layer * (dst_row_pitch * copy_size.height) + y * dst_row_pitch + x * bpp;
-                        if (p && dst_ptr < d->data.data() + d->data.size()) {
-                            std::memcpy(dst_ptr, p, bpp);
+                    uint         src_y   = src.origin.y + y;
+                    const ubyte* src_row = s->get_texel_ptr(src.origin.x, src_y, 0, src.mip_level, src_layer);
+                    ubyte*       dst_row = dst_bytes + layer * (dst_row_pitch * copy_size.height) + y * dst_row_pitch;
+                    if (src_row && dst_row < dst_end && copy_size.width > 0) {
+                        const auto& m         = s->get_mip(src.mip_level);
+                        uint        max_w     = (src.origin.x < m.width) ? std::min(copy_size.width, m.width - src.origin.x) : 0u;
+                        usize       row_bytes = std::min(static_cast<usize>(max_w) * bpp, static_cast<usize>(dst_end - dst_row));
+                        if (row_bytes > 0) {
+                            std::memcpy(dst_row, src_row, row_bytes);
                         }
                     }
                 }
@@ -1682,15 +1688,18 @@ void SoftCommandBuffer::copy_texture_to_texture(const GPUTexelCopyTextureInfo& s
                 uint src_layer = src.origin.z + layer;
                 uint dst_layer = dst.origin.z + layer;
                 for (uint y = 0; y < copy_size.height; ++y) {
-                    uint src_y = src.origin.y + y;
-                    uint dst_y = dst.origin.y + y;
-                    for (uint x = 0; x < copy_size.width; ++x) {
-                        uint         src_x   = src.origin.x + x;
-                        uint         dst_x   = dst.origin.x + x;
-                        const ubyte* p       = s->get_texel_ptr(src_x, src_y, 0, src.mip_level, src_layer);
-                        ubyte*       dst_ptr = d->get_texel_ptr(dst_x, dst_y, 0, dst.mip_level, dst_layer);
-                        if (p && dst_ptr) {
-                            std::memcpy(dst_ptr, p, bpp);
+                    uint         src_y   = src.origin.y + y;
+                    uint         dst_y   = dst.origin.y + y;
+                    const ubyte* src_row = s->get_texel_ptr(src.origin.x, src_y, 0, src.mip_level, src_layer);
+                    ubyte*       dst_row = d->get_texel_ptr(dst.origin.x, dst_y, 0, dst.mip_level, dst_layer);
+                    if (src_row && dst_row && copy_size.width > 0) {
+                        const auto& sm        = s->get_mip(src.mip_level);
+                        const auto& dm        = d->get_mip(dst.mip_level);
+                        uint        max_src_w = (src.origin.x < sm.width) ? (sm.width - src.origin.x) : 0u;
+                        uint        max_dst_w = (dst.origin.x < dm.width) ? (dm.width - dst.origin.x) : 0u;
+                        uint        max_w     = std::min({copy_size.width, max_src_w, max_dst_w});
+                        if (max_w > 0) {
+                            std::memcpy(dst_row, src_row, static_cast<usize>(max_w) * bpp);
                         }
                     }
                 }

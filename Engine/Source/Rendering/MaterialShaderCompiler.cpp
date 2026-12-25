@@ -1,8 +1,131 @@
+#include <thread>
+#include <fstream>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+
 #include <Lyra/Utilities/Hash.h>
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Rendering/MaterialShaderCompiler.h>
 
 using namespace lyra;
+
+static constexpr uint kLayoutCacheMagic   = 0x4C594D4Cu; // 'LYML'
+static constexpr uint kLayoutCacheVersion = 1u;
+
+static ulong current_pid()
+{
+#ifdef _WIN32
+    return static_cast<ulong>(_getpid());
+#else
+    return static_cast<ulong>(getpid());
+#endif
+}
+
+static bool load_cached_struct_layout(const Path& file_path, ShaderStructLayout& out_layout)
+{
+    std::error_code ec;
+    if (!fs::exists(file_path, ec)) return false;
+
+    std::ifstream in(file_path, std::ios::binary);
+    if (!in.is_open()) return false;
+
+    auto read_pod = [&](auto& v) -> bool {
+        return static_cast<bool>(in.read(reinterpret_cast<char*>(&v), sizeof(v)));
+    };
+
+    uint magic       = 0;
+    uint version     = 0;
+    uint struct_size = 0;
+    uint field_count = 0;
+    if (!read_pod(magic) || !read_pod(version) || !read_pod(struct_size) || !read_pod(field_count)) return false;
+    if (magic != kLayoutCacheMagic || version != kLayoutCacheVersion || field_count > 1024) return false;
+
+    ShaderStructLayout layout{};
+    layout.size = struct_size;
+    layout.fields.reserve(field_count);
+    for (uint i = 0; i < field_count; ++i) {
+        uint  name_len  = 0;
+        uint  type_val  = 0;
+        uint  offset    = 0;
+        uint  size      = 0;
+        ubyte has_range = 0;
+        float range_min = 0.0f;
+        float range_max = 1.0f;
+        if (!read_pod(name_len) || name_len > 1024) return false;
+
+        ShaderParamField f{};
+        f.name.resize(name_len);
+        if (name_len > 0 && !in.read(f.name.data(), name_len)) return false;
+        if (!read_pod(type_val) || !read_pod(offset) || !read_pod(size) ||
+            !read_pod(has_range) || !read_pod(range_min) || !read_pod(range_max)) {
+            return false;
+        }
+        f.type      = static_cast<ShaderParamType>(type_val);
+        f.offset    = offset;
+        f.size      = size;
+        f.has_range = (has_range != 0);
+        f.range_min = range_min;
+        f.range_max = range_max;
+        layout.fields.push_back(std::move(f));
+    }
+
+    out_layout = std::move(layout);
+    return true;
+}
+
+static void store_cached_struct_layout(const Path& file_path, const ShaderStructLayout& layout)
+{
+    std::error_code ec;
+    fs::create_directories(file_path.parent_path(), ec);
+    if (ec) return;
+
+    auto tid      = std::hash<std::thread::id>{}(std::this_thread::get_id());
+    Path tmp_path = file_path;
+    tmp_path += ".tmp." + std::to_string(current_pid()) + "." + std::to_string(tid);
+
+    {
+        std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
+        if (!out.is_open()) return;
+
+        auto write_pod = [&](const auto& v) {
+            out.write(reinterpret_cast<const char*>(&v), sizeof(v));
+        };
+
+        uint field_count = static_cast<uint>(layout.fields.size());
+        write_pod(kLayoutCacheMagic);
+        write_pod(kLayoutCacheVersion);
+        write_pod(static_cast<uint>(layout.size));
+        write_pod(field_count);
+        for (const auto& f : layout.fields) {
+            uint  name_len  = static_cast<uint>(f.name.size());
+            uint  type_val  = static_cast<uint>(f.type);
+            uint  offset    = static_cast<uint>(f.offset);
+            uint  size      = static_cast<uint>(f.size);
+            ubyte has_range = f.has_range ? 1u : 0u;
+            write_pod(name_len);
+            if (name_len > 0) out.write(f.name.data(), name_len);
+            write_pod(type_val);
+            write_pod(offset);
+            write_pod(size);
+            write_pod(has_range);
+            write_pod(f.range_min);
+            write_pod(f.range_max);
+        }
+        if (!out.good()) {
+            out.close();
+            fs::remove(tmp_path, ec);
+            return;
+        }
+    }
+
+    fs::rename(tmp_path, file_path, ec);
+    if (ec) {
+        fs::remove(tmp_path, ec);
+    }
+}
 
 struct MaterialPassSource
 {
@@ -16,12 +139,57 @@ struct MaterialPassSource
     }
 };
 
-static MaterialPassSource make_pass_source(Compiler compiler, MaterialPassKind pass, const ShadingModelInfo& info)
+static MaterialPassSource make_pass_source(
+    Compiler                compiler,
+    ShaderCache*            cache,
+    FileLoader*             loader,
+    CompileTarget           target,
+    MaterialPassKind        pass,
+    const ShadingModelInfo& info)
 {
-    // Lazily populate and cache reflected Params layout on ShadingModelRegistry
+    // Lazily populate and cache reflected Params layout on ShadingModelRegistry (and disk via ShaderCache)
     if (info.params.empty() && info.id != 0) {
-        if (auto layout = MaterialShaderCompiler::reflect_params_layout(compiler, info)) {
+        const String mat_mod  = MaterialShaderCompiler::slang_module_name(info.shader_module_path);
+        const String mat_type = info.struct_name.empty() ? String("StandardMaterial") : info.struct_name;
+
+        Path layout_cache_path;
+        bool use_disk_cache = (cache && cache->is_enabled());
+        if (use_disk_cache) {
+            Hash128 hash;
+            hash.mix_str(mat_mod);
+            hash.mix_str(mat_type);
+            const String mod_name = "_lyra_mat_refl_" + hash.hex();
+            const String mod_path = mod_name + ".slang";
+
+            String src;
+            src += "module " + mod_name + ";\n";
+            src += "import lyra;\n";
+            src += "import " + mat_mod + ";\n";
+            src += "[[lyra::binding(0, 0)]]\n";
+            src += "public StructuredBuffer<" + mat_type + ".Params> _lyra_params;\n";
+            src += "[shader(\"compute\")]\n";
+            src += "[numthreads(1, 1, 1)]\n";
+            src += "public void _lyra_reflect() {}\n";
+
+            CompileDescriptor desc{};
+            desc.module = mod_name.c_str();
+            desc.path   = mod_path.c_str();
+            desc.source = src.c_str();
+
+            constexpr StringView entries[] = {"_lyra_reflect"};
+            if (auto key = cache->compute_key(loader, target, desc, entries)) {
+                layout_cache_path = cache->cache_dir() / "layouts" / (*key + ".layout");
+            }
+        }
+
+        ShaderStructLayout cached_layout{};
+        if (!layout_cache_path.empty() && load_cached_struct_layout(layout_cache_path, cached_layout)) {
+            ShadingModelRegistry::set_params_layout(info.id, cached_layout);
+        } else if (auto layout = MaterialShaderCompiler::reflect_params_layout(compiler, info)) {
             ShadingModelRegistry::set_params_layout(info.id, *layout);
+            if (!layout_cache_path.empty() && !cache->is_read_only()) {
+                store_cached_struct_layout(layout_cache_path, *layout);
+            }
         }
     }
 
@@ -190,7 +358,7 @@ Result<Own<ShaderModule>> MaterialShaderCompiler::specialize_pass(
     Compiler compiler, MaterialPassKind pass, const ShadingModelInfo& info)
 {
     if (!compiler.handle.valid()) return make_unexpected("Invalid Compiler handle.");
-    auto source = make_pass_source(compiler, pass, info);
+    auto source = make_pass_source(compiler, nullptr, nullptr, CompileTarget::AUTO, pass, info);
     return compiler.compile(source.descriptor());
 }
 
@@ -199,7 +367,7 @@ Result<ShaderAsset> MaterialShaderCompiler::specialize_asset(
     MaterialPassKind pass, const ShadingModelInfo& info)
 {
     if (!compiler.handle.valid()) return make_unexpected("Invalid Compiler handle.");
-    auto                 source    = make_pass_source(compiler, pass, info);
+    auto                 source    = make_pass_source(compiler, cache, loader, target, pass, info);
     constexpr StringView render[]  = {"vsmain", "fsmain"};
     constexpr StringView compute[] = {"csmain"};
     View<StringView>     entries   = compute;
