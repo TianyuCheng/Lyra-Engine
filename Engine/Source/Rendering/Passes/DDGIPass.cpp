@@ -84,9 +84,9 @@ static DDGIUniform build_ddgi_uniform(
     u.chebyshev_bias     = params.chebyshev_bias;
     u.irradiance_gamma   = std::max(params.irradiance_gamma, 1.0f);
     u.flags              = (params.enable_relocation ? 1u : 0u) |
-                           (params.enable_classify ? 2u : 0u) |
-                           (reset_history ? 4u : 0u) |
-                           (params.normal_target.valid() ? 8u : 0u);
+              (params.enable_classify ? 2u : 0u) |
+              (reset_history ? 4u : 0u) |
+              (params.normal_target.valid() ? 8u : 0u);
     return u;
 }
 
@@ -120,10 +120,10 @@ bool DDGIPass::init(const RenderInitContext& ctx, const DDGIPassDesc& desc)
         desc.module        = module_path;
         desc.compute_entry = "csmain";
         auto res           = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
-                                 .with_shader_cache(ctx.shader_cache)
-                                 .with_shader(desc)
-                                 .with_label(label)
-                                 .build();
+                       .with_shader_cache(ctx.shader_cache)
+                       .with_shader(desc)
+                       .with_label(label)
+                       .build();
         if (!res) {
             spdlog::error("{}", res.error());
             return {};

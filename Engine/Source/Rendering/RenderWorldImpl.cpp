@@ -23,8 +23,8 @@
 #include <Lyra/Rendering/ProceduralMesh.h>
 #include <Lyra/Rendering/RenderWorldImpl.h>
 #include <Lyra/Rendering/Passes/SkinningPass.h>
-#include <Lyra/Rendering/ShadingModelRegistry.h>
 #include <Lyra/Rendering/MaterialTextureTable.h>
+#include <Lyra/Rendering/ShadingModelRegistry.h>
 #include <Lyra/Rendering/MaterialShaderCompiler.h>
 #include <Lyra/Rendering/Passes/PathTracerTypes.h>
 

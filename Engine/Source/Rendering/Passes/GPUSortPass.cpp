@@ -455,10 +455,10 @@ bool RadixSortPass::init(const RenderInitContext& ctx)
         shader_desc.module        = "sys://Shaders/Sort/RadixSortIndirect.slang";
         shader_desc.compute_entry = entry;
         auto res                  = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
-                                        .with_shader(shader_desc)
-                                        .with_shader_cache(ctx.shader_cache)
-                                        .with_label(label)
-                                        .build();
+                       .with_shader(shader_desc)
+                       .with_shader_cache(ctx.shader_cache)
+                       .with_label(label)
+                       .build();
         if (!res) {
             spdlog::error("{}", res.error());
             return {};

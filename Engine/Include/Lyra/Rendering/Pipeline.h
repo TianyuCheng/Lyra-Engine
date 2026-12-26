@@ -82,7 +82,7 @@ namespace lyra
         Vector<GPUShaderModule> shaders;
 
         bool valid() const { return pipeline.valid(); }
-             operator TPipeline() const { return pipeline; }
+        operator TPipeline() const { return pipeline; }
 
         void destroy()
         {

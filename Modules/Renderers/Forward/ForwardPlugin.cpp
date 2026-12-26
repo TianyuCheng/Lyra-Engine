@@ -16,14 +16,14 @@ static RendererRequirements get_requirements()
 static RendererCapabilities get_capabilities()
 {
     RendererCapabilities caps{};
-    caps.features               = RendererCapabilityFlag::RASTERIZATION |
-                                  RendererCapabilityFlag::COMPUTE_CULLING |
-                                  RendererCapabilityFlag::MESH_SHADERS |
-                                  RendererCapabilityFlag::POST_PROCESSING |
-                                  RendererCapabilityFlag::DEBUG_VISUALIZATION;
-    caps.supported_primitives   = PrimitiveSupport::MESH |
-                                  PrimitiveSupport::MESHLET |
-                                  PrimitiveSupport::GAUSSIAN_SPLAT;
+    caps.features = RendererCapabilityFlag::RASTERIZATION |
+                    RendererCapabilityFlag::COMPUTE_CULLING |
+                    RendererCapabilityFlag::MESH_SHADERS |
+                    RendererCapabilityFlag::POST_PROCESSING |
+                    RendererCapabilityFlag::DEBUG_VISUALIZATION;
+    caps.supported_primitives = PrimitiveSupport::MESH |
+                                PrimitiveSupport::MESHLET |
+                                PrimitiveSupport::GAUSSIAN_SPLAT;
     caps.max_directional_lights = 4;
     caps.max_local_lights       = 4096;
     caps.max_samples_per_pixel  = 1;

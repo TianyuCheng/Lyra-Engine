@@ -179,10 +179,10 @@ static bool negotiate_device_features(
 
     const auto adapter_features = query_device_supported_features(rhi->adapter, rhi->surface, supported_extensions, supported);
 
-    const bool bindless_requested            = is_requested(desc.features, GPUFeatureName::BINDLESS);
-    const bool as_requested                  = is_requested(desc.features, GPUFeatureName::ACCELERATION_STRUCTURE) ||
-                                               is_requested(desc.features, GPUFeatureName::RAY_QUERY) ||
-                                               is_requested(desc.features, GPUFeatureName::RAYTRACING_PIPELINE);
+    const bool bindless_requested = is_requested(desc.features, GPUFeatureName::BINDLESS);
+    const bool as_requested       = is_requested(desc.features, GPUFeatureName::ACCELERATION_STRUCTURE) ||
+                              is_requested(desc.features, GPUFeatureName::RAY_QUERY) ||
+                              is_requested(desc.features, GPUFeatureName::RAYTRACING_PIPELINE);
     const bool ray_query_requested           = is_requested(desc.features, GPUFeatureName::RAY_QUERY);
     const bool raytracing_pipeline_requested = is_requested(desc.features, GPUFeatureName::RAYTRACING_PIPELINE);
     const bool depth_clip_control_requested  = is_requested(desc.features, GPUFeatureName::DEPTH_CLIP_CONTROL);

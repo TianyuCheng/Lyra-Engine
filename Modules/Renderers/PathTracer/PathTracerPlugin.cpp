@@ -18,12 +18,12 @@ static RendererRequirements get_requirements()
 static RendererCapabilities get_capabilities()
 {
     RendererCapabilities caps{};
-    caps.features               = RendererCapabilityFlag::HARDWARE_RAYTRACING |
-                                  RendererCapabilityFlag::ACCUMULATION |
-                                  RendererCapabilityFlag::POST_PROCESSING |
-                                  RendererCapabilityFlag::DEBUG_VISUALIZATION;
-    caps.supported_primitives   = PrimitiveSupport::BVH |
-                                  PrimitiveSupport::MESH;
+    caps.features = RendererCapabilityFlag::HARDWARE_RAYTRACING |
+                    RendererCapabilityFlag::ACCUMULATION |
+                    RendererCapabilityFlag::POST_PROCESSING |
+                    RendererCapabilityFlag::DEBUG_VISUALIZATION;
+    caps.supported_primitives = PrimitiveSupport::BVH |
+                                PrimitiveSupport::MESH;
     caps.max_directional_lights = 16;
     caps.max_local_lights       = 4096;
     caps.supports_hdr           = true;
@@ -184,7 +184,7 @@ static RenderFrameOutputs build_frame(RendererHandle handle, const RenderFrameCo
         renderer->accumulated_frames = 0;
         const auto cc                = renderer->settings.background.clear_color;
         auto       cleared           = ClearPass::add(ctx.builder, ctx.color_target, ctx.depth_target, extent,
-            GPUColor{cc.x, cc.y, cc.z, cc.w}, 1.0f);
+                            GPUColor{cc.x, cc.y, cc.z, cc.w}, 1.0f);
         return {.color = cleared.color, .depth = cleared.depth};
     }
 

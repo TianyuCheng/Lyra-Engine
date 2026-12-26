@@ -267,12 +267,12 @@ GPURenderPipeline GPUDrivenRenderer::get_or_create_meshlet_pipeline(ShadingModel
         const String module_name = MaterialShaderCompiler::slang_module_name(model_info->shader_module_path);
         const String source      = fmt::format(
             "import GPUDriven.Meshlet;\n"
-            "import {};\n"
-            "[shader(\"fragment\")]\n"
-            "float4 fsmain(MeshVertexOutput input) : SV_Target0\n"
-            "{{\n"
-            "    return evaluate_meshlet_material<{}>(input);\n"
-            "}}\n",
+                 "import {};\n"
+                 "[shader(\"fragment\")]\n"
+                 "float4 fsmain(MeshVertexOutput input) : SV_Target0\n"
+                 "{{\n"
+                 "    return evaluate_meshlet_material<{}>(input);\n"
+                 "}}\n",
             module_name,
             model_info->struct_name);
 
@@ -2878,10 +2878,10 @@ RenderFrameOutputs GPUDrivenRenderer::render(const RenderFrameContext& ctx)
         if (has_shadow_vis) {
             const float shadow_radius = ctx.view.far_plane > 0.0f ? ctx.view.far_plane : 100.0f;
             shadow_vis                = ctx.cull()
-                                            .sphere(ctx.view.camera_position, shadow_radius)
-                                            .primitives(CullPrimitiveType::MESH)
-                                            .shadows_only()
-                                            .execute(ctx.frame_arena);
+                             .sphere(ctx.view.camera_position, shadow_radius)
+                             .primitives(CullPrimitiveType::MESH)
+                             .shadows_only()
+                             .execute(ctx.frame_arena);
         }
         auto s_data = shadow_pass.add(
             builder, ctx.view, ctx.scene, 1, 2048, 1024, shadow_vis.mesh_indices, has_shadow_vis);

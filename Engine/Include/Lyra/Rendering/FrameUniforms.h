@@ -20,20 +20,20 @@ namespace lyra
      */
     struct alignas(16) FrameUniformsData
     {
-        float time                = 0.0f; ///< Total elapsed scaled time since application start (seconds).
-        float prev_time           = 0.0f; ///< Previous frame total elapsed time (seconds).
-        float delta_time          = 0.0f; ///< Elapsed scaled time since last frame (seconds).
-        float inv_delta_time      = 0.0f; ///< Reciprocal delta time (0.0f when paused or dt <= 0).
+        float time           = 0.0f; ///< Total elapsed scaled time since application start (seconds).
+        float prev_time      = 0.0f; ///< Previous frame total elapsed time (seconds).
+        float delta_time     = 0.0f; ///< Elapsed scaled time since last frame (seconds).
+        float inv_delta_time = 0.0f; ///< Reciprocal delta time (0.0f when paused or dt <= 0).
 
         float sin_time            = 0.0f; ///< sin(time).
         float cos_time            = 1.0f; ///< cos(time).
         float time_scale          = 1.0f; ///< Active frame time scale.
         float interpolation_alpha = 0.0f; ///< Fixed-step simulation interpolation alpha.
 
-        uint  frame_index         = 0u;   ///< Monotonically increasing frame counter.
-        uint  paused              = 0u;   ///< 1 if simulation is paused, 0 otherwise.
-        uint  pad0                = 0u;
-        uint  pad1                = 0u;
+        uint frame_index = 0u; ///< Monotonically increasing frame counter.
+        uint paused      = 0u; ///< 1 if simulation is paused, 0 otherwise.
+        uint pad0        = 0u;
+        uint pad1        = 0u;
 
         static FrameUniformsData from_time(const FrameTimeContext& t)
         {

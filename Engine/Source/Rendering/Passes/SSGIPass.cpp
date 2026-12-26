@@ -132,10 +132,10 @@ bool SSGIPass::init(const RenderInitContext& ctx, const SSGIPassDesc& desc)
         desc.module        = module_path;
         desc.compute_entry = "csmain";
         auto res           = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
-                                 .with_shader_cache(ctx.shader_cache)
-                                 .with_shader(desc)
-                                 .with_label(label)
-                                 .build();
+                       .with_shader_cache(ctx.shader_cache)
+                       .with_shader(desc)
+                       .with_label(label)
+                       .build();
         if (!res) {
             spdlog::error("{}", res.error());
             return {};

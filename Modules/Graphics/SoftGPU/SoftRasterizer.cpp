@@ -388,18 +388,18 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
         }
     }
 
-    const bool  has_depth           = (ctx.depth_stencil_attachment != nullptr);
-    const bool  do_depth_test       = has_depth && (ctx.depth_stencil.depth_compare != GPUCompareFunction::ALWAYS);
-    const bool  do_depth_write      = has_depth && ctx.depth_stencil.depth_write_enabled;
-    const bool  is_depth32f         = has_depth && (ctx.depth_stencil_attachment->format == GPUTextureFormat::DEPTH32FLOAT);
-    const bool  format_has_stencil  = has_depth &&
-                                      (ctx.depth_stencil_attachment->format == GPUTextureFormat::DEPTH24PLUS_STENCIL8 ||
-                                          ctx.depth_stencil_attachment->format == GPUTextureFormat::DEPTH32FLOAT_STENCIL8);
-    const bool  do_stencil_test     = format_has_stencil && (ctx.depth_stencil.stencil_front.compare != GPUCompareFunction::ALWAYS);
-    const bool  do_stencil_write    = format_has_stencil && (ctx.depth_stencil.stencil_write_mask != 0) &&
-                                      (ctx.depth_stencil.stencil_front.fail_op != GPUStencilOperation::KEEP ||
-                                          ctx.depth_stencil.stencil_front.depth_fail_op != GPUStencilOperation::KEEP ||
-                                          ctx.depth_stencil.stencil_front.pass_op != GPUStencilOperation::KEEP);
+    const bool has_depth          = (ctx.depth_stencil_attachment != nullptr);
+    const bool do_depth_test      = has_depth && (ctx.depth_stencil.depth_compare != GPUCompareFunction::ALWAYS);
+    const bool do_depth_write     = has_depth && ctx.depth_stencil.depth_write_enabled;
+    const bool is_depth32f        = has_depth && (ctx.depth_stencil_attachment->format == GPUTextureFormat::DEPTH32FLOAT);
+    const bool format_has_stencil = has_depth &&
+                                    (ctx.depth_stencil_attachment->format == GPUTextureFormat::DEPTH24PLUS_STENCIL8 ||
+                                        ctx.depth_stencil_attachment->format == GPUTextureFormat::DEPTH32FLOAT_STENCIL8);
+    const bool do_stencil_test  = format_has_stencil && (ctx.depth_stencil.stencil_front.compare != GPUCompareFunction::ALWAYS);
+    const bool do_stencil_write = format_has_stencil && (ctx.depth_stencil.stencil_write_mask != 0) &&
+                                  (ctx.depth_stencil.stencil_front.fail_op != GPUStencilOperation::KEEP ||
+                                      ctx.depth_stencil.stencil_front.depth_fail_op != GPUStencilOperation::KEEP ||
+                                      ctx.depth_stencil.stencil_front.pass_op != GPUStencilOperation::KEEP);
     const bool  need_stencil        = do_stencil_test || do_stencil_write;
     const bool  has_colors          = !ctx.color_attachments.empty() || ctx.color_attachment != nullptr;
     const bool  has_fshader_func    = (ctx.fshader_func != nullptr);
@@ -469,8 +469,8 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
                     fast_color_w     = cm.width;
                     fast_color_h     = cm.height;
                     fast_color_raw   = (fmt == GPUTextureFormat::RGBA32UINT || fmt == GPUTextureFormat::RGBA32SINT || fmt == GPUTextureFormat::RGBA32FLOAT ||
-                                        fmt == GPUTextureFormat::RG32UINT || fmt == GPUTextureFormat::RG32SINT || fmt == GPUTextureFormat::RG32FLOAT ||
-                                        fmt == GPUTextureFormat::R32UINT || fmt == GPUTextureFormat::R32SINT || fmt == GPUTextureFormat::R32FLOAT);
+                                      fmt == GPUTextureFormat::RG32UINT || fmt == GPUTextureFormat::RG32SINT || fmt == GPUTextureFormat::RG32FLOAT ||
+                                      fmt == GPUTextureFormat::R32UINT || fmt == GPUTextureFormat::R32SINT || fmt == GPUTextureFormat::R32FLOAT);
                 }
             }
         }
