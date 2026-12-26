@@ -11,7 +11,12 @@ RTCDevice lyra::softgpu::get_or_create_embree_device()
 {
     LockGuard lock(s_embree_mutex);
     if (!s_embree_device) {
+#if defined(_WIN32) && defined(_DEBUG)
+        // Embree 4.4.1 Debug builds on MSVC can segfault in the AVX-512 intersector.
+        s_embree_device = rtcNewDevice("isa=avx2");
+#else
         s_embree_device = rtcNewDevice("");
+#endif
     }
     return s_embree_device;
 }
