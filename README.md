@@ -12,6 +12,18 @@
 - **ECS, Scripting & Assets (`Lyra/Scene/`, `Lyra/Scripting/`, `Lyra/Assets/`)**: EnTT-backed scene hierarchy, `lyra-bindgen` C++ component/system reflection, asynchronous cooked Asset Management System, and `sys://` / `app://` Virtual File System.
 - **SDK, Editor & `lyra` CLI (`Tools/CLI/`, `Modules/Toolkit/`)**: Standalone CMake SDK (`find_package(Lyra-Engine REQUIRED)`), plugin-hosted `lyra-editor` and `lyra-player`, offline asset cooking, and standalone `.app` / directory release packaging.
 
+## Gallery
+
+Golden reference captures from the cross-backend RHI regression suite ([`Tests/rhi/`](Tests/rhi/)):
+
+| Volumetric Fog & Shadows | Path Tracing (Multi-Light) | Global Illumination (SSGI) |
+| :---: | :---: | :---: |
+| [![Volumetric Fog & Shadows](Tests/rhi/volumetric_fog/reference.png)](Tests/rhi/volumetric_fog) | [![Path Tracing (Multi-Light)](Tests/rhi/path_tracer_multilight/reference.png)](Tests/rhi/path_tracer_multilight) | [![Global Illumination (SSGI)](Tests/rhi/ssgi/reference.png)](Tests/rhi/ssgi) |
+
+| Clustered Deferred Lighting | PBR Shading Models & Atmosphere | FFT Ocean & Physical Sky |
+| :---: | :---: | :---: |
+| [![Clustered Deferred Lighting](Tests/rhi/deferred_renderer_multilight/reference.png)](Tests/rhi/deferred_renderer_multilight) | [![PBR Shading Models & Atmosphere](Tests/rhi/shading_models/reference.png)](Tests/rhi/shading_models) | [![FFT Ocean & Physical Sky](Tests/rhi/ocean/reference.png)](Tests/rhi/ocean) |
+
 ## Design
 
 For architecture details and step-by-step tutorials, see the [`Design/`](Design/) directory:
