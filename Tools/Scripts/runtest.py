@@ -40,12 +40,19 @@ def parse_args(argv=None):
         default="all",
         help="filter tests by stage tier (default: all)",
     )
+    parser.add_argument("--pattern", metavar="REGEX", default=os.environ.get("LYRA_TESTKIT_PATTERN"),
+                        help="include only full RHI test names matching this regular expression (e.g. softgpu, d3d12, vulkan, metal)")
     parser.add_argument("--exclude", metavar="REGEX", default=os.environ.get("LYRA_TESTKIT_EXCLUDE"),
                         help="exclude full RHI test names matching this regular expression")
     parser.add_argument("--include-long", action="store_true", default=False,
                         help="include long-running tests marked in their config.json (skipped by default)")
 
     args = parser.parse_args(argv)
+    if args.pattern:
+        try:
+            args.pattern = re.compile(args.pattern)
+        except re.error as exc:
+            parser.error(f"invalid --pattern regex: {exc}")
     if args.exclude:
         try:
             args.exclude = re.compile(args.exclude)
@@ -85,7 +92,7 @@ def main():
     is_interactive = _resolve_interactive(args)
 
     prepare_run(args)
-    tests = filter_rhi_tests(list_tests(args), args.exclude)
+    tests = filter_rhi_tests(list_tests(args), exclude=args.exclude, pattern=args.pattern)
     if args.stage != "all":
         stage_groups = {
             "usecase": {"subsystem", "effects", "gi"},

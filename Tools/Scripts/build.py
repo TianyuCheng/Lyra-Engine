@@ -91,7 +91,7 @@ def do_config(args: argparse.Namespace):
     config = BuildConfig(generator=args.generator, preset=args.preset)
     save_config(config)
     command = ["cmake", "--preset", config.generator]
-    execute(command)
+    execute(command, check=True)
     print(f">>> Project configuration complete!")
     print(f">>> {config}")
 
@@ -109,7 +109,7 @@ def do_build(args: argparse.Namespace):
     if args.target and args.target != "all":
         target = args.target if args.target.startswith("lyra-") else f"lyra-{args.target}"
         command.extend(["--target", target])
-    execute(command)
+    execute(command, check=True)
 
 def do_run(args: argparse.Namespace):
     do_build(args)
@@ -125,7 +125,7 @@ def do_run(args: argparse.Namespace):
     print(">>> EXE:", executable)
 
     # run from BUILD_DIR to avoid cluttering project root
-    execute(command, cwd=str(BUILD_DIR))
+    execute(command, cwd=str(BUILD_DIR), check=True)
 
 def default_install_prefix() -> Path:
     if sys.platform == "win32":
@@ -297,6 +297,8 @@ def do_test(args: argparse.Namespace):
     env_vars = {}
     if args.target and args.target not in ("all", "unit-tests", "rhi-tests", "testkit"):
         env_vars["LYRA_TESTKIT_FILTER"] = args.target
+    if args.pattern:
+        env_vars["LYRA_TESTKIT_PATTERN"] = args.pattern
     if args.exclude:
         env_vars["LYRA_TESTKIT_EXCLUDE"] = args.exclude
     if getattr(args, "headless", False):
@@ -310,7 +312,7 @@ def do_amalgamate(args: argparse.Namespace):
     cmd = [sys.executable, str(script_path)]
     if args.check:
         cmd.append("--check")
-    execute(cmd)
+    execute(cmd, check=True)
 
 def do_format(args: argparse.Namespace):
     import shutil
@@ -396,6 +398,7 @@ def parse_args():
     # just test target
     test_parser = subparsers.add_parser("test")
     test_parser.add_argument("--target", nargs="?", default="all")
+    test_parser.add_argument("--pattern", metavar="REGEX", help="include only RHI test names matching a regular expression")
     test_parser.add_argument("--exclude", metavar="REGEX", help="exclude RHI test names matching a regular expression")
     test_parser.add_argument("--headless", action="store_true", default=False)
     test_parser.add_argument("--include-long", action="store_true", default=False)

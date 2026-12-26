@@ -43,16 +43,44 @@ class RunnerRegressionTests(unittest.TestCase):
             self.assertTrue(args.headless)
             self.assertTrue(args.include_long)
 
-        with patch.dict(os.environ, {"LYRA_TESTKIT_INCLUDE_LONG": "1", "LYRA_TESTKIT_HEADLESS": "1"}, clear=True):
+        with patch.dict(os.environ, {"LYRA_TESTKIT_INCLUDE_LONG": "1", "LYRA_TESTKIT_HEADLESS": "1", "LYRA_TESTKIT_PATTERN": "softgpu"}, clear=True):
             args = runtest.parse_args(["/tmp/lyra-rhi-tests"])
             self.assertTrue(args.include_long)
             self.assertFalse(runtest._resolve_interactive(args))
+            self.assertIsNotNone(args.pattern)
+            self.assertEqual(args.pattern.pattern, "softgpu")
+
+            args = runtest.parse_args(["/tmp/lyra-rhi-tests", "--pattern", "d3d12|vulkan"])
+            self.assertEqual(args.pattern.pattern, "d3d12|vulkan")
     @patch.dict(os.environ, {"LYRA_TESTKIT_FILTER": "metal"})
     def test_exclude_regex_combines_with_name_filter(self):
         names = ["rhi::metal::path_tracer", "rhi::metal::ray_tracing", "rhi::metal::forward", "rhi::vulkan::forward"]
         tests = [{"name": name, "components": name.split("::")} for name in names]
         self.assertEqual(filter_rhi_tests(tests), tests[:3])
         self.assertEqual(filter_rhi_tests(tests, re.compile("path_tracer|ray_tracing$")), [tests[2]])
+
+    def test_pattern_regex_filters_backends_and_combines_with_exclude(self):
+        names = [
+            "rhi::softgpu::pipeline_basic",
+            "rhi::softgpu::path_tracer",
+            "rhi::d3d12::pipeline_basic",
+            "rhi::vulkan::pipeline_basic",
+            "rhi::metal::pipeline_basic",
+        ]
+        tests = [{"name": name, "components": name.split("::")} for name in names]
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(
+                filter_rhi_tests(tests, pattern=re.compile("softgpu")),
+                tests[:2],
+            )
+            self.assertEqual(
+                filter_rhi_tests(tests, pattern=re.compile("d3d12|vulkan")),
+                tests[2:4],
+            )
+            self.assertEqual(
+                filter_rhi_tests(tests, exclude=re.compile("path_tracer"), pattern=re.compile("softgpu")),
+                [tests[0]],
+            )
 
     def _single_bucket(self):
         return {
