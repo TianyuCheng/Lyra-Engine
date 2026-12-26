@@ -177,10 +177,10 @@ void PathTracerRenderer::ensure_restir_resources(GPUExtent2D extent, bool need_d
     bool        need_surfaces = need_di || need_gi || need_pt;
     GPUExtent2D target_extent = need_surfaces ? extent : GPUExtent2D{1, 1};
     bool        need_resize   = !restir_direct_tex.valid() ||
-                       !restir_gi_tex.valid() ||
-                       !restir_pt_tex.valid() ||
-                       restir_extent.width != target_extent.width ||
-                       restir_extent.height != target_extent.height;
+                                !restir_gi_tex.valid() ||
+                                !restir_pt_tex.valid() ||
+                                restir_extent.width != target_extent.width ||
+                                restir_extent.height != target_extent.height;
 
     if (need_surfaces && !restir_surface_buffers[0].valid()) need_resize = true;
     if (need_di && !restir_reservoir_buffers[0].valid()) need_resize = true;

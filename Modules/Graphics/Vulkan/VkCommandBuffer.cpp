@@ -203,10 +203,10 @@ void cmd::begin_render_pass(GPUCommandEncoderHandle cmdbuffer, const GPURenderPa
 
         const auto& attachment = descriptor.depth_stencil_attachment;
         bool        read_only  = (!has_depth_attachment || attachment.depth_read_only) &&
-                         (!has_stencil_attachment || attachment.stencil_read_only);
-        auto layout = read_only
-                          ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
-                          : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+                                 (!has_stencil_attachment || attachment.stencil_read_only);
+        auto        layout     = read_only
+                                     ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                                     : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
         // depth attachment
         depth_attachment.sType                         = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;

@@ -137,15 +137,15 @@ static RendererRequirements get_requirements()
 static RendererCapabilities get_capabilities()
 {
     RendererCapabilities caps{};
-    caps.features = RendererCapabilityFlag::RASTERIZATION |
-                    RendererCapabilityFlag::COMPUTE_CULLING |
-                    RendererCapabilityFlag::MESH_SHADERS |
-                    RendererCapabilityFlag::HARDWARE_RAYTRACING |
-                    RendererCapabilityFlag::POST_PROCESSING |
-                    RendererCapabilityFlag::DEBUG_VISUALIZATION;
-    caps.supported_primitives = PrimitiveSupport::MESH |
-                                PrimitiveSupport::MESHLET |
-                                PrimitiveSupport::BVH;
+    caps.features               = RendererCapabilityFlag::RASTERIZATION |
+                                  RendererCapabilityFlag::COMPUTE_CULLING |
+                                  RendererCapabilityFlag::MESH_SHADERS |
+                                  RendererCapabilityFlag::HARDWARE_RAYTRACING |
+                                  RendererCapabilityFlag::POST_PROCESSING |
+                                  RendererCapabilityFlag::DEBUG_VISUALIZATION;
+    caps.supported_primitives   = PrimitiveSupport::MESH |
+                                  PrimitiveSupport::MESHLET |
+                                  PrimitiveSupport::BVH;
     caps.max_directional_lights = 4;
     caps.max_local_lights       = 4096;
     return caps;
@@ -305,10 +305,10 @@ static RenderFrameOutputs build_frame(
         if (has_shadow_vis) {
             const float shadow_radius = view.far_plane > 0.0f ? view.far_plane : 100.0f;
             shadow_vis                = ctx.cull()
-                             .sphere(view.camera_position, shadow_radius)
-                             .primitives(CullPrimitiveType::MESH)
-                             .shadows_only()
-                             .execute(ctx.frame_arena);
+                                            .sphere(view.camera_position, shadow_radius)
+                                            .primitives(CullPrimitiveType::MESH)
+                                            .shadows_only()
+                                            .execute(ctx.frame_arena);
         }
         auto s_data = renderer->shadow_pass.add(
             ctx.builder, view, ctx.scene, 1, 2048, 1024, shadow_vis.mesh_indices, has_shadow_vis);

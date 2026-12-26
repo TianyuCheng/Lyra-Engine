@@ -48,15 +48,15 @@ bool DeferredFeature::init(const RenderInitContext& ctx)
     primitive.front_face         = GPUFrontFace::CCW;
     primitive.strip_index_format = GPUIndexFormat::UINT32;
     auto lighting                = RenderPipelineBuilder(device, compiler, ctx.file_loader)
-                        .with_shader_cache(ctx.shader_cache)
-                        .with_shader_module("sys://Shaders/Deferred/DeferredLighting.slang")
-                        .with_vertex_entry("vsmain")
-                        .with_fragment_entry("fsmain")
-                        .with_primitive(primitive)
-                        .without_depth_stencil()
-                        .with_target(GPUTextureFormat::RGBA16FLOAT)
-                        .with_label("deferred_lighting")
-                        .build();
+                                       .with_shader_cache(ctx.shader_cache)
+                                       .with_shader_module("sys://Shaders/Deferred/DeferredLighting.slang")
+                                       .with_vertex_entry("vsmain")
+                                       .with_fragment_entry("fsmain")
+                                       .with_primitive(primitive)
+                                       .without_depth_stencil()
+                                       .with_target(GPUTextureFormat::RGBA16FLOAT)
+                                       .with_label("deferred_lighting")
+                                       .build();
     if (!lighting) {
         spdlog::error("{}", lighting.error());
         return false;
@@ -205,16 +205,16 @@ void DeferredFeature::execute(const RenderFrameContext& ctx)
         GPUBufferSlice in_lights = ctx.scene_lighting ? ctx.scene_lighting->lights_slice : GPUBufferSlice{};
         auto           c_data    = fallback_culling_pass.add(ctx.builder, view, ctx.scene, in_lights);
         fallback_culling         = LightCullingTargets{
-                    .cluster_grid_buffer = c_data.cluster_grid_buffer,
-                    .light_index_list    = c_data.light_index_list,
-                    .stats_buffer        = c_data.stats_buffer,
-                    .lights_slice        = in_lights.valid() ? in_lights : fallback_culling_pass.get_lights_slice(),
-                    .froxel              = c_data.froxel,
-                    .cluster_grid_x      = c_data.cluster_grid_x,
-                    .cluster_grid_y      = c_data.cluster_grid_y,
-                    .cluster_grid_z      = c_data.cluster_grid_z,
-                    .num_lights          = ctx.scene_lighting ? ctx.scene_lighting->total_light_count
-                                                              : static_cast<uint>(ctx.scene.directional_lights.size() + ctx.scene.local_lights.size()),
+            .cluster_grid_buffer = c_data.cluster_grid_buffer,
+            .light_index_list    = c_data.light_index_list,
+            .stats_buffer        = c_data.stats_buffer,
+            .lights_slice        = in_lights.valid() ? in_lights : fallback_culling_pass.get_lights_slice(),
+            .froxel              = c_data.froxel,
+            .cluster_grid_x      = c_data.cluster_grid_x,
+            .cluster_grid_y      = c_data.cluster_grid_y,
+            .cluster_grid_z      = c_data.cluster_grid_z,
+            .num_lights          = ctx.scene_lighting ? ctx.scene_lighting->total_light_count
+                                                      : static_cast<uint>(ctx.scene.directional_lights.size() + ctx.scene.local_lights.size()),
         };
         culling = &fallback_culling;
     }

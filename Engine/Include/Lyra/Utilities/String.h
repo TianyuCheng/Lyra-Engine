@@ -197,7 +197,7 @@ namespace lyra
         constexpr char* data_ptr() noexcept { return data; }
 
         constexpr operator const char*() const noexcept { return data; }
-        operator StringView() const noexcept { return StringView(data); }
+                  operator StringView() const noexcept { return StringView(data); }
 
         constexpr usize capacity() const noexcept { return N; }
         constexpr bool  empty() const noexcept { return data[0] == '\0'; }

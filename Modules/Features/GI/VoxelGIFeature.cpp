@@ -50,10 +50,10 @@ void VoxelGIFeature::execute(const RenderFrameContext& ctx)
     params.scene             = ctx.scene;
     params.time              = ctx.time.total_time;
     if (ctx.render_world && ctx.frame_arena) {
-        auto vis = ctx.cull()
-                       .sphere(ctx.view.camera_position, std::max(params.max_trace_distance, 32.0f))
-                       .primitives(CullPrimitiveType::MESH)
-                       .execute(ctx.frame_arena);
+        auto vis                    = ctx.cull()
+                                          .sphere(ctx.view.camera_position, std::max(params.max_trace_distance, 32.0f))
+                                          .primitives(CullPrimitiveType::MESH)
+                                          .execute(ctx.frame_arena);
         params.visible_mesh_indices = vis.mesh_indices;
         params.has_visibility       = true;
     }

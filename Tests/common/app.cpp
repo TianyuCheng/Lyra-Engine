@@ -148,7 +148,7 @@ ShaderAsset TestApp::compile_shader(CString name, CString source, InitList<Strin
 {
     auto target = resolve_compile_target(desc.compile_target, desc.backend);
     auto asset  = ShaderCache::compile(cache.get(), *compiler, loader, target,
-         {.module = name, .source = source}, {entries.begin(), entries.size()});
+        {.module = name, .source = source}, {entries.begin(), entries.size()});
     if (!asset) FAIL(asset.error());
     return std::move(*asset);
 }

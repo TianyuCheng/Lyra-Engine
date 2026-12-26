@@ -65,11 +65,11 @@ TEST_CASE("rendering::shading_model_registry" * doctest::description("Verify equ
     {
         constexpr ShadingModelID CUSTOM_GUID = 0x9876543210ULL;
         ShadingModelInfo         custom_info{
-                    .id                 = CUSTOM_GUID,
-                    .shader_id          = "app:Hologram",
-                    .name               = "Hologram",
-                    .shader_module_path = "app://Shaders/Hologram.slang",
-                    .struct_name        = "HologramMaterial",
+            .id                 = CUSTOM_GUID,
+            .shader_id          = "app:Hologram",
+            .name               = "Hologram",
+            .shader_module_path = "app://Shaders/Hologram.slang",
+            .struct_name        = "HologramMaterial",
         };
 
         ShadingModelRegistry::register_model(custom_info);
@@ -244,13 +244,13 @@ TEST_CASE("rendering::gpu_driven_shaders_compile")
         // The renderer can still present a frame when these optional pipelines fail.
         constexpr StringView cull_entries[] = {"cs_meshlet_cull"};
         auto                 cull           = ShaderCache::compile(&cache, *compiler, &loader, target,
-                                      {.path = "sys://Shaders/GPUDriven/MeshletCulling.slang"}, cull_entries);
+            {.path = "sys://Shaders/GPUDriven/MeshletCulling.slang"}, cull_entries);
         REQUIRE(cull.has_value());
         CHECK(cull->find_blob("cs_meshlet_cull").has_value());
 
         constexpr StringView render_entries[] = {"vsmain", "fsmain"};
         auto                 translucent      = ShaderCache::compile(&cache, *compiler, &loader, target,
-                                 {.path = "sys://Shaders/GPUDriven/VisibilityTranslucent.slang"}, render_entries);
+            {.path = "sys://Shaders/GPUDriven/VisibilityTranslucent.slang"}, render_entries);
         REQUIRE(translucent.has_value());
         for (auto entry : render_entries)
             CHECK(translucent->find_blob(entry).has_value());
