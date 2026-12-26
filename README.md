@@ -8,12 +8,23 @@ have limited time for this project after work, so please do expect slower respon
 
 ## Design
 
-For more details in project design and development, please refer to `Design` directory.
+For more details in project design and development, please refer to the `Design` directory:
 
 * [Overview](Design/Overview.md)
+* [Projects & `lyra` CLI](Design/Projects.md)
 * [Graphics & RHI](Design/Graphics.md)
 * [Rendering Architecture](Design/Rendering.md)
+* [Materials & Shading Models](Design/Materials.md)
 * [Asset Management System](Design/Assets.md)
+* [Scripting System](Design/Scripting.md)
+* [Scene Architecture](Design/Scene.md)
+* [UI System & Editor](Design/UISystem.md)
+* [Job System](Design/JobSystem.md)
+* [Virtual File System](Design/FileSystem.md)
+* [Shader Compiler](Design/Compiler.md)
+* [Physics System](Design/Physics.md)
+* [Audio System](Design/Audio.md)
+* [Windowing & Input](Design/Platform.md)
 
 ## Build
 

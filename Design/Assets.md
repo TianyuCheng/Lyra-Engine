@@ -7,7 +7,7 @@ The **Asset Management System (AMS)** manages the lifecycle of engine assets, in
 The system is built around several key components:
 
 1. **AssetServer**: The central orchestrator that manages loading requests, maintains the active asset cache, coordinates worker tasks through the `JobSystem`, and triggers hot-reloading.
-2. **AssetRegistry**: A persistent database (binary `.bin` or TOML `.toml`) that maps 64-bit GUIDs (`AssetID`) to source paths and cooked cache paths (`cooked_path`), while maintaining the asset dependency graph. It can also be rebuilt by scanning `.import` files on disk.
+2. **AssetRegistry**: A persistent database (TOML `Assets.toml` or binary `.bin`) that maps 64-bit GUIDs (`AssetID`) to source paths and cooked cache paths (`cooked_path`), while maintaining the asset dependency graph. It can also be rebuilt by scanning `.import` files on disk.
 3. **Processors**: Modular interfaces for asset handling:
    - **`AssetLoaderAPI`**: Loads cooked binary files into runtime C++ memory structures.
    - **`AssetCookerAPI`**: Preprocesses raw source assets into optimized binary blobs and generates `.import` metadata JSON files.
@@ -20,24 +20,26 @@ The system is built around several key components:
 ```mermaid
 flowchart LR
     Raw["Raw Source (.png, .gltf, .slang)"] -->|"AssetCookerAPI::process()"| Cooked["Cooked Cache + .import JSON"]
-    Cooked -->|"AssetRegistry"| Server["AssetServer::load_asset()"]
+    Cooked -->|"AssetRegistry (Assets.toml)"| Server["AssetServer::load_asset()"]
     Server -->|"JobSystem"| Loader["AssetLoaderAPI::load()"]
-    Loader --> Handle["AssetHandle (Ref Counted)"]
+    Loader --> Handle["Result<AssetHandle<T>> (Ref Counted)"]
+    Handle -->|"get_asset()"| Pin["Ref<const T> (Pinned Snapshot)"]
     Handle -->|"unload -> ref == 0"| Purge["AssetServer::purge()"]
 ```
 
 ### 1. Importing & Cooking
 Before a raw file (e.g., `.png`, `.gltf`, `.obj`) can be used by the engine, it must be cooked into an engine-ready binary format:
-- Cooker plugins implement `AssetCookerAPI::process` to convert source files into cached binary blobs.
+- Cooker plugins implement `AssetCookerAPI::process` to convert source files into cached binary blobs under `Caches/`.
 - Cooking generates a companion `.import` JSON file storing the asset's GUID, type UUID, and dependency records.
-- Asynchronous imports are scheduled via `AssetServer::import_asset()`.
+- Asynchronous imports are scheduled via `AssetServer::import_asset()` or run offline with `lyra cook` (see [Projects & `lyra` CLI](Projects.md)).
 
-### 2. Handles and Reference Counting
+### 2. Handles, Reference Counting & Pinned Reads
 Assets are referenced through type-safe `AssetHandle<T>`, which wraps a 64-bit `AssetID` (GUID):
-- Loading an asset returns an `AssetHandle<T>` and increments its reference count.
-- Unloading decrements the counter.
-- When the reference count reaches zero, the asset is marked as a candidate for purging.
-- Calling `AssetServer::purge()` frees unused assets from memory (typically during scene transitions).
+- `load_asset<T>()` returns `Result<AssetHandle<T>>` and increments the asset's reference count.
+- `get_asset(handle)` returns `Ref<const T>` (a pinned, read-only shared pointer), or `nullptr` if the background load has not finished yet. Because callers receive a pinned `Ref<const T>`, in-flight readers remain safe across hot reloads, deletes, and purges for as long as the `Ref` is held.
+- `unload_asset(handle)` decrements the reference count; `clone_asset(handle)` increments it.
+- When the reference count reaches zero, the asset becomes eligible for reclamation via `AssetServer::purge()`.
+- Call `AssetServer::shutdown()` before tearing down `JobScheduler` and `FileLoader` so the watcher stops and in-flight jobs drain cleanly.
 
 ### 3. Asynchronous Loading
 Asset loading is asynchronous by default:
@@ -46,13 +48,13 @@ Asset loading is asynchronous by default:
 - `get_asset()` returns `nullptr` until the background task completes and populates the data.
 
 ### 4. Saving & Serialization
-Assets created or modified at runtime can be written back to disk via `AssetServer::save_asset()`, which delegates to the registered `AssetSaverAPI` for that asset type.
+Assets created or modified at runtime can be written back to disk via `AssetServer::save_asset()` (returning `Result<void>`), which delegates to the registered `AssetSaverAPI` for that asset type.
 
 ### 5. File Operations & Hot-Reloading
 The `AssetServer` provides APIs to manage assets while keeping metadata in sync:
 - `move_asset()` renames or relocates source files along with their `.import` metadata, updating registry paths.
 - `delete_asset()` removes source files, `.import` metadata, and cached data, unregistering the asset from the database.
-- When directory watching is enabled, file modifications trigger automatic re-cooking and runtime updates via `reload_asset()`.
+- When directory watching is enabled (`AMSDescriptor::watch = true`), file modifications trigger automatic re-cooking and runtime updates via `reload_asset()`.
 
 ## Asset Dependencies & Secondary Assets
 
@@ -152,20 +154,22 @@ struct AssetPreviewAPI
     void (*configure)(const AssetConfigContext& context);
     PreviewTexture (*render_scene)(const PreviewScene& scene);
     Future<Path> (*generate_thumbnail)(const PreviewScene& scene, JSON& metadata);
+    void (*flush)();
 };
 ```
 
-## Practical Example: Defining & Loading an Asset
+## Practical Example: Defining & Loading a Custom Asset
 
-The following example defines a custom asset type with an inline loader, registers it with `AssetServer`, and initiates an asynchronous load:
+The following example defines a custom asset type with an inline loader, registers it with `AssetServer`, handles `Result<T>` returns, and reads the loaded data through a pinned `Ref<const T>`:
 
 ```cpp
 #include <Lyra/Assets/AMSServer.h>
 #include <Lyra/FileSystem/VFSTypes.h>
+#include <Lyra/JobSystem/JobScheduler.h>
 
 using namespace lyra;
 
-// 1. define the custom asset structure
+// 1. Define the custom asset structure
 struct TextFileAsset
 {
     static constexpr CString     name = "TextFileAsset";
@@ -179,8 +183,11 @@ struct TextFileAsset
             .configure = nullptr,
             .load = [](FileLoader* loader, FSPath path) -> void* {
                 auto data = loader->read<char>(path);
+                if (!data) {
+                    return nullptr;
+                }
                 auto* asset = new TextFileAsset();
-                asset->content = String(data.begin(), data.end());
+                asset->content = String(data->begin(), data->end());
                 return asset;
             },
             .unload = [](void* data) {
@@ -189,34 +196,52 @@ struct TextFileAsset
             .get_supported_extensions = [](CString* exts) -> uint {
                 if (exts) exts[0] = ".txt";
                 return 1;
-            }
+            },
         };
     }
 };
 
-// 2. initialize AMS and load the asset
+// 2. Initialize AMS and load the asset
 void load_example()
 {
+    JobScheduler::init();
+
     FileLoader vfs(FSLoader::NATIVE);
-    vfs.mount("app://", "C:/Project/Assets", 0);
-
-    AMSDescriptor desc = {};
-    desc.registry         = "C:/Project/Assets/Registry.toml";
-    desc.app.assets_path  = "C:/Project/Assets";
-    desc.loader           = &vfs;
-
-    AssetServer ams(desc);
-    ams.register_asset<TextFileAsset>();
-
-    // queue asynchronous load using mandatory app:// scheme
-    AssetHandle<TextFileAsset> handle = ams.load_asset<TextFileAsset>("app://data/intro.txt");
-
-    // query pointer (returns nullptr while the background worker is loading)
-    if (TextFileAsset* asset = ams.get_asset(handle)) {
-        spdlog::info("Loaded: {}", asset->content);
+    if (auto mount = vfs.mount("app://", "MyGame/Assets", 0); !mount) {
+        spdlog::error("Mount failed: {}", mount.error());
+        JobScheduler::shutdown();
+        return;
     }
 
-    // decrement reference count when finished
-    ams.unload_asset(handle);
+    AMSDescriptor desc{};
+    desc.registry        = "MyGame/Assets.toml";
+    desc.app.assets_path = "MyGame/Assets";
+    desc.app.caches_path = "MyGame/Caches";
+    desc.loader          = &vfs;
+
+    {
+        AssetServer ams(desc);
+        ams.register_asset<TextFileAsset>();
+
+        // Queue asynchronous load using mandatory app:// scheme
+        auto handle = ams.load_asset<TextFileAsset>("app://data/intro.txt");
+        if (!handle) {
+            spdlog::error("Failed to queue asset load: {}", handle.error());
+        } else {
+            // Returns pinned Ref<const TextFileAsset> (nullptr while background load is in flight)
+            if (Ref<const TextFileAsset> asset = ams.get_asset(*handle)) {
+                spdlog::info("Loaded: {}", asset->content);
+            }
+
+            // Decrement reference count when finished
+            ams.unload_asset(*handle);
+        }
+
+        // Drain in-flight worker tasks before tearing down FileLoader and JobScheduler
+        ams.shutdown();
+    }
+
+    vfs.destroy();
+    JobScheduler::shutdown();
 }
 ```

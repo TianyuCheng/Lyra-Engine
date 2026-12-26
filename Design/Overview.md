@@ -6,6 +6,7 @@ I have always been fond of creating a working rendering engine from scratch. In 
 
 ## Documentation
 
+- [Projects & `lyra` CLI](Projects.md)
 - [Graphics API Design](Graphics.md)
 - [Rendering Architecture](Rendering.md)
 - [Materials & Shading Models](Materials.md)
@@ -45,34 +46,34 @@ The codebase is organized into several key directories:
   - `Geometry`: Mesh processing and geometry utilities (`MeshProcessor`).
   - `Physics`: Physics Engine Interface (`PhysicsAPI`), rigid bodies, shapes, queries, and events.
   - `Audio`: Audio Engine Interface (`AudioAPI`), clips, bus mixing, and 3D playback.
-  - `UISystem`: UI renderer abstractions (`GUIAPI`) and immediate-mode GUI widgets.
-  - `Runtime`: Application lifecycle manager, `AppContext` (`Services`), and layers.
+  - `UISystem`: UI renderer abstractions (`GUIAPI`) and immediate-mode GUI widgets (`lyra::ui`).
+  - `Runtime`: Application lifecycle manager, `Project` host, `AppAPI`, `AppContext` (`Services`), and layers.
 - **`Modules/`**: Implementations loaded as plugins or modular libraries:
   - `Graphics/`: Vulkan, D3D12, Metal, `MockGPU`, and `SoftGPU` RHI backends.
-  - `Renderers/`: Modular renderer implementations (`Forward`, `Deferred`, `GPUDriven`, `PathTracer`).
+  - `Renderers/`: Modular renderer implementations (`Forward`, `Deferred`, `PathTracer`).
   - `Features/`: Composable rendering features (`Core`, `Environment`, `GI`, `GPUDriven`, `PathTracer`, `PostProcess`, `Scene`).
-  - `Windowing/`: GLFW windowing implementation.
+  - `Windowing/`: GLFW and `Mock` windowing implementations.
   - `Compiler/`: Slang shader compilation and reflection backend.
-  - `FileSystem/`: Native filesystem loader and package reader/writer.
-  - `UISystem/`: Dear ImGui rendering backend.
+  - `FileSystem/`: Native/PhysFS filesystem loaders and ZIP/PAK package writers.
+  - `UISystem/`: Dear ImGui rendering backend (wrapped behind `lyra::ui`).
   - `Physics/`: Jolt Physics and `Mock` backends.
   - `Audio/`: Miniaudio and `Mock` backends.
   - `Scripting/`: Built-in script modules (e.g., `CameraControl`).
   - `Assets/`: Cookers and loaders for meshes, models, materials, textures, shaders, Gaussian splats, previews, and scenes.
-  - `Toolkit/` contains the Editor and Player app plugins and their shared launch options.
-- **`Samples/`** contains example projects such as `Samples/HelloWorld`.
-- **`Tools/`** contains the CLI (including asset cooking and packaging), code generators, configuration scripts, and external vendor dependencies.
+  - `Toolkit/`: `AppAPI` application plugins (`Editor` and `Player`) and shared launch options.
+- **`Samples/`**: Example user projects such as `Samples/HelloWorld`.
+- **`Tools/`**: The `lyra` CLI (including in-process asset cooking and packaging), `lyra-bindgen` code generator, SDK CMake packaging configs, build/test scripts, and vendor find-modules.
 
 ### Plugin System
 
 Each module defines a struct of function pointers and exports standard entry points: `create()`, `prepare()`, and `cleanup()`. Modules can be dynamically loaded at runtime using `Plugin<APIType>` or statically wired using `BuiltinPlugin<APIType>`.
 
-For example, the windowing system defines `WindowAPI`:
+For example, the windowing system defines `WindowAPI` (`Lyra/Windowing/WSIAPI.h`):
 
 ```cpp
 struct WindowAPI
 {
-    CString (*get_api_name)();
+    auto (*get_api_name)() -> CString;
 
     void (*list_monitors)(uint& count, MonitorInfo* monitors);
 
@@ -85,6 +86,28 @@ struct WindowAPI
     void (*set_window_size)(WindowHandle window, uint width, uint height);
     void (*get_window_size)(WindowHandle window, uint& width, uint& height);
 
+    void (*set_window_focus)(WindowHandle window);
+    bool (*get_window_focus)(WindowHandle window);
+
+    void (*set_window_alpha)(WindowHandle window, float alpha);
+    auto (*get_window_alpha)(WindowHandle window) -> float;
+
+    void (*set_window_title)(WindowHandle window, CString title);
+    auto (*get_window_title)(WindowHandle window) -> CString;
+
+    void (*set_clipboard_text)(WindowHandle window, CString text);
+    auto (*get_clipboard_text)(WindowHandle window) -> CString;
+
+    void (*set_cursor_mode)(WindowHandle window, CursorMode mode);
+    auto (*get_cursor_mode)(WindowHandle window) -> CursorMode;
+    void (*set_cursor_pos)(WindowHandle window, float xpos, float ypos);
+    void (*get_cursor_pos)(WindowHandle window, float& xpos, float& ypos);
+
+    void (*get_content_scale)(WindowHandle window, float& xscale, float& yscale);
+    void (*get_framebuffer_scale)(WindowHandle window, float& xscale, float& yscale);
+
+    bool (*get_window_minimized)(WindowHandle window);
+
     void (*bind_window_callback)(WindowHandle window, WindowCallback callback);
     void (*query_input_events)(WindowHandle window, WindowInputQuery& query);
 
@@ -95,30 +118,33 @@ struct WindowAPI
 using WindowPlugin = Plugin<WindowAPI>;
 ```
 
-### Application & Runtime Model
+### Project Host & Application Runtime Model
 
-The engine runtime is coordinated by `Application`, which drives the main loop and dispatches lifecycle events (`AppEvent`).
+User projects are normally launched through the `lyra` CLI (`lyra edit` / `lyra play`), which loads an `AppAPI` plugin (`lyra-editor` or `lyra-player`), constructs a `Project` host (`Lyra/Runtime/Project.h`), loads user script plugins, binds the core engine layers, and runs `Application`. See [Projects & `lyra` CLI](Projects.md) for the full user workflow.
+
+At the core runtime level, `Application` drives the main loop and dispatches lifecycle events (`AppEvent`):
 
 ```mermaid
 flowchart LR
-    App["Application Main Loop"] -->|"dispatches AppEvent"| Layers["Modular Layers (Render, Asset, Scene, Input, Timing, UI, Script)"]
+    CLI["lyra CLI / Project Host"] -->|"configures & binds"| App["Application Main Loop"]
+    App -->|"dispatches AppEvent"| Layers["Modular Layers (Asset, Timing, Input, Render, Scene, Script, UI)"]
     Layers -->|"reads / borrows"| Ctx["AppContext (Services)"]
-    Ctx --> GPU["GPUDevice (Modules/Graphics)"]
-    Ctx --> Win["Window (Modules/Windowing)"]
-    Ctx --> Comp["Compiler (Modules/Compiler)"]
-    Ctx --> World["World & SceneManager"]
-    Ctx --> AMS["AssetServer"]
+    Ctx --> GPU["GPUDevice* (Modules/Graphics)"]
+    Ctx --> Win["Window* (Modules/Windowing)"]
+    Ctx --> Comp["Compiler* (Modules/Compiler)"]
+    Ctx --> World["World* & SceneManager*"]
+    Ctx --> AMS["AssetServer*"]
 ```
 
 State and subsystems are shared through `AppContext`, which exposes a non-owning service locator:
 
-- **`Services`**: A non-owning registry for physical hardware, devices, and engine subsystems (such as `GPUDevice`, `Window`, `Compiler`, `World`, `AssetServer`, `SceneManager`, and `RendererManager`). Subsystems are accessed via `ctx.service<T>()` or `ctx.try_service<T>()`.
+- **`Services`**: A non-owning registry storing subsystem pointers (`GPUDevice*`, `GPUSurface*`, `Window*`, `Compiler*`, `World*`, `AssetServer*`, `SceneManager*`, `FrameScheduler*`, `GUIRenderer*`, etc.). Subsystems are queried via `ctx.service<T*>()` or `ctx.try_service<T*>()`.
 
-Applications are composed of modular layers (`RenderLayer`, `AssetLayer`, `SceneLayer`, `InputLayer`, `TimingLayer`, `UILayer`, `ScriptLayer`), each hooking into application lifecycle stages via delegates.
+Applications are composed of modular layers (`AssetLayer`, `TimingLayer`, `InputLayer`, `RenderLayer`, `SceneLayer`, `ScriptLayer`, `UILayer`), each hooking into application lifecycle stages via delegates.
 
-### Application Setup Example
+### Standalone Application Setup Example
 
-The following snippet demonstrates configuring an `Application`, binding a lifecycle delegate, accessing engine subsystems through `AppContext`, and running the main loop:
+Most users build project plugins loaded by `lyra edit` / `lyra play` (see [Projects & `lyra` CLI](Projects.md)). If you are embedding Lyra in a custom C++ executable (`add_lyra_executable()`), configure `AppDescriptor` using its fluent setters and bind lifecycle callbacks to `Application`:
 
 ```cpp
 #include <Lyra/Runtime/Application.h>
@@ -126,23 +152,27 @@ The following snippet demonstrates configuring an `Application`, binding a lifec
 
 using namespace lyra;
 
+static void on_update(AppContext& ctx)
+{
+    // query non-owning subsystem pointers from the service locator
+    auto* device = ctx.service<GPUDevice*>();
+    (void)device;
+}
+
 int main()
 {
-    AppDescriptor desc = {};
-    desc.window.title  = "Lyra Engine";
-    desc.window.width  = 1280;
-    desc.window.height = 720;
+    AppDescriptor desc{};
+    desc.with_title("Lyra Engine")
+        .with_window_extent(1280, 720)
+        .with_graphics_backend(RHIBackend::VULKAN);
 
     Application app(desc);
 
     // bind per-frame update callback
-    app.bind<AppEvent::UPDATE>([](AppContext& ctx) {
-        // query non-owning subsystems from the service locator
-        auto& device = ctx.service<GPUDevice>();
-        (void)device;
-    });
+    app.bind<AppEvent::UPDATE, &on_update>();
 
     app.run();
+    app.shutdown();
     return 0;
 }
 ```

@@ -214,6 +214,7 @@ Task<void> run_frame_pipeline(GPUDevice& device)
 int main()
 {
     JobScheduler::init();
+    GPUCompletionMonitor::init(); // required when awaiting GPU dispatch() standalone outside Application
 
     auto device = RHI::get_current_device();
     sync_wait(run_frame_pipeline(device));

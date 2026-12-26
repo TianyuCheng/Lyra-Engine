@@ -188,7 +188,7 @@ Lyra exposes hardware-accelerated ray tracing across Vulkan (VK_KHR_ray_tracing_
 
 ## Frame Graph
 
-To eliminate manual barrier management and simplify multi-pass rendering, Lyra uses a Frame Graph (`Lyra/Rendering/FrameGraph.h`) backed by `FrameGraphAllocator`, `ResourceRetire`, and multi-queue `GPUTimeline` synchronization.
+To eliminate manual barrier management and simplify multi-pass rendering, Lyra uses a Frame Graph (`Lyra/Rendering/FrameGraph.h`) backed by `FrameScheduler`, `FrameGraphAllocator`, `ResourceRetire`, and multi-queue `GPUTimeline` synchronization.
 
 The Frame Graph separates render pass configuration from execution:
 
@@ -206,59 +206,84 @@ flowchart LR
 
 ### Frame Graph Pipeline Example
 
-The following snippet demonstrates building a two-pass rendering pipeline: rendering geometry to an offscreen HDR texture, then sampling that texture to tone-map directly into the imported swapchain backbuffer:
+The following snippet builds a two-pass HDR-to-LDR pipeline, marks the backbuffer for presentation so the graph keeps the final pass live, and executes it via `FrameScheduler` (see [Rendering Architecture](Rendering.md) for the full GPU frame lifecycle):
 
 ```cpp
 #include <Lyra/Rendering/FrameGraph.h>
+#include <Lyra/Rendering/FrameScheduler.h>
 
 using namespace lyra;
 
 struct ScenePassData
 {
-    FrameGraph::Resource hdr_color;
+    FrameGraph::TextureHandle hdr_color;
 };
 
 struct PostPassData
 {
-    FrameGraph::Resource input_color;
-    FrameGraph::Resource ldr_output;
+    FrameGraph::TextureHandle input_color;
+    FrameGraph::TextureHandle ldr_output;
 };
 
-void build_frame(FrameGraph::Builder& builder, const GPUSurfaceTexture& backbuffer, uint width, uint height)
+void render_frame(
+    FrameScheduler&          scheduler,
+    GPUCommandBuffer&        command,
+    const GPUSurfaceTexture& backbuffer,
+    uint                     width,
+    uint                     height)
 {
-    // Pass 1: Render scene geometry to offscreen HDR texture
-    auto scene_data = builder.add_pass<ScenePassData>("scene-pass",
-        [&](ScenePassData& data, FrameGraph::PassBuilder& pass) {
-            GPUTextureDescriptor desc = {};
-            desc.size.width           = width;
-            desc.size.height          = height;
-            desc.format               = GPUTextureFormat::RGBA16FLOAT;
-            desc.usage                = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING;
+    FrameGraph::Builder builder;
 
-            // declare transient texture and mark as render target
+    // Pass 1: Render scene geometry to an offscreen HDR texture
+    auto scene_data = builder.add_pass<ScenePassData>(
+        "scene-pass",
+        [&](ScenePassData& data, FrameGraph::PassBuilder& pass) {
+            GPUTextureDescriptor desc{};
+            desc.size.width  = width;
+            desc.size.height = height;
+            desc.format      = GPUTextureFormat::RGBA16FLOAT;
+            desc.usage       = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::TEXTURE_BINDING;
+
+            // Declare transient texture and mark it as a render target
             data.hdr_color = pass.render(pass.create<FrameGraph::Texture>(desc));
         },
         [](const ScenePassData& data, FrameGraph::Resources& resources, FrameGraphContext* ctx) {
-            auto rt = resources.get<FrameGraph::Texture>(data.hdr_color);
-            // draw scene into rt->view using ctx->cmdlist
+            auto* rt = resources.get<FrameGraph::Texture>(data.hdr_color);
+            // Draw scene into rt->view using ctx->cmdlist
+            (void)rt;
+            (void)ctx;
         });
 
-    // Pass 2: Post-process tone map to swapchain backbuffer
-    builder.add_pass<PostPassData>("tonemap-pass",
+    // Pass 2: Tone-map into the imported swapchain backbuffer
+    auto post_data = builder.add_pass<PostPassData>(
+        "tonemap-pass",
         [&](PostPassData& data, FrameGraph::PassBuilder& pass) {
             FrameGraph::Texture imported_backbuffer{};
             imported_backbuffer.texture = backbuffer.texture;
             imported_backbuffer.view    = backbuffer.view;
 
-            // sample offscreen HDR texture produced by pass 1
             data.input_color = pass.sample(scene_data.hdr_color);
-            // write directly into imported swapchain surface
             data.ldr_output  = pass.render(pass.import(imported_backbuffer));
         },
         [](const PostPassData& data, FrameGraph::Resources& resources, FrameGraphContext* ctx) {
-            auto src = resources.get<FrameGraph::Texture>(data.input_color);
-            auto dst = resources.get<FrameGraph::Texture>(data.ldr_output);
-            // execute tonemapping shader using ctx->cmdlist
+            auto* src = resources.get<FrameGraph::Texture>(data.input_color);
+            auto* dst = resources.get<FrameGraph::Texture>(data.ldr_output);
+            // Execute tonemapping pass from src->view into dst->view via ctx->cmdlist
+            (void)src;
+            (void)dst;
+            (void)ctx;
         });
+
+    // Mark the final swapchain image for presentation (keeps upstream passes live)
+    builder.add_pass(
+        "present",
+        [&](FrameGraph::PassBuilder& pass) {
+            pass.present(post_data.ldr_output);
+            pass.preserve();
+        },
+        [](FrameGraph::Resources&, FrameGraphContext*) {});
+
+    // Compile, inject barriers, and record into `command`
+    scheduler.execute(builder, command);
 }
 ```
