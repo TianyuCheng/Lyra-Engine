@@ -788,9 +788,9 @@ ComPtr<slang::IComponentType> CompileResultInternal::get_composed_program(CStrin
         return nullptr;
 
     // compose modules + entry points
-    std::array<slang::IComponentType*, 2> component_types = {module, entry_point};
-    ComPtr<slang::IComponentType>         composed_program;
-    ComPtr<slang::IBlob>                  diagnostics;
+    Array<slang::IComponentType*, 2> component_types = {module, entry_point};
+    ComPtr<slang::IComponentType>    composed_program;
+    ComPtr<slang::IBlob>             diagnostics;
 
     SlangResult result = session->createCompositeComponentType(
         component_types.data(),

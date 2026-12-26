@@ -3,8 +3,8 @@
 #ifndef LYRA_MODULE_COMPILER_SLANG_FILESYSTEM_H
 #define LYRA_MODULE_COMPILER_SLANG_FILESYSTEM_H
 
-#include <atomic>
 #include "SlangCommon.h"
+#include <Lyra/Utilities/Sync.h>
 #include <Lyra/FileSystem/VFSPath.h>
 #include <Lyra/FileSystem/VFSTypes.h>
 
@@ -25,8 +25,8 @@ public:
     SLANG_NO_THROW auto SLANG_MCALL getBufferSize() -> size_t override;
 
 private:
-    std::atomic<uint> m_refCount{0};
-    Vector<char>      data_;
+    Atomic<uint> m_refCount{0};
+    Vector<char> data_;
 };
 
 auto make_blob(const void* data, size_t size) -> ComPtr<ISlangBlob>;
@@ -75,10 +75,10 @@ public:
     SLANG_NO_THROW auto SLANG_MCALL getOSPathKind() -> ::OSPathKind override;
 
 private:
-    std::atomic<uint> m_refCount{0};
-    FileLoader*       loader_ = nullptr;
-    Vector<String>    search_dirs_;
-    CompileTarget     target_ = CompileTarget::SPIRV;
+    Atomic<uint>   m_refCount{0};
+    FileLoader*    loader_ = nullptr;
+    Vector<String> search_dirs_;
+    CompileTarget  target_ = CompileTarget::SPIRV;
 };
 
 #endif // LYRA_MODULE_COMPILER_SLANG_FILESYSTEM_H

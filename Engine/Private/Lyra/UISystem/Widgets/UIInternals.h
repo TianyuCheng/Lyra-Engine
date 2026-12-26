@@ -3,9 +3,9 @@
 #ifndef LYRA_ENGINE_UISYSTEM_WIDGETS_UI_INTERNALS_H
 #define LYRA_ENGINE_UISYSTEM_WIDGETS_UI_INTERNALS_H
 
-#include <stack>
 #include <imgui_internal.h>
 #include <Lyra/UISystem/ImGui.h>
+#include <Lyra/Utilities/Collections.h>
 #include <Lyra/UISystem/Widgets/UIEnums.h>
 
 namespace lyra::ui::internal
@@ -23,8 +23,8 @@ namespace lyra::ui::internal
         float     spacer_screen_x    = 0.0f;
     };
 
-    extern thread_local std::stack<LayoutScope> g_layout_stack;
-    extern thread_local int                     g_row_counter;
+    extern thread_local Stack<LayoutScope> g_layout_stack;
+    extern thread_local int                g_row_counter;
 
     // advance cursor and apply SameLine() if currently within a ui::row
     void advance_layout_item();

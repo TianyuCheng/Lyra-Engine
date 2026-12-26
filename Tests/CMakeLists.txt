@@ -32,8 +32,23 @@ target_link_libraries(lyra-app-tests PRIVATE doctest::doctest)
 target_compile_definitions(lyra-app-tests PRIVATE LYRA_APP_DIR="$<TARGET_FILE_DIR:lyra-player>")
 add_dependencies(lyra-app-tests lyra-editor lyra-player lyra-slang)
 
+# Headless editor integration tests (MockWindow + MockGPU, full EditorApp & panel workflows)
+lyra_sample(editor-tests)
+target_sources(lyra-editor-tests PRIVATE
+  editor/main.cpp
+  editor/EditorTestHarness.h
+  editor/EditorTestHarness.cpp
+  editor/test_editor_foundation.cpp
+  editor/test_editor_commands.cpp
+  editor/test_editor_viewport.cpp
+  editor/test_editor_renderer_and_assets.cpp
+)
+target_link_libraries(lyra-editor-tests PRIVATE doctest::doctest lyra::editor)
+target_compile_definitions(lyra-editor-tests PRIVATE LYRA_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+add_dependencies(lyra-editor-tests lyra-headers-gen lyra-editor lyra-slang lyra-forward lyra-deferred)
+
 # Target to build all test executables
-add_custom_target(lyra-testkit DEPENDS lyra lyra-rhi-tests lyra-unit-tests lyra-app-tests)
+add_custom_target(lyra-testkit DEPENDS lyra lyra-rhi-tests lyra-unit-tests lyra-app-tests lyra-editor-tests)
 set_target_properties(lyra-testkit PROPERTIES FOLDER "Targets")
 
 # ==============================================================================
@@ -65,6 +80,16 @@ add_custom_target(
   VERBATIM)
 set_target_properties(unit-tests PROPERTIES FOLDER "Targets")
 
+# run editor integration tests directly
+add_custom_target(
+  editor-tests
+  COMMAND $<TARGET_FILE:lyra-editor-tests>
+  WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+  COMMENT "Run Lyra Editor Tests"
+  DEPENDS lyra-editor-tests
+  VERBATIM)
+set_target_properties(editor-tests PROPERTIES FOLDER "Targets")
+
 # run rhi tests directly
 add_custom_target(
   rhi-tests
@@ -84,9 +109,10 @@ if(Python3_FOUND)
     testkit
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/pack_cli.py $<TARGET_FILE:lyra>
     COMMAND $<TARGET_FILE:lyra-app-tests>
+    COMMAND $<TARGET_FILE:lyra-editor-tests>
     COMMAND ${Python3_EXECUTABLE} -u ${PROJECT_SOURCE_DIR}/Tools/Scripts/runtest.py $<TARGET_FILE:lyra-rhi-tests> --directory ${CMAKE_CURRENT_BINARY_DIR}
     COMMENT "Run TestKit with HTML report!"
-    DEPENDS lyra lyra-rhi-tests lyra-unit-tests lyra-app-tests
+    DEPENDS lyra lyra-rhi-tests lyra-unit-tests lyra-app-tests lyra-editor-tests
     VERBATIM)
   set_target_properties(testkit PROPERTIES FOLDER "Targets")
 endif()
@@ -94,5 +120,6 @@ endif()
 enable_testing()
 add_test(NAME PackTests COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/pack_cli.py $<TARGET_FILE:lyra>)
 add_test(NAME AppTests COMMAND lyra-app-tests)
+add_test(NAME EditorTests COMMAND lyra-editor-tests)
 add_test(NAME UnitTests COMMAND lyra-unit-tests)
 add_test(NAME RHITests COMMAND lyra-rhi-tests)

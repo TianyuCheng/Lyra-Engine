@@ -1,11 +1,11 @@
-#include <atomic>
 #include <Lyra/Graphics.hpp>
+#include <Lyra/Utilities/Sync.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Utilities/Plugin.h>
 
 using namespace lyra;
 
-static std::atomic<ulong> g_handle_counter{1};
+static Atomic<ulong> g_handle_counter{1};
 
 template <typename T>
 static T make_mock_handle()

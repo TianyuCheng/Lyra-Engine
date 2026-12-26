@@ -19,6 +19,11 @@ static Vector<CommandDescriptor> g_commands;
 static PaletteState              g_palette;
 static int                       g_palette_action_frame = -1;
 
+static int current_ui_frame()
+{
+    return ImGui::GetCurrentContext() ? ImGui::GetFrameCount() : -1;
+}
+
 struct CategoryStyle
 {
     ImU32 icon_bg;
@@ -207,6 +212,8 @@ bool lyra::ui::command::execute(StringView id)
 void lyra::ui::command::clear()
 {
     g_commands.clear();
+    g_palette              = {};
+    g_palette_action_frame = -1;
 }
 
 const CommandDescriptor* lyra::ui::command::get_command(StringView id)
@@ -226,7 +233,7 @@ const Vector<CommandDescriptor>& lyra::ui::command::get_all_commands()
 
 void lyra::ui::command::open_palette()
 {
-    g_palette_action_frame   = ImGui::GetFrameCount();
+    g_palette_action_frame   = current_ui_frame();
     g_palette.is_open        = true;
     g_palette.focus_search   = true;
     g_palette.search_buf[0]  = '\0';
@@ -235,16 +242,18 @@ void lyra::ui::command::open_palette()
 
 void lyra::ui::command::close_palette()
 {
-    if (ImGui::GetFrameCount() == g_palette_action_frame) {
+    const int frame = current_ui_frame();
+    if (frame >= 0 && frame == g_palette_action_frame) {
         return;
     }
-    g_palette_action_frame = ImGui::GetFrameCount();
+    g_palette_action_frame = frame;
     g_palette.is_open      = false;
 }
 
 void lyra::ui::command::toggle_palette()
 {
-    if (ImGui::GetFrameCount() == g_palette_action_frame) {
+    const int frame = current_ui_frame();
+    if (frame >= 0 && frame == g_palette_action_frame) {
         return;
     }
     if (g_palette.is_open) {
@@ -266,10 +275,12 @@ void lyra::ui::command::dispatch_shortcuts()
         return;
     }
 
-    bool ctrl  = ui::is_key_down(KeyButton::CTRL);
-    bool shift = ui::is_key_down(KeyButton::SHIFT);
-    bool alt   = ui::is_key_down(KeyButton::ALT);
-    bool super = ui::is_key_down(KeyButton::SUPER);
+    const ImGuiIO& io        = ImGui::GetIO();
+    bool           raw_ctrl  = io.KeyCtrl;
+    bool           raw_super = io.KeySuper;
+    bool           primary   = raw_ctrl || raw_super;
+    bool           shift     = ui::is_key_down(KeyButton::SHIFT);
+    bool           alt       = ui::is_key_down(KeyButton::ALT);
 
     for (const auto& cmd : g_commands) {
         if (!cmd.chord.valid()) continue;
@@ -282,7 +293,18 @@ void lyra::ui::command::dispatch_shortcuts()
         bool req_alt   = cmd.chord.modifiers.contains(ModifierKey::ALT);
         bool req_super = cmd.chord.modifiers.contains(ModifierKey::SUPER);
 
-        if (ctrl == req_ctrl && shift == req_shift && alt == req_alt && super == req_super && ui::is_key_pressed(key)) {
+        bool mod_ok = false;
+        if (req_ctrl && req_super) {
+            mod_ok = raw_ctrl && raw_super;
+        } else if (req_ctrl) {
+            mod_ok = primary;
+        } else if (req_super) {
+            mod_ok = raw_super && !raw_ctrl;
+        } else {
+            mod_ok = !raw_ctrl && !raw_super;
+        }
+
+        if (mod_ok && shift == req_shift && alt == req_alt && ui::is_key_pressed(key)) {
             if (!cmd.is_enabled || cmd.is_enabled()) {
                 if (cmd.action) {
                     cmd.action();

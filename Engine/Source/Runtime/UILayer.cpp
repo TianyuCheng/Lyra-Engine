@@ -30,7 +30,6 @@ void UILayer::bind(Application& app)
     // bind imgui manager events
     app.bind<AppEvent::INIT, &UILayer::theme>(*this);
     app.bind<AppEvent::RESIZE, &UILayer::resize>(*this);
-    app.bind<AppEvent::UPDATE, &UILayer::update>(*this);
     app.bind<AppEvent::UPDATE_PRE, &UILayer::pre_update>(*this);
     app.bind<AppEvent::UPDATE_POST, &UILayer::post_update>(*this);
     app.bind<AppEvent::RENDER_POST, &UILayer::render>(*this);
@@ -43,6 +42,7 @@ void UILayer::update(AppContext&)
 
 void UILayer::pre_update(AppContext&)
 {
+    gui->update();
     gui->new_frame();
 }
 

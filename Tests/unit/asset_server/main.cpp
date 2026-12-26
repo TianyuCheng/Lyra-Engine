@@ -1010,7 +1010,7 @@ TEST_CASE("ams::pinned_reload_and_concurrent_registry")
         REQUIRE(old_pin != nullptr);
         const int old_value = old_pin->value;
 
-        std::atomic<bool> reload_notified{false};
+        Atomic<bool> reload_notified{false};
         ams.set_on_asset_reloaded([&](AssetID guid, AssetTypeID) {
             if (guid == handle->guid) reload_notified.store(true);
         });
@@ -1043,7 +1043,7 @@ TEST_CASE("ams::pinned_reload_and_concurrent_registry")
 
     SUBCASE("Concurrent import, rename, read, and flush produce consistent registry")
     {
-        std::atomic<bool> stop{false};
+        Atomic<bool> stop{false};
 
         std::thread importer([&]() {
             auto fut = ams.import_asset("app://import_b.ver", true);

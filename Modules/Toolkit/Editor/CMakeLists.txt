@@ -8,6 +8,8 @@ set_target_properties(editor-resources PROPERTIES FOLDER "Resources")
 
 lyra_module(editor SHARED)
 target_sources(lyra-editor PRIVATE
+  EditorApp.h
+  EditorApp.cpp
   EditorPlugin.cpp
   Renderer.h
   Renderer.cpp

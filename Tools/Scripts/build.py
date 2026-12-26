@@ -290,10 +290,10 @@ def do_test(args: argparse.Namespace):
         args.include_long = True
         args.target = "all"
 
-    target = args.target if args.target in ("unit-tests", "rhi-tests", "testkit") else "testkit"
+    target = args.target if args.target in ("unit-tests", "editor-tests", "rhi-tests", "testkit") else "testkit"
     command = ["cmake", "--build", "--preset", preset, "--target", target]
     env_vars = {}
-    if args.target and args.target not in ("all", "unit-tests", "rhi-tests", "testkit"):
+    if args.target and args.target not in ("all", "unit-tests", "editor-tests", "rhi-tests", "testkit"):
         env_vars["LYRA_TESTKIT_FILTER"] = args.target
     if args.pattern:
         env_vars["LYRA_TESTKIT_PATTERN"] = args.pattern

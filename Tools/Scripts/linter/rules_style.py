@@ -24,7 +24,8 @@ RE_RAII_OWNER = re.compile(
 )
 RE_INDENTED_NAMESPACE = re.compile(r"^[ \t]+namespace(?:\s+[A-Za-z_][A-Za-z0-9_:]*\s*(?:\{|$)|\s*\{|\s*$)")
 RE_FOUNDATION_TYPE = re.compile(
-    r"\b(?:std::(?:vector|unordered_map|string|string_view|unique_ptr|shared_ptr|filesystem)\b|"
+    r"\b(?:std::(?:vector|unordered_map|unordered_set|string|string_view|unique_ptr|shared_ptr|filesystem|"
+    r"optional|variant|deque|array|list|queue|stack|span|atomic|mutex)\b|"
     r"(?:uint16_t|uint32_t|uint64_t)\b)"
 )
 RE_CONST_SPAN = re.compile(r"\bSpan\s*<\s*const\b")
@@ -237,7 +238,7 @@ def check_style_rules(rel_path: Path, lines: List[str]) -> List[Diagnostic]:
         if not in_utilities and RE_FOUNDATION_TYPE.search(stripped):
             rule = "prefer-lyra-foundation-types"
             if not is_suppressed(line, rule):
-                diags.append(Diagnostic("warning", rule, s_path, idx, "Prefer Lyra/Utilities/ aliases (Vector, HashMap, String, Own, Ref, fs, ushort/uint/ulong) over raw std/uintN_t types (Rule #24)."))
+                diags.append(Diagnostic("warning", rule, s_path, idx, "Prefer Lyra/Utilities/ aliases (Vector, HashMap, String, Optional, Own, Ref, Atomic, View, fs, ushort/uint/ulong) over raw std/uintN_t types (Rule #24)."))
 
         # #20: Prefer View<T> over Span<const T>
         if RE_CONST_SPAN.search(stripped):

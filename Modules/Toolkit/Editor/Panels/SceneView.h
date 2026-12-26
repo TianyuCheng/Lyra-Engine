@@ -74,6 +74,7 @@ namespace lyra
         ViewportCanvas    canvas;
         GizmoCaptureQuery gizmo_hover_query   = nullptr;
         GizmoCaptureQuery gizmo_using_query   = nullptr;
+        bool              gizmo_drawn         = false;
         bool              overlay_locked      = false;
         bool              viewport_dragging   = false;
         bool              camera_capturing    = false;

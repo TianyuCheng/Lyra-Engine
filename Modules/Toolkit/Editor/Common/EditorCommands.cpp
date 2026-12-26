@@ -16,9 +16,16 @@ static bool s_show_new_scene_modal = false;
 static bool s_open_new_scene_modal = false;
 static char s_new_scene_name[128]  = "Untitled";
 
+void lyra::reset_editor_modals()
+{
+    s_show_new_scene_modal = false;
+    s_open_new_scene_modal = false;
+    strcpy_s(s_new_scene_name, sizeof(s_new_scene_name), "Untitled");
+}
+
 void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
 {
-    s_show_new_scene_modal = s_open_new_scene_modal = false;
+    reset_editor_modals();
     ui::command::close_palette();
 
     auto add_command = [&ids](ui::CommandDescriptor desc) {

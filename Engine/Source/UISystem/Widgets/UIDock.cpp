@@ -17,10 +17,24 @@ struct WorkspaceNodes
 };
 
 static WorkspaceNodes        g_nodes;
+static ImGuiContext*         s_dock_context               = nullptr;
 static bool                  s_is_building_default_layout = false;
 static bool                  s_has_default_layout         = false;
 static bool                  s_pending_reset              = false;
 static HashMap<String, Area> s_dock_registrations;
+
+static void sync_dock_context()
+{
+    ImGuiContext* ctx = ImGui::GetCurrentContext();
+    if (ctx != s_dock_context) {
+        s_dock_context               = ctx;
+        g_nodes                      = {};
+        s_is_building_default_layout = false;
+        s_has_default_layout         = false;
+        s_pending_reset              = false;
+        s_dock_registrations.clear();
+    }
+}
 
 static ImGuiID get_area_node(Area area)
 {
@@ -38,6 +52,7 @@ static ImGuiID get_area_node(Area area)
 
 void lyra::ui::workspace::dockspace(DockSpaceFlags flags, const WorkspaceLayout& default_layout)
 {
+    sync_dock_context();
     ImGuiDockNodeFlags im_flags = ImGuiDockNodeFlags_None;
     if (flags.contains(DockSpaceFlag::PassthruCentralNode)) {
         im_flags |= ImGuiDockNodeFlags_PassthruCentralNode;
@@ -123,6 +138,7 @@ void lyra::ui::workspace::dockspace(DockSpaceFlags flags, const WorkspaceLayout&
 
 void lyra::ui::workspace::dock_default(CString panel_title, Area area)
 {
+    sync_dock_context();
     if (!panel_title || *panel_title == '\0') {
         return;
     }
@@ -145,6 +161,7 @@ void lyra::ui::workspace::dock_default(CString panel_title, Area area)
 
 void lyra::ui::workspace::reset_layout()
 {
+    sync_dock_context();
     s_pending_reset = true;
 }
 

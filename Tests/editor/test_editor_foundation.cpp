@@ -1,0 +1,198 @@
+#include <doctest/doctest.h>
+
+#include <Lyra/Components.hpp>
+#include <Lyra/Utilities/Logger.h>
+
+#include "EditorTestHarness.h"
+
+using namespace lyra;
+using namespace lyra::testing;
+
+TEST_CASE("editor::headless::workspace_boot_and_resize")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    CHECK(harness.gui().has_draw_data());
+
+    const auto& canvas = harness.editor().scene.get_canvas();
+    CHECK(canvas.get_extent().x > 100.0f);
+    CHECK(canvas.get_extent().y > 100.0f);
+
+    // resize window and verify SceneView canvas adapts cleanly
+    mockwindow::simulate_resize(harness.window_handle(), 1600, 900);
+    REQUIRE(harness.step(3));
+    CHECK(canvas.get_extent().x > 100.0f);
+    CHECK(canvas.get_extent().y > 100.0f);
+}
+
+TEST_CASE("editor::headless::command_palette_and_shortcuts")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    CHECK_FALSE(ui::command::is_palette_open());
+
+    // Ctrl+P opens command palette immediately on the pressed frame (no 1-frame input lag)
+    mockwindow::push_key(harness.window_handle(), KeyButton::CTRL, ButtonState::ON);
+    mockwindow::push_key(harness.window_handle(), KeyButton::P, ButtonState::ON);
+    REQUIRE(harness.step(1));
+    CHECK(ui::command::is_palette_open());
+
+    mockwindow::push_key(harness.window_handle(), KeyButton::P, ButtonState::OFF);
+    mockwindow::push_key(harness.window_handle(), KeyButton::CTRL, ButtonState::OFF);
+    REQUIRE(harness.step(1));
+
+    // type query and press Enter to execute "Create Camera"
+    usize cameras_before = harness.world().registry.view<Camera>().size();
+    harness.type_text("Create Camera");
+    harness.press_key(KeyButton::ENTER);
+
+    CHECK_FALSE(ui::command::is_palette_open());
+    CHECK_EQ(harness.world().registry.view<Camera>().size(), cameras_before + 1);
+    CHECK(harness.scene_manager().is_dirty());
+}
+
+TEST_CASE("editor::headless::dialog_handler_and_scene_commands")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    // mark active scene dirty so scene.new triggers confirmation dialog
+    harness.scene_manager().set_dirty(true);
+    CHECK(harness.scene_manager().is_dirty());
+
+    // 1. User declines confirmation -> modal should NOT open
+    harness.dialogs().push_confirm(false);
+    CHECK(ui::command::execute("scene.new"));
+    REQUIRE(harness.step(2));
+
+    REQUIRE_EQ(harness.dialogs().recorded.size(), 1);
+    CHECK_EQ(harness.dialogs().recorded[0].kind, "confirm");
+    CHECK_FALSE(ui::is_modal_active());
+
+    // 2. User accepts confirmation -> New Scene modal opens
+    harness.dialogs().clear_recorded();
+    harness.dialogs().push_confirm(true);
+    CHECK(ui::command::execute("scene.new"));
+    REQUIRE(harness.step(2));
+
+    REQUIRE_EQ(harness.dialogs().recorded.size(), 1);
+    CHECK_EQ(harness.dialogs().recorded[0].kind, "confirm");
+    CHECK(ui::is_modal_active());
+
+    // 3. scene.open outside project Assets directory triggers error alert without blocking
+    harness.dialogs().clear_recorded();
+    harness.dialogs().push_confirm(true);
+    harness.dialogs().push_open_file(fs::temp_directory_path() / "outside_project.scene");
+    CHECK(ui::command::execute("scene.open"));
+
+    REQUIRE_EQ(harness.dialogs().recorded.size(), 3);
+    CHECK_EQ(harness.dialogs().recorded[0].kind, "confirm");
+    CHECK_EQ(harness.dialogs().recorded[1].kind, "open_file");
+    CHECK_EQ(harness.dialogs().recorded[2].kind, "alert");
+    CHECK_EQ(harness.dialogs().recorded[2].role, ui::StatusRole::Error);
+}
+
+TEST_CASE("editor::headless::scene_view_shortcuts_and_camera_capture")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& scene_view = harness.editor().scene;
+    CHECK_EQ(scene_view.get_gizmo_operation(), ui::gizmo::Operation::Translate);
+    CHECK_EQ(scene_view.get_gizmo_mode(), ui::gizmo::Mode::Local);
+
+    // hover Scene canvas
+    Vector2 center = harness.scene_canvas_center();
+    harness.move_mouse(center);
+    REQUIRE(harness.step(2));
+    CHECK(scene_view.is_canvas_hovered());
+
+    // W / E / R / Q viewport shortcuts
+    harness.press_key(KeyButton::E);
+    CHECK_EQ(scene_view.get_gizmo_operation(), ui::gizmo::Operation::Rotate);
+
+    harness.press_key(KeyButton::R);
+    CHECK_EQ(scene_view.get_gizmo_operation(), ui::gizmo::Operation::Scale);
+
+    harness.press_key(KeyButton::W);
+    CHECK_EQ(scene_view.get_gizmo_operation(), ui::gizmo::Operation::Translate);
+
+    harness.press_key(KeyButton::Q);
+    CHECK_EQ(scene_view.get_gizmo_mode(), ui::gizmo::Mode::World);
+
+    // RMB hold over canvas enters camera capture & locks cursor; release restores normal cursor
+    mockwindow::push_mouse_button(harness.window_handle(), MouseButton::RIGHT, ButtonState::ON);
+    REQUIRE(harness.step(1));
+    CHECK(scene_view.is_camera_capturing());
+    CHECK_EQ(harness.window().get_cursor_mode(), CursorMode::LOCKED);
+
+    mockwindow::push_mouse_button(harness.window_handle(), MouseButton::RIGHT, ButtonState::OFF);
+    REQUIRE(harness.step(1));
+    CHECK_FALSE(scene_view.is_camera_capturing());
+    CHECK_EQ(harness.window().get_cursor_mode(), CursorMode::NORMAL);
+}
+
+TEST_CASE("editor::headless::scene_view_ray_picking_syncs_selection")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    // place camera at (0, 0, 5) looking down -Z and spawn a cube at origin
+    auto& world    = harness.world();
+    auto  cam_view = world.registry.view<Camera, TransformLocal>();
+    REQUIRE(cam_view.begin() != cam_view.end());
+    auto& cam_xform    = cam_view.get<TransformLocal>(*cam_view.begin());
+    cam_xform.position = Vector3(0.0f, 0.0f, 5.0f);
+    cam_xform.rotation = Quaternion(1.0f, 0.0f, 0.0f, 0.0f);
+    cam_xform.flags.set(TransformFlag::LOCAL_DIRTY);
+
+    SpawnParams params{};
+    params.name     = "PickTarget";
+    params.position = Vector3(0.0f, 0.0f, 0.0f);
+    auto cube       = harness.scene_manager().spawn_cube(params);
+    REQUIRE((cube.entity != entt::null));
+
+    // step frames so SceneTree updates world transforms and EditorRenderer updates camera projection
+    REQUIRE(harness.step(3));
+
+    CHECK((harness.selection().node.entity == entt::null));
+
+    // click center of Scene canvas -> ray hits cube and selects it across Hierarchy/Inspector
+    harness.click_at(harness.scene_canvas_center(), MouseButton::LEFT);
+    REQUIRE(harness.step(2));
+    CHECK((harness.selection().node.entity == cube.entity));
+}
+
+TEST_CASE("editor::headless::console_log_capture_and_clear_command")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& console = get_console_sink()->get_console();
+    console.clear();
+
+    auto logger = create_logger("EditorTest", LogLevel::info);
+    logger->info("editor-harness-sentinel-message");
+    REQUIRE(harness.step(2));
+
+    bool found = false;
+    console.for_each([&](const ConsoleLog& log) {
+        if (log.payload.find("editor-harness-sentinel-message") != String::npos) {
+            found = true;
+        }
+    });
+    CHECK(found);
+
+    CHECK(ui::command::execute("console.clear"));
+    REQUIRE(harness.step(1));
+
+    found = false;
+    console.for_each([&](const ConsoleLog& log) {
+        if (log.payload.find("editor-harness-sentinel-message") != String::npos) {
+            found = true;
+        }
+    });
+    CHECK_FALSE(found);
+}

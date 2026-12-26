@@ -299,11 +299,11 @@ MaterialValidationResult MaterialShaderAsset::validate_source(
         if (!mod_res) {
             add_diag(MaterialValidationSeverity::ERROR, "MSH101", "Failed to compile Slang module '" + parsed.shader_module + "': " + mod_res.error());
         } else {
-            static std::atomic<ulong> s_probe_counter{0};
-            const String              probe_mod_name = "_lyra_mat_probe_" + std::to_string(++s_probe_counter);
-            const String              probe_mod_path = probe_mod_name + ".slang";
-            const String              import_name    = vfs_path_to_slang_module_name(parsed.shader_module);
-            const String&             type_str       = parsed.shader_type;
+            static Atomic<ulong> s_probe_counter{0};
+            const String         probe_mod_name = "_lyra_mat_probe_" + std::to_string(++s_probe_counter);
+            const String         probe_mod_path = probe_mod_name + ".slang";
+            const String         import_name    = vfs_path_to_slang_module_name(parsed.shader_module);
+            const String&        type_str       = parsed.shader_type;
 
             String probe_src;
             probe_src += "module " + probe_mod_name + ";\n";

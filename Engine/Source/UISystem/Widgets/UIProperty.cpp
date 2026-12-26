@@ -10,7 +10,17 @@ struct PropertySheetState
     float max_label_width = 0.0f;
 };
 
+static ImGuiContext*                        s_sheet_context = nullptr;
 static HashMap<ImGuiID, PropertySheetState> s_sheet_states;
+
+static void sync_property_context()
+{
+    ImGuiContext* ctx = ImGui::GetCurrentContext();
+    if (ctx != s_sheet_context) {
+        s_sheet_context = ctx;
+        s_sheet_states.clear();
+    }
+}
 
 static float s_current_max_label_len = 0.0f;
 static bool  s_is_stacked_layout     = false;
@@ -134,6 +144,7 @@ void lyra::ui::section(CString title, CString icon, ActionRef content)
 
 void lyra::ui::properties(ActionRef content, float min_widget_width)
 {
+    sync_property_context();
     ImGuiID table_id = ImGui::GetID("##LyraProperties");
     auto&   state    = s_sheet_states[table_id];
 

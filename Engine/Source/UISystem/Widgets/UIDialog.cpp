@@ -1,12 +1,32 @@
 #include <thread>
 #include <nfd.hpp>
 #include <boxer/boxer.h>
+#include <Lyra/Utilities/Sync.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/UISystem/Widgets/UIDialog.h>
 
 using namespace lyra;
 using namespace lyra::ui;
 using namespace lyra::ui::dialog;
+
+struct DialogHandlerRegistry
+{
+    Mutex              mutex;
+    Ref<DialogHandler> handler;
+};
+
+static DialogHandlerRegistry& get_dialog_registry()
+{
+    static DialogHandlerRegistry registry;
+    return registry;
+}
+
+static Ref<DialogHandler> get_active_handler()
+{
+    auto&            reg = get_dialog_registry();
+    LockGuard<Mutex> lock(reg.mutex);
+    return reg.handler;
+}
 
 struct FilterStorage
 {
@@ -79,8 +99,12 @@ static lyra::Path utf8_to_path(const char* utf8_str)
     return Path(reinterpret_cast<const char8_t*>(utf8_str));
 }
 
-std::optional<Path> lyra::ui::dialog::open_file(const Options& options)
+Optional<Path> lyra::ui::dialog::open_file(const Options& options)
 {
+    if (auto handler = get_active_handler()) {
+        return handler->open_file ? handler->open_file(options) : std::nullopt;
+    }
+
     NFD::Guard nfd_guard;
 
     auto               filter_storage   = prepare_filters(options.filters);
@@ -103,6 +127,10 @@ std::optional<Path> lyra::ui::dialog::open_file(const Options& options)
 
 Vector<Path> lyra::ui::dialog::open_files(const Options& options)
 {
+    if (auto handler = get_active_handler()) {
+        return handler->open_files ? handler->open_files(options) : Vector<Path>{};
+    }
+
     Vector<Path> paths;
     NFD::Guard   nfd_guard;
 
@@ -133,8 +161,12 @@ Vector<Path> lyra::ui::dialog::open_files(const Options& options)
     return paths;
 }
 
-std::optional<Path> lyra::ui::dialog::save_file(const Options& options)
+Optional<Path> lyra::ui::dialog::save_file(const Options& options)
 {
+    if (auto handler = get_active_handler()) {
+        return handler->save_file ? handler->save_file(options) : std::nullopt;
+    }
+
     NFD::Guard nfd_guard;
 
     auto               filter_storage   = prepare_filters(options.filters);
@@ -156,8 +188,12 @@ std::optional<Path> lyra::ui::dialog::save_file(const Options& options)
     return std::nullopt;
 }
 
-std::optional<Path> lyra::ui::dialog::select_folder(const Options& options)
+Optional<Path> lyra::ui::dialog::select_folder(const Options& options)
 {
+    if (auto handler = get_active_handler()) {
+        return handler->select_folder ? handler->select_folder(options) : std::nullopt;
+    }
+
     NFD::Guard nfd_guard;
 
     String             default_path_str = path_to_utf8(options.default_path);
@@ -205,12 +241,23 @@ void lyra::ui::dialog::select_folder_async(const Options& options, OnFileSelecte
 
 bool lyra::ui::dialog::confirm(const String& title, const String& message)
 {
+    if (auto handler = get_active_handler()) {
+        return handler->confirm ? handler->confirm(title, message) : false;
+    }
+
     boxer::Selection sel = boxer::show(message.c_str(), title.c_str(), boxer::Style::Question, boxer::Buttons::YesNo);
     return (sel == boxer::Selection::Yes);
 }
 
 void lyra::ui::dialog::alert(const String& title, const String& message, StatusRole role)
 {
+    if (auto handler = get_active_handler()) {
+        if (handler->alert) {
+            handler->alert(title, message, role);
+        }
+        return;
+    }
+
     boxer::Style style = boxer::Style::Info;
     if (role == StatusRole::Warning)
         style = boxer::Style::Warning;
@@ -218,4 +265,40 @@ void lyra::ui::dialog::alert(const String& title, const String& message, StatusR
         style = boxer::Style::Error;
 
     boxer::show(message.c_str(), title.c_str(), style, boxer::Buttons::OK);
+}
+
+void lyra::ui::dialog::set_handler(DialogHandler handler)
+{
+    auto&            reg = get_dialog_registry();
+    LockGuard<Mutex> lock(reg.mutex);
+    reg.handler = make_ref<DialogHandler>(std::move(handler));
+}
+
+void lyra::ui::dialog::reset_handler()
+{
+    auto&            reg = get_dialog_registry();
+    LockGuard<Mutex> lock(reg.mutex);
+    reg.handler.reset();
+}
+
+bool lyra::ui::dialog::has_handler()
+{
+    auto&            reg = get_dialog_registry();
+    LockGuard<Mutex> lock(reg.mutex);
+    return reg.handler != nullptr;
+}
+
+ScopedDialogHandler::ScopedDialogHandler(DialogHandler handler)
+{
+    auto&            reg = get_dialog_registry();
+    LockGuard<Mutex> lock(reg.mutex);
+    previous    = std::move(reg.handler);
+    reg.handler = make_ref<DialogHandler>(std::move(handler));
+}
+
+ScopedDialogHandler::~ScopedDialogHandler()
+{
+    auto&            reg = get_dialog_registry();
+    LockGuard<Mutex> lock(reg.mutex);
+    reg.handler = std::move(previous);
 }

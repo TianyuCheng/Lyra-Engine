@@ -13,6 +13,9 @@ namespace lyra
     // registers all built-in editor commands to the command palette and shortcut dispatcher
     void setup_editor_commands(AppContext& context, Vector<String>& ids);
 
+    // resets modal dialog state owned by editor commands
+    void reset_editor_modals();
+
     // renders modal dialogs triggered by editor commands (e.g. new scene dialog)
     void render_editor_modals(AppContext& context);
 

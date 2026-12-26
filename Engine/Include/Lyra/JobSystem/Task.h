@@ -3,8 +3,6 @@
 #ifndef LYRA_ENGINE_JOBSYSTEM_TASK_H
 #define LYRA_ENGINE_JOBSYSTEM_TASK_H
 
-#include <variant>
-#include <optional>
 #include <algorithm>
 
 #include <Lyra/JobSystem/JobScheduler.h>
@@ -15,6 +13,7 @@
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Coroutine.h>
 #include <Lyra/Utilities/TypeTraits.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {
@@ -122,7 +121,7 @@ namespace lyra
     template <typename T>
     struct TaskPromiseBase
     {
-        std::optional<T> storage{};
+        Optional<T> storage{};
 
         template <typename Value>
         requires std::is_convertible_v<Value&&, T>
@@ -239,7 +238,7 @@ namespace lyra
     {
         struct State
         {
-            using StorageType = Conditional<std::is_void_v<T>, std::monostate, std::optional<T>>;
+            using StorageType = Conditional<std::is_void_v<T>, std::monostate, Optional<T>>;
 
             Mutex             mutex;
             bool              ready{false};
@@ -333,7 +332,7 @@ namespace lyra
     {
         struct SyncContext
         {
-            using ResultType = Conditional<std::is_void_v<T>, bool, std::optional<T>>;
+            using ResultType = Conditional<std::is_void_v<T>, bool, Optional<T>>;
 
             Atomic<bool> done{false};
             ResultType   result{};

@@ -6,8 +6,8 @@ using namespace lyra::ui::internal;
 
 namespace lyra::ui::internal
 {
-    thread_local std::stack<LayoutScope> g_layout_stack;
-    thread_local int                     g_row_counter = 0;
+    thread_local Stack<LayoutScope> g_layout_stack;
+    thread_local int                g_row_counter = 0;
 } // namespace lyra::ui::internal
 
 using namespace lyra;

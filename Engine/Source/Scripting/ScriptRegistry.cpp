@@ -1,5 +1,4 @@
-#include <atomic>
-
+#include <Lyra/Utilities/Sync.h>
 #include <Lyra/Scripting/ScriptRegistry.h>
 
 using namespace lyra;
@@ -36,8 +35,8 @@ static Vector<ScriptRegistry::Token>& scope_stack()
 
 ScriptRegistry::Token ScriptRegistry::next_token()
 {
-    static std::atomic<Token> counter{1};
-    return counter.fetch_add(1, std::memory_order_relaxed);
+    static Atomic<Token> counter{1};
+    return counter.fetch_add(1, memory_order_relaxed);
 }
 
 void ScriptRegistry::begin_scope(Token token)

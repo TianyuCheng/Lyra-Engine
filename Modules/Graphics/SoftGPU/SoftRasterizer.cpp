@@ -923,7 +923,7 @@ void SoftRasterizer::rasterize_triangle_clamped_y(const SoftRasterTriangle& tri,
     }
 }
 
-void SoftRasterizer::rasterize_triangles(std::span<const SoftRasterTriangle> triangles, const SoftRasterizerContext& ctx, SoftThreadPool* pool)
+void SoftRasterizer::rasterize_triangles(View<SoftRasterTriangle> triangles, const SoftRasterizerContext& ctx, SoftThreadPool* pool)
 {
     if (triangles.empty()) return;
 

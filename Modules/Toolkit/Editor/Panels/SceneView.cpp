@@ -29,12 +29,12 @@ void SceneView::bind(Application& app)
     app.get_services().add<ViewportInputProvider*>(this);
     app.get_services().add<SceneView*>(this);
 
-    // register gizmo hover and usage queries to delegate to ui::gizmo
-    set_gizmo_hover_query([]() {
-        return ui::gizmo::is_over();
+    // register gizmo hover and usage queries to delegate to ui::gizmo only when a gizmo was drawn
+    set_gizmo_hover_query([this]() {
+        return gizmo_drawn && ui::gizmo::is_over();
     });
-    set_gizmo_using_query([]() {
-        return ui::gizmo::is_using();
+    set_gizmo_using_query([this]() {
+        return gizmo_drawn && ui::gizmo::is_using();
     });
 
     // bind layout manager events
@@ -143,6 +143,8 @@ void SceneView::handle_shortcuts(AppContext& context)
 
 void SceneView::handle_gizmo(AppContext& context)
 {
+    gizmo_drawn = false;
+
     auto world     = context.services.try_get<World*>();
     auto selection = context.services.try_get<HierarchyView::Selection*>();
     auto scene_mgr = context.services.try_get<SceneManager*>();
@@ -202,6 +204,8 @@ void SceneView::handle_gizmo(AppContext& context)
             snap_ptr       = snap_values;
         }
     }
+
+    gizmo_drawn = true;
 
     Matrix4x4 delta_xform(1.0f);
     bool      manipulated = ui::gizmo::manipulate(

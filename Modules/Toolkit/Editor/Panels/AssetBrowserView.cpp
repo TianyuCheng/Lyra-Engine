@@ -117,7 +117,8 @@ AssetServer* AssetBrowserView::get_asset_server() const
 void AssetBrowserView::bind(Application& app)
 {
     context = &app.get_context();
-    ams     = context->services.try_get<AssetServer*>();
+    app.get_services().add<AssetBrowserView*>(this);
+    ams = context->services.try_get<AssetServer*>();
     assert(ams != nullptr && "AssetBrowserView requires AssetServer to be present in services");
 
     last_completed_cooks = ams->get_pipeline_stats().completed_count;
