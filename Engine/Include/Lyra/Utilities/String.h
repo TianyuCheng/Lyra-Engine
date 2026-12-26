@@ -192,9 +192,9 @@ namespace lyra
             return *this;
         }
 
-        constexpr const char* c_str() const noexcept { return data; }
-        constexpr const char* data_ptr() const noexcept { return data; }
-        constexpr char*       data_ptr() noexcept { return data; }
+        constexpr auto  c_str() const noexcept -> const char* { return data; }
+        constexpr auto  data_ptr() const noexcept -> const char* { return data; }
+        constexpr char* data_ptr() noexcept { return data; }
 
         constexpr operator const char*() const noexcept { return data; }
                   operator StringView() const noexcept { return StringView(data); }

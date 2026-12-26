@@ -95,8 +95,8 @@ namespace lyra
          */
         void draw_inspector();
 
-        void                set_output_mode(GPUDrivenOutputMode mode) { output_mode = mode; }
-        GPUDrivenOutputMode get_output_mode() const { return output_mode; }
+        void set_output_mode(GPUDrivenOutputMode mode) { output_mode = mode; }
+        auto get_output_mode() const -> GPUDrivenOutputMode { return output_mode; }
 
         bool is_initialized() const { return initialized; }
 

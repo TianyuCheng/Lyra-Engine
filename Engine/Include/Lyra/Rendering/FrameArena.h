@@ -25,7 +25,7 @@ namespace lyra
         }
 
         template <typename T>
-        [[nodiscard]] auto as() const -> T*
+        T* as() const
         {
             return reinterpret_cast<T*>(mapped_data);
         }
@@ -84,17 +84,17 @@ namespace lyra
         /// Advance to next frame slot and reset transient resources for that slot.
         void tick();
 
-        [[nodiscard]] auto current_slot() const -> uint
+        uint current_slot() const
         {
             return current_frame_slot;
         }
 
-        [[nodiscard]] auto heap_count() const -> uint
+        uint heap_count() const
         {
             return static_cast<uint>(bind_group_heaps.size());
         }
 
-        [[nodiscard]] uint uniform_page_count() const;
+        uint uniform_page_count() const;
 
     private:
         struct UniformPage

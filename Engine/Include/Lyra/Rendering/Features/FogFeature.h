@@ -19,8 +19,8 @@ namespace lyra
         FogFeature()           = default;
         ~FogFeature() override = default;
 
-        StringView get_name() const override { return "Fog"; }
-        int        priority(RenderEvent event) const override { return -10; }
+        auto get_name() const -> StringView override { return "Fog"; }
+        int  priority(RenderEvent event) const override { return -10; }
 
         void bind(RenderFeatureSet& features) override;
         bool init(const RenderInitContext& ctx) override;

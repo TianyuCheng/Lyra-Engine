@@ -95,8 +95,8 @@ namespace lyra
         }
 
         // Frame input facade
-        FORCE_INLINE const WindowInput*  raw_input() const { return input_state; }
-        FORCE_INLINE const InputManager* input() const { return input_manager; }
+        FORCE_INLINE auto raw_input() const -> const WindowInput* { return input_state; }
+        FORCE_INLINE auto input() const -> const InputManager* { return input_manager; }
 
         bool is_key_down(KeyButton key) const;
         bool is_key_pressed(KeyButton key) const;

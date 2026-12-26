@@ -38,10 +38,10 @@ namespace lyra
         /// Seal all queue targets, even if the host skipped acquisition or presentation.
         void end_frame();
 
-        FrameArena&           get_arena() { return arena; }
-        FrameGraphAllocator&  get_allocator() { return allocator; }
-        ResourceRetire&       get_resource_retire() { return retire; }
-        const ResourceRetire& get_resource_retire() const { return retire; }
+        auto get_arena() -> FrameArena& { return arena; }
+        auto get_allocator() -> FrameGraphAllocator& { return allocator; }
+        auto get_resource_retire() -> ResourceRetire& { return retire; }
+        auto get_resource_retire() const -> const ResourceRetire& { return retire; }
 
     private:
         using QueueTargets = Array<ulong, GPU_QUEUE_COUNT>;

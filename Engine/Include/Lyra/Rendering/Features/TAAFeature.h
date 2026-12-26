@@ -21,8 +21,8 @@ namespace lyra
         TAAFeature()           = default;
         ~TAAFeature() override = default;
 
-        StringView get_name() const override { return "TAA"; }
-        int        priority(RenderEvent event) const override { return 0; }
+        auto get_name() const -> StringView override { return "TAA"; }
+        int  priority(RenderEvent event) const override { return 0; }
 
         void bind(RenderFeatureSet& features) override;
         bool init(const RenderInitContext& ctx) override;

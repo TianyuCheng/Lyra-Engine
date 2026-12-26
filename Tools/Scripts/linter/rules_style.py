@@ -15,10 +15,12 @@ RE_TRAILING_RETURN = re.compile(
     r"auto\s+[A-Za-z_][A-Za-z0-9_:<>]*\s*\([^)]*\)\s*(?:const\s*)?(?:noexcept\s*)?(?:override\s*|final\s*)?->\s*"
 )
 RE_THROW_STMT = re.compile(r"\bthrow\s+")
-RE_TRIVIAL_NODISCARD = re.compile(
-    r"\[\[nodiscard\]\]\s*(?:inline\s+|constexpr\s+|FORCE_INLINE\s+)*"
-    r"(?:auto|bool|size_t|uint32_t|int|const\s+[\w:&*<>]+)\s+"
-    r"(?:valid|empty|size|length|data|is_\w+|has_\w+|get_\w+)\s*\("
+RE_NODISCARD = re.compile(r'\[\[nodiscard(?:\s*\("[^"]*"\))?\]\]')
+# The line-based linter cannot infer destructor behavior. Match known owners by value.
+RE_RAII_OWNER = re.compile(
+    r"^(?:const\s+)?(?:(?:lyra::)?(?:Own|Ref|Task)|"
+    r"std::(?:unique_ptr|shared_ptr|lock_guard|unique_lock|shared_lock|scoped_lock|scope_exit))"
+    r"\b(?:\s*<[^();{}]*>)?(?:\s+const)?(?=\s+[A-Za-z_]\w*\s*\(|\s*(?:$|[;{]|override\b|final\b))"
 )
 RE_INDENTED_NAMESPACE = re.compile(r"^[ \t]+namespace(?:\s+[A-Za-z_][A-Za-z0-9_:]*\s*(?:\{|$)|\s*\{|\s*$)")
 RE_FOUNDATION_TYPE = re.compile(
@@ -29,7 +31,7 @@ RE_CONST_SPAN = re.compile(r"\bSpan\s*<\s*const\b")
 RE_AUTO_PTR = re.compile(r"\bauto\s*\*")
 RE_HEADER_USING_NS = re.compile(r"^using\s+namespace\b")
 RE_ANON_NAMESPACE = re.compile(r"^[ \t]*namespace\s*(?:\{|$)")
-# Hysteresis band for header method declaration return types:
+# Hysteresis band for header member return types:
 #   len(ret) < HEADER_RETURN_TYPE_MIN  -> must use leading return type
 #   len(ret) > HEADER_RETURN_TYPE_MAX  -> must use trailing 'auto ... ->'
 #   between MIN and MAX (inclusive)    -> either style is allowed
@@ -140,15 +142,27 @@ def check_style_rules(rel_path: Path, lines: List[str]) -> List[Diagnostic]:
             if not is_suppressed(line, rule):
                 diags.append(Diagnostic("warning", rule, s_path, idx, "Prefer 'struct' over 'class' with explicit access specifiers (Rule #114)."))
 
-        # #116 / #22: Use leading return types in .cpp files and inline function implementations
-        if RE_TRAILING_RETURN.match(stripped):
+        in_header_type = (
+            is_header
+            and bool(type_brace_depths)
+            and brace_depth == type_brace_depths[-1]
+            and fn_brace_depth is None
+            and not pending_fn_decl
+        )
+        code = stripped.split("//", 1)[0].rstrip()
+        body_start = -1
+        if in_header_type and code.endswith("}") and code.count("{") == code.count("}"):
+            body_start = code.find("{", code.find(")"))
+
+        # #116: Only single-line in-class header definitions follow #22.
+        if body_start < 0 and RE_TRAILING_RETURN.match(RE_LEADING_QUALIFIERS.sub("", code)):
             if is_cpp:
                 rule = "cpp-leading-return"
                 if not is_suppressed(line, rule):
                     diags.append(Diagnostic("warning", rule, s_path, idx, "Use traditional leading return type in .cpp implementations instead of trailing 'auto ... ->' (Rule #116)."))
             elif is_header or rel_path.suffix == ".inl":
-                if not stripped.endswith(";"):
-                    has_body = "{" in stripped
+                if not code.endswith(";"):
+                    has_body = "{" in code
                     if not has_body:
                         for nxt in lines[idx:idx + 3]:
                             ns = nxt.strip()
@@ -159,7 +173,7 @@ def check_style_rules(rel_path: Path, lines: List[str]) -> List[Diagnostic]:
                     if has_body:
                         rule = "inline-leading-return"
                         if not is_suppressed(line, rule):
-                            diags.append(Diagnostic("warning", rule, s_path, idx, "Avoid trailing 'auto ... ->' on inline function implementations; use leading return type (Rules #22, #116)."))
+                            diags.append(Diagnostic("warning", rule, s_path, idx, "Use a leading return type for multiline or out-of-class implementations (Rule #116)."))
 
         # #112: Avoid throwing exceptions in Engine/
         if in_engine and RE_THROW_STMT.search(stripped):
@@ -167,21 +181,20 @@ def check_style_rules(rel_path: Path, lines: List[str]) -> List[Diagnostic]:
             if not is_suppressed(line, rule):
                 diags.append(Diagnostic("warning", rule, s_path, idx, "Avoid 'throw' in Engine/; prefer lyra::Result<T> for recoverable errors (Rule #112)."))
 
-        # #104: Avoid [[nodiscard]] on trivial getters
-        if "[[nodiscard]]" in line and RE_TRIVIAL_NODISCARD.search(stripped):
-            rule = "nodiscard-trivial-getter"
-            if not is_suppressed(line, rule):
-                diags.append(Diagnostic("warning", rule, s_path, idx, "Reserve [[nodiscard]] for side-effecting methods, RAII handles, or Result<T>; avoid on trivial getters (Rule #104)."))
+        # #104: Discarding a temporary owner immediately releases its resource.
+        if RE_NODISCARD.search(code):
+            declaration = RE_NODISCARD.sub("", code).strip()
+            declaration = re.sub(r"^(?:struct|class)\s+", "", declaration)
+            result = RE_LEADING_QUALIFIERS.sub("", declaration)
+            if result.startswith("auto ") and "->" in result:
+                result = result.split("->", 1)[1].strip()
+            rule = "nodiscard-non-raii"
+            if not RE_RAII_OWNER.match(result) and not is_suppressed(line, rule):
+                diags.append(Diagnostic("warning", rule, s_path, idx, "Reserve [[nodiscard]] for RAII types or owners returned by value that release a resource on destruction (Rule #104)."))
 
-        # Header method declaration return-type hysteresis band (Option B)
-        if (
-            is_header
-            and type_brace_depths
-            and brace_depth == type_brace_depths[-1]
-            and fn_brace_depth is None
-            and not pending_fn_decl
-        ):
-            code_no_comment = stripped.split("//", 1)[0].strip()
+        # #22: Treat a single-line member definition like its declaration.
+        if in_header_type:
+            code_no_comment = code[:body_start].rstrip() + ";" if body_start >= 0 else code
             if code_no_comment.endswith(";") and not RE_NON_METHOD_LEAD.match(code_no_comment) and "operator" not in code_no_comment and "(*" not in code_no_comment:
                 stripped_qual = RE_LEADING_QUALIFIERS.sub("", code_no_comment).strip()
                 mt = RE_HEADER_TRAILING_METHOD.match(stripped_qual)
@@ -192,7 +205,7 @@ def check_style_rules(rel_path: Path, lines: List[str]) -> List[Diagnostic]:
                         if not is_suppressed(line, rule):
                             diags.append(Diagnostic(
                                 "warning", rule, s_path, idx,
-                                f"Short return type '{norm_ret}' ({len(norm_ret)} < {HEADER_RETURN_TYPE_MIN} chars); prefer leading return type in header declarations."
+                                f"Short return type '{norm_ret}' ({len(norm_ret)} < {HEADER_RETURN_TYPE_MIN} chars); prefer leading return type for header members."
                             ))
                 else:
                     ml = RE_HEADER_LEADING_METHOD.match(stripped_qual)
@@ -200,14 +213,14 @@ def check_style_rules(rel_path: Path, lines: List[str]) -> List[Diagnostic]:
                         ret_raw = ml.group("ret")
                         # Skip constructors / lines where '=' precedes '(' (e.g. member init with lambda/call)
                         head = stripped_qual.split("(", 1)[0]
-                        if "=" not in head and "auto" != ret_raw.strip():
+                        if "=" not in head and not re.search(r"\bauto\b", ret_raw):
                             norm_ret = _normalize_return_type(ret_raw)
                             if len(norm_ret) > HEADER_RETURN_TYPE_MAX:
                                 rule = "header-leading-return-long"
                                 if not is_suppressed(line, rule):
                                     diags.append(Diagnostic(
                                         "warning", rule, s_path, idx,
-                                        f"Long return type '{norm_ret}' ({len(norm_ret)} > {HEADER_RETURN_TYPE_MAX} chars); prefer trailing 'auto ... ->' in header declarations."
+                                        f"Long return type '{norm_ret}' ({len(norm_ret)} > {HEADER_RETURN_TYPE_MAX} chars); prefer trailing 'auto ... ->' for header members."
                                     ))
 
         # #18: Zero-indentation namespaces in .cpp files (and avoid anonymous namespaces)

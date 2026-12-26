@@ -20,8 +20,8 @@ namespace lyra
         DeferredFeature()           = default;
         ~DeferredFeature() override = default;
 
-        StringView get_name() const override { return "Deferred"; }
-        int        priority(RenderEvent event) const override { return 0; }
+        auto get_name() const -> StringView override { return "Deferred"; }
+        int  priority(RenderEvent event) const override { return 0; }
 
         void bind(RenderFeatureSet& features) override;
         bool init(const RenderInitContext& ctx) override;

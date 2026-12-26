@@ -20,8 +20,10 @@ namespace lyra::ui
     template <typename T>
     using ChangeRef = FunctionRef<void(const T&)>;
 
-    // context management
-    void set_context(void* context);
+    /// @brief Apply the compact dark widget style.
+    void apply_compact_theme();
+    /// @brief Set the position and size of the next panel.
+    void set_next_panel_bounds(Vector2 position, Vector2 size);
 
     // =========================================================================
     // 1. Panels (Top-level workspace panels)

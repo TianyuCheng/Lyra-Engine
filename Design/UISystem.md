@@ -1,6 +1,6 @@
 # UI System & Editor
 
-The **UI Subsystem** (`Lyra/UISystem/`) provides a plugin-backed immediate-mode GUI renderer (`GUIAPI`) and reusable engine/editor widgets (`Lyra/UISystem/Widgets/`), powering applications such as `Samples/Editor`.
+The **UI Subsystem** (`Lyra/UISystem/`) provides a plugin-backed immediate-mode GUI renderer (`GUIAPI`) and reusable engine/editor widgets (`Lyra/UISystem/Widgets/`), powering applications such as `Modules/Toolkit/Editor`.
 
 ---
 
@@ -23,8 +23,8 @@ Engine-level UI utilities and widgets wrap raw Dear ImGui calls into consistent,
 
 ---
 
-## 3. Editor Application (`Samples/Editor`)
+## 3. Editor Application (`Modules/Toolkit/Editor`)
 
-`Samples/Editor` builds on `Application`, `UILayer`, `RenderLayer`, and `SceneLayer` to provide a docked scene authoring environment:
-- **Panels (`Samples/Editor/Panels/`)**: `SceneView`, `HierarchyView`, `InspectorView`, `AssetBrowserView`, and `ConsoleView`.
-- **Editor Rendering (`Samples/Editor/Renderer.h`)**: Integrates `RenderWorld` multi-view rendering (`RenderViewID`) with `SceneView` viewports, selection/picking targets (`RenderFrameOutputs::picking`), and `UIGizmo` overlays.
+`Modules/Toolkit/Editor` builds on `Application`, `UILayer`, `RenderLayer`, and `SceneLayer` to provide a docked scene authoring environment:
+- **Panels (`Modules/Toolkit/Editor/Panels/`)**: `SceneView`, `HierarchyView`, `InspectorView`, `AssetBrowserView`, and `ConsoleView`.
+- **Editor Rendering (`Modules/Toolkit/Editor/Renderer.h`)**: Integrates `RenderWorld` multi-view rendering (`RenderViewID`) with `SceneView` viewports, selection/picking targets (`RenderFrameOutputs::picking`), and `UIGizmo` overlays.

@@ -150,8 +150,8 @@ namespace lyra
         void  clear() { states.clear(); }
         usize size() const { return states.size(); }
 
-        HashMap<ulong, RenderViewState>&       get_states() { return states; }
-        const HashMap<ulong, RenderViewState>& get_states() const { return states; }
+        auto get_states() -> HashMap<ulong, RenderViewState>& { return states; }
+        auto get_states() const -> const HashMap<ulong, RenderViewState>& { return states; }
 
     private:
         ulong next_id = 1;

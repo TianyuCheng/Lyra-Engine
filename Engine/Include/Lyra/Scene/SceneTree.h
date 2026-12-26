@@ -74,8 +74,8 @@ namespace lyra
         /**
          * @brief helpers to retrieve SceneTree::Node.
          */
-        FORCE_INLINE Node&       at(NodeIndex i) { return nodes.at(i); }
-        FORCE_INLINE const Node& at(NodeIndex i) const { return nodes.at(i); }
+        FORCE_INLINE Node& at(NodeIndex i) { return nodes.at(i); }
+        FORCE_INLINE auto  at(NodeIndex i) const -> const Node& { return nodes.at(i); }
 
         /**
          * @brief helper to retrieve total number of nodes in the scene.

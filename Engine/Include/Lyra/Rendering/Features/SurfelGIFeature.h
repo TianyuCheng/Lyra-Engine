@@ -19,8 +19,8 @@ namespace lyra
         SurfelGIFeature()           = default;
         ~SurfelGIFeature() override = default;
 
-        StringView get_name() const override { return "SurfelGI"; }
-        int        priority(RenderEvent event) const override { return -25; }
+        auto get_name() const -> StringView override { return "SurfelGI"; }
+        int  priority(RenderEvent event) const override { return -25; }
 
         void bind(RenderFeatureSet& features) override;
         bool init(const RenderInitContext& ctx) override;

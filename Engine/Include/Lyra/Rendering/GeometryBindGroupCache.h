@@ -121,7 +121,7 @@ namespace lyra
             return initialized && heap.valid() && layout.valid();
         }
 
-        GPUBindGroupLayoutHandle get_layout() const { return layout; }
+        auto get_layout() const -> GPUBindGroupLayoutHandle { return layout; }
 
     private:
         GPUDevice                    device;

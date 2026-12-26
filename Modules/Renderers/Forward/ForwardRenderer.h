@@ -39,9 +39,9 @@ struct ForwardRenderer
     auto render(const RenderFrameContext& ctx) -> RenderFrameOutputs;
     void resize(uint width, uint height);
 
-    ForwardSettings&       get_settings() { return settings; }
-    const ForwardSettings& get_settings() const { return settings; }
-    void                   set_settings(const ForwardSettings& s) { settings = s; }
+    auto get_settings() -> ForwardSettings& { return settings; }
+    auto get_settings() const -> const ForwardSettings& { return settings; }
+    void set_settings(const ForwardSettings& s) { settings = s; }
 
     void get_statistics(RendererStats& out) const { out = stats; }
 
@@ -82,9 +82,9 @@ struct ForwardRenderer
         return out;
     }
 
-    bool             is_initialized() const { return forward_feature.valid(); }
-    GPUTextureFormat get_color_format() const { return cached_color_format; }
-    GPUTextureFormat get_depth_format() const { return cached_depth_format; }
+    bool is_initialized() const { return forward_feature.valid(); }
+    auto get_color_format() const -> GPUTextureFormat { return cached_color_format; }
+    auto get_depth_format() const -> GPUTextureFormat { return cached_depth_format; }
 
     void draw_inspector();
 

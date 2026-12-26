@@ -3,7 +3,6 @@
 #ifndef LYRA_ENGINE_RUNTIME_UI_LAYER_H
 #define LYRA_ENGINE_RUNTIME_UI_LAYER_H
 
-#include <imgui.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/UISystem/Renderer/GUITypes.h>
 
@@ -57,20 +56,6 @@ namespace lyra
          * @brief Apply a default theme to the GUI.
          */
         void theme(AppContext&);
-
-        /**
-         * @brief Retrieve the raw underlying GUI context pointer.
-         * @return A pointer to the current GUI context.
-         */
-        void* context() const;
-
-        /**
-         * @brief Set the GUI context as current for the current thread/library.
-         */
-        FORCE_INLINE void apply_context() const
-        {
-            ImGui::SetCurrentContext(reinterpret_cast<ImGuiContext*>(context()));
-        }
 
     private:
         GUIDescriptor              descriptor; ///< The GUI initialization descriptor.

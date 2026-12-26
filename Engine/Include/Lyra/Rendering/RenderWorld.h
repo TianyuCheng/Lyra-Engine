@@ -97,8 +97,8 @@ namespace lyra
         auto get_view_registry() const -> const RenderViewRegistry&;
         auto get_view_registry() -> RenderViewRegistry&;
 
-        const RenderScene& get_scene() const { return scene; }
-        RenderScene&       get_scene() { return scene; }
+        auto get_scene() const -> const RenderScene& { return scene; }
+        auto get_scene() -> RenderScene& { return scene; }
 
         auto get_view(RenderViewID id) const -> const RenderView*;
         auto get_view(RenderViewID id) -> RenderView*;

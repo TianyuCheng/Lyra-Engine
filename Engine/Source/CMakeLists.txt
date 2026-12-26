@@ -47,11 +47,6 @@ target_link_libraries(lyra-commons INTERFACE
   # ecs libraries
   $<BUILD_INTERFACE:EnTT::EnTT>
 
-  # gui libraries
-  $<BUILD_INTERFACE:imgui::imgui>
-  $<BUILD_INTERFACE:imguizmo::imguizmo>
-  $<BUILD_INTERFACE:nodeeditor::nodeeditor>
-
   # debugging libraries
   $<BUILD_INTERFACE:fmt::fmt>
   $<BUILD_INTERFACE:spdlog::spdlog>
@@ -87,20 +82,6 @@ if(DEFINED apus_SOURCE_DIR AND EXISTS "${apus_SOURCE_DIR}/include/apus")
     DESTINATION "${_LYRA_THIRDPARTY_INC_DEST}"
   )
 endif()
-set(_IMGUI_SRC_DIR "${CMAKE_BINARY_DIR}/_deps/imgui-src")
-if(EXISTS "${_IMGUI_SRC_DIR}/imgui.h")
-  install(
-    FILES
-      "${_IMGUI_SRC_DIR}/imgui.h"
-      "${_IMGUI_SRC_DIR}/imconfig.h"
-      "${_IMGUI_SRC_DIR}/imgui_internal.h"
-      "${_IMGUI_SRC_DIR}/imstb_rectpack.h"
-      "${_IMGUI_SRC_DIR}/imstb_textedit.h"
-      "${_IMGUI_SRC_DIR}/imstb_truetype.h"
-    DESTINATION "${_LYRA_THIRDPARTY_INC_DEST}"
-  )
-endif()
-
 # lyra-engine
 lyra_shared(engine)
 
@@ -300,7 +281,7 @@ target_link_libraries(lyra-engine PRIVATE lyra::jolt)
 target_link_libraries(lyra-engine PRIVATE lyra::mesh)
 target_link_libraries(lyra-engine PRIVATE lyra::model)
 target_link_libraries(lyra-engine PRIVATE lyra::scene)
-target_link_libraries(lyra-engine PRIVATE lyra::imgui)
+target_link_libraries(lyra-engine PRIVATE lyra::imgui imguizmo::imguizmo nodeeditor::nodeeditor imgui::imgui)
 target_link_libraries(lyra-engine PRIVATE lyra::gsplat)
 target_link_libraries(lyra-engine PRIVATE lyra::loader)
 target_link_libraries(lyra-engine PRIVATE lyra::packer)

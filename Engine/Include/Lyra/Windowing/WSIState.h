@@ -58,8 +58,8 @@ namespace lyra
         void update(const WindowHandle& handle);
         void reset();
 
-        float     get_delta_time() const { return delta_time; }
-        TimePoint get_elapsed_time() const { return elapsed_time; }
+        float get_delta_time() const { return delta_time; }
+        auto  get_elapsed_time() const -> TimePoint { return elapsed_time; }
 
         bool is_mouse_down(MouseButton button) const;
         bool is_mouse_moved(MouseButton button) const;
@@ -79,8 +79,8 @@ namespace lyra
         auto get_dropped_files() const -> View<String>;
 
     private:
-        const InputState& current_state() const { return states[state_index]; }
-        const InputState& previous_state() const { return states[(state_index + 1) % 2]; }
+        auto current_state() const -> const InputState& { return states[state_index]; }
+        auto previous_state() const -> const InputState& { return states[(state_index + 1) % 2]; }
 
         InputState states[2];
         uint       state_index = 0;

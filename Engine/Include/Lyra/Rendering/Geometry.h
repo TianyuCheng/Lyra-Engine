@@ -75,7 +75,7 @@ namespace lyra
         constexpr bool has_skinning() const noexcept { return has_joints0() && has_weights0(); }
         constexpr bool has_extended_skinning() const noexcept { return has_skinning() && has_joints1() && has_weights1(); }
 
-        [[nodiscard]] constexpr uint bone_influences() const noexcept
+        constexpr uint bone_influences() const noexcept
         {
             if (has_extended_skinning()) return 8;
             if (has_skinning()) return 4;

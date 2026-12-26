@@ -65,9 +65,9 @@ namespace lyra
          */
         void destroy();
 
-        void                        set_geometry_cache(Ref<GeometryBindGroupCache> cache) { geometry_cache = cache; }
-        Ref<GeometryBindGroupCache> get_geometry_cache() const { return geometry_cache; }
-        GPUBindGroupLayoutHandle    get_vertex_layout() const { return pipeline.layout.bind_group_layouts.size() > 1 ? pipeline.layout.bind_group_layouts[1].handle : GPUBindGroupLayoutHandle{}; }
+        void set_geometry_cache(Ref<GeometryBindGroupCache> cache) { geometry_cache = cache; }
+        auto get_geometry_cache() const -> Ref<GeometryBindGroupCache> { return geometry_cache; }
+        auto get_vertex_layout() const -> GPUBindGroupLayoutHandle { return pipeline.layout.bind_group_layouts.size() > 1 ? pipeline.layout.bind_group_layouts[1].handle : GPUBindGroupLayoutHandle{}; }
 
         /**
          * @brief records depth prepass into the frame graph builder.

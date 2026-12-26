@@ -815,7 +815,7 @@ struct D3D12RHI
     D3D12ResourceManager<D3D12ResourceTable>   resource_tables;
     D3D12ResourceManager<D3D12Swapchain>       swapchains;
 
-    D3D12Frame& current_frame() { return frames.at(current_frame_index % frames.size()); }
+    auto current_frame() -> D3D12Frame& { return frames.at(current_frame_index % frames.size()); }
 
     void wait_idle()
     {

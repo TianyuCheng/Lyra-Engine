@@ -19,8 +19,8 @@ namespace lyra
         GaussianSplatFeature()           = default;
         ~GaussianSplatFeature() override = default;
 
-        StringView get_name() const override { return "GaussianSplat"; }
-        int        priority(RenderEvent /*event*/) const override { return 10; }
+        auto get_name() const -> StringView override { return "GaussianSplat"; }
+        int  priority(RenderEvent /*event*/) const override { return 10; }
 
         void bind(RenderFeatureSet& features) override;
         bool init(const RenderInitContext& ctx) override;

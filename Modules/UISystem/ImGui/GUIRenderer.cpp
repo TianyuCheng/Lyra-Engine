@@ -939,16 +939,13 @@ void ImGuiRenderer::delete_texture(GUITextureHandle texid)
     imgui_delete_texture(pipeline_data.get(), renderer_data.get(), handle);
 }
 
-ImGuiContext* ImGuiRenderer::context() const
-{
-    return imgui_context;
-}
-
 void ImGuiRenderer::init_imgui_setup(const GUIDescriptor& descriptor)
 {
     // setup Dear ImGui context
     IMGUI_CHECKVERSION();
-    imgui_context = ImGui::CreateContext();
+    ImGui::CreateContext();
+    layout_path                = descriptor.layout_path.string();
+    ImGui::GetIO().IniFilename = layout_path.empty() ? nullptr : layout_path.c_str();
 
     // setup display size, framebuffer scale, font scale, etc
     resize();

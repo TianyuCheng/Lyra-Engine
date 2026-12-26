@@ -90,13 +90,13 @@ namespace lyra
                        : GPUBindGroupLayoutHandle{};
         }
 
-        void                        set_geometry_cache(Ref<GeometryBindGroupCache> cache) { geometry_cache = cache; }
-        Ref<GeometryBindGroupCache> get_geometry_cache() const { return geometry_cache; }
+        void set_geometry_cache(Ref<GeometryBindGroupCache> cache) { geometry_cache = cache; }
+        auto get_geometry_cache() const -> Ref<GeometryBindGroupCache> { return geometry_cache; }
 
-        const Matrix4x4&     get_light_view_proj() const { return light_vp; }
-        GPUTextureViewHandle get_spot_array_view() const { return cached_spot_array_view.handle; }
-        GPUTextureViewHandle get_point_cube_view() const { return cached_point_cube_view.handle; }
-        GPUBufferSlice       get_spot_shadows_slice() const { return cached_spot_shadows_slice; }
+        auto get_light_view_proj() const -> const Matrix4x4& { return light_vp; }
+        auto get_spot_array_view() const -> GPUTextureViewHandle { return cached_spot_array_view.handle; }
+        auto get_point_cube_view() const -> GPUTextureViewHandle { return cached_point_cube_view.handle; }
+        auto get_spot_shadows_slice() const -> GPUBufferSlice { return cached_spot_shadows_slice; }
 
         auto add(
             FrameGraphBuilder& builder,

@@ -59,8 +59,9 @@ The codebase is organized into several key directories:
   - `Audio/`: Miniaudio and `Mock` backends.
   - `Scripting/`: Built-in script modules (e.g., `CameraControl`).
   - `Assets/`: Cookers and loaders for meshes, models, materials, textures, shaders, Gaussian splats, previews, and scenes.
-- **`Samples/`**: Standalone applications and tools built on top of the engine (e.g., `Samples/Editor`).
-- **`Tools/`**: Code generators, configuration scripts, and external vendor dependencies.
+  - `Toolkit/` contains the Editor and Player app plugins and their shared launch options.
+- **`Samples/`** contains example projects such as `Samples/HelloWorld`.
+- **`Tools/`** contains the CLI (including asset cooking and packaging), code generators, configuration scripts, and external vendor dependencies.
 
 ### Plugin System
 

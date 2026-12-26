@@ -57,13 +57,13 @@ namespace lyra
 
         void unmount(MountHandle mount) const;
 
-        FORCE_INLINE FileLoaderAPI* api() { return api_; }
+        FORCE_INLINE auto api() -> FileLoaderAPI* { return api_; }
 
-        FORCE_INLINE FileLoaderAPI* api() const { return api_; }
+        FORCE_INLINE auto api() const -> FileLoaderAPI* { return api_; }
 
-        FORCE_INLINE FileLoaderHandle handle() { return loader; }
+        FORCE_INLINE auto handle() -> FileLoaderHandle { return loader; }
 
-        FORCE_INLINE FileLoaderHandle handle() const { return loader; }
+        FORCE_INLINE auto handle() const -> FileLoaderHandle { return loader; }
 
     private:
         FileLoaderAPI*   api_ = nullptr;
@@ -82,13 +82,13 @@ namespace lyra
 
         auto write(FSPath vpath, const Path& path) const -> Result<void>;
 
-        FORCE_INLINE FilePackerAPI* api() { return api_; }
+        FORCE_INLINE auto api() -> FilePackerAPI* { return api_; }
 
-        FORCE_INLINE FilePackerAPI* api() const { return api_; }
+        FORCE_INLINE auto api() const -> FilePackerAPI* { return api_; }
 
-        FORCE_INLINE FilePackerHandle handle() { return packer; }
+        FORCE_INLINE auto handle() -> FilePackerHandle { return packer; }
 
-        FORCE_INLINE FilePackerHandle handle() const { return packer; }
+        FORCE_INLINE auto handle() const -> FilePackerHandle { return packer; }
 
     private:
         FilePackerAPI*   api_ = nullptr;

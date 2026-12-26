@@ -134,7 +134,11 @@ namespace lyra
             }
         }
 
-        Result<void> load(StringView name) { return load(String(name).c_str()); }
+        Result<void> load(StringView name)
+        {
+            return load(String(name).c_str());
+        }
+
         Result<void> load(const char* name)
         {
             if (name) {
@@ -214,7 +218,7 @@ namespace lyra
 
         APIType* get_api() { return &api; }
 
-        const APIType* get_api() const { return &api; }
+        auto get_api() const -> const APIType* { return &api; }
 
         static auto get_error() -> String;
 
@@ -272,7 +276,7 @@ namespace lyra
 
         APIType* get_api() { return &api; }
 
-        const APIType* get_api() const { return &api; }
+        auto get_api() const -> const APIType* { return &api; }
 
     private:
         APIType   api;

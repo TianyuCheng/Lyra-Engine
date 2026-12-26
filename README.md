@@ -86,12 +86,30 @@ just test --exclude "ray_tracing|path_tracer"
 
 ## Samples
 
-**Lyra-Engine** plans to include both editor and player samples in this repository.
-To run the editor/player, user can run the following command:
+Editor and Player are shared plugins loaded by the installed `lyra` CLI.
+From the repository root, run any of the following commands.
 
 ```bash
-just run editor
+lyra edit -p Samples/HelloWorld
+lyra play -p Samples/HelloWorld
+lyra cook -p Samples/HelloWorld
+lyra pack -p Samples/HelloWorld
 ```
+
+The CLI runs `cook` and `pack` in process. Use `lyra cook` in scripts that previously called `lyra-cooker`.
+Keep `lyra.package.toml` beside the packaged executable when moving a game.
+Use a dedicated output directory for `lyra pack`. A successful repack replaces
+the entire previous package, including any files added by hand. Keep plugin
+filenames unique across the project and runtime libraries.
+Run `just run app-tests` to exercise plugin startup and teardown headlessly.
+
+### UI migration
+
+Rebuild plugins with the matching SDK. Use `lyra::ui` for widgets and let
+`UILayer` manage the UI context. The SDK no longer ships ImGui headers or
+exposes raw context accessors. Set `GUIDescriptor::layout_path` to persist
+layouts and call `GUIRenderer::has_draw_data()` after `end_frame()` to decide
+whether to composite an overlay.
 
 ## Install
 

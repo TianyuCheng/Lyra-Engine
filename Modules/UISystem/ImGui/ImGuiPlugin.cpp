@@ -45,9 +45,10 @@ static void resize_gui(GUIHandle gui)
     gui.as_type<ImGuiRenderer>()->resize();
 }
 
-static void* get_context(GUIHandle gui)
+static bool has_draw_data(GUIHandle)
 {
-    return gui.as_type<ImGuiRenderer>()->context();
+    const auto data = ImGui::GetDrawData();
+    return data && data->TotalVtxCount > 0;
 }
 
 static GUITextureHandle create_texture(GUIHandle gui, GPUTextureHandle texture, GPUTextureViewHandle view)
@@ -104,7 +105,7 @@ namespace lyra::imgui
         api.resize_gui            = resize_gui;
         api.new_frame             = new_frame;
         api.end_frame             = end_frame;
-        api.get_context           = get_context;
+        api.has_draw_data         = has_draw_data;
         api.create_texture        = create_texture;
         api.delete_texture        = delete_texture;
         api.render_main_viewport  = render_main_viewport;

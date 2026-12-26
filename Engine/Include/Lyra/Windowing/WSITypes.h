@@ -45,9 +45,9 @@ namespace lyra
 
         void destroy();
 
-        const WindowInput& get_input_state() const { return inputs; }
-        WindowInput&       get_input_state() { return inputs; }
-        void               reset_input_state() { inputs.reset(); }
+        auto get_input_state() const -> const WindowInput& { return inputs; }
+        auto get_input_state() -> WindowInput& { return inputs; }
+        void reset_input_state() { inputs.reset(); }
 
         void set_cursor_mode(CursorMode mode);
         auto get_cursor_mode() const -> CursorMode;

@@ -132,10 +132,6 @@ namespace lyra::imgui
         void begin_render_pass(GPUCommandBuffer cmdbuffer, GPUTextureViewHandle backbuffer, GPULoadOp load_op = GPULoadOp::CLEAR) const;
         void end_render_pass(GPUCommandBuffer cmdbuffer) const;
 
-        // imgui context is initialized inside engine DLLs.
-        // user application needs the same context in order to use ImGui.
-        auto context() const -> ImGuiContext*;
-
     private:
         void init_imgui_setup(const GUIDescriptor& descriptor);
         void init_config_flags(const GUIDescriptor& descriptor);
@@ -154,8 +150,8 @@ namespace lyra::imgui
         void update_viewport_state(ImGuiIO& io, const ImGuiWindowContext& ctx);
         void update_monitor_state();
 
-        GUIDescriptor          descriptor    = {};
-        ImGuiContext*          imgui_context = nullptr;
+        GUIDescriptor          descriptor = {};
+        String                 layout_path;
         Own<ImGuiPlatformData> platform_data = nullptr;
         Own<ImGuiPipelineData> pipeline_data = nullptr;
         Own<ImGuiRendererData> renderer_data = nullptr;

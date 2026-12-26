@@ -67,17 +67,8 @@ namespace lyra
             GUIRenderer::api()->render_side_viewports(handle);
         }
 
-        // retrieve the raw context pointer
-        // NOTE: for Dear ImGui, we will need to manually call ImGui::SetCurrentContext()
-        // because our Dear ImGui is initialized in shared libraries. For any call
-        // to Dear ImGui outside the shared libraries (e.g. user would like to call
-        // some function not wrapped by GUIAPI, then we will need to properly extend
-        // the Dear ImGui context to user code.
-        template <typename T>
-        T* context() const
-        {
-            return reinterpret_cast<T*>(GUIRenderer::api()->get_context(handle));
-        }
+        /// @brief Whether the completed frame has main viewport content to draw.
+        bool has_draw_data() const { return api()->has_draw_data(handle); }
 
     private:
         GUIHandle handle;

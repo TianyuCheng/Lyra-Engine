@@ -18,8 +18,8 @@ namespace lyra
         DepthOfFieldFeature()           = default;
         ~DepthOfFieldFeature() override = default;
 
-        StringView get_name() const override { return "DepthOfField"; }
-        int        priority(RenderEvent event) const override { return 50; }
+        auto get_name() const -> StringView override { return "DepthOfField"; }
+        int  priority(RenderEvent event) const override { return 50; }
 
         void bind(RenderFeatureSet& features) override;
         bool init(const RenderInitContext& ctx) override;

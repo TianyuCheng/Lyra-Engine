@@ -175,9 +175,9 @@ namespace lyra
         /**
          * @brief Find a registered RenderFeature by name.
          */
-        auto                              find_feature(StringView name) -> RenderFeature*;
-        auto                              find_feature(StringView name) const -> const RenderFeature*;
-        const Vector<Own<RenderFeature>>& get_features() const { return features; }
+        auto find_feature(StringView name) -> RenderFeature*;
+        auto find_feature(StringView name) const -> const RenderFeature*;
+        auto get_features() const -> const Vector<Own<RenderFeature>>& { return features; }
 
         /**
          * @brief Find an existing RenderFeature by name, or construct and register T if missing.
@@ -319,7 +319,7 @@ namespace lyra
         /**
          * @brief Return the last resolved active feature execution order (indices into get_features()).
          */
-        const Vector<usize>& get_resolved_order() const { return resolved_order; }
+        auto get_resolved_order() const -> const Vector<usize>& { return resolved_order; }
 
     private:
         void  add_hook(RenderEvent event, RenderEventCallback callback, int priority, const bool* enabled, const bool* initialized = nullptr, const RenderFeature* owner = nullptr);

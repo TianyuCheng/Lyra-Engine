@@ -73,7 +73,7 @@ namespace lyra
         void pre_render(AppContext&);
         void post_render(AppContext&);
 
-        FrameScheduler& get_frame_scheduler() { return scheduler; }
+        auto get_frame_scheduler() -> FrameScheduler& { return scheduler; }
 
         /**
          * @brief Called at DESTROY: device idle, then drain all pending retirements.
@@ -88,62 +88,62 @@ namespace lyra
         /**
          * @brief Access the swappable renderer manager.
          */
-        RendererManager&       get_renderer_manager() { return renderer_manager; }
-        const RendererManager& get_renderer_manager() const { return renderer_manager; }
+        auto get_renderer_manager() -> RendererManager& { return renderer_manager; }
+        auto get_renderer_manager() const -> const RendererManager& { return renderer_manager; }
 
         /**
          * @brief Access standard built-in fallback system textures and procedural LUTs.
          */
-        SystemTextures&       get_system_textures() { return system_textures; }
-        const SystemTextures& get_system_textures() const { return system_textures; }
+        auto get_system_textures() -> SystemTextures& { return system_textures; }
+        auto get_system_textures() const -> const SystemTextures& { return system_textures; }
 
         /**
          * @brief Access standard built-in immutable GPU samplers.
          */
-        SystemSamplers&       get_system_samplers() { return system_samplers; }
-        const SystemSamplers& get_system_samplers() const { return system_samplers; }
+        auto get_system_samplers() -> SystemSamplers& { return system_samplers; }
+        auto get_system_samplers() const -> const SystemSamplers& { return system_samplers; }
 
         /**
          * @brief Access bundled non-owning view of system textures and samplers.
          */
-        SystemResources get_system_resources() const { return {&system_textures, &system_samplers, &material_texture_table}; }
+        auto get_system_resources() const -> SystemResources { return {&system_textures, &system_samplers, &material_texture_table}; }
 
         /**
          * @brief Access the engine-wide bindless material texture & sampler table.
          */
-        MaterialTextureTable&       get_material_texture_table() { return material_texture_table; }
-        const MaterialTextureTable& get_material_texture_table() const { return material_texture_table; }
+        auto get_material_texture_table() -> MaterialTextureTable& { return material_texture_table; }
+        auto get_material_texture_table() const -> const MaterialTextureTable& { return material_texture_table; }
 
         /**
          * @brief Access extracted scene and view packets for the current frame.
          */
-        RenderScene&       get_extracted_scene() { return render_world.get_scene(); }
-        const RenderScene& get_extracted_scene() const { return render_world.get_scene(); }
-        RenderView&        get_extracted_view() { return render_world.get_view(); }
-        const RenderView&  get_extracted_view() const { return render_world.get_view(); }
-        RenderView*        get_extracted_view(RenderViewID id) { return render_world.get_view(id); }
-        const RenderView*  get_extracted_view(RenderViewID id) const { return render_world.get_view(id); }
+        auto get_extracted_scene() -> RenderScene& { return render_world.get_scene(); }
+        auto get_extracted_scene() const -> const RenderScene& { return render_world.get_scene(); }
+        auto get_extracted_view() -> RenderView& { return render_world.get_view(); }
+        auto get_extracted_view() const -> const RenderView& { return render_world.get_view(); }
+        auto get_extracted_view(RenderViewID id) -> RenderView* { return render_world.get_view(id); }
+        auto get_extracted_view(RenderViewID id) const -> const RenderView* { return render_world.get_view(id); }
 
-        RenderViewID create_render_view(const RenderViewSettings& settings = {}) { return render_world.create_view(settings); }
-        bool         destroy_render_view(RenderViewID id) { return render_world.destroy_view(id); }
+        auto create_render_view(const RenderViewSettings& settings = {}) -> RenderViewID { return render_world.create_view(settings); }
+        bool destroy_render_view(RenderViewID id) { return render_world.destroy_view(id); }
 
         /**
          * @brief Access the GPU render world bridge.
          */
-        RenderWorld&       get_render_world() { return render_world; }
-        const RenderWorld& get_render_world() const { return render_world; }
+        auto get_render_world() -> RenderWorld& { return render_world; }
+        auto get_render_world() const -> const RenderWorld& { return render_world; }
 
         /**
          * @brief Access the GPU geometry cache.
          */
-        GeometryCache&       get_geometry_cache() { return geometry_cache; }
-        const GeometryCache& get_geometry_cache() const { return geometry_cache; }
+        auto get_geometry_cache() -> GeometryCache& { return geometry_cache; }
+        auto get_geometry_cache() const -> const GeometryCache& { return geometry_cache; }
 
         /**
          * @brief Access the composite ResourceRetire manager.
          */
-        ResourceRetire&       get_resource_retire() { return scheduler.get_resource_retire(); }
-        const ResourceRetire& get_resource_retire() const { return scheduler.get_resource_retire(); }
+        auto get_resource_retire() -> ResourceRetire& { return scheduler.get_resource_retire(); }
+        auto get_resource_retire() const -> const ResourceRetire& { return scheduler.get_resource_retire(); }
 
         /**
          * @brief Retire a GPU resource when in-flight GPU frames complete.

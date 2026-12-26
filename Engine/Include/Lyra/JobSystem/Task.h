@@ -404,17 +404,17 @@ namespace lyra
     {
         struct promise_type
         {
-            DetachedTask get_return_object() noexcept { return {}; }
-            SuspendNever initial_suspend() noexcept { return {}; }
+            auto get_return_object() noexcept -> DetachedTask { return {}; }
+            auto initial_suspend() noexcept -> SuspendNever { return {}; }
             struct FinalAwaiter
             {
                 bool await_ready() const noexcept { return false; }
                 void await_suspend(CoroutineHandle<> h) const noexcept { h.destroy(); }
                 void await_resume() const noexcept {}
             };
-            FinalAwaiter final_suspend() noexcept { return {}; }
-            void         return_void() noexcept {}
-            void         unhandled_exception() noexcept { DEBUG_BREAK(); }
+            auto final_suspend() noexcept -> FinalAwaiter { return {}; }
+            void return_void() noexcept {}
+            void unhandled_exception() noexcept { DEBUG_BREAK(); }
         };
     };
 

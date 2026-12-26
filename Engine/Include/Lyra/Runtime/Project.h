@@ -68,14 +68,18 @@ namespace lyra
         uint            window_height       = 1080;          ///< Initial window height.
         bool            maximized           = false;         ///< Start window maximized.
         bool            fullscreen          = false;         ///< Start window fullscreen.
+        bool            graphics_debug      = true;          ///< Enable graphics debug layer.
+        bool            graphics_validation = true;          ///< Enable graphics validation layer.
+        bool            watch_assets        = false;         ///< Watch project Assets/ for live reimport.
+        bool            create_missing_dirs = false;         ///< Create missing project/engine asset & cache directories.
         RHIBackend      rhi_backend         = default_rhi_backend();
         RendererBackend renderer_backend    = RendererBackend::FORWARD;
-        bool            graphics_debug      = true;  ///< Enable graphics debug layer.
-        bool            graphics_validation = true;  ///< Enable graphics validation layer.
-        bool            watch_assets        = false; ///< Watch project Assets/ for live reimport.
-        bool            create_missing_dirs = false; ///< Create missing project/engine asset & cache directories.
+        WindowBackend   window_backend      = WindowBackend::GLFW;
         SimulationState simulation_state    = SimulationState::PLAY;
         const char*     argv0               = nullptr; ///< Executable argv[0] fallback for engine asset resolution.
+
+        /// @brief Apply manifest window and rendering settings before CLI overrides.
+        void apply_manifest(const ProjectManifest& manifest);
     };
 
     /**
@@ -91,11 +95,14 @@ namespace lyra
     {
     public:
         explicit Project(const ProjectConfig& config);
+        virtual ~Project();
+
+        /// @brief Construct from a manifest already parsed during app configuration.
+        Project(const ProjectConfig& config, const Path& path, ProjectManifest manifest);
         Project(const Project&)            = delete;
         Project& operator=(const Project&) = delete;
         Project(Project&&)                 = delete;
         Project& operator=(Project&&)      = delete;
-        virtual ~Project();
 
         /**
          * @brief Resolves engine assets directory relative to git root or the running executable.
@@ -122,11 +129,6 @@ namespace lyra
          *        Returns false if the file does not exist or failed to parse.
          */
         bool load_manifest(const Path& path = {});
-
-        /**
-         * @brief Applies parsed manifest fields to config (fields already overridden by caller can be skipped by updating config afterwards).
-         */
-        void apply_manifest(const ProjectManifest& m);
 
         /**
          * @brief Updates the runtime ProjectConfig (e.g. after applying CLI overrides over Project.toml).
@@ -161,24 +163,24 @@ namespace lyra
         void unload_plugins();
 
         // Resolved configuration and paths
-        const ProjectConfig&   get_config() const { return config; }
-        const ProjectManifest& get_manifest() const { return manifest; }
-        bool                   has_manifest() const { return manifest_loaded; }
-        const Path&            get_manifest_path() const { return manifest_path; }
-        const Path&            get_root() const { return config.root; }
-        const Path&            get_assets_root() const { return assets_root; }
-        const Path&            get_caches_root() const { return caches_root; }
-        const Path&            get_registry_path() const { return registry_path; }
-        const Path&            get_engine_assets_root() const { return engine_assets_root; }
-        const Path&            get_engine_caches_root() const { return engine_caches_root; }
+        auto get_config() const -> const ProjectConfig& { return config; }
+        auto get_manifest() const -> const ProjectManifest& { return manifest; }
+        bool has_manifest() const { return manifest_loaded; }
+        auto get_manifest_path() const -> const Path& { return manifest_path; }
+        auto get_root() const -> const Path& { return config.root; }
+        auto get_assets_root() const -> const Path& { return assets_root; }
+        auto get_caches_root() const -> const Path& { return caches_root; }
+        auto get_registry_path() const -> const Path& { return registry_path; }
+        auto get_engine_assets_root() const -> const Path& { return engine_assets_root; }
+        auto get_engine_caches_root() const -> const Path& { return engine_caches_root; }
 
         // Standard layers (valid after bind_layers)
-        AssetLayer*  get_asset_layer() { return asset_layer.get(); }
-        TimingLayer* get_timing_layer() { return timing_layer.get(); }
-        InputLayer*  get_input_layer() { return input_layer.get(); }
-        RenderLayer* get_render_layer() { return render_layer.get(); }
-        SceneLayer*  get_scene_layer() { return scene_layer.get(); }
-        ScriptLayer* get_script_layer() { return script_layer.get(); }
+        auto get_asset_layer() -> AssetLayer* { return asset_layer.get(); }
+        auto get_timing_layer() -> TimingLayer* { return timing_layer.get(); }
+        auto get_input_layer() -> InputLayer* { return input_layer.get(); }
+        auto get_render_layer() -> RenderLayer* { return render_layer.get(); }
+        auto get_scene_layer() -> SceneLayer* { return scene_layer.get(); }
+        auto get_script_layer() -> ScriptLayer* { return script_layer.get(); }
 
     private:
         ProjectConfig   config;

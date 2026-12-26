@@ -150,6 +150,8 @@ def sdk_install_targets() -> list[str]:
     targets = [
         "lyra-engine",
         "lyra-bindgen",
+        "lyra",
+        "lyra-player",
         "lyra-editor",
         "lyra-slang",
         "lyra-glfw",

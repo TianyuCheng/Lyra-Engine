@@ -19,8 +19,8 @@ namespace lyra
         DDGIFeature()           = default;
         ~DDGIFeature() override = default;
 
-        StringView get_name() const override { return "DDGI"; }
-        int        priority(RenderEvent event) const override { return -25; }
+        auto get_name() const -> StringView override { return "DDGI"; }
+        int  priority(RenderEvent event) const override { return -25; }
 
         void bind(RenderFeatureSet& features) override;
         bool init(const RenderInitContext& ctx) override;

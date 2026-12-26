@@ -538,9 +538,9 @@ namespace lyra
         static auto init(const RHIDescriptor& descriptor) -> OwnedResource<RHI>;
         static auto init(StringView custom_backend, const RHIDescriptor& descriptor = {}) -> OwnedResource<RHI>;
 
-        static auto       api() -> RenderAPI*;
-        static auto       api(uint rhi) -> RenderAPI*;
-        static RenderAPI* api(ubyte rhi) { return api(static_cast<uint>(rhi)); }
+        static auto api() -> RenderAPI*;
+        static auto api(uint rhi) -> RenderAPI*;
+        static auto api(ubyte rhi) -> RenderAPI* { return api(static_cast<uint>(rhi)); }
 
         template <typename HandleType>
         requires(!std::is_integral_v<HandleType>)

@@ -1,22 +1,13 @@
+#include <imgui.h>
 #include <Lyra/Runtime/UILayer.h>
 #include <Lyra/Runtime/InputLayer.h>
 #include <Lyra/UISystem/Widgets/UI.h>
 
 using namespace lyra;
 
-void* UILayer::context() const
-{
-    return gui->context<void>();
-}
-
 UILayer::UILayer(const GUIDescriptor& descriptor) : descriptor(descriptor)
 {
     gui = GUIRenderer::init(descriptor);
-
-    // NOTE: this call will properly setup ImGuiContext* in the lyra-engine shared library.
-    // users should still call it again in the user application as well for the same reason
-    // if they intend to directly call ImGui functions in their executable.
-    apply_context();
 }
 
 void UILayer::bind(Application& app)

@@ -126,7 +126,7 @@ namespace lyra
         /**
          * @brief Get read-only access to all asset entries in the registry.
          */
-        const Vector<AssetEntry>& get_entries() const { return entries; }
+        auto get_entries() const -> const Vector<AssetEntry>& { return entries; }
 
         /**
          * @brief Get the GUID associated with an asset path.

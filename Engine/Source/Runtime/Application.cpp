@@ -131,13 +131,18 @@ Application::Application(const AppDescriptor& descriptor)
 /**
  * @brief Clean up application resources.
  */
-Application::~Application()
+void Application::shutdown()
 {
     // wait for graphics device idle
-    rhi->wait();
+    RHI::wait();
 
     // ensure dependent layers stop producers and drain work before scheduler/VFS teardown
     run_destroy_callbacks();
+}
+
+Application::~Application()
+{
+    shutdown();
 
     // shutdown job scheduler
     JobScheduler::shutdown();

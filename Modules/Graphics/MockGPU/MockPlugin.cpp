@@ -55,9 +55,10 @@ namespace api
     bool create_adapter(GPUAdapterProps& props, const GPUAdapterDescriptor&)
     {
         get_logger()->trace("create_adapter()");
-        props.info.description = "Null GPU Device";
-        props.info.vendor      = "Lyra";
-        props.info.device      = "Null";
+        props.properties.texture_row_pitch_alignment = 1; // tightly packed rows
+        props.info.description                       = "Null GPU Device";
+        props.info.vendor                            = "Lyra";
+        props.info.device                            = "Null";
         return true;
     }
 

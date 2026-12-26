@@ -193,7 +193,7 @@ namespace lyra
         GPUTextureFormat      depth_format      = GPUTextureFormat::DEPTH32FLOAT;
         GPUExtent2D           initial_extent{1280, 720};
 
-        SystemResources get_system_resources() const { return {system_textures, system_samplers, material_textures}; }
+        auto get_system_resources() const -> SystemResources { return {system_textures, system_samplers, material_textures}; }
     };
 
     struct RendererInstance;

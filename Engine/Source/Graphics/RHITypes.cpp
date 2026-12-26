@@ -198,17 +198,20 @@ void RHI::destroy() const
 
 void RHI::wait()
 {
-    if (auto api = RHI::api()) api->wait_idle();
+    if (auto api = RHI::api())
+        api->wait_idle();
 }
 
 void RHI::new_frame()
 {
-    if (auto api = RHI::api()) api->new_frame();
+    if (auto api = RHI::api())
+        api->new_frame();
 }
 
 void RHI::end_frame()
 {
-    if (auto api = RHI::api()) api->end_frame();
+    if (auto api = RHI::api())
+        api->end_frame();
 }
 
 GPUAdapter& RHI::get_current_adapter()

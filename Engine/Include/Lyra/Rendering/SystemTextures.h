@@ -47,24 +47,24 @@ namespace lyra
         auto get_black_view() const -> GPUTextureViewHandle;
 
         // normal & bump / height map fallbacks
-        auto                 get_normal_texture() const -> GPUTextureHandle;
-        auto                 get_normal_view() const -> GPUTextureViewHandle;
-        GPUTextureHandle     get_default_normal_texture() const { return get_normal_texture(); }
-        GPUTextureViewHandle get_default_normal_view() const { return get_normal_view(); }
+        auto get_normal_texture() const -> GPUTextureHandle;
+        auto get_normal_view() const -> GPUTextureViewHandle;
+        auto get_default_normal_texture() const -> GPUTextureHandle { return get_normal_texture(); }
+        auto get_default_normal_view() const -> GPUTextureViewHandle { return get_normal_view(); }
 
-        auto                 get_bump_texture() const -> GPUTextureHandle;
-        auto                 get_bump_view() const -> GPUTextureViewHandle;
-        GPUTextureHandle     get_default_bump_texture() const { return get_bump_texture(); }
-        GPUTextureViewHandle get_default_bump_view() const { return get_bump_view(); }
+        auto get_bump_texture() const -> GPUTextureHandle;
+        auto get_bump_view() const -> GPUTextureViewHandle;
+        auto get_default_bump_texture() const -> GPUTextureHandle { return get_bump_texture(); }
+        auto get_default_bump_view() const -> GPUTextureViewHandle { return get_bump_view(); }
 
         auto get_default_pbr_texture() const -> GPUTextureHandle;
         auto get_default_pbr_view() const -> GPUTextureViewHandle;
 
         // magenta / purple for unsupported or missing materials
-        auto                 get_magenta_texture() const -> GPUTextureHandle;
-        auto                 get_magenta_view() const -> GPUTextureViewHandle;
-        GPUTextureHandle     get_error_texture() const { return get_magenta_texture(); }
-        GPUTextureViewHandle get_error_view() const { return get_magenta_view(); }
+        auto get_magenta_texture() const -> GPUTextureHandle;
+        auto get_magenta_view() const -> GPUTextureViewHandle;
+        auto get_error_texture() const -> GPUTextureHandle { return get_magenta_texture(); }
+        auto get_error_view() const -> GPUTextureViewHandle { return get_magenta_view(); }
 
         // low-contrast subtle checkerboard for placeholder textures
         auto get_checkerboard_texture() const -> GPUTextureHandle;

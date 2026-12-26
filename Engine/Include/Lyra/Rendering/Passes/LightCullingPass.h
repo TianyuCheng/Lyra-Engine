@@ -126,7 +126,7 @@ namespace lyra
             return use_cpu_finalize ? (base_ok && finalize_pipeline.valid()) : base_ok;
         }
 
-        GPUBufferSlice get_lights_slice() const { return lights_slice; }
+        auto get_lights_slice() const -> GPUBufferSlice { return lights_slice; }
 
         /**
          * @brief Computes the index list capacity (in `uint` entries) for the given grid, local light count, and config.

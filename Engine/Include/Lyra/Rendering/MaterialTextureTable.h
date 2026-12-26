@@ -108,12 +108,12 @@ namespace lyra
         /**
          * @brief Return the Set 2 GPUResourceTable handle.
          */
-        GPUResourceTable get_resource_table() const { return resource_table; }
+        auto get_resource_table() const -> GPUResourceTable { return resource_table; }
 
         /**
          * @brief Return the canonical Set 2 GPUBindGroupLayoutHandle.
          */
-        GPUBindGroupLayoutHandle get_layout() const { return bind_group_layout.handle; }
+        auto get_layout() const -> GPUBindGroupLayoutHandle { return bind_group_layout.handle; }
 
         /**
          * @brief Return the configured texture slot capacity.

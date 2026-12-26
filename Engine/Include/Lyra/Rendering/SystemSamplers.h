@@ -41,11 +41,11 @@ namespace lyra
                    shadow_compare.valid();
         }
 
-        GPUSamplerHandle get_linear_repeat() const { return linear_repeat.handle; }
-        GPUSamplerHandle get_linear_clamp() const { return linear_clamp.handle; }
-        GPUSamplerHandle get_nearest_repeat() const { return nearest_repeat.handle; }
-        GPUSamplerHandle get_nearest_clamp() const { return nearest_clamp.handle; }
-        GPUSamplerHandle get_shadow_compare() const { return shadow_compare.handle; }
+        auto get_linear_repeat() const -> GPUSamplerHandle { return linear_repeat.handle; }
+        auto get_linear_clamp() const -> GPUSamplerHandle { return linear_clamp.handle; }
+        auto get_nearest_repeat() const -> GPUSamplerHandle { return nearest_repeat.handle; }
+        auto get_nearest_clamp() const -> GPUSamplerHandle { return nearest_clamp.handle; }
+        auto get_shadow_compare() const -> GPUSamplerHandle { return shadow_compare.handle; }
 
     private:
         GPUSampler linear_repeat  = {};

@@ -281,18 +281,24 @@ bool Project::load_manifest(const Path& path)
     return true;
 }
 
-void Project::apply_manifest(const ProjectManifest& m)
+void ProjectConfig::apply_manifest(const ProjectManifest& manifest)
 {
-    if (m.window_width) config.window_width = *m.window_width;
-    if (m.window_height) config.window_height = *m.window_height;
-    if (m.maximized) config.maximized = *m.maximized;
-    if (m.fullscreen) config.fullscreen = *m.fullscreen;
-    if (m.rhi_backend) config.rhi_backend = *m.rhi_backend;
-    if (m.renderer_backend) config.renderer_backend = *m.renderer_backend;
+    if (manifest.window_width) window_width = *manifest.window_width;
+    if (manifest.window_height) window_height = *manifest.window_height;
+    if (manifest.maximized) maximized = *manifest.maximized;
+    if (manifest.fullscreen) fullscreen = *manifest.fullscreen;
+    if (manifest.rhi_backend) rhi_backend = *manifest.rhi_backend;
+    if (manifest.renderer_backend) renderer_backend = *manifest.renderer_backend;
 }
 
 Project::Project(const ProjectConfig& config)
-    : config(config)
+    : Project(config, Path(), ProjectManifest())
+{
+    // use automatic manifest discovery
+}
+
+Project::Project(const ProjectConfig& config, const Path& path, ProjectManifest parsed)
+    : config(config), manifest(std::move(parsed))
 {
     manifest_path      = this->config.root / "Project.toml";
     assets_root        = this->config.root / "Assets";
@@ -319,7 +325,12 @@ Project::Project(const ProjectConfig& config)
     spdlog::info("[Project] Engine assets: {}", engine_assets_root.string());
 
     // Automatically parse <project_root>/Project.toml if present
-    (void)load_manifest();
+    if (path.empty()) {
+        (void)load_manifest();
+    } else {
+        manifest_path   = path;
+        manifest_loaded = true;
+    }
 
     // Detect packed archives for release distributions (packs/app.zip, packs/sys.zip)
     auto exe_dir      = get_executable_path(this->config.argv0).parent_path();
@@ -346,6 +357,7 @@ Project::~Project()
 
 void Project::configure_app(AppDescriptor& desc) const
 {
+    desc.with_window_backend(config.window_backend);
     desc.with_title(config.title.c_str());
     desc.with_window_extent(config.window_width, config.window_height);
     if (config.maximized) {

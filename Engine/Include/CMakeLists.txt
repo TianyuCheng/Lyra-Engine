@@ -176,6 +176,7 @@ target_sources(lyra-headers INTERFACE
     Lyra/Assets/Format/TomlAsset.h
 
     # runtime
+    Lyra/Runtime/AppAPI.h
     Lyra/Runtime/AppDescs.h
     Lyra/Runtime/AppEnums.h
     Lyra/Runtime/AppTypes.h

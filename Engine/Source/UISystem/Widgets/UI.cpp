@@ -137,9 +137,66 @@ static ImGuiWindowFlags to_imgui_window_flags(PanelFlags flags)
     return imgui_flags;
 }
 
-void lyra::ui::set_context(void* context)
+void lyra::ui::set_next_panel_bounds(Vector2 position, Vector2 size)
 {
-    ImGui::SetCurrentContext(reinterpret_cast<ImGuiContext*>(context));
+    ImGui::SetNextWindowPos({position.x, position.y});
+    ImGui::SetNextWindowSize({size.x, size.y});
+}
+
+void lyra::ui::apply_compact_theme()
+{
+    ImGuiStyle& style  = ImGui::GetStyle();
+    ImVec4*     colors = style.Colors;
+
+    // ui config
+    style.WindowPadding        = ImVec2(10.0f, 10.0f);
+    style.FramePadding         = ImVec2(8.0f, 6.0f);
+    style.ItemSpacing          = ImVec2(8.0f, 6.0f);
+    style.ItemInnerSpacing     = ImVec2(6.0f, 6.0f);
+    style.GrabMinSize          = 10.0f;
+    style.DockingSeparatorSize = 6.0f;
+    style.IndentSpacing        = 20.0f;
+
+    // corners
+    style.WindowRounding    = 6.0f;
+    style.ChildRounding     = 6.0f;
+    style.FrameRounding     = 4.0f;
+    style.PopupRounding     = 4.0f;
+    style.ScrollbarRounding = 4.0f;
+    style.GrabRounding      = 4.0f;
+    style.TabRounding       = 4.0f;
+
+    // colors
+    colors[ImGuiCol_Text]                 = ImVec4(0.92f, 0.93f, 0.94f, 1.00f);
+    colors[ImGuiCol_TextDisabled]         = ImVec4(0.50f, 0.52f, 0.54f, 1.00f);
+    colors[ImGuiCol_WindowBg]             = ImVec4(0.14f, 0.14f, 0.16f, 1.00f);
+    colors[ImGuiCol_ChildBg]              = ImVec4(0.16f, 0.16f, 0.18f, 1.00f);
+    colors[ImGuiCol_PopupBg]              = ImVec4(0.18f, 0.18f, 0.20f, 1.00f);
+    colors[ImGuiCol_Border]               = ImVec4(0.28f, 0.29f, 0.30f, 0.60f);
+    colors[ImGuiCol_BorderShadow]         = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
+    colors[ImGuiCol_FrameBg]              = ImVec4(0.20f, 0.22f, 0.24f, 1.00f);
+    colors[ImGuiCol_FrameBgHovered]       = ImVec4(0.22f, 0.24f, 0.26f, 1.00f);
+    colors[ImGuiCol_FrameBgActive]        = ImVec4(0.24f, 0.26f, 0.28f, 1.00f);
+    colors[ImGuiCol_TitleBg]              = ImVec4(0.14f, 0.14f, 0.16f, 1.00f);
+    colors[ImGuiCol_TitleBgActive]        = ImVec4(0.16f, 0.16f, 0.18f, 1.00f);
+    colors[ImGuiCol_TitleBgCollapsed]     = ImVec4(0.14f, 0.14f, 0.16f, 1.00f);
+    colors[ImGuiCol_MenuBarBg]            = ImVec4(0.20f, 0.20f, 0.22f, 1.00f);
+    colors[ImGuiCol_ScrollbarBg]          = ImVec4(0.16f, 0.16f, 0.18f, 1.00f);
+    colors[ImGuiCol_ScrollbarGrab]        = ImVec4(0.24f, 0.26f, 0.28f, 1.00f);
+    colors[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.28f, 0.30f, 0.32f, 1.00f);
+    colors[ImGuiCol_ScrollbarGrabActive]  = ImVec4(0.32f, 0.34f, 0.36f, 1.00f);
+    colors[ImGuiCol_CheckMark]            = ImVec4(0.46f, 0.56f, 0.66f, 1.00f);
+    colors[ImGuiCol_SliderGrab]           = ImVec4(0.36f, 0.46f, 0.56f, 1.00f);
+    colors[ImGuiCol_SliderGrabActive]     = ImVec4(0.40f, 0.50f, 0.60f, 1.00f);
+    colors[ImGuiCol_Button]               = ImVec4(0.24f, 0.34f, 0.44f, 1.00f);
+    colors[ImGuiCol_ButtonHovered]        = ImVec4(0.28f, 0.38f, 0.48f, 1.00f);
+    colors[ImGuiCol_ButtonActive]         = ImVec4(0.32f, 0.42f, 0.52f, 1.00f);
+    colors[ImGuiCol_Header]               = ImVec4(0.24f, 0.34f, 0.44f, 1.00f);
+    colors[ImGuiCol_HeaderHovered]        = ImVec4(0.28f, 0.38f, 0.48f, 1.00f);
+    colors[ImGuiCol_HeaderActive]         = ImVec4(0.32f, 0.42f, 0.52f, 1.00f);
+    colors[ImGuiCol_Separator]            = ImVec4(0.28f, 0.29f, 0.30f, 1.00f);
+    colors[ImGuiCol_SeparatorHovered]     = ImVec4(0.46f, 0.56f, 0.66f, 1.00f);
+    colors[ImGuiCol_SeparatorActive]      = ImVec4(0.46f, 0.56f, 0.66f, 1.00f);
 }
 
 void lyra::ui::panel(CString title, ActionRef content)

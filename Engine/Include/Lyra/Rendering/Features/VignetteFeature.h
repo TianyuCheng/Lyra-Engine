@@ -18,8 +18,8 @@ namespace lyra
         VignetteFeature()           = default;
         ~VignetteFeature() override = default;
 
-        StringView get_name() const override { return "Vignette"; }
-        int        priority(RenderEvent event) const override { return 200; }
+        auto get_name() const -> StringView override { return "Vignette"; }
+        int  priority(RenderEvent event) const override { return 200; }
 
         void bind(RenderFeatureSet& features) override;
         bool init(const RenderInitContext& ctx) override;

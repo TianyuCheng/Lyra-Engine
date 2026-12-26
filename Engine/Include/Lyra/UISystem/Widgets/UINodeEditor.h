@@ -29,7 +29,7 @@ namespace lyra::ui::node
         NodeEditorContext(NodeEditorContext&& other) noexcept;
         auto operator=(NodeEditorContext&& other) noexcept -> NodeEditorContext&;
 
-        [[nodiscard]] auto native_handle() const -> void* { return m_handle; }
+        void* native_handle() const { return m_handle; }
 
     private:
         void* m_handle = nullptr;

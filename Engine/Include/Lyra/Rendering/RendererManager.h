@@ -134,7 +134,7 @@ namespace lyra
         auto get_active_api() const { return current_plugin.get_api(); }
         auto get_active_handle() const { return active_handle; }
 
-        const RendererStats& get_stats() const { return stats; }
+        auto get_stats() const -> const RendererStats& { return stats; }
 
     private:
         RendererPlugin            current_plugin;

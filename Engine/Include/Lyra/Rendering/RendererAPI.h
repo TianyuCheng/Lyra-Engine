@@ -143,7 +143,7 @@ namespace lyra
         // renderer-initiated scene culling
         const RenderWorld* render_world = nullptr;
 
-        CullQuery cull() const { return CullQuery(render_world); }
+        auto cull() const -> CullQuery { return CullQuery(render_world); }
 
         // RenderEvent dispatcher (bound by RendererManager)
         void (*invoke_event)(void* user_data, RenderEvent event, const RenderFrameContext& ctx) = nullptr;

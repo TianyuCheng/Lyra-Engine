@@ -3,11 +3,13 @@
 #ifndef LYRA_ENGINE_UISYSTEM_RENDERER_GUIAPI_H
 #define LYRA_ENGINE_UISYSTEM_RENDERER_GUIAPI_H
 
-#include <Lyra/Utilities/Handle.h>
-#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/UISystem/Renderer/GUIEnums.h>
+
+#include <Lyra/Utilities/Path.h>
+#include <Lyra/Utilities/Handle.h>
+#include <Lyra/Utilities/Stdint.h>
 
 namespace lyra
 {
@@ -26,6 +28,7 @@ namespace lyra
         uint             width     = 960;
         uint             height    = 540;
         GPUTextureFormat format    = GPUTextureFormat::RGBA8UNORM;
+        Path             layout_path; ///< Empty disables layout persistence.
     };
 
     using GUIHandle = TypedPointerHandle<GUI>;
@@ -45,7 +48,7 @@ namespace lyra
         void (*new_frame)(GUIHandle gui);
         void (*end_frame)(GUIHandle gui);
 
-        void* (*get_context)(GUIHandle gui);
+        bool (*has_draw_data)(GUIHandle gui);
 
         auto (*create_texture)(GUIHandle gui, GPUTextureHandle texture, GPUTextureViewHandle view) -> GUITextureHandle;
         void (*delete_texture)(GUIHandle gui, GUITextureHandle texid);
