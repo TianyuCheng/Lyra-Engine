@@ -215,7 +215,19 @@ struct LightCullingTestApp : public TestApp
                 auto copy_fg_buf = [&](GPUBufferHandle src_h, const GPUBuffer& dst_buf, GPUSize64 bytes) {
                     GPUBuffer src_buf{};
                     src_buf.handle = src_h;
+                    fg_ctx->cmdlist.resource_barrier(state_transition(
+                        src_buf,
+                        unordered_access_buffer_state(GPUBarrierSync::ALL),
+                        copy_src_buffer_state(),
+                        0,
+                        bytes));
                     fg_ctx->cmdlist.copy_buffer_to_buffer(src_buf, 0, dst_buf, 0, bytes);
+                    fg_ctx->cmdlist.resource_barrier(state_transition(
+                        src_buf,
+                        copy_src_buffer_state(),
+                        unordered_access_buffer_state(GPUBarrierSync::ALL),
+                        0,
+                        bytes));
                 };
 
                 copy_fg_buf(s_buf->buffer, stats_staging, stats_bytes);

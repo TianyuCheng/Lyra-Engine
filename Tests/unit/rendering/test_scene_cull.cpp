@@ -363,8 +363,9 @@ TEST_CASE("rendering::mesh_pass_visibility_culling_one_percent")
     GPUBindGroupLayoutDescriptor bgl_desc{};
     auto                         bgl = device.create_bind_group_layout(bgl_desc);
 
-    GPURenderPipelineDescriptor rp_desc{};
-    auto                        rp = device.create_render_pipeline(rp_desc);
+    // Only a non-null pipeline handle is needed; MeshPass::prepare never records draws.
+    GPURenderPipeline rp{};
+    rp.handle = GPURenderPipelineHandle{1};
 
     auto&                 scene    = rw.get_scene();
     constexpr usize       TOTAL    = 100;
@@ -428,7 +429,6 @@ TEST_CASE("rendering::mesh_pass_visibility_culling_one_percent")
     CHECK_EQ(pass.get_draw_call_count(), 0u);
 
     pass.destroy();
-    rp.destroy();
     bgl.destroy();
     ib.destroy();
     vb.destroy();

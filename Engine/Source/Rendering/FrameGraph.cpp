@@ -25,6 +25,9 @@ void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* alloca
     registry.reset(resources.size());
     for (auto& resource : resources) {
         registry.put(resource.rsid, resource.entry);
+        if (resource.entry && resource.entry->type == FrameGraphResourceType::IMPORTED) {
+            registry.put_version(resource.rsid, 0, resource.entry);
+        }
         for (uint version = 0; version < static_cast<uint>(resource.version_producers.size()); ++version) {
             if (resource.version_producers[version] != FrameGraphResourceNode::invalid_pass) {
                 registry.put_version(resource.rsid, version, resource.entry);

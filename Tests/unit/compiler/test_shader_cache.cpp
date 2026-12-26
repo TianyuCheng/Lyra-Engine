@@ -353,12 +353,12 @@ TEST_CASE("ShaderCache invalidates generated shaders on source and transitive im
     write_text_file(tmp.dir / "Surface.slang", "import Color;\npublic float shade() { return value(); }\n");
 
     auto compile = [&](const String& expression) {
-        String source   = "import Surface;\n"
-                          "struct Params { float scale; };\n"
-                          "ParameterBlock<Params> params;\n"
-                          "[shader(\"fragment\")] float fsmain() : SV_Target { return " +
-                          expression + "; }";
-        auto   compiler = Compiler::init(compiler_desc);
+        String source = "import Surface;\n"
+                        "struct Params { float scale; };\n"
+                        "ParameterBlock<Params> params;\n"
+                        "[shader(\"fragment\")] float fsmain() : SV_Target { return " +
+                        expression + "; }";
+        auto compiler = Compiler::init(compiler_desc);
         REQUIRE(compiler.get() != nullptr);
         CompileDescriptor    desc{.module = "generated", .path = "generated.slang", .source = source.c_str()};
         constexpr StringView entries[] = {"fsmain"};
@@ -431,7 +431,7 @@ void csmain(uint3 tid : SV_DispatchThreadID)
 }
 )");
 
-    auto compiler = Compiler::init({.target = CompileTarget::HOST, .flags = CompileFlag::REFLECT});
+    auto compiler = Compiler::init({.flags = CompileFlag::REFLECT, .target = CompileTarget::HOST});
     REQUIRE(compiler.get() != nullptr);
 
     ShaderCache cache(ShaderCacheDescriptor{
