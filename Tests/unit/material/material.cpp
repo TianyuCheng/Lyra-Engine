@@ -1116,3 +1116,162 @@ def MaterialShader "TexturedToon"
 
     fs::remove_all(temp_dir);
 }
+
+TEST_CASE("mat::time_dependent_material_shader_and_fallback_packing")
+{
+    auto temp_dir = fs::temp_directory_path() / "lyra_time_mat_test";
+    fs::remove_all(temp_dir);
+    fs::create_directories(temp_dir / "Shaders");
+
+    {
+        std::ofstream ofs(temp_dir / "Shaders" / "TimePulse.slang");
+        ofs << R"(module TimePulse;
+
+import lyra;
+import Common.MaterialShader;
+
+public struct TimePulseParams
+{
+    public float4 base_color;
+    public float  roughness;
+    public float  metallic;
+    public float  pulse_speed;
+    public float  wave_amp;
+};
+
+public struct TimePulseMaterial : IMaterialShader
+{
+    public typedef TimePulseParams Params;
+    public typedef PBRSurface      Surface;
+
+    public static void deform_vertex(inout VertexAttributes v, GeometryContext ctx, TimePulseParams params)
+    {
+        float phase  = ctx.time * params.pulse_speed + v.uv.x * 6.2831853;
+        float delta  = (ctx.time - ctx.prev_time) + ctx.delta_time * 0.0;
+        v.position.y += sin(phase + delta) * params.wave_amp;
+    }
+
+    public static PBRSurface evaluate_surface(SurfaceInput input, TimePulseParams params)
+    {
+        float wave = 0.5 + 0.5 * sin(input.time * params.pulse_speed + input.prev_time * 0.0 + input.delta_time * 0.0);
+
+        PBRSurface surf;
+        surf.base_color           = float4(params.base_color.rgb * wave, params.base_color.a);
+        surf.normal               = normalize(input.normal);
+        surf.emissive             = params.base_color.rgb * wave;
+        surf.metallic             = params.metallic;
+        surf.roughness            = max(params.roughness, 0.04);
+        surf.occlusion            = 1.0;
+        surf.alpha_cutoff         = 0.5;
+        surf.clear_coat           = 0.0;
+        surf.clear_coat_roughness = 0.04;
+        return surf;
+    }
+
+    public static float3 evaluate_direct(PBRSurface surf, TimePulseParams params, float3 V, LightSample light)
+    {
+        return evaluate_pbr_direct(surf, V, light);
+    }
+
+    public static float3 evaluate_indirect(PBRSurface surf, TimePulseParams params, float3 V, IBLContext ibl)
+    {
+        return evaluate_pbr_indirect(surf, V, ibl);
+    }
+
+    public static BSDFSample sample_bsdf(PBRSurface surf, TimePulseParams params, float3 V, inout uint rng_state)
+    {
+        return sample_pbr_bsdf(surf, V, rng_state);
+    }
+};
+)";
+    }
+
+    FileLoader loader(FSLoader::NATIVE);
+    Path       engine_assets = Path(LYRA_SOURCE_DIR) / "Engine" / "Assets";
+    (void)loader.mount("sys://", engine_assets.c_str(), 0);
+    (void)loader.mount("app://", temp_dir.c_str(), 0);
+
+    String  sys_shaders = (engine_assets / "Shaders").generic_string();
+    String  app_shaders = (temp_dir / "Shaders").generic_string();
+    CString includes[]  = {sys_shaders.c_str(), app_shaders.c_str()};
+
+    CompilerDescriptor cdesc{};
+    cdesc.target    = CompileTarget::SPIRV;
+    cdesc.includes  = includes;
+    cdesc.fs_loader = &loader;
+    auto compiler   = Compiler::init(cdesc);
+    REQUIRE(compiler->handle.valid());
+
+    MaterialValidationOptions opts{};
+    opts.fs_loader = &loader;
+    opts.compiler  = compiler.get();
+
+    const String matshader_src = R"(#usda 1.0
+def MaterialShader "TimePulse"
+{
+    uniform token info:id = "game:TimePulse"
+    uniform string lyra:shaderModule = "app://Shaders/TimePulse.slang"
+    uniform string lyra:shaderType = "TimePulseMaterial"
+}
+)";
+
+    MaterialShaderAsset shader_asset{};
+    auto                res = MaterialShaderAsset::validate_source(matshader_src, "TimePulse.matshader", opts, &shader_asset);
+    REQUIRE(res.ok());
+
+    // 1. Specialize across all 6 MaterialPassKind targets with time/prev_time/delta_time usage
+    auto info = ShadingModelRegistry::register_matshader(AssetID{0x9003ull}, shader_asset);
+    for (MaterialPassKind pass : {
+             MaterialPassKind::FORWARD,
+             MaterialPassKind::VIS_TILE,
+             MaterialPassKind::VIS_GBUFFER,
+             MaterialPassKind::DEFERRED_TILE,
+             MaterialPassKind::PATHTRACER,
+             MaterialPassKind::SHADOW}) {
+        CAPTURE(pass);
+        auto mod_res = MaterialShaderCompiler::specialize_pass(*compiler, pass, info);
+        CHECK(mod_res.has_value());
+    }
+
+    // 2. Verify pack_params packs custom overrides AND falls back to transitional PBR fields when unset
+    MaterialAsset mat{};
+    mat.shader_id         = "game:TimePulse";
+    mat.base_color_factor = Vector4(0.25f, 0.50f, 0.75f, 1.0f);
+    mat.roughness_factor  = 0.30f;
+    mat.metallic_factor   = 0.80f;
+    mat.set("pulse_speed", 3.5f);
+    mat.set("wave_amp", 0.12f);
+    mat.set("roughness", 0.15f); // explicit override must beat roughness_factor
+
+    auto packed = MaterialShaderCompiler::pack_params(mat, shader_asset);
+    REQUIRE_GE(packed.size(), shader_asset.params_size);
+
+    for (const auto& f : shader_asset.params) {
+        if (f.name == "base_color") {
+            Vector4 v{};
+            std::memcpy(&v, packed.data() + f.offset, sizeof(Vector4));
+            CHECK_EQ(v.x, doctest::Approx(0.25f));
+            CHECK_EQ(v.y, doctest::Approx(0.50f));
+            CHECK_EQ(v.z, doctest::Approx(0.75f));
+            CHECK_EQ(v.w, doctest::Approx(1.0f));
+        } else if (f.name == "roughness") {
+            float v = 0.0f;
+            std::memcpy(&v, packed.data() + f.offset, sizeof(float));
+            CHECK_EQ(v, doctest::Approx(0.15f));
+        } else if (f.name == "metallic") {
+            float v = 0.0f;
+            std::memcpy(&v, packed.data() + f.offset, sizeof(float));
+            CHECK_EQ(v, doctest::Approx(0.80f));
+        } else if (f.name == "pulse_speed") {
+            float v = 0.0f;
+            std::memcpy(&v, packed.data() + f.offset, sizeof(float));
+            CHECK_EQ(v, doctest::Approx(3.5f));
+        } else if (f.name == "wave_amp") {
+            float v = 0.0f;
+            std::memcpy(&v, packed.data() + f.offset, sizeof(float));
+            CHECK_EQ(v, doctest::Approx(0.12f));
+        }
+    }
+
+    fs::remove_all(temp_dir);
+}

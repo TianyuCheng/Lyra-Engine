@@ -30,7 +30,8 @@ namespace lyra
             ViewUniforms*                    view_uniforms    = nullptr,
             SceneLighting*                   scene_lighting   = nullptr,
             Vector<FrameGraphExternalWait>   external_waits   = {},
-            Vector<FrameGraphExternalSignal> external_signals = {});
+            Vector<FrameGraphExternalSignal> external_signals = {},
+            FrameUniforms*                   frame_uniforms   = nullptr);
 
         /// Track and submit work outside a graph that borrows this frame's storage.
         void submit(GPUCommandBuffer command, GPUQueueType queue = GPUQueueType::DEFAULT);

@@ -376,6 +376,32 @@ Result<ShaderAsset> MaterialShaderCompiler::specialize_asset(
     return ShaderCache::compile(cache, compiler, loader, target, source.descriptor(), entries);
 }
 
+static TextureAssetHandle resolve_transitional_texture(const MaterialAsset& material, StringView name)
+{
+    if (name == "base_color_tex" || name == "albedo_map") return material.albedo_map;
+    if (name == "normal_tex" || name == "normal_map") return material.normal_map;
+    if (name == "metallic_roughness_tex" || name == "metallic_roughness_map") return material.metallic_roughness_map;
+    if (name == "emissive_tex" || name == "emissive_map") return material.emissive_map;
+    if (name == "occlusion_tex" || name == "occlusion_map") return material.occlusion_map;
+    return {};
+}
+
+static Optional<MaterialParamValue> resolve_transitional_param(const MaterialAsset& material, StringView name)
+{
+    if (name == "base_color") return MaterialParamValue(material.base_color_factor);
+    if (name == "emissive") return MaterialParamValue(material.emissive_factor);
+    if (name == "metallic") return MaterialParamValue(material.metallic_factor);
+    if (name == "roughness") return MaterialParamValue(material.roughness_factor);
+    if (name == "clear_coat") return MaterialParamValue(material.clear_coat_factor);
+    if (name == "clear_coat_roughness") return MaterialParamValue(material.clear_coat_roughness > 0.0f ? material.clear_coat_roughness : 0.04f);
+    if (name == "occlusion") return MaterialParamValue(material.occlusion_strength);
+    if (name == "alpha_cutoff") return MaterialParamValue(material.alpha_cutoff);
+    if (name == "normal_scale") return MaterialParamValue(material.normal_scale);
+    if (name == "subsurface_color") return MaterialParamValue(Vector4(material.custom_data.x, material.custom_data.y, material.custom_data.z, 0.0f));
+    if (name == "subsurface_radius") return MaterialParamValue(material.custom_data.w);
+    return std::nullopt;
+}
+
 Vector<uint8_t> MaterialShaderCompiler::pack_params(
     const MaterialAsset&        material,
     View<ShaderParamField>      fields,
@@ -398,6 +424,9 @@ Vector<uint8_t> MaterialShaderCompiler::pack_params(
         if (field.type == ShaderParamType::TEXTURE_2D || field.type == ShaderParamType::TEXTURE_CUBE) {
             MaterialTextureHandle handle{};
             auto                  tex = material.get_texture(field.name);
+            if (!tex.valid()) {
+                tex = resolve_transitional_texture(material, field.name);
+            }
             if (tex.valid() && textures) {
                 handle.index = textures->lookup(tex.guid);
             }
@@ -405,12 +434,21 @@ Vector<uint8_t> MaterialShaderCompiler::pack_params(
             continue;
         }
 
-        auto it = material.params.find(field.name);
-        if (it == material.params.end()) {
+        Optional<MaterialParamValue> fallback_val;
+        const MaterialParamValue*    val_ptr = nullptr;
+        if (auto it = material.params.find(field.name); it != material.params.end()) {
+            val_ptr = &it->second;
+        } else {
+            fallback_val = resolve_transitional_param(material, field.name);
+            if (fallback_val) {
+                val_ptr = &(*fallback_val);
+            }
+        }
+        if (!val_ptr) {
             continue;
         }
 
-        const auto& val = it->second;
+        const auto& val = *val_ptr;
         switch (field.type) {
             case ShaderParamType::BOOL:
                 if (auto b = std::get_if<bool>(&val)) {

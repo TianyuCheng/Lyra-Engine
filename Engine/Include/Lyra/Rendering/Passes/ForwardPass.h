@@ -4,6 +4,7 @@
 #define LYRA_ENGINE_RENDERING_PASSES_FORWARD_PASS_H
 
 #include <Lyra/Utilities/Path.h>
+#include <Lyra/Utilities/Time.h>
 #include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Graphics/RHITypes.h>
@@ -53,6 +54,7 @@ namespace lyra
         FrameGraphHandle<FrameGraphBuffer>  cluster_grid_buffer;
         FrameGraphHandle<FrameGraphBuffer>  light_index_list;
         GPUBufferSlice                      lights_slice{};
+        GPUBufferSlice                      frame_slice{};
         GPUTextureViewHandle                environment_map = {};
         GPUTextureViewHandle                brdf_lut        = {};
         FroxelGridDesc                      froxel{};
@@ -72,6 +74,7 @@ namespace lyra
         GPUBuffer                           indirect_buffer      = {};
         View<uint>                          visible_mesh_indices = {};
         bool                                has_visibility       = false;
+        FrameTimeContext                    time                 = {};
     };
 
     /**

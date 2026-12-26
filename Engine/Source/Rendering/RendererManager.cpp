@@ -6,6 +6,7 @@
 #include <Lyra/Runtime/Application.h>
 
 #include <Lyra/Rendering/RenderWorld.h>
+#include <Lyra/Rendering/FrameUniforms.h>
 #include <Lyra/Rendering/SceneLighting.h>
 #include <Lyra/Rendering/FrameScheduler.h>
 #include <Lyra/Rendering/RendererManager.h>
@@ -211,12 +212,16 @@ void RendererManager::render(
         }
     }
 
+    FrameUniforms frame_uniforms{};
+    frame_uniforms.init(frame_time, arena, descriptor.device);
+
     RenderFrameContext ctx{
         .builder        = builder,
         .view           = view,
         .scene          = scene,
         .view_uniforms  = &view_uniforms,
         .scene_lighting = &scene_lighting,
+        .frame_uniforms = &frame_uniforms,
         .color_target   = target_handle,
         .depth_target   = {},
         .color_format   = target.format,
@@ -230,7 +235,7 @@ void RendererManager::render(
 
     render(ctx);
 
-    scheduler->execute(builder, GPUCommandBuffer(command_encoder), &view_uniforms, &scene_lighting);
+    scheduler->execute(builder, GPUCommandBuffer(command_encoder), &view_uniforms, &scene_lighting, {}, {}, &frame_uniforms);
 }
 
 void RendererManager::inspect()

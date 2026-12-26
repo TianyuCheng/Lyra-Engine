@@ -1,6 +1,7 @@
 module VisibilityTranslucent;
 
 import lyra;
+import Common.Frame;
 import Common.Material;
 import Common.MaterialShader;
 import Shading.Standard;
@@ -27,6 +28,9 @@ Texture2D<float> shadow_map;
 
 [[lyra::binding(6, 0)]]
 SamplerState shadow_sampler;
+
+[[lyra::binding(7, 0)]]
+ConstantBuffer<FrameUniforms> frame;
 
 public struct VisTranslucentOutput
 {
@@ -84,7 +88,9 @@ public float4 fsmain(VisTranslucentOutput input) : SV_Target0
     si.use_explicit_lod = 1u;
     si.view_dir         = normalize(camera.camera_pos_fov.xyz - input.world_pos);
     si.material_id      = inst.material_id;
-    si.time             = 0.0;
+    si.time             = frame.time;
+    si.prev_time        = frame.prev_time;
+    si.delta_time       = frame.delta_time;
 
     StandardParams params;
     params.base_color                    = mat.base_color;

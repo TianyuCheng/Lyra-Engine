@@ -105,6 +105,17 @@ void PlayerRenderer::render(AppContext& context)
 
     FrameGraphBuilder builder;
 
+    FrameUniforms frame_uniforms{};
+    if (auto scheduler = context.services.try_get<FrameScheduler*>()) {
+        FrameTimeContext ft{};
+        if (render_world) {
+            ft = render_world->get_scene().time;
+        } else if (auto t = context.try_service<FrameTimeContext>()) {
+            ft = *t;
+        }
+        frame_uniforms.init(ft, scheduler->get_arena(), *device);
+    }
+
     FrameGraphTexture imported_swapchain{};
     imported_swapchain.texture = swapchain.texture;
     imported_swapchain.view    = swapchain.view;
@@ -150,6 +161,7 @@ void PlayerRenderer::render(AppContext& context)
             .builder        = builder,
             .view           = view,
             .scene          = scene,
+            .frame_uniforms = frame_uniforms.valid() ? &frame_uniforms : nullptr,
             .color_target   = swapchain_target,
             .depth_target   = depth_target,
             .color_format   = swapchain_format,
@@ -215,7 +227,9 @@ void PlayerRenderer::render(AppContext& context)
     waits.push_back({swapchain.available, GPUBarrierSync::PIXEL_SHADING, swapchain_target});
     signals.push_back({swapchain.complete, GPUBarrierSync::RENDER_TARGET, swapchain_target});
 
-    context.services.get<FrameScheduler*>()->execute(builder, command, nullptr, nullptr, std::move(waits), std::move(signals));
+    context.services.get<FrameScheduler*>()->execute(
+        builder, command, nullptr, nullptr, std::move(waits), std::move(signals),
+        frame_uniforms.valid() ? &frame_uniforms : nullptr);
 
     command.submit();
     swapchain.present();

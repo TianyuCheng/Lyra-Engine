@@ -1,6 +1,7 @@
 module VisibilityShadingCommon;
 
 import lyra;
+import Common.Frame;
 import Common.Packing;
 import Common.Material;
 import Common.MaterialShader;
@@ -93,6 +94,7 @@ struct VisSurfaceEvalInput
 
 bool prepare_vis_surface_input(
     VisCameraData                    camera,
+    FrameUniforms                    frame,
     Texture2D<uint2>                 vis_buffer,
     StructuredBuffer<InstanceData>   instances,
     StructuredBuffer<MaterialParams> materials,
@@ -178,7 +180,9 @@ bool prepare_vis_surface_input(
     si.use_explicit_lod = 0u;
     si.view_dir         = normalize(camera.camera_pos_fov.xyz - world_pos);
     si.material_id      = inst.material_id;
-    si.time             = 0.0;
+    si.time             = frame.time;
+    si.prev_time        = frame.prev_time;
+    si.delta_time       = frame.delta_time;
 
     out_eval.si  = si;
     out_eval.mat = mat;
@@ -187,6 +191,7 @@ bool prepare_vis_surface_input(
 
 public float4 evaluate_vis_surface_material<TMat : IMaterialShader>(
     VisCameraData                    camera,
+    FrameUniforms                    frame,
     Texture2D<uint2>                 vis_buffer,
     StructuredBuffer<InstanceData>   instances,
     StructuredBuffer<MaterialParams> materials,
@@ -199,7 +204,7 @@ public float4 evaluate_vis_surface_material<TMat : IMaterialShader>(
     out bool                         out_discard)
 {
     VisSurfaceEvalInput eval;
-    if (!prepare_vis_surface_input(camera, vis_buffer, instances, materials, vertex_buffer, index_buffer, pixel_pos, eval)) {
+    if (!prepare_vis_surface_input(camera, frame, vis_buffer, instances, materials, vertex_buffer, index_buffer, pixel_pos, eval)) {
         out_discard = true;
         return float4(0.0);
     }
@@ -235,6 +240,7 @@ public struct VisGBufferOutput
 
 public VisGBufferOutput evaluate_vis_gbuffer<TMat : IMaterialShader>(
     VisCameraData                    camera,
+    FrameUniforms                    frame,
     Texture2D<uint2>                 vis_buffer,
     StructuredBuffer<InstanceData>   instances,
     StructuredBuffer<MaterialParams> materials,
@@ -244,7 +250,7 @@ public VisGBufferOutput evaluate_vis_gbuffer<TMat : IMaterialShader>(
     float2                           pixel_pos)
 {
     VisSurfaceEvalInput eval;
-    if (!prepare_vis_surface_input(camera, vis_buffer, instances, materials, vertex_buffer, index_buffer, pixel_pos, eval)) {
+    if (!prepare_vis_surface_input(camera, frame, vis_buffer, instances, materials, vertex_buffer, index_buffer, pixel_pos, eval)) {
         discard;
     }
 

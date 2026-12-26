@@ -121,6 +121,21 @@ void RenderWorld::set_asset_server(AssetServer* in_ams)
     impl->asset_server = in_ams;
 }
 
+void RenderWorld::set_material_texture_table(const MaterialTextureTable* table)
+{
+    if (impl->material_texture_table == table) {
+        return;
+    }
+    impl->material_texture_table = table;
+    for (uint i = 0; i < static_cast<uint>(impl->retained_meshes.size()); ++i) {
+        auto& rec = impl->retained_meshes[i];
+        if (rec.alive && !rec.dirty_material_queued) {
+            rec.dirty_material_queued = true;
+            impl->dirty_material_indices.push_back(i);
+        }
+    }
+}
+
 void RenderWorld::set_skinning_pass(SkinningPass* pass)
 {
     impl->skinning_pass = pass;
@@ -199,17 +214,70 @@ uint RenderWorld::get_last_lod_inspected_count() const
 void RenderWorld::register_material(AssetID guid, const MaterialAsset& mat)
 {
     impl->registered_materials[guid] = mat;
-    for (const auto& rec : impl->retained_meshes) {
-        for (uint s = 0; s < rec.mesh_count; ++s) {
-            if (scene.meshes[rec.mesh_first + s].material.guid == guid) {
-                impl->dirty_asset_entities.insert(rec.entity);
-                break;
-            }
-        }
-    }
+    impl->dirty_material_guids.insert(guid);
 }
 
 void RenderWorld::register_material(MaterialAssetHandle handle, const MaterialAsset& mat)
 {
     register_material(handle.guid, mat);
+}
+
+bool RenderWorld::set_material_param(AssetID guid, StringView key, const MaterialParamValue& value)
+{
+    auto it = impl->registered_materials.find(guid);
+    if (it == impl->registered_materials.end()) {
+        return false;
+    }
+
+    auto& mat = it->second;
+    mat.set(key, value);
+
+    // Keep transitional PBR fields mirrored for passes that still read MaterialParams directly.
+    if (key == "base_color") {
+        if (auto v = std::get_if<Vector4>(&value)) mat.base_color_factor = *v;
+    } else if (key == "emissive") {
+        if (auto v3 = std::get_if<Vector3>(&value)) {
+            mat.emissive_factor = *v3;
+        } else if (auto v4 = std::get_if<Vector4>(&value)) {
+            mat.emissive_factor = Vector3(*v4);
+        }
+    } else if (key == "metallic") {
+        if (auto v = std::get_if<float>(&value)) mat.metallic_factor = *v;
+    } else if (key == "roughness") {
+        if (auto v = std::get_if<float>(&value)) mat.roughness_factor = *v;
+    } else if (key == "clear_coat") {
+        if (auto v = std::get_if<float>(&value)) mat.clear_coat_factor = *v;
+    } else if (key == "clear_coat_roughness") {
+        if (auto v = std::get_if<float>(&value)) mat.clear_coat_roughness = *v;
+    } else if (key == "occlusion") {
+        if (auto v = std::get_if<float>(&value)) mat.occlusion_strength = *v;
+    } else if (key == "alpha_cutoff") {
+        if (auto v = std::get_if<float>(&value)) mat.alpha_cutoff = *v;
+    } else if (key == "normal_scale") {
+        if (auto v = std::get_if<float>(&value)) mat.normal_scale = *v;
+    }
+
+    impl->dirty_material_guids.insert(guid);
+    return true;
+}
+
+bool RenderWorld::set_material_param(MaterialAssetHandle handle, StringView key, const MaterialParamValue& value)
+{
+    return set_material_param(handle.guid, key, value);
+}
+
+bool RenderWorld::set_material_texture(AssetID guid, StringView key, TextureAssetHandle texture)
+{
+    auto it = impl->registered_materials.find(guid);
+    if (it == impl->registered_materials.end()) {
+        return false;
+    }
+    it->second.set_texture(key, texture);
+    impl->dirty_material_guids.insert(guid);
+    return true;
+}
+
+bool RenderWorld::set_material_texture(MaterialAssetHandle handle, StringView key, TextureAssetHandle texture)
+{
+    return set_material_texture(handle.guid, key, texture);
 }

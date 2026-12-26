@@ -1,6 +1,7 @@
 module PathTracerMaterial;
 
 import lyra;
+import Common.Frame;
 import Common.MaterialShader;
 
 public struct PathHitRecord
@@ -37,6 +38,7 @@ public struct PathShadeUniforms
 [[lyra::binding(0, 0)]] public ConstantBuffer<PathShadeUniforms>  shade_uniforms;
 [[lyra::binding(1, 0)]] public StructuredBuffer<PathHitRecord>    hit_queue;
 [[lyra::binding(2, 0)]] public RWStructuredBuffer<PathBounceOutput> bounce_out;
+[[lyra::binding(3, 0)]] public ConstantBuffer<FrameUniforms>      frame;
 
 [[lyra::binding(0, 1)]] public ByteAddressBuffer                  material_params_buf;
 [[lyra::binding(1, 1)]] public StructuredBuffer<uint>             material_param_offsets;
@@ -63,7 +65,9 @@ public void evaluate_pathtracer_material<TMat : IMaterialShader>(uint3 tid)
     si.use_explicit_lod = 1u;
     si.view_dir         = normalize(hit.view_dir);
     si.material_id      = hit.material_id;
-    si.time             = 0.0;
+    si.time             = frame.time;
+    si.prev_time        = frame.prev_time;
+    si.delta_time       = frame.delta_time;
 
     var surf = TMat.evaluate_surface(si, params);
 

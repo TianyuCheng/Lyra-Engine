@@ -2,6 +2,7 @@ module Forward;
 
 import lyra;
 import Common.BSDF;
+import Common.Frame;
 import Common.Froxel;
 import Common.Lighting;
 import Common.Shadows;
@@ -69,6 +70,9 @@ public StructuredBuffer<SpotShadowData> spot_shadows;
 
 [[lyra::binding(12, 0)]]
 public ByteAddressBuffer material_params;
+
+[[lyra::binding(13, 0)]]
+public ConstantBuffer<FrameUniforms> frame;
 
 [[lyra::binding(0, 1)]]
 public ByteAddressBuffer vertex_buffer;
@@ -147,7 +151,9 @@ public VertexOutput forward_vsmain_material<TMat : IMaterialShader>(uint vertex_
 
     GeometryContext ctx;
     ctx.model       = instance_data.model;
-    ctx.time        = 0.0;
+    ctx.time        = frame.time;
+    ctx.prev_time   = frame.prev_time;
+    ctx.delta_time  = frame.delta_time;
     ctx.instance_id = instance_data.material_id;
     ctx.vertex_id   = vertex_id;
 
@@ -176,7 +182,9 @@ public float4 evaluate_forward_material<TMat : IMaterialShader>(VertexOutput inp
     si.use_explicit_lod = 0u;
     si.view_dir         = normalize(camera.pos - input.world_pos);
     si.material_id      = instance_data.material_id;
-    si.time             = 0.0;
+    si.time             = frame.time;
+    si.prev_time        = frame.prev_time;
+    si.delta_time       = frame.delta_time;
 
     TMat.Params params = material_params.Load<TMat.Params>(instance_data.params_offset);
     var         surf   = TMat.evaluate_surface(si, params);

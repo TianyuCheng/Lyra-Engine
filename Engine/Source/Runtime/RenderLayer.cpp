@@ -61,6 +61,7 @@ void RenderLayer::bind(Application& app)
         SystemResources{&system_textures, &system_samplers},
         MaterialTextureTable::DEFAULT_MAX_TEXTURES,
         &resource_retire);
+    render_world.set_material_texture_table(&material_texture_table);
 
     desc.system_textures   = &system_textures;
     desc.system_samplers   = &system_samplers;

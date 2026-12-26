@@ -59,6 +59,7 @@ namespace lyra
     struct FrameGraphBuffer;
     struct FrameArena;
     struct ViewUniforms;
+    struct FrameUniforms;
     struct SceneLighting;
     struct ResourceRetire;
 
@@ -445,6 +446,7 @@ namespace lyra
         FrameArena*                      arena          = nullptr;
         ViewUniforms*                    view_uniforms  = nullptr;
         SceneLighting*                   scene_lighting = nullptr;
+        FrameUniforms*                   frame_uniforms = nullptr;
         Vector<FrameGraphExternalWait>   external_waits;
         Vector<FrameGraphExternalSignal> external_signals;
 

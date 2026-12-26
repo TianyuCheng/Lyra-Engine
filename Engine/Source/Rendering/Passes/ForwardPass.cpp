@@ -1,5 +1,6 @@
 #include <Lyra/Graphics/RHIAPI.h>
 
+#include <Lyra/Rendering/FrameUniforms.h>
 #include <Lyra/Rendering/SceneLighting.h>
 #include <Lyra/Rendering/SystemSamplers.h>
 #include <Lyra/Rendering/SystemTextures.h>
@@ -554,7 +555,17 @@ ForwardPassData ForwardPass::add(
                 spot_slice = params.shadow_pass->get_spot_shadows_slice();
             }
 
-            Array<GPUBindGroupEntry, 13> entries{};
+            auto active_frame = params.frame_slice;
+            if (!active_frame.valid() && ctx->frame_uniforms && ctx->frame_uniforms->valid()) {
+                active_frame = ctx->frame_uniforms->slice;
+            }
+            if (!active_frame.valid()) {
+                const bool              has_override_time = (params.time.total_time != 0.0f || params.time.delta_time != 0.0f || params.time.frame_index != 0);
+                const FrameTimeContext& ft                = has_override_time ? params.time : params.scene.time;
+                active_frame                              = ctx->create_uniform(FrameUniformsData::from_time(ft));
+            }
+
+            Array<GPUBindGroupEntry, 14> entries{};
             entries[0].type    = GPUResourceType::BUFFER;
             entries[0].binding = 0;
             entries[0].buffer  = u_slice;
@@ -622,6 +633,10 @@ ForwardPassData ForwardPass::add(
                 entries[12].buffer.offset = 0;
                 entries[12].buffer.size   = 64;
             }
+
+            entries[13].type    = GPUResourceType::BUFFER;
+            entries[13].binding = 13;
+            entries[13].buffer  = active_frame;
 
             auto bg_desc = GPUBindGroupDescriptor{};
             if (!pipeline_layout.bind_group_layouts.empty()) {

@@ -24,6 +24,8 @@
 #include <Lyra/Rendering/RenderWorldImpl.h>
 #include <Lyra/Rendering/Passes/SkinningPass.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
+#include <Lyra/Rendering/MaterialTextureTable.h>
+#include <Lyra/Rendering/MaterialShaderCompiler.h>
 #include <Lyra/Rendering/Passes/PathTracerTypes.h>
 
 using namespace lyra;
@@ -94,6 +96,9 @@ void RenderWorld::Impl::invalidate_cache()
     dirty_asset_entities.clear();
     dirty_transform_indices.clear();
     dirty_lod_indices.clear();
+    dirty_material_guids.clear();
+    dirty_material_indices.clear();
+    pending_params_pack_indices.clear();
     removed_mesh_entities.clear();
     moved_last_frame_indices.clear();
     scene.meshes.clear();
@@ -135,6 +140,8 @@ void RenderWorld::Impl::on_mesh_destroyed(Registry& /*reg*/, Entity entity)
         auto& rec                  = retained_meshes[it->second];
         rec.dirty_transform_queued = false;
         rec.dirty_lod_queued       = false;
+        rec.dirty_material_queued  = false;
+        rec.pending_params_pack    = false;
     }
     removed_mesh_entities.insert(entity);
 }
@@ -218,7 +225,9 @@ void RenderWorld::Impl::extract_scene(const World& ecs_world, const RendererCapa
     scene.gaussian_splats.clear();
     scene.directional_lights.clear();
     scene.local_lights.clear();
-    scene.material_textures_table = {};
+    scene.material_textures_table = (material_texture_table && material_texture_table->valid())
+                                        ? material_texture_table->get_resource_table()
+                                        : GPUResourceTable{};
     scene.environment_map         = {};
     scene.env_sh.fill(Vector4(0.0f));
     scene.clear_color = Vector4(0.18f, 0.18f, 0.20f, 1.0f);
@@ -525,6 +534,9 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         dirty_asset_entities.clear();
         dirty_transform_indices.clear();
         dirty_lod_indices.clear();
+        dirty_material_guids.clear();
+        dirty_material_indices.clear();
+        pending_params_pack_indices.clear();
         removed_mesh_entities.clear();
         moved_last_frame_indices.clear();
 
@@ -636,6 +648,72 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             }
         }
 
+        // 2c. Resolve pending material updates and lazy reflection re-packing.
+        if (!dirty_material_guids.empty()) {
+            const uint rec_count = static_cast<uint>(retained_meshes.size());
+            for (uint rec_idx = 0; rec_idx < rec_count; ++rec_idx) {
+                auto& rec = retained_meshes[rec_idx];
+                if (!rec.alive || rec.dirty_material_queued) {
+                    continue;
+                }
+                bool affected = dirty_material_guids.contains(rec.default_material.guid);
+                if (!affected) {
+                    for (uint s = 0; s < rec.mesh_count; ++s) {
+                        if (dirty_material_guids.contains(scene.meshes[rec.mesh_first + s].material.guid)) {
+                            affected = true;
+                            break;
+                        }
+                    }
+                }
+                if (affected) {
+                    rec.dirty_material_queued = true;
+                    dirty_material_indices.push_back(rec_idx);
+                }
+            }
+            dirty_material_guids.clear();
+        }
+
+        if (!pending_params_pack_indices.empty()) {
+            Vector<uint> still_pending;
+            still_pending.reserve(pending_params_pack_indices.size());
+            for (uint rec_idx : pending_params_pack_indices) {
+                if (rec_idx >= retained_meshes.size()) {
+                    continue;
+                }
+                auto& rec = retained_meshes[rec_idx];
+                if (!rec.alive || !rec.pending_params_pack) {
+                    continue;
+                }
+                bool any_ready = false;
+                if (rec.default_model_id != 0) {
+                    if (auto info = ShadingModelRegistry::get_model(rec.default_model_id); info && !info->params.empty()) {
+                        any_ready = true;
+                    }
+                }
+                if (!any_ready) {
+                    for (uint s = 0; s < rec.mesh_count; ++s) {
+                        const ShadingModelID mid = scene.meshes[rec.mesh_first + s].shading_model_id;
+                        if (mid != 0) {
+                            if (auto info = ShadingModelRegistry::get_model(mid); info && !info->params.empty()) {
+                                any_ready = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (any_ready) {
+                    rec.pending_params_pack = false;
+                    if (!rec.dirty_material_queued) {
+                        rec.dirty_material_queued = true;
+                        dirty_material_indices.push_back(rec_idx);
+                    }
+                } else {
+                    still_pending.push_back(rec_idx);
+                }
+            }
+            pending_params_pack_indices = std::move(still_pending);
+        }
+
         // 3. Mark removed entities for compaction.
         for (Entity e : removed_mesh_entities) {
             remove_octree_entity(e);
@@ -644,26 +722,29 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
                 rec.alive                  = false;
                 rec.dirty_transform_queued = false;
                 rec.dirty_lod_queued       = false;
+                rec.dirty_material_queued  = false;
+                rec.pending_params_pack    = false;
                 entity_to_retained_idx.erase(it);
                 needs_compaction = true;
             }
         }
         removed_mesh_entities.clear();
 
-        // 4. Merge dirty_asset_entities, dirty_transform_indices, and dirty_lod_indices into dirty_indices.
-        dirty_indices.reserve(dirty_asset_entities.size() + dirty_transform_indices.size() + dirty_lod_indices.size());
+        // 4. Merge dirty_asset_entities, dirty_transform_indices, dirty_lod_indices, and dirty_material_indices into dirty_indices.
+        dirty_indices.reserve(dirty_asset_entities.size() + dirty_transform_indices.size() + dirty_lod_indices.size() + dirty_material_indices.size());
 
-        auto queue_record_idx = [&](uint idx, bool mark_assets, bool mark_xform, bool mark_lod) {
+        auto queue_record_idx = [&](uint idx, bool mark_assets, bool mark_xform, bool mark_lod, bool mark_material) {
             auto& rec = retained_meshes[idx];
             if (!rec.alive) {
                 return;
             }
-            if (!rec.dirty_assets && !rec.dirty_transform && !rec.dirty_lod) {
+            if (!rec.dirty_assets && !rec.dirty_transform && !rec.dirty_lod && !rec.dirty_material) {
                 dirty_indices.push_back(idx);
             }
             rec.dirty_assets |= mark_assets;
             rec.dirty_transform |= mark_xform;
             rec.dirty_lod |= mark_lod;
+            rec.dirty_material |= mark_material;
             has_dirty_assets |= mark_assets || !rec.geometry_entry;
         };
 
@@ -672,7 +753,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
                 continue;
             }
             if (auto it = entity_to_retained_idx.find(e); it != entity_to_retained_idx.end()) {
-                queue_record_idx(it->second, true, true, false);
+                queue_record_idx(it->second, true, true, false, false);
             } else {
                 const uint idx            = static_cast<uint>(retained_meshes.size());
                 entity_to_retained_idx[e] = idx;
@@ -682,6 +763,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
                 rec.dirty_assets          = true;
                 rec.dirty_transform       = true;
                 rec.dirty_lod             = false;
+                rec.dirty_material        = false;
                 if (rec.is_skinned) {
                     retained_skinned_indices.push_back(idx);
                 }
@@ -698,7 +780,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             if (!rec.alive) {
                 continue;
             }
-            queue_record_idx(rec_idx, false, true, false);
+            queue_record_idx(rec_idx, false, true, false, false);
         }
         for (uint rec_idx : dirty_lod_indices) {
             if (rec_idx >= retained_meshes.size()) {
@@ -709,18 +791,37 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             if (!rec.alive) {
                 continue;
             }
-            queue_record_idx(rec_idx, false, false, true);
+            queue_record_idx(rec_idx, false, false, true, false);
+        }
+        for (uint rec_idx : dirty_material_indices) {
+            if (rec_idx >= retained_meshes.size()) {
+                continue;
+            }
+            auto& rec                 = retained_meshes[rec_idx];
+            rec.dirty_material_queued = false;
+            if (!rec.alive) {
+                continue;
+            }
+            queue_record_idx(rec_idx, false, false, false, true);
         }
         last_records_inspected_count += static_cast<uint>(dirty_indices.size());
         dirty_asset_entities.clear();
         dirty_transform_indices.clear();
         dirty_lod_indices.clear();
+        dirty_material_indices.clear();
     }
 
-    auto resolve_material = [&](MaterialAssetHandle handle) -> std::tuple<ShadingModelID, MaterialParams, CustomPipelineID> {
-        ShadingModelID   model_id = 0;
-        MaterialParams   params   = {};
-        CustomPipelineID pipe     = CustomPipelineID::standard();
+    struct ResolvedMaterial
+    {
+        ShadingModelID   model_id            = 0;
+        MaterialParams   params              = {};
+        CustomPipelineID pipe                = CustomPipelineID::standard();
+        Vector<uint8_t>  packed_params       = {};
+        bool             params_pack_pending = false;
+    };
+
+    auto resolve_material = [&](MaterialAssetHandle handle) -> ResolvedMaterial {
+        ResolvedMaterial res{};
 
         if (handle.valid()) {
             const MaterialAsset*     mat_ptr = nullptr;
@@ -742,21 +843,95 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
 
             if (mat_ptr) {
                 if (mat_ptr->matshader.valid()) {
-                    model_id = mat_ptr->matshader.guid;
+                    res.model_id = mat_ptr->matshader.guid;
                 } else if (auto resolved = ShadingModelRegistry::resolve_id(mat_ptr->shader_id)) {
-                    model_id = *resolved;
+                    res.model_id = *resolved;
                 }
-                params.base_color           = mat_ptr->base_color_factor;
-                params.roughness            = mat_ptr->roughness_factor;
-                params.metallic             = mat_ptr->metallic_factor;
-                params.clear_coat           = mat_ptr->clear_coat_factor;
-                params.clear_coat_roughness = mat_ptr->clear_coat_roughness;
-                params.emissive             = Vector4(mat_ptr->emissive_factor, 1.0f);
-                params.custom_data          = mat_ptr->custom_data;
-                params.alpha_cutoff         = mat_ptr->alpha_cutoff;
+                res.params.base_color           = mat_ptr->get<Vector4>("base_color", mat_ptr->base_color_factor);
+                res.params.roughness            = mat_ptr->get<float>("roughness", mat_ptr->roughness_factor);
+                res.params.metallic             = mat_ptr->get<float>("metallic", mat_ptr->metallic_factor);
+                res.params.clear_coat           = mat_ptr->get<float>("clear_coat", mat_ptr->clear_coat_factor);
+                res.params.clear_coat_roughness = mat_ptr->get<float>("clear_coat_roughness", mat_ptr->clear_coat_roughness);
+                if (auto em_it = mat_ptr->params.find("emissive"); em_it != mat_ptr->params.end()) {
+                    if (auto v4 = std::get_if<Vector4>(&em_it->second)) {
+                        res.params.emissive = *v4;
+                    } else if (auto v3 = std::get_if<Vector3>(&em_it->second)) {
+                        res.params.emissive = Vector4(*v3, 1.0f);
+                    } else {
+                        res.params.emissive = Vector4(mat_ptr->emissive_factor, 1.0f);
+                    }
+                } else {
+                    res.params.emissive = Vector4(mat_ptr->emissive_factor, 1.0f);
+                }
+                res.params.custom_data  = mat_ptr->custom_data;
+                res.params.alpha_cutoff = mat_ptr->get<float>("alpha_cutoff", mat_ptr->alpha_cutoff);
+
+                if (res.model_id != 0) {
+                    if (auto model_info = ShadingModelRegistry::get_model(res.model_id)) {
+                        if (!model_info->params.empty()) {
+                            res.packed_params = MaterialShaderCompiler::pack_params(*mat_ptr, *model_info, material_texture_table);
+                        } else {
+                            res.params_pack_pending = true;
+                        }
+                    }
+                }
             }
         }
-        return {model_id, params, pipe};
+        return res;
+    };
+
+    auto track_pending_pack = [&](uint rec_idx, RetainedMeshRecord& rec, bool pending) {
+        if (pending && !rec.pending_params_pack) {
+            rec.pending_params_pack = true;
+            pending_params_pack_indices.push_back(rec_idx);
+        }
+    };
+
+    auto patch_record_materials = [&](uint rec_idx, RetainedMeshRecord& rec) {
+        auto default_res          = resolve_material(rec.default_material);
+        rec.default_model_id      = default_res.model_id;
+        rec.default_params        = default_res.params;
+        rec.default_pipe          = default_res.pipe;
+        rec.default_packed_params = std::move(default_res.packed_params);
+
+        bool any_pending        = default_res.params_pack_pending;
+        bool mat_params_changed = false;
+
+        for (uint s = 0; s < rec.mesh_count; ++s) {
+            auto& prim = scene.meshes[rec.mesh_first + s];
+            if (prim.material.valid() && prim.material != rec.default_material) {
+                auto surf_res = resolve_material(prim.material);
+                any_pending |= surf_res.params_pack_pending;
+                if (std::memcmp(&prim.material_params, &surf_res.params, sizeof(MaterialParams)) != 0) {
+                    mat_params_changed = true;
+                }
+                prim.shading_model_id   = surf_res.model_id;
+                prim.material_params    = surf_res.params;
+                prim.packed_params      = std::move(surf_res.packed_params);
+                prim.custom_pipeline_id = surf_res.pipe;
+            } else {
+                if (std::memcmp(&prim.material_params, &rec.default_params, sizeof(MaterialParams)) != 0) {
+                    mat_params_changed = true;
+                }
+                prim.shading_model_id   = rec.default_model_id;
+                prim.material_params    = rec.default_params;
+                prim.packed_params      = rec.default_packed_params;
+                prim.custom_pipeline_id = rec.default_pipe;
+            }
+        }
+
+        for (uint s = 0; s < rec.meshlet_count; ++s) {
+            auto& prim              = scene.meshlets[rec.meshlet_first + s];
+            prim.shading_model_id   = rec.default_model_id;
+            prim.material_params    = rec.default_params;
+            prim.packed_params      = rec.default_packed_params;
+            prim.custom_pipeline_id = rec.default_pipe;
+        }
+
+        track_pending_pack(rec_idx, rec, any_pending);
+        if (mat_params_changed && rec.bvh_count > 0) {
+            rt_dirty = true;
+        }
     };
 
     // 5. Batch all first-use geometry uploads for dirty entities into one shared upload pass.
@@ -819,8 +994,18 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         }
         const Entity entity = rec.entity;
 
-        // Fast path: transform-only update on an already-resolved single-LOD record.
-        // Avoids re-fetching Mesh/SkinnedMesh components, material/LOD resolution, and full primitive rewrites.
+        // Fast path A: material-only update (works for both single-LOD and multi-LOD records).
+        // Patches shading_model_id, material_params, and packed_params in-place without touching geometry or octree.
+        if (!rec.dirty_assets && !rec.dirty_lod && !rec.dirty_transform && rec.dirty_material &&
+            rec.geometry_entry && (rec.mesh_count > 0 || rec.meshlet_count > 0)) {
+            last_extracted_entity_count++;
+            patch_record_materials(rec_idx, rec);
+            rec.dirty_material = false;
+            continue;
+        }
+
+        // Fast path B: transform-only (or transform + material) update on an already-resolved single-LOD record.
+        // Avoids re-fetching Mesh/SkinnedMesh components, LOD resolution, and full primitive rewrites.
         if (!rec.dirty_assets && !rec.dirty_lod && rec.dirty_transform &&
             rec.geometry_entry && rec.geometry_entry->lods.size() == 1 &&
             (rec.mesh_count > 0 || rec.meshlet_count > 0 || rec.bvh_count > 0)) {
@@ -871,6 +1056,11 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
                 auto& prim        = scene.bvh_instances[rec.bvh_first + s_idx];
                 prim.transform    = rec.world_xform;
                 prim.world_bounds = rec.world_bounds;
+            }
+
+            if (rec.dirty_material) {
+                patch_record_materials(rec_idx, rec);
+                rec.dirty_material = false;
             }
 
             rec.dirty_transform = false;
@@ -949,19 +1139,22 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         }
         rec.cast_shadows = cast_shadows;
 
-        // Resolve geometry & default material only when assets are dirty or unresolved.
+        // Resolve geometry & default material only when assets/materials are dirty or unresolved.
         // Geometry was already batched and flushed above.
-        if (rec.dirty_assets || !rec.geometry_entry) {
+        bool any_params_pending = false;
+        if (rec.dirty_assets || rec.dirty_material || !rec.geometry_entry) {
             const MeshGeometryEntry* entry = geometry_cache.get(mesh_handle);
             rec.geometry_entry             = entry;
             rec.default_material           = mat_handle;
             if (entry) {
                 rec.local_bounds = entry->local_bounds;
             }
-            auto [model_id, params, pipe] = resolve_material(mat_handle);
-            rec.default_model_id          = model_id;
-            rec.default_params            = params;
-            rec.default_pipe              = pipe;
+            auto default_res          = resolve_material(mat_handle);
+            rec.default_model_id      = default_res.model_id;
+            rec.default_params        = default_res.params;
+            rec.default_pipe          = default_res.pipe;
+            rec.default_packed_params = std::move(default_res.packed_params);
+            any_params_pending |= default_res.params_pack_pending;
         }
 
         const MeshGeometryEntry* entry = rec.geometry_entry;
@@ -1029,6 +1222,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
                 prim.material_id        = static_cast<uint>(prim.material.guid & 0xFFFFFFFF);
                 prim.shading_model_id   = rec.default_model_id;
                 prim.material_params    = rec.default_params;
+                prim.packed_params      = rec.default_packed_params;
                 prim.custom_pipeline_id = rec.default_pipe;
                 prim.cast_shadows       = rec.cast_shadows;
             } else {
@@ -1049,13 +1243,16 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
                     prim.cast_shadows   = rec.cast_shadows;
 
                     if (surf.material.valid() && surf.material != rec.default_material) {
-                        auto [surf_model_id, surf_params, surf_pipe] = resolve_material(surf.material);
-                        prim.shading_model_id                        = surf_model_id;
-                        prim.material_params                         = surf_params;
-                        prim.custom_pipeline_id                      = surf_pipe;
+                        auto surf_res           = resolve_material(surf.material);
+                        prim.shading_model_id   = surf_res.model_id;
+                        prim.material_params    = surf_res.params;
+                        prim.packed_params      = std::move(surf_res.packed_params);
+                        prim.custom_pipeline_id = surf_res.pipe;
+                        any_params_pending |= surf_res.params_pack_pending;
                     } else {
                         prim.shading_model_id   = rec.default_model_id;
                         prim.material_params    = rec.default_params;
+                        prim.packed_params      = rec.default_packed_params;
                         prim.custom_pipeline_id = rec.default_pipe;
                     }
                 }
@@ -1091,6 +1288,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             prim.material_id        = static_cast<uint>(prim.material.guid & 0xFFFFFFFF);
             prim.shading_model_id   = rec.default_model_id;
             prim.material_params    = rec.default_params;
+            prim.packed_params      = rec.default_packed_params;
             prim.custom_pipeline_id = rec.default_pipe;
             prim.cast_shadows       = rec.cast_shadows;
         } else {
@@ -1128,9 +1326,12 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             rec.bvh_count = 0;
         }
 
+        track_pending_pack(rec_idx, rec, any_params_pending);
+
         rec.dirty_assets    = false;
         rec.dirty_transform = false;
         rec.dirty_lod       = false;
+        rec.dirty_material  = false;
     }
 
     // Re-queue entities whose async mesh loads are still pending so stationary entities
@@ -1157,6 +1358,8 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         moved_last_frame_indices.clear();
         dirty_transform_indices.clear();
         dirty_lod_indices.clear();
+        dirty_material_indices.clear();
+        pending_params_pack_indices.clear();
 
         for (auto& rec : retained_meshes) {
             if (!rec.alive) {
@@ -1171,11 +1374,15 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             if (is_multi_lod) {
                 retained_multi_lod_indices.push_back(new_idx);
             }
+            if (rec.pending_params_pack) {
+                pending_params_pack_indices.push_back(new_idx);
+            }
 
             RetainedMeshRecord copy     = rec;
             copy.in_multi_lod_list      = is_multi_lod;
             copy.dirty_transform_queued = false;
             copy.dirty_lod_queued       = false;
+            copy.dirty_material_queued  = false;
             copy.mesh_first             = static_cast<uint>(new_meshes.size());
             for (uint s = 0; s < rec.mesh_count; ++s) {
                 new_meshes.push_back(std::move(scene.meshes[rec.mesh_first + s]));

@@ -1,6 +1,7 @@
 module Meshlet;
 
 import lyra;
+import Common.Frame;
 import Common.Culling;
 import Common.Material;
 import Common.MaterialShader;
@@ -70,6 +71,9 @@ StructuredBuffer<uint> meshlet_triangles;
 
 [[lyra::binding(4, 0)]]
 StructuredBuffer<MeshletVertex> vertex_buffer;
+
+[[lyra::binding(5, 0)]]
+ConstantBuffer<FrameUniforms> frame;
 
 groupshared TaskPayload payload;
 
@@ -191,13 +195,19 @@ public float4 evaluate_meshlet_material<TMat : IMaterialShader>(MeshVertexOutput
     }
 
     SurfaceInput si;
-    si.world_pos   = input.world_pos;
-    si.normal      = normalize(input.normal);
-    si.tangent     = float4(1.0, 0.0, 0.0, 1.0);
-    si.uv          = input.uv;
-    si.view_dir    = normalize(camera.camera_pos_fov.xyz - input.world_pos);
-    si.material_id = 0u;
-    si.time        = 0.0;
+    si.world_pos        = input.world_pos;
+    si.normal           = normalize(input.normal);
+    si.tangent          = float4(1.0, 0.0, 0.0, 1.0);
+    si.uv               = input.uv;
+    si.duv_dx           = ddx(input.uv);
+    si.duv_dy           = ddy(input.uv);
+    si.mip_lod          = 0.0;
+    si.use_explicit_lod = 0u;
+    si.view_dir         = normalize(camera.camera_pos_fov.xyz - input.world_pos);
+    si.material_id      = 0u;
+    si.time             = frame.time;
+    si.prev_time        = frame.prev_time;
+    si.delta_time       = frame.delta_time;
 
     TMat.Params params = {};
     var         surf   = TMat.evaluate_surface(si, params);

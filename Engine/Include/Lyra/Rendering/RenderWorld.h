@@ -26,6 +26,7 @@ namespace lyra
     struct GeometryCache;
     struct SkinningPass;
     struct SkinningJob;
+    struct MaterialTextureTable;
 
     /**
      * @brief GPU-oriented scene representation and synchronization bridge from ECS World.
@@ -113,6 +114,8 @@ namespace lyra
 
         void set_asset_server(AssetServer* in_ams);
 
+        void set_material_texture_table(const MaterialTextureTable* table);
+
         void set_skinning_pass(SkinningPass* pass);
         auto get_skinning_jobs() const -> const Vector<SkinningJob>&;
 
@@ -151,6 +154,22 @@ namespace lyra
          * @param mat Material asset definition.
          */
         void register_material(MaterialAssetHandle handle, const MaterialAsset& mat);
+
+        /**
+         * @brief Update a single dynamic parameter on a registered material and mark referencing
+         *        meshes for lightweight material-only re-packing (avoiding geometry/LOD re-extraction).
+         * @return true if the material is registered and was updated.
+         */
+        bool set_material_param(AssetID guid, StringView key, const MaterialParamValue& value);
+        bool set_material_param(MaterialAssetHandle handle, StringView key, const MaterialParamValue& value);
+
+        /**
+         * @brief Update a single texture binding on a registered material and mark referencing
+         *        meshes for lightweight material-only re-packing.
+         * @return true if the material is registered and was updated.
+         */
+        bool set_material_texture(AssetID guid, StringView key, TextureAssetHandle texture);
+        bool set_material_texture(MaterialAssetHandle handle, StringView key, TextureAssetHandle texture);
 
     private:
         struct Impl;

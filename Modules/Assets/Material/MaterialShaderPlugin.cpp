@@ -319,10 +319,10 @@ MaterialValidationResult MaterialShaderAsset::validate_source(
             probe_src += "    VertexAttributes v;\n";
             probe_src += "    v.position = float3(0.0); v.normal = float3(0.0, 1.0, 0.0); v.tangent = float4(1.0, 0.0, 0.0, 1.0); v.uv = float2(0.0);\n";
             probe_src += "    GeometryContext ctx;\n";
-            probe_src += "    ctx.model = float4x4(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1); ctx.time = 0.0; ctx.instance_id = 0u; ctx.vertex_id = 0u;\n";
+            probe_src += "    ctx.model = float4x4(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1); ctx.time = 0.0; ctx.prev_time = 0.0; ctx.delta_time = 0.0; ctx.instance_id = 0u; ctx.vertex_id = 0u;\n";
             probe_src += "    TMat.deform_vertex(v, ctx, p);\n";
             probe_src += "    SurfaceInput si;\n";
-            probe_src += "    si.world_pos = v.position; si.normal = v.normal; si.tangent = v.tangent; si.uv = v.uv; si.duv_dx = float2(0.0); si.duv_dy = float2(0.0); si.mip_lod = 0.0; si.use_explicit_lod = 1u; si.view_dir = float3(0.0, 0.0, 1.0); si.material_id = 0u; si.time = 0.0;\n";
+            probe_src += "    si.world_pos = v.position; si.normal = v.normal; si.tangent = v.tangent; si.uv = v.uv; si.duv_dx = float2(0.0); si.duv_dy = float2(0.0); si.mip_lod = 0.0; si.use_explicit_lod = 1u; si.view_dir = float3(0.0, 0.0, 1.0); si.material_id = 0u; si.time = 0.0; si.prev_time = 0.0; si.delta_time = 0.0;\n";
             probe_src += "    var surf = TMat.evaluate_surface(si, p);\n";
             probe_src += "    LightSample ls;\n";
             probe_src += "    ls.direction = float3(0.0, 1.0, 0.0); ls.radiance = float3(1.0); ls.shadow = 1.0;\n";

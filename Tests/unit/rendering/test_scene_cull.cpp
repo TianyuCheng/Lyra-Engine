@@ -563,3 +563,156 @@ TEST_CASE("rendering::render_world_static_sync_benchmark")
         }
     }
 }
+
+TEST_CASE("rendering::render_world_packed_params_and_lightweight_material_dirtying")
+{
+    ShadingModelRegistry::init();
+
+    // Register a synthetic reflected shading model layout (base_color: float4@0, pulse_speed: float@16, roughness: float@20)
+    const ShadingModelID pulse_model_id = ShadingModelRegistry::id_from_shader_id("test:TimePulseRW");
+    {
+        ShadingModelInfo info{};
+        info.id                 = pulse_model_id;
+        info.shader_id          = "test:TimePulseRW";
+        info.name               = "TimePulseRW";
+        info.shader_module_path = "sys://Shaders/Shading/Standard.slang";
+        info.struct_name        = "StandardMaterial";
+        info.params_size        = 32u;
+        info.params             = {
+            ShaderParamField{.name = "base_color", .type = ShaderParamType::FLOAT4, .offset = 0u, .size = 16u},
+            ShaderParamField{.name = "pulse_speed", .type = ShaderParamType::FLOAT, .offset = 16u, .size = 4u},
+            ShaderParamField{.name = "roughness", .type = ShaderParamType::FLOAT, .offset = 20u, .size = 4u},
+        };
+        ShadingModelRegistry::register_model(info);
+    }
+
+    // Register a second model with initially empty layout to verify lazy re-packing once reflected
+    const ShadingModelID lazy_model_id = ShadingModelRegistry::id_from_shader_id("test:LazyReflectRW");
+    {
+        ShadingModelInfo info{};
+        info.id                 = lazy_model_id;
+        info.shader_id          = "test:LazyReflectRW";
+        info.name               = "LazyReflectRW";
+        info.shader_module_path = "sys://Shaders/Shading/Standard.slang";
+        info.struct_name        = "StandardMaterial";
+        ShadingModelRegistry::register_model(info);
+    }
+
+    ResourceRetire retire;
+    GeometryCache  cache(retire);
+    init_procedural_meshes(cache);
+
+    RenderWorld rw(cache);
+    World       ecs_world;
+
+    constexpr AssetID MAT0_GUID = 0xAA00000000000001ULL;
+    constexpr AssetID MAT1_GUID = 0xAA00000000000002ULL;
+    constexpr AssetID MAT2_GUID = 0xAA00000000000003ULL;
+
+    MaterialAsset mat0{};
+    mat0.shader_id         = "test:TimePulseRW";
+    mat0.base_color_factor = Vector4(0.9f, 0.2f, 0.1f, 1.0f);
+    mat0.roughness_factor  = 0.4f;
+    mat0.set("pulse_speed", 1.5f);
+    rw.register_material(MAT0_GUID, mat0);
+
+    MaterialAsset mat1{};
+    mat1.shader_id         = "test:TimePulseRW";
+    mat1.base_color_factor = Vector4(0.1f, 0.8f, 0.2f, 1.0f);
+    mat1.roughness_factor  = 0.7f;
+    mat1.set("pulse_speed", 2.0f);
+    rw.register_material(MAT1_GUID, mat1);
+
+    MaterialAsset mat2{};
+    mat2.shader_id = "test:LazyReflectRW";
+    mat2.set("pulse_speed", 6.0f);
+    rw.register_material(MAT2_GUID, mat2);
+
+    auto e0 = ecs_world.create("PulseEntity0");
+    ecs_world.registry.emplace<Mesh>(e0, Mesh{.mesh = MeshAssetHandle(PROCEDURAL_CUBE_GUID), .material = MaterialAssetHandle(MAT0_GUID)});
+
+    auto e1 = ecs_world.create("PulseEntity1");
+    ecs_world.registry.emplace<Mesh>(e1, Mesh{.mesh = MeshAssetHandle(PROCEDURAL_CUBE_GUID), .material = MaterialAssetHandle(MAT1_GUID)});
+
+    auto e2 = ecs_world.create("LazyEntity2");
+    ecs_world.registry.emplace<Mesh>(e2, Mesh{.mesh = MeshAssetHandle(PROCEDURAL_CUBE_GUID), .material = MaterialAssetHandle(MAT2_GUID)});
+
+    RendererCapabilities caps{};
+    caps.supported_primitives = PrimitiveSupport::MESH;
+
+    FrameTimeContext t0{.delta_time = 0.016f, .total_time = 1.25f, .frame_index = 1};
+    rw.extract(ecs_world, caps, t0);
+
+    CHECK_EQ(rw.get_scene().time.total_time, doctest::Approx(1.25f));
+    CHECK_EQ(rw.get_scene().time.delta_time, doctest::Approx(0.016f));
+    REQUIRE_EQ(rw.get_scene().meshes.size(), 3u);
+
+    auto find_mesh = [&](Entity e) -> const MeshPrimitive* {
+        const uint id = static_cast<uint>(entt::to_integral(e));
+        for (const auto& m : rw.get_scene().meshes) {
+            if (m.instance_id == id) return &m;
+        }
+        return nullptr;
+    };
+
+    auto read_float = [](const Vector<uint8_t>& buf, uint offset) -> float {
+        float v = 0.0f;
+        std::memcpy(&v, buf.data() + offset, sizeof(float));
+        return v;
+    };
+
+    // Frame 0: reflected models are packed immediately; unreflected model stays pending
+    const MeshPrimitive* m0 = find_mesh(e0);
+    const MeshPrimitive* m1 = find_mesh(e1);
+    const MeshPrimitive* m2 = find_mesh(e2);
+    REQUIRE(m0 != nullptr);
+    REQUIRE(m1 != nullptr);
+    REQUIRE(m2 != nullptr);
+
+    REQUIRE_EQ(m0->packed_params.size(), 32u);
+    CHECK_EQ(read_float(m0->packed_params, 0u), doctest::Approx(0.9f));
+    CHECK_EQ(read_float(m0->packed_params, 16u), doctest::Approx(1.5f));
+    CHECK_EQ(read_float(m0->packed_params, 20u), doctest::Approx(0.4f));
+
+    REQUIRE_EQ(m1->packed_params.size(), 32u);
+    CHECK_EQ(read_float(m1->packed_params, 16u), doctest::Approx(2.0f));
+
+    CHECK(m2->packed_params.empty());
+
+    // Lightweight per-frame material parameter animation: only e0 is updated
+    CHECK(rw.set_material_param(MAT0_GUID, "pulse_speed", 4.25f));
+    CHECK(rw.set_material_param(MAT0_GUID, "roughness", 0.15f));
+    CHECK_FALSE(rw.set_material_param(AssetID{0xDEADBEEFULL}, "pulse_speed", 1.0f));
+
+    FrameTimeContext t1{.delta_time = 0.016f, .total_time = 1.266f, .frame_index = 2};
+    rw.extract(ecs_world, caps, t1);
+    CHECK_EQ(rw.get_last_inspected_record_count(), 1u);
+    CHECK_EQ(rw.get_last_extracted_entity_count(), 1u);
+
+    m0 = find_mesh(e0);
+    m1 = find_mesh(e1);
+    REQUIRE(m0 != nullptr);
+    REQUIRE(m1 != nullptr);
+    CHECK_EQ(read_float(m0->packed_params, 16u), doctest::Approx(4.25f));
+    CHECK_EQ(read_float(m0->packed_params, 20u), doctest::Approx(0.15f));
+    CHECK_EQ(m0->material_params.roughness, doctest::Approx(0.15f));
+    CHECK_EQ(read_float(m1->packed_params, 16u), doctest::Approx(2.0f));
+
+    // Lazy reflection completion: once ShadingModelRegistry receives the layout, e2 auto-packs next frame
+    ShaderStructLayout lazy_layout{};
+    lazy_layout.size   = 16u;
+    lazy_layout.fields = {
+        ShaderParamField{.name = "pulse_speed", .type = ShaderParamType::FLOAT, .offset = 0u, .size = 4u},
+    };
+    ShadingModelRegistry::set_params_layout(lazy_model_id, lazy_layout);
+
+    FrameTimeContext t2{.delta_time = 0.016f, .total_time = 1.282f, .frame_index = 3};
+    rw.extract(ecs_world, caps, t2);
+    CHECK_EQ(rw.get_last_inspected_record_count(), 1u);
+    CHECK_EQ(rw.get_last_extracted_entity_count(), 1u);
+
+    m2 = find_mesh(e2);
+    REQUIRE(m2 != nullptr);
+    REQUIRE_EQ(m2->packed_params.size(), 16u);
+    CHECK_EQ(read_float(m2->packed_params, 0u), doctest::Approx(6.0f));
+}

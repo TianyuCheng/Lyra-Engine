@@ -1,6 +1,7 @@
 module VisibilityGBuffer;
 
 import lyra;
+import Common.Frame;
 import Common.Material;
 import Common.MaterialShader;
 import GPUDriven.GPUDrivenCommon;
@@ -23,6 +24,9 @@ ByteAddressBuffer vertex_buffer;
 
 [[lyra::binding(5, 0)]]
 ByteAddressBuffer index_buffer;
+
+[[lyra::binding(6, 0)]]
+ConstantBuffer<FrameUniforms> frame;
 
 [[lyra::binding(0, 1)]]
 ByteAddressBuffer material_params;
@@ -49,6 +53,7 @@ public VisGBufferOutput evaluate_visibility_gbuffer_material<TMat : IMaterialSha
 {
     return evaluate_vis_gbuffer<TMat>(
         camera,
+        frame,
         vis_buffer,
         instances,
         materials,

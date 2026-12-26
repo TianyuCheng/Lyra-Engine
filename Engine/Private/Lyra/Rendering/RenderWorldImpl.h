@@ -32,6 +32,7 @@ namespace lyra
             MaterialAssetHandle      default_material       = {};
             ShadingModelID           default_model_id       = 0;
             MaterialParams           default_params         = {};
+            Vector<uint8_t>          default_packed_params  = {};
             CustomPipelineID         default_pipe           = {};
             uint                     mesh_first             = 0;
             uint                     mesh_count             = 0;
@@ -42,8 +43,11 @@ namespace lyra
             bool                     dirty_assets           = true;
             bool                     dirty_transform        = true;
             bool                     dirty_lod              = false;
+            bool                     dirty_material         = false;
             bool                     dirty_transform_queued = false;
             bool                     dirty_lod_queued       = false;
+            bool                     dirty_material_queued  = false;
+            bool                     pending_params_pack    = false;
             bool                     in_multi_lod_list      = false;
             bool                     alive                  = true;
             AssetID                  requested_mesh_guid    = 0;
@@ -90,8 +94,9 @@ namespace lyra
         RenderViewRegistry              view_registry;
         RenderViewID                    default_view_id = {};
         GeometryCache&                  geometry_cache;
-        AssetServer*                    asset_server  = nullptr;
-        SkinningPass*                   skinning_pass = nullptr;
+        AssetServer*                    asset_server           = nullptr;
+        const MaterialTextureTable*     material_texture_table = nullptr;
+        SkinningPass*                   skinning_pass          = nullptr;
         Vector<SkinningJob>             skinning_jobs;
         HashMap<AssetID, MaterialAsset> registered_materials;
         HashMap<Entity, Matrix4x4>      prev_entity_transforms;
@@ -111,6 +116,9 @@ namespace lyra
         HashSet<Entity>            dirty_asset_entities;
         Vector<uint>               dirty_transform_indices;
         Vector<uint>               dirty_lod_indices;
+        HashSet<AssetID>           dirty_material_guids;
+        Vector<uint>               dirty_material_indices;
+        Vector<uint>               pending_params_pack_indices;
         HashSet<Entity>            removed_mesh_entities;
         Vector<uint>               moved_last_frame_indices;
         const World*               bound_world                  = nullptr;

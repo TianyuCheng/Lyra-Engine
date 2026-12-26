@@ -13,6 +13,7 @@
 #include <Lyra/Rendering/RenderEvent.h>
 #include <Lyra/Rendering/RenderScene.h>
 #include <Lyra/Rendering/ViewUniforms.h>
+#include <Lyra/Rendering/FrameUniforms.h>
 #include <Lyra/Rendering/RendererTypes.h>
 #include <Lyra/Rendering/SceneLighting.h>
 
@@ -116,6 +117,9 @@ namespace lyra
 
         // shared scene lighting (uploaded once per frame and cached across passes)
         SceneLighting* scene_lighting = nullptr;
+
+        // shared per-frame timing & global uniforms (uploaded once per frame and cached across passes)
+        FrameUniforms* frame_uniforms = nullptr;
 
         // primary targets
         FrameGraph::TextureHandle color_target;

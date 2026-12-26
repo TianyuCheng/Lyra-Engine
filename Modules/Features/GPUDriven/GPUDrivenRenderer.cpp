@@ -52,6 +52,23 @@ static float resolve_exposure_scale(const RenderView& view)
     return (view.exposure_scale > 0.0f) ? view.exposure_scale : (1.0f / (1.2f * 8192.0f));
 }
 
+static FrameTimeContext resolve_frame_time(const RenderFrameContext& ctx)
+{
+    const bool has_ctx_time = (ctx.time.total_time != 0.0f || ctx.time.delta_time != 0.0f || ctx.time.frame_index != 0);
+    return has_ctx_time ? ctx.time : ctx.scene.time;
+}
+
+static GPUBufferSlice resolve_frame_uniforms_slice(const RenderFrameContext& ctx, FrameGraphContext* fctx)
+{
+    if (ctx.frame_uniforms && ctx.frame_uniforms->valid()) {
+        return ctx.frame_uniforms->slice;
+    }
+    if (fctx && fctx->frame_uniforms && fctx->frame_uniforms->valid()) {
+        return fctx->frame_uniforms->slice;
+    }
+    return fctx->create_uniform(FrameUniformsData::from_time(resolve_frame_time(ctx)));
+}
+
 static GPUVisCameraData build_vis_camera_data(const RenderFrameContext& ctx, GPUExtent2D extent)
 {
     GPUVisCameraData cam{};
@@ -159,7 +176,7 @@ Result<void> GPUDrivenRenderer::init_meshlet_pipeline()
     }
     meshlet_pipeline.shaders = {task_shader, mesh_shader, frag_shader};
 
-    Array<GPUBindGroupLayoutEntry, 5> bgl_entries{};
+    Array<GPUBindGroupLayoutEntry, 6> bgl_entries{};
     const auto                        stages = GPUShaderStage::TASK | GPUShaderStage::MESH | GPUShaderStage::FRAGMENT;
     bgl_entries[0].binding                   = GPUBindingIndex{0};
     bgl_entries[0].visibility                = stages;
@@ -170,6 +187,10 @@ Result<void> GPUDrivenRenderer::init_meshlet_pipeline()
         bgl_entries[i].visibility  = stages;
         bgl_entries[i].buffer.type = GPUBufferBindingType::READ_ONLY_STORAGE;
     }
+
+    bgl_entries[5].binding     = GPUBindingIndex{5};
+    bgl_entries[5].visibility  = stages;
+    bgl_entries[5].buffer.type = GPUBufferBindingType::UNIFORM;
 
     auto bgl_desc             = GPUBindGroupLayoutDescriptor{};
     bgl_desc.label            = "gpudriven_meshlet_bgl";
@@ -469,7 +490,7 @@ Result<void> GPUDrivenRenderer::init_visibility_pipelines()
             }
             auto mat_tex_bgl = material_textures->get_layout();
 
-            Array<GPUBindGroupLayoutEntry, 11> bgl_entries{};
+            Array<GPUBindGroupLayoutEntry, 12> bgl_entries{};
             bgl_entries[0].binding     = GPUBindingIndex{0};
             bgl_entries[0].visibility  = GPUShaderStage::COMPUTE;
             bgl_entries[0].buffer.type = GPUBufferBindingType::UNIFORM;
@@ -519,6 +540,10 @@ Result<void> GPUDrivenRenderer::init_visibility_pipelines()
             bgl_entries[10].visibility  = GPUShaderStage::COMPUTE;
             bgl_entries[10].buffer.type = GPUBufferBindingType::UNIFORM;
 
+            bgl_entries[11].binding     = GPUBindingIndex{11};
+            bgl_entries[11].visibility  = GPUShaderStage::COMPUTE;
+            bgl_entries[11].buffer.type = GPUBufferBindingType::UNIFORM;
+
             auto bgl_desc      = GPUBindGroupLayoutDescriptor{};
             bgl_desc.label     = "gpudriven_vis_shading_cs_bgl";
             bgl_desc.entries   = bgl_entries;
@@ -556,7 +581,7 @@ Result<void> GPUDrivenRenderer::init_visibility_pipelines()
 
             // 4b. Visibility -> G-Buffer Resolve Pipeline Layout (for Deferred GPU-Driven mode)
             {
-                Array<GPUBindGroupLayoutEntry, 6> gb_entries{};
+                Array<GPUBindGroupLayoutEntry, 7> gb_entries{};
                 gb_entries[0].type        = GPUResourceType::BUFFER;
                 gb_entries[0].binding     = GPUBindingIndex{0};
                 gb_entries[0].visibility  = GPUShaderStage::FRAGMENT;
@@ -587,6 +612,11 @@ Result<void> GPUDrivenRenderer::init_visibility_pipelines()
                 gb_entries[5].binding     = GPUBindingIndex{5};
                 gb_entries[5].visibility  = GPUShaderStage::FRAGMENT;
                 gb_entries[5].buffer.type = GPUBufferBindingType::READ_ONLY_STORAGE;
+
+                gb_entries[6].type        = GPUResourceType::BUFFER;
+                gb_entries[6].binding     = GPUBindingIndex{6};
+                gb_entries[6].visibility  = GPUShaderStage::FRAGMENT;
+                gb_entries[6].buffer.type = GPUBufferBindingType::UNIFORM;
 
                 auto gb_bgl_desc    = GPUBindGroupLayoutDescriptor{};
                 gb_bgl_desc.label   = "gpudriven_vis_gbuffer_bgl";
@@ -636,7 +666,7 @@ Result<void> GPUDrivenRenderer::init_visibility_pipelines()
             auto fs = load_stage("fsmain", "gpudriven_vis_translucent_fs");
             if (vs.valid() && fs.valid()) {
                 vis_translucent_pipeline.shaders = {vs, fs};
-                Array<GPUBindGroupLayoutEntry, 7> bgl_entries{};
+                Array<GPUBindGroupLayoutEntry, 8> bgl_entries{};
                 bgl_entries[0].binding     = GPUBindingIndex{0};
                 bgl_entries[0].visibility  = GPUShaderStage::VERTEX | GPUShaderStage::FRAGMENT;
                 bgl_entries[0].buffer.type = GPUBufferBindingType::UNIFORM;
@@ -666,6 +696,10 @@ Result<void> GPUDrivenRenderer::init_visibility_pipelines()
                 bgl_entries[6].type         = GPUResourceType::SAMPLER;
                 bgl_entries[6].visibility   = GPUShaderStage::FRAGMENT;
                 bgl_entries[6].sampler.type = GPUSamplerBindingType::NON_FILTERING;
+
+                bgl_entries[7].binding     = GPUBindingIndex{7};
+                bgl_entries[7].visibility  = GPUShaderStage::VERTEX | GPUShaderStage::FRAGMENT;
+                bgl_entries[7].buffer.type = GPUBufferBindingType::UNIFORM;
 
                 auto bgl_desc       = GPUBindGroupLayoutDescriptor{};
                 bgl_desc.label      = "gpudriven_vis_translucent_bgl";
@@ -1768,6 +1802,8 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
                                                    ? geometry_buffers[0]
                                                    : resources.dummy_storage_buffer.handle);
 
+            GPUBufferSlice frame_slice = resolve_frame_uniforms_slice(ctx, fctx);
+
             for (ShadingModelID model_id : active_shading_models) {
                 GPUComputePipeline pipe = get_or_create_vis_shading_compute_pipeline(model_id);
                 if (!pipe.valid()) {
@@ -1789,7 +1825,7 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
                 tile_params.height        = extent.height;
                 auto tile_slice           = fctx->create_uniform(tile_params);
 
-                Array<GPUBindGroupEntry, 11> entries{};
+                Array<GPUBindGroupEntry, 12> entries{};
                 entries[0].type    = GPUResourceType::BUFFER;
                 entries[0].binding = 0;
                 entries[0].buffer  = cam_slice;
@@ -1835,6 +1871,10 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_vis_shading_compute_p
                 entries[10].type    = GPUResourceType::BUFFER;
                 entries[10].binding = 10;
                 entries[10].buffer  = tile_slice;
+
+                entries[11].type    = GPUResourceType::BUFFER;
+                entries[11].binding = 11;
+                entries[11].buffer  = frame_slice;
 
                 auto bg_desc    = GPUBindGroupDescriptor{};
                 bg_desc.layout  = vis_shading_cs_bgl;
@@ -2002,8 +2042,9 @@ GBufferData GPUDrivenRenderer::add_vis_gbuffer_resolve_pass(
                 GPUVisCameraData resolve_cam     = base_cam;
                 resolve_cam.screen_size_params.z = uint_bits_as_float(bucket);
                 auto cam_slice                   = fctx->create_uniform(resolve_cam);
+                auto frame_slice                 = resolve_frame_uniforms_slice(ctx, fctx);
 
-                Array<GPUBindGroupEntry, 6> entries{};
+                Array<GPUBindGroupEntry, 7> entries{};
                 entries[0].type    = GPUResourceType::BUFFER;
                 entries[0].binding = 0;
                 entries[0].buffer  = cam_slice;
@@ -2029,6 +2070,10 @@ GBufferData GPUDrivenRenderer::add_vis_gbuffer_resolve_pass(
                 entries[5].type          = GPUResourceType::BUFFER;
                 entries[5].binding       = 5;
                 entries[5].buffer.buffer = ibuf_h;
+
+                entries[6].type    = GPUResourceType::BUFFER;
+                entries[6].binding = 6;
+                entries[6].buffer  = frame_slice;
 
                 auto bg_desc    = GPUBindGroupDescriptor{};
                 bg_desc.layout  = vis_gbuffer_bgl.handle;
@@ -2198,13 +2243,15 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_translucent_forward_p
             cmd.set_scissor_rect(0, 0, extent.width, extent.height);
             cmd.set_pipeline(vis_translucent_pipeline.pipeline);
 
+            GPUBufferSlice frame_slice = resolve_frame_uniforms_slice(ctx, fctx);
+
             for (const auto& item : translucent_meshes) {
                 const auto&      mesh         = ctx.scene.meshes[item.mesh_idx];
                 GPUVisCameraData inst_cam     = base_cam;
                 inst_cam.screen_size_params.w = uint_bits_as_float(item.mesh_idx);
                 auto cam_slice                = fctx->create_uniform(inst_cam);
 
-                Array<GPUBindGroupEntry, 7> entries{};
+                Array<GPUBindGroupEntry, 8> entries{};
                 entries[0].type    = GPUResourceType::BUFFER;
                 entries[0].binding = 0;
                 entries[0].buffer  = cam_slice;
@@ -2236,6 +2283,10 @@ FrameGraphHandle<FrameGraphTexture> GPUDrivenRenderer::add_translucent_forward_p
                 entries[6].type    = GPUResourceType::SAMPLER;
                 entries[6].binding = 6;
                 entries[6].sampler = resources.point_sampler;
+
+                entries[7].type    = GPUResourceType::BUFFER;
+                entries[7].binding = 7;
+                entries[7].buffer  = frame_slice;
 
                 auto bg_desc    = GPUBindGroupDescriptor{};
                 bg_desc.layout  = vis_translucent_bgl;
@@ -2353,6 +2404,8 @@ void GPUDrivenRenderer::add_meshlet_draw_pass(
                     bound_model_id = model_id;
                 }
 
+                GPUBufferSlice frame_slice = resolve_frame_uniforms_slice(ctx, fctx);
+
                 GPUMeshletCameraData cam{};
                 cam.view_proj = ctx.view.view_projection * prim.transform;
                 cam.model     = prim.transform;
@@ -2372,7 +2425,7 @@ void GPUDrivenRenderer::add_meshlet_draw_pass(
                 cam.ambient_color_pad   = Vector4(ctx.scene.ambient_color, 0.0f);
                 auto cam_slice          = fctx->create_uniform(cam);
 
-                Array<GPUBindGroupEntry, 5> entries{};
+                Array<GPUBindGroupEntry, 6> entries{};
                 entries[0].type    = GPUResourceType::BUFFER;
                 entries[0].binding = 0;
                 entries[0].buffer  = cam_slice;
@@ -2400,6 +2453,10 @@ void GPUDrivenRenderer::add_meshlet_draw_pass(
                 entries[4].buffer.buffer = prim.geometry.vertex_storage_slice.buffer;
                 entries[4].buffer.offset = prim.geometry.vertex_storage_slice.offset;
                 entries[4].buffer.size   = prim.geometry.vertex_storage_slice.size;
+
+                entries[5].type    = GPUResourceType::BUFFER;
+                entries[5].binding = 5;
+                entries[5].buffer  = frame_slice;
 
                 auto bg_desc    = GPUBindGroupDescriptor{};
                 bg_desc.layout  = meshlet_bind_group_layout;

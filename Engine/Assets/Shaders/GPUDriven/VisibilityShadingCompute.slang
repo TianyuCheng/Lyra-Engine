@@ -1,6 +1,7 @@
 module VisibilityShadingCompute;
 
 import lyra;
+import Common.Frame;
 import Common.Material;
 import Common.MaterialShader;
 import GPUDriven.GPUDrivenCommon;
@@ -47,6 +48,9 @@ StructuredBuffer<uint> tile_coords;
 [[lyra::binding(10, 0)]]
 ConstantBuffer<TileShadeParams> tile_params;
 
+[[lyra::binding(11, 0)]]
+ConstantBuffer<FrameUniforms> frame;
+
 [[lyra::binding(0, 1)]]
 ByteAddressBuffer material_params;
 
@@ -64,6 +68,7 @@ public void evaluate_visibility_tile_material<TMat : IMaterialShader>(uint3 gid,
     bool   should_discard = false;
     float4 color          = evaluate_vis_surface_material<TMat>(
         camera,
+        frame,
         vis_buffer,
         instances,
         materials,

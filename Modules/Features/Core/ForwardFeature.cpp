@@ -123,6 +123,7 @@ void ForwardFeature::execute_opaque(const RenderFrameContext& ctx)
         .cluster_grid_buffer  = culling ? culling->cluster_grid_buffer : FrameGraphHandle<FrameGraphBuffer>{},
         .light_index_list     = culling ? culling->light_index_list : FrameGraphHandle<FrameGraphBuffer>{},
         .lights_slice         = lights_slice,
+        .frame_slice          = (ctx.frame_uniforms && ctx.frame_uniforms->valid()) ? ctx.frame_uniforms->slice : GPUBufferSlice{},
         .froxel               = culling ? culling->froxel : FroxelGridDesc{},
         .cluster_grid_x       = culling ? culling->cluster_grid_x : 0,
         .cluster_grid_y       = culling ? culling->cluster_grid_y : 0,
@@ -141,6 +142,7 @@ void ForwardFeature::execute_opaque(const RenderFrameContext& ctx)
         .depth_load_op        = needs_depth_clear ? GPULoadOp::CLEAR : GPULoadOp::LOAD,
         .visible_mesh_indices = vis ? vis->mesh_indices : View<uint>{},
         .has_visibility       = vis != nullptr,
+        .time                 = ctx.time,
     };
 
     auto fp_data   = forward_pass.add(ctx.builder, params);

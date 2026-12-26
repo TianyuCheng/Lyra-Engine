@@ -51,6 +51,8 @@ public struct GeometryContext
 {
     public float4x4 model;
     public float    time;
+    public float    prev_time;
+    public float    delta_time;
     public uint     instance_id;
     public uint     vertex_id;
 };
@@ -68,6 +70,8 @@ public struct SurfaceInput
     public float3 view_dir;
     public uint   material_id;
     public float  time;
+    public float  prev_time;
+    public float  delta_time;
 };
 
 float4 sample_material_tex_impl(uint tex_idx, SamplerState smp, float2 uv, SurfaceInput si)

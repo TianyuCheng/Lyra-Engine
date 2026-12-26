@@ -157,6 +157,18 @@ void EditorRenderer::render(const GPUSurfaceTexture& swapchain, AppContext& cont
     // construct unified frame graph
     FrameGraphBuilder builder;
 
+    FrameUniforms frame_uniforms{};
+    if (auto scheduler = context.services.try_get<FrameScheduler*>()) {
+        FrameTimeContext ft{};
+        if (render_world) {
+            ft = render_world->get_scene().time;
+        } else if (auto t = context.try_service<FrameTimeContext>()) {
+            ft = *t;
+        }
+        auto dev = context.services.try_get<GPUDevice*>();
+        frame_uniforms.init(ft, scheduler->get_arena(), dev ? *dev : GPUDevice{});
+    }
+
     // import swapchain backbuffer target
     FrameGraphTexture imported_swapchain{};
     imported_swapchain.texture = swapchain.texture;
@@ -219,6 +231,7 @@ void EditorRenderer::render(const GPUSurfaceTexture& swapchain, AppContext& cont
             .builder        = builder,
             .view           = view,
             .scene          = scene,
+            .frame_uniforms = frame_uniforms.valid() ? &frame_uniforms : nullptr,
             .color_target   = color_target,
             .depth_target   = depth_target,
             .color_format   = scene_backbuffer.format,
@@ -311,5 +324,7 @@ void EditorRenderer::render(const GPUSurfaceTexture& swapchain, AppContext& cont
     waits.push_back({swapchain.available, GPUBarrierSync::PIXEL_SHADING, swapchain_target});
     signals.push_back({swapchain.complete, GPUBarrierSync::RENDER_TARGET, swapchain_target});
 
-    context.services.get<FrameScheduler*>()->execute(builder, command, nullptr, nullptr, std::move(waits), std::move(signals));
+    context.services.get<FrameScheduler*>()->execute(
+        builder, command, nullptr, nullptr, std::move(waits), std::move(signals),
+        frame_uniforms.valid() ? &frame_uniforms : nullptr);
 }

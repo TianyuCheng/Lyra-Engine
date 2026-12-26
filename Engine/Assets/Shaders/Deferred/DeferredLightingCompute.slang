@@ -1,6 +1,7 @@
 module DeferredLightingCompute;
 
 import lyra;
+import Common.Frame;
 import Common.Packing;
 import Common.Froxel;
 import Common.Lighting;
@@ -41,6 +42,7 @@ public struct DeferredCameraData
 [[lyra::binding(8, 0)]] public SamplerState                      environment_sampler;
 [[lyra::binding(9, 0)]] public RWTexture2D<float4>               hdr_output;
 [[lyra::binding(10, 0)]] public ConstantBuffer<DeferredTileParams> tile_params;
+[[lyra::binding(11, 0)]] public ConstantBuffer<FrameUniforms>      frame;
 
 [[lyra::binding(0, 1)]] public ByteAddressBuffer                 material_params_buf;
 [[lyra::binding(1, 1)]] public StructuredBuffer<uint>            material_param_offsets;
@@ -89,7 +91,9 @@ public void evaluate_deferred_tile_material<TMat : IMaterialShader>(uint3 gid, u
     si.use_explicit_lod = 0u;
     si.view_dir         = normalize(camera.pos_and_intensity.xyz - world_pos);
     si.material_id      = mat_id;
-    si.time             = 0.0;
+    si.time             = frame.time;
+    si.prev_time        = frame.prev_time;
+    si.delta_time       = frame.delta_time;
 
     var surf = TMat.evaluate_surface(si, params);
 

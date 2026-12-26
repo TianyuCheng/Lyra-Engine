@@ -1,6 +1,7 @@
 #include <Lyra/Lyra.hpp>
 #include <doctest/doctest.h>
 #include <Lyra/Rendering/MeshPass.h>
+#include <Lyra/Rendering/FrameUniforms.h>
 #include <Lyra/Rendering/ShadingModelRegistry.h>
 #include <Lyra/Rendering/MaterialShaderCompiler.h>
 
@@ -191,7 +192,7 @@ TEST_CASE("rendering::shading_model_variant_compilation" * doctest::description(
             auto layouts = (*spec_refl)->get_bind_group_layouts();
             REQUIRE(layouts.has_value());
             REQUIRE_EQ(layouts->size(), 3);
-            CHECK_EQ((*layouts)[0].entries.size(), 13);
+            CHECK_EQ((*layouts)[0].entries.size(), 14);
             CHECK_EQ((*layouts)[1].entries.size(), 1);
             CHECK_EQ((*layouts)[2].entries.size(), 2);
         }
@@ -265,4 +266,35 @@ TEST_CASE("rendering::gpu_driven_shaders_compile")
                 CHECK(gbuffer->find_blob(entry).has_value());
         }
     }
+}
+
+TEST_CASE("rendering::frame_uniforms_data_layout_and_values")
+{
+    FrameTimeContext active{};
+    active.total_time          = 2.5f;
+    active.delta_time          = 0.016f;
+    active.time_scale          = 1.0f;
+    active.interpolation_alpha = 0.25f;
+    active.frame_index         = 42;
+    active.paused              = false;
+
+    const auto u = FrameUniformsData::from_time(active);
+    CHECK_EQ(u.time, doctest::Approx(2.5f));
+    CHECK_EQ(u.delta_time, doctest::Approx(0.016f));
+    CHECK_EQ(u.prev_time, doctest::Approx(2.484f));
+    CHECK_EQ(u.inv_delta_time, doctest::Approx(1.0f / 0.016f));
+    CHECK_EQ(u.sin_time, doctest::Approx(std::sin(2.5f)));
+    CHECK_EQ(u.cos_time, doctest::Approx(std::cos(2.5f)));
+    CHECK_EQ(u.time_scale, doctest::Approx(1.0f));
+    CHECK_EQ(u.interpolation_alpha, doctest::Approx(0.25f));
+    CHECK_EQ(u.frame_index, 42u);
+    CHECK_EQ(u.paused, 0u);
+
+    FrameTimeContext paused = active;
+    paused.paused           = true;
+    const auto p            = FrameUniformsData::from_time(paused);
+    CHECK_EQ(p.delta_time, doctest::Approx(0.0f));
+    CHECK_EQ(p.inv_delta_time, doctest::Approx(0.0f));
+    CHECK_EQ(p.prev_time, doctest::Approx(2.5f));
+    CHECK_EQ(p.paused, 1u);
 }
