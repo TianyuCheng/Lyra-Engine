@@ -18,7 +18,7 @@ RWStructuredBuffer<uint> hash_table;
 RWStructuredBuffer<uint> counters;
 
 [shader("compute")]
-[numthreads(64, 1, 1)]
+[numthreads(256, 1, 1)]
 void csmain(uint3 tid : SV_DispatchThreadID)
 {
     if (push.clear_counters != 0u && tid.x == 0u) {

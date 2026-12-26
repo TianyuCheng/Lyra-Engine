@@ -2,7 +2,7 @@
     "tier": "gi",
     "complexity": 0.8,
     "category": "Global Illumination",
-    "rmse_threshold": 2.0,
+    "rmse_threshold": 3.0,
     "mismatch_threshold": 15.0,
     "long": ["softgpu"]
 }

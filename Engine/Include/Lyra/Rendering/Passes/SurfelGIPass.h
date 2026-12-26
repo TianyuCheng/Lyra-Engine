@@ -119,8 +119,9 @@ namespace lyra
 
         uint           cached_max_surfels = 0;
         uint           frame_index        = 0;
+        uint           surfel_read_idx    = 0;
         bool           hash_initialized   = false;
-        GPUBuffer      surfel_buffer;
+        GPUBuffer      surfel_buffers[2];
         GPUBuffer      counter_buffer;
         GPUBuffer      hash_buffer;
         GPUBuffer      free_list_buffer;

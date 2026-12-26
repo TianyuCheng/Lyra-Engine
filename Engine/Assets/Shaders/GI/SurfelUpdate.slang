@@ -7,7 +7,7 @@ ConstantBuffer<SurfelGIParams> params;
 [[lyra::binding(1, 0)]]
 RaytracingAccelerationStructure scene_tlas;
 [[lyra::binding(2, 0)]]
-RWStructuredBuffer<GPUSurfel>  surfels;
+StructuredBuffer<GPUSurfel>    surfels_in;
 [[lyra::binding(3, 0)]]
 RWStructuredBuffer<uint>       counters;
 [[lyra::binding(4, 0)]]
@@ -20,6 +20,8 @@ Texture2D<float>               depth_tex;
 RWTexture2D<float2>            rw_occlusion_atlas;
 [[lyra::binding(8, 0)]]
 RWStructuredBuffer<uint>       free_list;
+[[lyra::binding(9, 0)]]
+RWStructuredBuffer<GPUSurfel>  surfels_out;
 
 float3 sample_cosine_hemisphere(float2 u, float3 n)
 {
@@ -57,7 +59,7 @@ float3 lookup_hit_radiance(float3 hit_pos, float3 ray_dir)
                     if (sid == SURFEL_INVALID_ID) {
                         break;
                     }
-                    GPUSurfel other = surfels[sid];
+                    GPUSurfel other = surfels_in[sid];
                     float     dist  = length(hit_pos - other.pos_radius.xyz);
                     if (dist < other.pos_radius.w * 2.0 && dot(ray_dir, other.normal_frame.xyz) < 0.25) {
                         float w = 1.0 - dist / max(other.pos_radius.w * 2.0, 1e-4);
@@ -103,8 +105,9 @@ void csmain(uint3 tid : SV_DispatchThreadID)
         return;
     }
 
-    GPUSurfel s = surfels[tid.x];
+    GPUSurfel s = surfels_in[tid.x];
     if (s.albedo_valid.w <= 0.0) {
+        surfels_out[tid.x] = s;
         return;
     }
 
@@ -126,7 +129,7 @@ void csmain(uint3 tid : SV_DispatchThreadID)
         if (age > 120u || cam_dist > max_dist * 2.5) {
             s.albedo_valid.w   = 0.0;
             s.irradiance_count = float4(0.0);
-            surfels[tid.x]     = s;
+            surfels_out[tid.x] = s;
             uint free_slot;
             InterlockedAdd(counters[1], 1u, free_slot);
             if (free_slot < params.max_surfels) {
@@ -250,5 +253,5 @@ void csmain(uint3 tid : SV_DispatchThreadID)
     }
 
     s.irradiance_count = float4(new_irr, min(prev_w + 1.0, 64.0));
-    surfels[tid.x]     = s;
+    surfels_out[tid.x] = s;
 }

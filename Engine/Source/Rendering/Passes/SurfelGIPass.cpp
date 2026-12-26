@@ -130,10 +130,10 @@ bool SurfelGIPass::init(const RenderInitContext& ctx, const SurfelGIPassDesc& de
         desc.module        = module_path;
         desc.compute_entry = "csmain";
         auto res           = ComputePipelineBuilder(device, ctx.compiler, ctx.file_loader)
-                                 .with_shader_cache(ctx.shader_cache)
-                                 .with_shader(desc)
-                                 .with_label(label)
-                                 .build();
+                       .with_shader_cache(ctx.shader_cache)
+                       .with_shader(desc)
+                       .with_label(label)
+                       .build();
         if (!res) {
             spdlog::error("{}", res.error());
             return {};
@@ -172,6 +172,7 @@ void SurfelGIPass::destroy()
 void SurfelGIPass::reset_history()
 {
     frame_index      = 0u;
+    surfel_read_idx  = 0u;
     hash_initialized = false;
 }
 
@@ -186,14 +187,16 @@ void SurfelGIPass::destroy_storage()
     hash_buffer.destroy();
     free_list_buffer.destroy();
     counter_buffer.destroy();
-    surfel_buffer.destroy();
+    surfel_buffers[0].destroy();
+    surfel_buffers[1].destroy();
     cached_max_surfels = 0u;
+    surfel_read_idx    = 0u;
     hash_initialized   = false;
 }
 
 void SurfelGIPass::ensure_storage(uint max_surfels)
 {
-    if (cached_max_surfels == max_surfels && surfel_buffer.valid() &&
+    if (cached_max_surfels == max_surfels && surfel_buffers[0].valid() && surfel_buffers[1].valid() &&
         counter_buffer.valid() && hash_buffer.valid() && free_list_buffer.valid() &&
         occlusion_texture.valid() && occlusion_view.valid()) {
         return;
@@ -202,12 +205,12 @@ void SurfelGIPass::ensure_storage(uint max_surfels)
     destroy_storage();
     cached_max_surfels = max_surfels;
 
-    {
+    for (uint i = 0; i < 2; ++i) {
         GPUBufferDescriptor desc{};
-        desc.label    = "surfel_gi_surfels";
-        desc.size     = static_cast<GPUSize64>(max_surfels) * sizeof(GPUSurfel);
-        desc.usage    = GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST;
-        surfel_buffer = device.create_buffer(desc);
+        desc.label        = (i == 0) ? "surfel_gi_surfels_a" : "surfel_gi_surfels_b";
+        desc.size         = static_cast<GPUSize64>(max_surfels) * sizeof(GPUSurfel);
+        desc.usage        = GPUBufferUsage::STORAGE | GPUBufferUsage::COPY_DST;
+        surfel_buffers[i] = device.create_buffer(desc);
     }
     {
         GPUBufferDescriptor desc{};
@@ -258,27 +261,38 @@ SurfelGIPassData SurfelGIPass::add(FrameGraphBuilder& builder, const SurfelGIPas
     const uint max_surfels = std::clamp(params.max_surfels, 4096u, 131072u);
     ensure_storage(max_surfels);
 
-    if (!surfel_buffer.valid() || !counter_buffer.valid() || !hash_buffer.valid() ||
+    if (!surfel_buffers[0].valid() || !surfel_buffers[1].valid() || !counter_buffer.valid() || !hash_buffer.valid() ||
         !free_list_buffer.valid() || !occlusion_texture.valid() || !occlusion_view.valid()) {
         result.color_output = params.color_target;
         return result;
     }
 
-    FrameGraphBuffer  imported_surfels{surfel_buffer, surfel_buffer.size, shader_resource_buffer_state(GPUBarrierSync::COMPUTE)};
-    FrameGraphBuffer  imported_counters{counter_buffer, counter_buffer.size, shader_resource_buffer_state(GPUBarrierSync::COMPUTE)};
-    FrameGraphBuffer  imported_hash{hash_buffer, hash_buffer.size, shader_resource_buffer_state(GPUBarrierSync::COMPUTE)};
-    FrameGraphBuffer  imported_free{free_list_buffer, free_list_buffer.size, shader_resource_buffer_state(GPUBarrierSync::COMPUTE)};
+    const uint       curr_idx    = surfel_read_idx;
+    const uint       next_idx    = 1u - surfel_read_idx;
+    const GPUBuffer& surfel_curr = surfel_buffers[curr_idx];
+    const GPUBuffer& surfel_next = surfel_buffers[next_idx];
+    surfel_read_idx              = next_idx;
+
+    const auto srv_buf_state = hash_initialized ? shader_resource_buffer_state(GPUBarrierSync::COMPUTE) : undefined_buffer_state();
+    const auto uav_buf_state = hash_initialized ? unordered_access_buffer_state(GPUBarrierSync::COMPUTE) : undefined_buffer_state();
+
+    FrameGraphBuffer  imported_surfels_curr{surfel_curr, surfel_curr.size, srv_buf_state, false};
+    FrameGraphBuffer  imported_surfels_next{surfel_next, surfel_next.size, srv_buf_state, false};
+    FrameGraphBuffer  imported_counters{counter_buffer, counter_buffer.size, uav_buf_state, hash_initialized};
+    FrameGraphBuffer  imported_hash{hash_buffer, hash_buffer.size, srv_buf_state, false};
+    FrameGraphBuffer  imported_free{free_list_buffer, free_list_buffer.size, uav_buf_state, hash_initialized};
     FrameGraphTexture imported_occ{};
     imported_occ.texture = occlusion_texture;
     imported_occ.view    = occlusion_view;
     imported_occ.format  = GPUTextureFormat::RG16FLOAT;
-    imported_occ.state   = shader_resource_texture_state(GPUBarrierSync::COMPUTE);
+    imported_occ.state   = hash_initialized ? shader_resource_texture_state(GPUBarrierSync::COMPUTE) : undefined_texture_state();
 
-    auto surfel_h  = builder.import(imported_surfels);
-    auto counter_h = builder.import(imported_counters);
-    auto hash_h    = builder.import(imported_hash);
-    auto free_h    = builder.import(imported_free);
-    auto occ_h     = builder.import(imported_occ);
+    auto surfel_curr_h = builder.import(imported_surfels_curr);
+    auto surfel_next_h = builder.import(imported_surfels_next);
+    auto counter_h     = builder.import(imported_counters);
+    auto hash_h        = builder.import(imported_hash);
+    auto free_h        = builder.import(imported_free);
+    auto occ_h         = builder.import(imported_occ);
 
     const uint current_frame = frame_index++;
     const uint proxy_count   = static_cast<uint>(std::min<usize>(params.scene.meshes.size(), 512));
@@ -321,7 +335,7 @@ SurfelGIPassData SurfelGIPass::add(FrameGraphBuilder& builder, const SurfelGIPas
                 command.set_pipeline(clear_hash_pipeline);
                 command.set_bind_group(0, bg);
                 command.set_immediates(0, push);
-                command.dispatch_workgroups((total + 63u) / 64u, 1u, 1u);
+                command.dispatch_workgroups((total + 255u) / 256u, 1u, 1u);
             });
         hash_h    = init_data.hash_buf;
         counter_h = init_data.counter_buf;
@@ -333,12 +347,12 @@ SurfelGIPassData SurfelGIPass::add(FrameGraphBuilder& builder, const SurfelGIPas
         [&](SurfelGIPassData& data, FrameGraphPassBuilder& pb) {
             data.color_input   = pb.sample(params.color_target);
             data.depth_tex     = pb.sample(params.depth_target);
-            data.hash_buf      = pb.read(hash_h);
-            data.surfel_buf    = pb.write(surfel_h);
+            data.hash_buf      = pb.sample(hash_h);
+            data.surfel_buf    = pb.write(surfel_curr_h);
             data.counter_buf   = pb.write(counter_h);
-            data.free_list_buf = pb.read(free_h);
+            data.free_list_buf = pb.sample(free_h);
         },
-        [this, params, uniform_data](const SurfelGIPassData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
+        [this, params, uniform_data, curr_idx](const SurfelGIPassData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
             if (!ctx || !ctx->cmdlist.handle.valid() || !ctx->arena) {
                 return;
             }
@@ -365,7 +379,7 @@ SurfelGIPassData SurfelGIPass::add(FrameGraphBuilder& builder, const SurfelGIPas
 
             entries[3].type    = GPUResourceType::BUFFER;
             entries[3].binding = 3;
-            entries[3].buffer  = GPUBufferSlice(surfel_buffer, 0, surfel_buffer.size);
+            entries[3].buffer  = GPUBufferSlice(surfel_buffers[curr_idx], 0, surfel_buffers[curr_idx].size);
 
             entries[4].type    = GPUResourceType::BUFFER;
             entries[4].binding = 4;
@@ -427,18 +441,18 @@ SurfelGIPassData SurfelGIPass::add(FrameGraphBuilder& builder, const SurfelGIPas
             command.set_pipeline(clear_hash_pipeline);
             command.set_bind_group(0, bg);
             command.set_immediates(0, push);
-            command.dispatch_workgroups((total + 63u) / 64u, 1u, 1u);
+            command.dispatch_workgroups((total + 255u) / 256u, 1u, 1u);
         });
 
     // Stage 3: Insert all active surfels (including newly spawned ones) into spatial hash
     auto insert_data = builder.add_pass<SurfelGIPassData>(
         "SurfelGIHashInsert",
         [&](SurfelGIPassData& data, FrameGraphPassBuilder& pb) {
-            data.surfel_buf  = pb.read(spawn_data.surfel_buf);
-            data.counter_buf = pb.read(spawn_data.counter_buf);
+            data.surfel_buf  = pb.sample(spawn_data.surfel_buf);
+            data.counter_buf = pb.sample(spawn_data.counter_buf);
             data.hash_buf    = pb.write(clear_data.hash_buf);
         },
-        [this, uniform_data, max_surfels](const SurfelGIPassData& /*data*/, FrameGraphResources& /*resources*/, FrameGraphContext* ctx) {
+        [this, uniform_data, max_surfels, curr_idx](const SurfelGIPassData& /*data*/, FrameGraphResources& /*resources*/, FrameGraphContext* ctx) {
             if (!ctx || !ctx->cmdlist.handle.valid() || !ctx->arena) {
                 return;
             }
@@ -451,7 +465,7 @@ SurfelGIPassData SurfelGIPass::add(FrameGraphBuilder& builder, const SurfelGIPas
 
             entries[1].type    = GPUResourceType::BUFFER;
             entries[1].binding = 1;
-            entries[1].buffer  = GPUBufferSlice(surfel_buffer, 0, surfel_buffer.size);
+            entries[1].buffer  = GPUBufferSlice(surfel_buffers[curr_idx], 0, surfel_buffers[curr_idx].size);
 
             entries[2].type    = GPUResourceType::BUFFER;
             entries[2].binding = 2;
@@ -477,15 +491,16 @@ SurfelGIPassData SurfelGIPass::add(FrameGraphBuilder& builder, const SurfelGIPas
     auto update_data = builder.add_pass<SurfelGIPassData>(
         "SurfelGIUpdate",
         [&](SurfelGIPassData& data, FrameGraphPassBuilder& pb) {
-            data.color_input     = pb.sample(params.color_target);
-            data.depth_tex       = pb.sample(params.depth_target);
-            data.counter_buf     = pb.write(insert_data.counter_buf);
-            data.hash_buf        = pb.read(insert_data.hash_buf);
-            data.surfel_buf      = pb.write(insert_data.surfel_buf);
+            data.color_input = pb.sample(params.color_target);
+            data.depth_tex   = pb.sample(params.depth_target);
+            data.counter_buf = pb.write(insert_data.counter_buf);
+            data.hash_buf    = pb.sample(insert_data.hash_buf);
+            (void)pb.sample(insert_data.surfel_buf);
+            data.surfel_buf      = pb.write(surfel_next_h);
             data.occlusion_atlas = pb.write(occ_h);
             data.free_list_buf   = pb.write(spawn_data.free_list_buf);
         },
-        [this, params, uniform_data, max_surfels](const SurfelGIPassData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
+        [this, params, uniform_data, max_surfels, curr_idx, next_idx](const SurfelGIPassData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
             if (!ctx || !ctx->cmdlist.handle.valid() || !ctx->arena) {
                 return;
             }
@@ -498,7 +513,7 @@ SurfelGIPassData SurfelGIPass::add(FrameGraphBuilder& builder, const SurfelGIPas
 
             auto u_slice = ctx->create_uniform(uniform_data);
 
-            Array<GPUBindGroupEntry, 9> entries{};
+            Array<GPUBindGroupEntry, 10> entries{};
             entries[0].type    = GPUResourceType::BUFFER;
             entries[0].binding = 0;
             entries[0].buffer  = u_slice;
@@ -509,7 +524,7 @@ SurfelGIPassData SurfelGIPass::add(FrameGraphBuilder& builder, const SurfelGIPas
 
             entries[2].type    = GPUResourceType::BUFFER;
             entries[2].binding = 2;
-            entries[2].buffer  = GPUBufferSlice(surfel_buffer, 0, surfel_buffer.size);
+            entries[2].buffer  = GPUBufferSlice(surfel_buffers[curr_idx], 0, surfel_buffers[curr_idx].size);
 
             entries[3].type    = GPUResourceType::BUFFER;
             entries[3].binding = 3;
@@ -535,6 +550,10 @@ SurfelGIPassData SurfelGIPass::add(FrameGraphBuilder& builder, const SurfelGIPas
             entries[8].binding = 8;
             entries[8].buffer  = GPUBufferSlice(free_list_buffer, 0, free_list_buffer.size);
 
+            entries[9].type    = GPUResourceType::BUFFER;
+            entries[9].binding = 9;
+            entries[9].buffer  = GPUBufferSlice(surfel_buffers[next_idx], 0, surfel_buffers[next_idx].size);
+
             GPUBindGroupDescriptor bg_desc{};
             bg_desc.label   = "surfel_gi_update_bg";
             bg_desc.layout  = update_pipeline.layout.get_bind_group_layout(0);
@@ -556,8 +575,8 @@ SurfelGIPassData SurfelGIPass::add(FrameGraphBuilder& builder, const SurfelGIPas
                 data.normal_tex = pb.sample(params.normal_target);
             }
             data.occlusion_atlas = pb.sample(update_data.occlusion_atlas);
-            data.surfel_buf      = pb.read(update_data.surfel_buf);
-            data.hash_buf        = pb.read(update_data.hash_buf);
+            data.surfel_buf      = pb.sample(update_data.surfel_buf);
+            data.hash_buf        = pb.sample(update_data.hash_buf);
 
             GPUTextureDescriptor gdesc{};
             gdesc.label           = "surfel_gi_irradiance";
@@ -569,7 +588,7 @@ SurfelGIPassData SurfelGIPass::add(FrameGraphBuilder& builder, const SurfelGIPas
             data.gi_tex           = pb.create<FrameGraphTexture>(gdesc);
             data.gi_tex           = pb.write(data.gi_tex);
         },
-        [this, params, uniform_data](const SurfelGIPassData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
+        [this, params, uniform_data, next_idx](const SurfelGIPassData& data, FrameGraphResources& resources, FrameGraphContext* ctx) {
             if (!ctx || !ctx->cmdlist.handle.valid() || !ctx->arena) {
                 return;
             }
@@ -594,7 +613,7 @@ SurfelGIPassData SurfelGIPass::add(FrameGraphBuilder& builder, const SurfelGIPas
 
             entries[2].type    = GPUResourceType::BUFFER;
             entries[2].binding = 2;
-            entries[2].buffer  = GPUBufferSlice(surfel_buffer, 0, surfel_buffer.size);
+            entries[2].buffer  = GPUBufferSlice(surfel_buffers[next_idx], 0, surfel_buffers[next_idx].size);
 
             entries[3].type    = GPUResourceType::BUFFER;
             entries[3].binding = 3;
