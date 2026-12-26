@@ -155,11 +155,16 @@ lyra pack [-p <project_dir>] [--format <zip|dir>] [-o <out_dir>] [--force] [--pu
 ## 4. SDK Installation & CMake Integration
 
 ### Installing the Lyra-Engine SDK
-From the `Lyra-Engine` repository root, configure, build, and install the SDK to a local prefix (e.g. `~/.local` on macOS/Linux or `%LOCALAPPDATA%/Lyra-Engine` on Windows):
+From the `Lyra-Engine` repository root, configure and install the SDK using `just install` (which builds only the SDK targets, installs to `~/.local` on macOS/Linux or `%LOCALAPPDATA%/Lyra-Engine` on Windows, registers `Lyra-Engine` in the CMake user package registry, and records a manifest for `just uninstall`):
 
 ```sh
 just config ninja release
-just build
+just install                    # or: just install /custom/prefix
+```
+
+Alternatively, you can invoke CMake install directly against the configured preset build directory:
+
+```sh
 cmake --install Scratch/ninja --config Release --prefix "$HOME/.local"
 ```
 
