@@ -1,3 +1,4 @@
+#include <cctype>
 #include <thread>
 #include <fstream>
 #include <cxxopts.hpp>
@@ -49,24 +50,158 @@ static bool pack_directory_to_archive(FSPacker format, const Path& archive_path,
     return true;
 }
 
+static Path package_resources_dir(const Path& dist_dir)
+{
+#if defined(__APPLE__)
+    return dist_dir / "Contents" / "Resources";
+#else
+    return dist_dir;
+#endif
+}
+
+#if defined(__APPLE__)
+static String escape_xml(StringView text)
+{
+    String out;
+    out.reserve(text.size());
+    for (char ch : text) {
+        switch (ch) {
+            case '&':
+                out += "&amp;";
+                break;
+            case '<':
+                out += "&lt;";
+                break;
+            case '>':
+                out += "&gt;";
+                break;
+            case '"':
+                out += "&quot;";
+                break;
+            case '\'':
+                out += "&apos;";
+                break;
+            default:
+                out.push_back(ch);
+                break;
+        }
+    }
+    return out;
+}
+
+static String make_bundle_identifier(StringView project_name)
+{
+    String slug;
+    slug.reserve(project_name.size());
+    bool prev_dash = false;
+    for (unsigned char ch : project_name) {
+        if (std::isalnum(ch) || ch == '.') {
+            slug.push_back(static_cast<char>(ch));
+            prev_dash = false;
+        } else if (!prev_dash && !slug.empty()) {
+            slug.push_back('-');
+            prev_dash = true;
+        }
+    }
+    while (!slug.empty() && (slug.back() == '-' || slug.back() == '.')) {
+        slug.pop_back();
+    }
+    if (slug.empty()) slug = "app";
+    return "com.lyraengine." + slug;
+}
+
+static bool write_macos_info_plist(const Path& contents_dir, const String& project_name, const TOML& manifest_doc)
+{
+    String bundle_id;
+    String version = "0.1.0";
+    if (auto project_tbl = manifest_doc["project"].as_table()) {
+        if (auto v = (*project_tbl)["bundle_id"].value<String>(); v && !v->empty()) {
+            bundle_id = *v;
+        }
+        if (auto v = (*project_tbl)["version"].value<String>(); v && !v->empty()) {
+            version = *v;
+        }
+    }
+    if (bundle_id.empty()) {
+        bundle_id = make_bundle_identifier(project_name);
+    }
+
+    const auto escaped_name      = escape_xml(project_name);
+    const auto escaped_bundle_id = escape_xml(bundle_id);
+    const auto escaped_version   = escape_xml(version);
+
+    std::ofstream plist(contents_dir / "Info.plist");
+    plist << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+          << "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+          << "<plist version=\"1.0\">\n"
+          << "<dict>\n"
+          << "  <key>CFBundleDevelopmentRegion</key>\n"
+          << "  <string>en</string>\n"
+          << "  <key>CFBundleDisplayName</key>\n"
+          << "  <string>" << escaped_name << "</string>\n"
+          << "  <key>CFBundleExecutable</key>\n"
+          << "  <string>" << escaped_name << "</string>\n"
+          << "  <key>CFBundleIdentifier</key>\n"
+          << "  <string>" << escaped_bundle_id << "</string>\n"
+          << "  <key>CFBundleInfoDictionaryVersion</key>\n"
+          << "  <string>6.0</string>\n"
+          << "  <key>CFBundleName</key>\n"
+          << "  <string>" << escaped_name << "</string>\n"
+          << "  <key>CFBundlePackageType</key>\n"
+          << "  <string>APPL</string>\n"
+          << "  <key>CFBundleShortVersionString</key>\n"
+          << "  <string>" << escaped_version << "</string>\n"
+          << "  <key>CFBundleVersion</key>\n"
+          << "  <string>" << escaped_version << "</string>\n"
+          << "  <key>NSHighResolutionCapable</key>\n"
+          << "  <true/>\n"
+          << "  <key>NSSupportsAutomaticGraphicsSwitching</key>\n"
+          << "  <true/>\n"
+          << "</dict>\n"
+          << "</plist>\n";
+    plist.close();
+    if (!plist) {
+        spdlog::error("[Pack] Failed to write Info.plist");
+        return false;
+    }
+    return true;
+}
+#endif
+
 static bool stage_package(const Project& project, const Path& executable, const Path& dist_dir, const String& project_name, const String& format_name)
 {
     const auto&     manifest = project.get_manifest();
     std::error_code ec;
 #if defined(_WIN32)
-    const char* exe_ext = ".exe";
-    const char* lib_ext = ".dll";
+    const char* exe_ext      = ".exe";
+    const char* lib_ext      = ".dll";
+    const Path  player_dst   = dist_dir / (project_name + exe_ext);
+    const Path  lib_dst      = dist_dir;
+    const Path  resource_dst = dist_dir;
 #elif defined(__APPLE__)
-    const char* exe_ext = "";
-    const char* lib_ext = ".dylib";
+    const char* lib_ext      = ".dylib";
+    const Path  contents_dst = dist_dir / "Contents";
+    const Path  player_dst   = contents_dst / "MacOS" / project_name;
+    const Path  lib_dst      = contents_dst / "Frameworks";
+    const Path  resource_dst = contents_dst / "Resources";
 #else
-    const char* exe_ext = "";
-    const char* lib_ext = ".so";
+    const char* exe_ext      = "";
+    const char* lib_ext      = ".so";
+    const Path  player_dst   = dist_dir / (project_name + exe_ext);
+    const Path  lib_dst      = dist_dir / "lib";
+    const Path  resource_dst = dist_dir;
 #endif
 
     // stage this host even if the CLI binary has been renamed
-    const auto self_dir   = executable.parent_path();
-    Path       player_dst = dist_dir / (project_name + exe_ext);
+    const auto self_dir = executable.parent_path();
+    fs::create_directories(player_dst.parent_path(), ec);
+    fs::create_directories(lib_dst, ec);
+    fs::create_directories(resource_dst, ec);
+    if (ec) {
+        spdlog::error("[Pack] Failed to create package directories: {}", ec.message());
+        return false;
+    }
+
     fs::copy_file(executable, player_dst, fs::copy_options::overwrite_existing, ec);
     if (ec) {
         spdlog::error("[Pack] Failed to copy player executable: {}", ec.message());
@@ -75,14 +210,7 @@ static bool stage_package(const Project& project, const Path& executable, const 
     fs::permissions(player_dst, fs::status(executable).permissions());
     spdlog::info("[Pack] Staged player: {}", player_dst.string());
 
-    // 2. Stage runtime shared libraries, engine modules, AND project script plugins into lib/
-#if defined(_WIN32)
-    Path lib_dst = dist_dir;
-#else
-    Path lib_dst = dist_dir / "lib";
-#endif
-    fs::create_directories(lib_dst, ec);
-
+    // 2. Stage runtime shared libraries, engine modules, AND project script plugins into lib_dst
     const Path lib_search_dirs[] = {
         self_dir,
         self_dir.parent_path() / "lib",
@@ -123,7 +251,7 @@ static bool stage_package(const Project& project, const Path& executable, const 
         return false;
     }
 
-    // record the actual locations of packaged scripts, including Windows DLLs
+    // record the actual locations of packaged scripts, including Windows DLLs and macOS Frameworks
     toml::array scripts;
     auto        stage_script = [&](const Path& source) {
         auto target = lib_dst / source.filename();
@@ -136,7 +264,7 @@ static bool stage_package(const Project& project, const Path& executable, const 
             spdlog::error("[Pack] Failed to stage {}: {}", source.string(), ec.message());
             return false;
         }
-        scripts.push_back(target.lexically_relative(dist_dir).generic_string());
+        scripts.push_back(target.lexically_relative(resource_dst).generic_string());
         return true;
     };
     if (!manifest.plugins.empty()) {
@@ -175,14 +303,14 @@ static bool stage_package(const Project& project, const Path& executable, const 
         if (!plugins) return false;
         plugins->insert_or_assign("paths", std::move(scripts));
     }
-    std::ofstream output(dist_dir / "project.toml");
+    std::ofstream output(resource_dst / "project.toml");
     output << doc;
     output.close();
     if (!output) return false;
 
     // 4. Stage Engine/Assets (sys://) and project assets + Assets.toml (app://)
     if (format_name == "dir") {
-        Path engine_assets_dst = dist_dir / "Engine" / "Assets";
+        Path engine_assets_dst = resource_dst / "Engine" / "Assets";
         if (!copy_directory_recursive(project.get_engine_assets_root(), engine_assets_dst)) {
             spdlog::error("[Pack] Failed to stage Engine/Assets from '{}'", project.get_engine_assets_root().string());
             return false;
@@ -190,11 +318,11 @@ static bool stage_package(const Project& project, const Path& executable, const 
         spdlog::info("[Pack] Staged Engine/Assets -> {}", engine_assets_dst.string());
 
         if (fs::exists(project.get_registry_path())) {
-            fs::copy_file(project.get_registry_path(), dist_dir / "Assets.toml", fs::copy_options::overwrite_existing, ec);
+            fs::copy_file(project.get_registry_path(), resource_dst / "Assets.toml", fs::copy_options::overwrite_existing, ec);
             if (ec) return false;
         }
         if (fs::exists(project.get_caches_root())) {
-            if (!copy_directory_recursive(project.get_caches_root(), dist_dir / "Caches")) return false;
+            if (!copy_directory_recursive(project.get_caches_root(), resource_dst / "Caches")) return false;
         }
         if (fs::exists(project.get_assets_root())) {
             for (const auto& entry : fs::recursive_directory_iterator(project.get_assets_root())) {
@@ -202,7 +330,7 @@ static bool stage_package(const Project& project, const Path& executable, const 
                 auto ext = entry.path().extension();
                 if (ext != ".scene" && ext != ".toml" && ext != ".json") continue;
                 Path rel    = fs::relative(entry.path(), project.get_assets_root(), ec);
-                Path target = dist_dir / "Assets" / rel;
+                Path target = resource_dst / "Assets" / rel;
                 fs::create_directories(target.parent_path(), ec);
                 fs::copy_file(entry.path(), target, fs::copy_options::overwrite_existing, ec);
                 if (ec) return false;
@@ -211,7 +339,7 @@ static bool stage_package(const Project& project, const Path& executable, const 
     } else {
         FSPacker packer_fmt  = (format_name == "pak") ? FSPacker::PAK : FSPacker::ZIP;
         String   archive_ext = (format_name == "pak") ? ".pak" : ".zip";
-        Path     packs_dir   = dist_dir / "packs";
+        Path     packs_dir   = resource_dst / "packs";
 
         // Collect sys:// entries (full Engine/Assets tree: shaders, matshader, shading models, LUTs)
         Vector<std::pair<String, Path>> sys_entries;
@@ -254,7 +382,13 @@ static bool stage_package(const Project& project, const Path& executable, const 
         }
     }
 
-    std::ofstream marker(dist_dir / "lyra.package.toml");
+#if defined(__APPLE__)
+    if (!write_macos_info_plist(contents_dst, project_name, doc)) {
+        return false;
+    }
+#endif
+
+    std::ofstream marker(resource_dst / "lyra.package.toml");
     marker << "version = 1\n";
     marker.close();
     return bool(marker);
@@ -270,9 +404,16 @@ static bool pack_project(const Project& project, const Path& executable, const P
         return false;
     }
 
+#if defined(__APPLE__)
+    auto dist_dir = out_dir_override.empty() ? project.get_root() / "Dist" / (name + ".app") : out_dir_override;
+#else
     auto dist_dir = out_dir_override.empty() ? project.get_root() / "Dist" / name : out_dir_override;
-    dist_dir      = fs::absolute(dist_dir).lexically_normal();
+#endif
+    dist_dir = fs::absolute(dist_dir).lexically_normal();
     if (!dist_dir.has_filename()) dist_dir = dist_dir.parent_path();
+#if defined(__APPLE__)
+    if (dist_dir.extension() != ".app") dist_dir += ".app";
+#endif
     const auto destination = fs::weakly_canonical(dist_dir);
     for (const auto& source : {project.get_assets_root(), project.get_caches_root(), project.get_engine_assets_root()}) {
         const auto relative = destination.lexically_relative(fs::weakly_canonical(source));
@@ -304,8 +445,9 @@ static bool pack_project(const Project& project, const Path& executable, const P
         return false;
     }
     if (replacing && !fs::is_empty(dist_dir)) {
-        const auto marker = dist_dir / "lyra.package.toml";
-        if (!fs::is_regular_file(marker) || !fs::is_regular_file(dist_dir / "project.toml") ||
+        const auto resources = package_resources_dir(dist_dir);
+        const auto marker    = resources / "lyra.package.toml";
+        if (!fs::is_regular_file(marker) || !fs::is_regular_file(resources / "project.toml") ||
             toml::parse_file(marker.string())["version"].value_or(0) != 1) {
             spdlog::error("[Pack] Refusing to replace a non-package directory '{}'", dist_dir.string());
             return false;

@@ -97,7 +97,8 @@ lyra pack -p Samples/HelloWorld
 ```
 
 The CLI runs `cook` and `pack` in process. Use `lyra cook` in scripts that previously called `lyra-cooker`.
-Keep `lyra.package.toml` beside the packaged executable when moving a game.
+On macOS, `lyra pack` produces a `<ProjectName>.app` bundle under `Dist/`; on Windows and Linux it stages a directory under `Dist/<ProjectName>/`.
+Keep `lyra.package.toml` inside the packaged bundle (or beside the packaged executable on Windows/Linux) when moving a game.
 Use a dedicated output directory for `lyra pack`. A successful repack replaces
 the entire previous package, including any files added by hand. Keep plugin
 filenames unique across the project and runtime libraries.

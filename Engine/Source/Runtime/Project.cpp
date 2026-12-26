@@ -115,7 +115,7 @@ RendererBackend lyra::parse_renderer_backend(StringView name)
 
 Path Project::resolve_engine_assets_dir(const char* argv0)
 {
-    // 1. Portable release bundle next to the running executable (e.g. Dist/<Game>/Engine/Assets)
+    // 1. Portable release bundle next to the running executable (e.g. Dist/<Game>/Engine/Assets or <Game>.app/Contents/Resources/Engine/Assets)
     auto exe_path = get_executable_path(argv0);
     auto exe_dir  = exe_path.parent_path();
     if (!exe_dir.empty()) {
@@ -123,6 +123,14 @@ Path Project::resolve_engine_assets_dir(const char* argv0)
         if (fs::exists(bundle_assets)) {
             return bundle_assets;
         }
+#if defined(__APPLE__)
+        if (exe_dir.filename() == "MacOS") {
+            auto app_bundle_assets = exe_dir.parent_path() / "Resources" / "Engine" / "Assets";
+            if (fs::exists(app_bundle_assets)) {
+                return app_bundle_assets;
+            }
+        }
+#endif
     }
 
     // 2. Installed SDK relative to the real executable (works even when invoked via PATH)
@@ -424,13 +432,18 @@ void Project::load_plugins()
         return;
     }
 
-    auto       exe_dir       = get_executable_path(config.argv0).parent_path();
-    const Path search_dirs[] = {
+    auto         exe_dir     = get_executable_path(config.argv0).parent_path();
+    Vector<Path> search_dirs = {
         config.root / "Build",
         config.root / "Binaries",
         exe_dir / "lib",
         config.root / "lib",
     };
+#if defined(__APPLE__)
+    if (exe_dir.filename() == "MacOS") {
+        search_dirs.push_back(exe_dir.parent_path() / "Frameworks");
+    }
+#endif
 
 #if defined(_WIN32)
     const char* ext = ".dll";

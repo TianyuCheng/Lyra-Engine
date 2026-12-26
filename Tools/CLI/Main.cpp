@@ -49,6 +49,44 @@ static Path get_executable_path(const char* argv0)
     return {};
 }
 
+struct PackageLayout
+{
+    Path marker;
+    Path root;
+    Path lib_dir;
+};
+
+static bool find_package_layout(const Path& exe_dir, PackageLayout& out)
+{
+    const auto flat_marker = exe_dir / "lyra.package.toml";
+    if (fs::exists(flat_marker)) {
+        out.marker = flat_marker;
+        out.root   = exe_dir;
+#if defined(_WIN32)
+        out.lib_dir = exe_dir;
+#else
+        out.lib_dir = exe_dir / "lib";
+#endif
+        return true;
+    }
+
+#if defined(__APPLE__)
+    if (exe_dir.filename() == "MacOS") {
+        const auto contents      = exe_dir.parent_path();
+        const auto resources     = contents / "Resources";
+        const auto bundle_marker = resources / "lyra.package.toml";
+        if (fs::exists(bundle_marker)) {
+            out.marker  = bundle_marker;
+            out.root    = resources;
+            out.lib_dir = contents / "Frameworks";
+            return true;
+        }
+    }
+#endif
+
+    return false;
+}
+
 static void print_usage()
 {
     std::printf(
@@ -65,12 +103,12 @@ static void print_usage()
 
 int main(int argc, char* argv[])
 {
-    const auto executable = get_executable_path(argc > 0 ? argv[0] : nullptr);
-    const auto exe_dir    = executable.parent_path();
-    const auto marker     = exe_dir / "lyra.package.toml";
-    if (fs::exists(marker)) {
+    const auto    executable = get_executable_path(argc > 0 ? argv[0] : nullptr);
+    const auto    exe_dir    = executable.parent_path();
+    PackageLayout layout;
+    if (find_package_layout(exe_dir, layout)) {
         try {
-            auto package = toml::parse_file(marker.string());
+            auto package = toml::parse_file(layout.marker.string());
             if (package["version"].value_or(0) != 1) {
                 std::fprintf(stderr, "Unsupported package version\n");
                 return EXIT_FAILURE;
@@ -79,13 +117,18 @@ int main(int argc, char* argv[])
             std::fprintf(stderr, "Invalid package marker: %s\n", error.what());
             return EXIT_FAILURE;
         }
-#if defined(_WIN32)
-        auto dir = exe_dir;
-#else
-        auto dir = exe_dir / "lib";
+        Vector<CString> args;
+        args.reserve(static_cast<usize>(argc) + 1);
+        for (int i = 0; i < argc; ++i) {
+#if defined(__APPLE__)
+            // Strip macOS LaunchServices process serial number arguments (e.g. -psn_0_12345).
+            if (i > 0 && argv[i] && StringView(argv[i]).starts_with("-psn_")) continue;
 #endif
-        Vector<CString> args(argv, argv + argc + 1);
-        return lyra::run_app_plugin(dir / "lyra-player", exe_dir, argc, args.data());
+            args.push_back(argv[i]);
+        }
+        const int filtered_argc = static_cast<int>(args.size());
+        args.push_back(nullptr);
+        return lyra::run_app_plugin(layout.lib_dir / "lyra-player", layout.root, filtered_argc, args.data());
     }
 
     if (argc < 2) {

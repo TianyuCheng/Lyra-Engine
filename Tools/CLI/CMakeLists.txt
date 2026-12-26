@@ -17,7 +17,7 @@ target_compile_definitions(lyra PRIVATE
 
 if(APPLE)
   set_target_properties(lyra PROPERTIES
-    INSTALL_RPATH "@executable_path;@executable_path/lib;@executable_path/../lib"
+    INSTALL_RPATH "@executable_path;@executable_path/lib;@executable_path/../lib;@executable_path/../Frameworks"
   )
 elseif(UNIX)
   set_target_properties(lyra PROPERTIES
