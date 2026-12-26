@@ -41,8 +41,6 @@ def ensure_windows_msvc_env():
     except Exception as e:
         print(f">>> Warning: Failed to initialize MSVC environment: {e}")
 
-ensure_windows_msvc_env()
-
 # This is the project that editor/player will load by default.
 LYRA_DEFAULT_PROJECT = BUILD_DIR / "project"
 os.makedirs(LYRA_DEFAULT_PROJECT, exist_ok=True)
@@ -429,6 +427,9 @@ def parse_args():
 
 def main():
     args = parse_args()
+
+    if args.mode not in ("format", "amalgamate", "headers"):
+        ensure_windows_msvc_env()
 
     try:
         if args.mode == "config":

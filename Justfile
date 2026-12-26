@@ -24,10 +24,8 @@ test *args:
     @{{PYTHON}} Tools/Scripts/build.py test "$@"
 
 [windows]
-[script("python")]
 test *args:
-    import subprocess, sys
-    sys.exit(subprocess.call([sys.executable, "Tools/Scripts/build.py", "test", *sys.argv[1:]]))
+    @{{PYTHON}} Tools/Scripts/build.py test {{args}}
 
 format:
     @{{PYTHON}} Tools/Scripts/build.py format

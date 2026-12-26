@@ -225,12 +225,17 @@ static bool stage_package(const Project& project, const Path& executable, const 
             if (!entry.is_regular_file()) continue;
             auto p    = entry.path();
             auto name = p.filename().string();
+#if defined(_WIN32)
+            // On Windows, third-party runtime DLLs (e.g. from vcpkg) are copied beside the executables.
+            bool is_runtime_lib = (p.extension() == lib_ext);
+#else
             bool is_runtime_lib =
                 (name.rfind("lyra-", 0) == 0 && p.extension() == lib_ext) ||
                 (name.rfind("libslang", 0) == 0) ||
                 (name.rfind("libgfx", 0) == 0) ||
                 (name.rfind("slang", 0) == 0 && p.extension() == lib_ext) ||
                 (name.rfind("gfx", 0) == 0 && p.extension() == lib_ext);
+#endif
             if (!is_runtime_lib || name.starts_with("lyra-editor")) continue;
 
             Path target = lib_dst / p.filename();
