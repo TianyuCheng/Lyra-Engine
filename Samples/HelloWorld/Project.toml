@@ -1,0 +1,15 @@
+[project]
+name = "HelloWorld"
+# startup_scene = "app://Scenes/Main.scene"
+
+[window]
+width = 1280
+height = 720
+maximized = false
+fullscreen = false
+
+[rendering]
+renderer = "forward"
+
+# [plugins]
+# paths = ["Build/HelloWorld.dylib"]

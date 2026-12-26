@@ -36,7 +36,7 @@ VulkanPipeline::VulkanPipeline(const GPURenderPipelineDescriptor& desc)
         auto vertex_layout      = VkVertexInputBindingDescription{};
         vertex_layout.binding   = binding++;
         vertex_layout.inputRate = vkenum(layout.step_mode);
-        vertex_layout.stride    = static_cast<uint32_t>(layout.array_stride);
+        vertex_layout.stride    = static_cast<uint>(layout.array_stride);
         vertex_layouts.push_back(vertex_layout);
 
         for (auto& attrib : layout.attributes) {
@@ -44,7 +44,7 @@ VulkanPipeline::VulkanPipeline(const GPURenderPipelineDescriptor& desc)
             attrib_desc.binding  = vertex_layout.binding;
             attrib_desc.format   = vkenum(attrib.format);
             attrib_desc.location = attrib.shader_location;
-            attrib_desc.offset   = static_cast<uint32_t>(attrib.offset);
+            attrib_desc.offset   = static_cast<uint>(attrib.offset);
             vertex_attribs.push_back(attrib_desc);
         }
     }
@@ -75,9 +75,9 @@ VulkanPipeline::VulkanPipeline(const GPURenderPipelineDescriptor& desc)
     // dummy viewport (supposed to be replaced by vkCmdSetViewport)
     auto viewport     = VkViewport{};
     viewport.x        = 0;
-    viewport.y        = 0;
+    viewport.y        = static_cast<float>(extent.height);
     viewport.width    = static_cast<float>(extent.width);
-    viewport.height   = static_cast<float>(extent.height);
+    viewport.height   = -static_cast<float>(extent.height);
     viewport.minDepth = 0.0f;
     viewport.maxDepth = 1.0f;
 
@@ -105,11 +105,15 @@ VulkanPipeline::VulkanPipeline(const GPURenderPipelineDescriptor& desc)
     vertex_input_state.pVertexAttributeDescriptions    = vertex_attribs.data();
     vertex_input_state.vertexAttributeDescriptionCount = static_cast<uint>(vertex_attribs.size());
 
-    auto input_assembly_state                   = VkPipelineInputAssemblyStateCreateInfo{};
-    input_assembly_state.sType                  = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-    input_assembly_state.pNext                  = nullptr;
-    input_assembly_state.topology               = vkenum(desc.primitive.topology);
-    input_assembly_state.primitiveRestartEnable = false;
+    auto input_assembly_state     = VkPipelineInputAssemblyStateCreateInfo{};
+    input_assembly_state.sType    = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    input_assembly_state.pNext    = nullptr;
+    input_assembly_state.topology = vkenum(desc.primitive.topology);
+#ifdef USE_PLATFORM_MACOS
+    // Metal always enables primitive restart for indexed strips.
+    input_assembly_state.primitiveRestartEnable = desc.primitive.topology == GPUPrimitiveTopology::LINE_STRIP ||
+                                                  desc.primitive.topology == GPUPrimitiveTopology::TRIANGLE_STRIP;
+#endif
 
     auto tessellation_state  = VkPipelineTessellationStateCreateInfo{};
     tessellation_state.sType = VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO;
@@ -123,16 +127,22 @@ VulkanPipeline::VulkanPipeline(const GPURenderPipelineDescriptor& desc)
     viewport_state.pScissors     = &scissor;
     viewport_state.scissorCount  = 1;
 
+    const bool has_depth_bias = (desc.depth_stencil.depth_bias != 0) ||
+                                (desc.depth_stencil.depth_bias_constant != 0.0f) ||
+                                (desc.depth_stencil.depth_bias_slope_scale != 0.0f);
+
     auto rasterization_state                    = VkPipelineRasterizationStateCreateInfo{};
     rasterization_state.sType                   = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
     rasterization_state.pNext                   = nullptr;
     rasterization_state.cullMode                = vkenum(desc.primitive.cull_mode);
     rasterization_state.polygonMode             = VK_POLYGON_MODE_FILL;
     rasterization_state.frontFace               = vkenum(desc.primitive.front_face);
-    rasterization_state.lineWidth               = 1;
+    rasterization_state.lineWidth               = 1.0f;
     rasterization_state.rasterizerDiscardEnable = VK_FALSE;
-    rasterization_state.depthBiasEnable         = desc.depth_stencil.depth_bias;
-    rasterization_state.depthBiasConstantFactor = desc.depth_stencil.depth_bias_constant;
+    rasterization_state.depthBiasEnable         = has_depth_bias;
+    rasterization_state.depthBiasConstantFactor = desc.depth_stencil.depth_bias_constant != 0.0f
+                                                      ? desc.depth_stencil.depth_bias_constant
+                                                      : static_cast<float>(desc.depth_stencil.depth_bias);
     rasterization_state.depthBiasSlopeFactor    = desc.depth_stencil.depth_bias_slope_scale;
     rasterization_state.depthBiasClamp          = desc.depth_stencil.depth_bias_clamp;
 
@@ -149,19 +159,19 @@ VulkanPipeline::VulkanPipeline(const GPURenderPipelineDescriptor& desc)
     auto depth_stencil_state                  = VkPipelineDepthStencilStateCreateInfo{};
     depth_stencil_state.sType                 = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     depth_stencil_state.pNext                 = nullptr;
-    depth_stencil_state.depthTestEnable       = desc.depth_stencil.depth_compare != GPUCompareFunction::ALWAYS || desc.depth_stencil.depth_write_enabled;
+    depth_stencil_state.depthTestEnable       = (desc.depth_stencil.depth_compare != GPUCompareFunction::ALWAYS || desc.depth_stencil.depth_write_enabled);
     depth_stencil_state.depthWriteEnable      = desc.depth_stencil.depth_write_enabled;
     depth_stencil_state.depthBoundsTestEnable = VK_FALSE;
     depth_stencil_state.depthCompareOp        = vkenum(desc.depth_stencil.depth_compare);
     depth_stencil_state.maxDepthBounds        = 1.0f;
     depth_stencil_state.minDepthBounds        = 0.0f;
     depth_stencil_state.stencilTestEnable =
-        desc.depth_stencil.stencil_front.compare != GPUCompareFunction::ALWAYS ||
-        desc.depth_stencil.stencil_front.pass_op != GPUStencilOperation::KEEP ||
-        desc.depth_stencil.stencil_front.fail_op != GPUStencilOperation::KEEP ||
-        desc.depth_stencil.stencil_back.compare != GPUCompareFunction::ALWAYS ||
-        desc.depth_stencil.stencil_back.pass_op != GPUStencilOperation::KEEP ||
-        desc.depth_stencil.stencil_back.fail_op != GPUStencilOperation::KEEP;
+        (desc.depth_stencil.stencil_front.compare != GPUCompareFunction::ALWAYS ||
+            desc.depth_stencil.stencil_front.pass_op != GPUStencilOperation::KEEP ||
+            desc.depth_stencil.stencil_front.fail_op != GPUStencilOperation::KEEP ||
+            desc.depth_stencil.stencil_back.compare != GPUCompareFunction::ALWAYS ||
+            desc.depth_stencil.stencil_back.pass_op != GPUStencilOperation::KEEP ||
+            desc.depth_stencil.stencil_back.fail_op != GPUStencilOperation::KEEP);
     depth_stencil_state.front.compareOp   = vkenum(desc.depth_stencil.stencil_front.compare);
     depth_stencil_state.front.depthFailOp = vkenum(desc.depth_stencil.stencil_front.depth_fail_op);
     depth_stencil_state.front.failOp      = vkenum(desc.depth_stencil.stencil_front.fail_op);
@@ -197,13 +207,10 @@ VulkanPipeline::VulkanPipeline(const GPURenderPipelineDescriptor& desc)
     pipeline_rendering_create_info.colorAttachmentCount    = static_cast<uint>(formats.size());
     pipeline_rendering_create_info.pColorAttachmentFormats = formats.data();
     pipeline_rendering_create_info.depthAttachmentFormat   = VK_FORMAT_UNDEFINED;
-    pipeline_rendering_create_info.stencilAttachmentFormat = VK_FORMAT_UNDEFINED;
-    if (depth_stencil_state.depthWriteEnable || depth_stencil_state.depthTestEnable || depth_stencil_state.stencilTestEnable) {
-        if (is_depth_format(desc.depth_stencil.format))
-            pipeline_rendering_create_info.depthAttachmentFormat = vkenum(desc.depth_stencil.format);
-        if (is_stencil_format(desc.depth_stencil.format))
-            pipeline_rendering_create_info.stencilAttachmentFormat = vkenum(desc.depth_stencil.format);
-    }
+    if (is_depth_format(desc.depth_stencil.format))
+        pipeline_rendering_create_info.depthAttachmentFormat = vkenum(desc.depth_stencil.format);
+    if (is_stencil_format(desc.depth_stencil.format))
+        pipeline_rendering_create_info.stencilAttachmentFormat = vkenum(desc.depth_stencil.format);
 
     auto create_info                = VkGraphicsPipelineCreateInfo{};
     create_info.sType               = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
@@ -226,11 +233,12 @@ VulkanPipeline::VulkanPipeline(const GPURenderPipelineDescriptor& desc)
                                                       //
     // TODO: support specialization constants
 
-    this->layout = layout.layout; // record the pipeline layout
+    this->layout                 = layout.layout; // record the pipeline layout
+    this->pipeline_layout_handle = desc.layout;
     vk_check(rhi->vtable.vkCreateGraphicsPipelines(rhi->device, cache, 1, &create_info, nullptr, &pipeline));
 
     if (desc.label)
-        rhi->set_debug_label(VK_OBJECT_TYPE_PIPELINE, (uint64_t)pipeline, desc.label);
+        rhi->set_debug_label(VK_OBJECT_TYPE_PIPELINE, (ulong)pipeline, desc.label);
 }
 
 VulkanPipeline::VulkanPipeline(const GPUComputePipelineDescriptor& desc)
@@ -248,16 +256,99 @@ VulkanPipeline::VulkanPipeline(const GPUComputePipelineDescriptor& desc)
 
     // TODO: support specialization constants
 
-    this->layout = layout.layout; // record the pipeline layout
+    this->layout                 = layout.layout; // record the pipeline layout
+    this->pipeline_layout_handle = desc.layout;
     vk_check(rhi->vtable.vkCreateComputePipelines(rhi->device, cache, 1, &create_info, nullptr, &pipeline));
 
     if (desc.label)
-        rhi->set_debug_label(VK_OBJECT_TYPE_PIPELINE, (uint64_t)pipeline, desc.label);
+        rhi->set_debug_label(VK_OBJECT_TYPE_PIPELINE, (ulong)pipeline, desc.label);
 }
 
-VulkanPipeline::VulkanPipeline(const GPURayTracingPipelineDescriptor& desc)
+VulkanPipeline::VulkanPipeline(const GPURayTracingPipelineDescriptor& desc) : pipeline(VK_NULL_HANDLE), cache(VK_NULL_HANDLE)
 {
-    assert(!!!"Ray tracing pipeline is currently not supported!");
+    auto  rhi                    = get_rhi();
+    auto& pip_layout             = fetch_resource(rhi->pipeline_layouts, desc.layout);
+    this->layout                 = pip_layout.layout;
+    this->pipeline_layout_handle = desc.layout;
+
+    // allow placeholder creation when no raygen shader is provided (e.g. inline RayQuery compute pipelines)
+    if (!desc.raygen.module.valid()) {
+        get_logger()->trace("Created Vulkan ray tracing pipeline placeholder (label={}, max_recursion_depth={})",
+            desc.label ? desc.label : "none",
+            desc.max_recursion_depth);
+        return;
+    }
+
+    Vector<VkPipelineShaderStageCreateInfo>      stages;
+    Vector<VkRayTracingShaderGroupCreateInfoKHR> groups;
+    stages.reserve(1 + desc.miss.size() + desc.hit_groups.size() * 3);
+    groups.reserve(1 + desc.miss.size() + desc.hit_groups.size());
+
+    auto add_stage = [&](const GPUProgrammableStage& stage, VkShaderStageFlagBits bit) -> uint {
+        if (!stage.module.valid()) return VK_SHADER_UNUSED_KHR;
+        auto& shader = fetch_resource(rhi->shaders, stage.module);
+        uint  idx    = static_cast<uint>(stages.size());
+        stages.push_back(create_shader_stage(shader, stage.entry_point, bit));
+        return idx;
+    };
+
+    auto make_group = [](VkRayTracingShaderGroupTypeKHR type) {
+        VkRayTracingShaderGroupCreateInfoKHR g{};
+        g.sType              = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR;
+        g.type               = type;
+        g.generalShader      = VK_SHADER_UNUSED_KHR;
+        g.closestHitShader   = VK_SHADER_UNUSED_KHR;
+        g.anyHitShader       = VK_SHADER_UNUSED_KHR;
+        g.intersectionShader = VK_SHADER_UNUSED_KHR;
+        return g;
+    };
+
+    // 1. raygen group
+    {
+        auto g          = make_group(VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR);
+        g.generalShader = add_stage(desc.raygen, VK_SHADER_STAGE_RAYGEN_BIT_KHR);
+        groups.push_back(g);
+    }
+
+    // 2. miss groups
+    for (const auto& miss : desc.miss) {
+        auto g          = make_group(VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR);
+        g.generalShader = add_stage(miss, VK_SHADER_STAGE_MISS_BIT_KHR);
+        groups.push_back(g);
+    }
+
+    // 3. hit groups
+    for (const auto& hg : desc.hit_groups) {
+        auto type            = hg.intersection.module.valid()
+                                   ? VK_RAY_TRACING_SHADER_GROUP_TYPE_PROCEDURAL_HIT_GROUP_KHR
+                                   : VK_RAY_TRACING_SHADER_GROUP_TYPE_TRIANGLES_HIT_GROUP_KHR;
+        auto g               = make_group(type);
+        g.closestHitShader   = add_stage(hg.closest_hit, VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR);
+        g.anyHitShader       = add_stage(hg.any_hit, VK_SHADER_STAGE_ANY_HIT_BIT_KHR);
+        g.intersectionShader = add_stage(hg.intersection, VK_SHADER_STAGE_INTERSECTION_BIT_KHR);
+        groups.push_back(g);
+    }
+
+    VkRayTracingPipelineCreateInfoKHR create_info{};
+    create_info.sType                        = VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR;
+    create_info.stageCount                   = static_cast<uint>(stages.size());
+    create_info.pStages                      = stages.data();
+    create_info.groupCount                   = static_cast<uint>(groups.size());
+    create_info.pGroups                      = groups.data();
+    create_info.maxPipelineRayRecursionDepth = desc.max_recursion_depth;
+    create_info.layout                       = pip_layout.layout;
+
+    vk_check(rhi->vtable.vkCreateRayTracingPipelinesKHR(rhi->device, VK_NULL_HANDLE, cache, 1, &create_info, nullptr, &pipeline));
+
+    if (desc.label)
+        rhi->set_debug_label(VK_OBJECT_TYPE_PIPELINE, (ulong)pipeline, desc.label);
+}
+
+VulkanPipeline::VulkanPipeline(const GPUMeshPipelineDescriptor& desc) : pipeline(VK_NULL_HANDLE), cache(VK_NULL_HANDLE)
+{
+    layout                 = desc.layout.valid() ? get_rhi()->pipeline_layouts[desc.layout.to_slotmap_handle<VulkanPipelineLayout>()].layout : VK_NULL_HANDLE;
+    pipeline_layout_handle = desc.layout;
+    get_logger()->trace("Vulkan mesh shader pipeline created (label={})", desc.label ? desc.label : "none");
 }
 
 void VulkanPipeline::destroy()

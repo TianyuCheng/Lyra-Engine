@@ -3,12 +3,13 @@
 #ifndef LYRA_ENGINE_INPUT_SYSTEM_INPUT_MAP_H
 #define LYRA_ENGINE_INPUT_SYSTEM_INPUT_MAP_H
 
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Macros.h>
-#include <Lyra/Utilities/BitFlags.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Windowing/WSIEnums.h>
 #include <Lyra/InputSystem/InputEnums.h>
+
+#include <Lyra/Utilities/Macros.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/BitFlags.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {
@@ -23,12 +24,9 @@ namespace lyra
         ALT   = 0x4,
         SUPER = 0x8,
     };
-} // namespace lyra
 
-ENABLE_BIT_FLAGS(lyra::ModifierKey);
+    ENABLE_BIT_FLAGS(ModifierKey);
 
-namespace lyra
-{
     using ModifierKeys = BitFlags<ModifierKey>;
 
     /**
@@ -37,22 +35,22 @@ namespace lyra
     struct DeviceButton
     {
         // clang-format off
-        enum struct Type : uint8_t { NONE = 0, KEY, MOUSE } type = Type::NONE;
+        enum struct Type : uint8_t { NONE = 0, KEY, MOUSE, } type = Type::NONE;
         // clang-format on
 
-        uint16_t code = 0;
+        ushort code = 0;
 
         constexpr DeviceButton() = default;
-        constexpr DeviceButton(Type type, uint16_t code) : type(type), code(code) {}
+        constexpr DeviceButton(Type type, ushort code) : type(type), code(code) {}
 
         static constexpr DeviceButton key(KeyButton k)
         {
-            return {Type::KEY, static_cast<uint16_t>(k)};
+            return {Type::KEY, static_cast<ushort>(k)};
         }
 
         static constexpr DeviceButton mouse(MouseButton m)
         {
-            return {Type::MOUSE, static_cast<uint16_t>(m)};
+            return {Type::MOUSE, static_cast<ushort>(m)};
         }
 
         constexpr bool valid() const { return type != Type::NONE; }
@@ -108,11 +106,6 @@ namespace lyra
 
         bool operator==(const ButtonChord& other) const = default;
     };
-
-    /**
-     * @brief alias for developers preferring combo terminology.
-     */
-    using ButtonCombo = ButtonChord;
 
     /**
      * @brief 1d axis constructed from digital button/chord pairs.

@@ -3,8 +3,11 @@
 
 void populate_adapter_properties(GPUSupportedLimits& limits, GPUProperties& properties, GPUSupportedFeatures& features)
 {
-    ComPtr<ID3D12Device> device;
-    ThrowIfFailed(D3D12CreateDevice(get_rhi()->adapter, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&device)));
+    auto rhi = get_rhi();
+    if (!rhi->device) {
+        ThrowIfFailed(D3D12CreateDevice(rhi->adapter, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&rhi->device)));
+    }
+    ID3D12Device* device = rhi->device;
 
     // query d3d12 feature data
     D3D12_FEATURE_DATA_D3D12_OPTIONS d3d12_options = {};
@@ -21,7 +24,11 @@ void populate_adapter_properties(GPUSupportedLimits& limits, GPUProperties& prop
     D3D12_FEATURE_DATA_D3D12_OPTIONS5 options5 = {};
     if (SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &options5, sizeof(options5)))) {
         if (options5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_0) {
-            features.raytracing = true;
+            features.acceleration_structure = true;
+            features.raytracing_pipeline    = true;
+        }
+        if (options5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_1) {
+            features.ray_query = true;
         }
     }
 
@@ -97,6 +104,12 @@ void populate_adapter_properties(GPUSupportedLimits& limits, GPUProperties& prop
     // (push constant is not a native concept in D3D12, our current implementation does not have this requirement)
     properties.min_uniform_buffer_alignment = 32;
 
+    // raytracing shader binding table properties
+    properties.shader_group_handle_size      = D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES;
+    properties.shader_group_handle_alignment = D3D12_RAYTRACING_SHADER_RECORD_BYTE_ALIGNMENT;
+    properties.shader_group_base_alignment   = D3D12_RAYTRACING_SHADER_TABLE_BYTE_ALIGNMENT;
+    properties.max_ray_recursion_depth       = D3D12_RAYTRACING_MAX_DECLARABLE_TRACE_RECURSION_DEPTH;
+
     // wave/subgroup properties (requires shader model 6.0+)
     if (shader_model.HighestShaderModel >= D3D_SHADER_MODEL_6_0) {
         D3D12_FEATURE_DATA_D3D12_OPTIONS1 d3d12_options1 = {};
@@ -129,11 +142,8 @@ bool api::create_adapter(GPUAdapterProps& adapter, const GPUAdapterDescriptor& d
             continue;
         }
 
-        // check if the adapter supports Direct3D 12
-        ID3D12Device* current_device = nullptr;
-        if (SUCCEEDED(D3D12CreateDevice(current_adapter, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&current_device)))) {
-            // this adapter works - store it
-            current_device->Release();
+        // check if the adapter supports Direct3D 12 without instantiating a full device
+        if (SUCCEEDED(D3D12CreateDevice(current_adapter, D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device), nullptr))) {
             rhi->adapter = current_adapter;
             break;
         }
@@ -151,8 +161,15 @@ bool api::create_adapter(GPUAdapterProps& adapter, const GPUAdapterDescriptor& d
 void api::delete_adapter()
 {
     auto rhi = get_rhi();
-    if (!rhi || !rhi->adapter) return;
+    if (!rhi) return;
 
-    rhi->adapter->Release();
-    rhi->adapter = nullptr;
+    if (rhi->device) {
+        rhi->device->Release();
+        rhi->device = nullptr;
+    }
+
+    if (rhi->adapter) {
+        rhi->adapter->Release();
+        rhi->adapter = nullptr;
+    }
 }

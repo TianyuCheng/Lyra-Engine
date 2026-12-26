@@ -19,6 +19,9 @@
     "ktx",
     "libassert",
     "magic-enum",
+    "meshoptimizer",
+    "mikktspace",
+    "miniaudio",
     "miniz",
     "nlohmann-json",
     "physfs",
@@ -28,11 +31,27 @@
     "tinyexr",
     "tinygltf",
     "tinyobjloader",
+    "tl-expected",
     "tomlplusplus",
     "volk",
     "vulkan-headers",
     "vulkan-memory-allocator",
-    "nativefiledialog-extended"
+    "nativefiledialog-extended",
+    {
+      "name": "embree",
+      "default-features": false,
+      "features": [
+        "geometry-triangle",
+        "geometry-instance",
+        "ray-mask"
+      ]
+    },
+    {
+      "name": "joltphysics",
+      "features": [
+        "debugrenderer"
+      ]
+    }
   ],
   "overrides": [
     {

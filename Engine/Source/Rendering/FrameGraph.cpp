@@ -1,7 +1,10 @@
 // reference: https://www.gdcvault.com/play/1024612/FrameGraph-Extensible-Rendering-Architecture-in
 // reference: https://www.gdcvault.com/play/1024045/FrameGraph-Extensible-Rendering-Architecture-in
 
+#include <limits>
+#include <algorithm>
 #include <Lyra/Rendering/FrameGraph.h>
+#include <Lyra/Rendering/ResourceRetire.h>
 
 using namespace lyra;
 
@@ -9,52 +12,354 @@ FrameGraph::~FrameGraph() = default;
 
 void FrameGraph::execute(FrameGraphContext* context, FrameGraphAllocator* allocator)
 {
+    assert(allocator && "FrameGraph::execute requires a valid FrameGraphAllocator");
+
+    ResourceRetire* retire = allocator->get_retire();
+    if (context && context->device.valid()) {
+        assert(retire != nullptr && "FrameGraph::execute with a valid GPUDevice requires FrameGraphAllocator to have a ResourceRetire");
+        if (allocator->get_device().valid()) {
+            assert(allocator->get_device().rhi == context->device.rhi && "FrameGraph::execute device does not match FrameGraphAllocator owning device");
+        }
+    }
+
     registry.reset(resources.size());
+    for (auto& resource : resources) {
+        registry.put(resource.rsid, resource.entry);
+        if (resource.entry && resource.entry->type == FrameGraphResourceType::IMPORTED) {
+            registry.put_version(resource.rsid, 0, resource.entry);
+        }
+        for (uint version = 0; version < static_cast<uint>(resource.version_producers.size()); ++version) {
+            if (resource.version_producers[version] != FrameGraphResourceNode::invalid_pass) {
+                registry.put_version(resource.rsid, version, resource.entry);
+            }
+        }
+    }
 
-    FrameGraphBarrierBatch barriers;
+    auto resolve_physical_id = [&](const FrameGraphResource& res) -> uint {
+        if (!res.valid() || res.id >= resources.size()) {
+            return ~0u;
+        }
+        return resources.at(res.id).physical_id;
+    };
 
-    for (uint psid : execution_order) {
-        auto& pass = passes.at(psid);
-        if (!pass.active()) continue;
+    auto pass_touches_pid = [&](const FrameGraphPassNode& pass, uint target_pid, bool write_or_present_only) -> bool {
+        if (target_pid == ~0u) return false;
+        for (const auto& write : pass.writes) {
+            if (write.resource.id < resources.size() && resources.at(write.resource.id).physical_id == target_pid) {
+                return true;
+            }
+        }
+        for (const auto& read : pass.reads) {
+            if (write_or_present_only && read.read_op != FrameGraphReadOp::PRESENT) {
+                continue;
+            }
+            if (read.resource.id < resources.size() && resources.at(read.resource.id).physical_id == target_pid) {
+                return true;
+            }
+        }
+        return false;
+    };
 
-        // create resources
-        for (auto& rsid : pass.creates) {
-            auto& resource = resources.at(rsid.id);
+    auto resolve_wait_slot = [&](const FrameGraphExternalWait& w, usize slot_count, auto&& slot_touches_pid, usize fallback) -> usize {
+        uint pid = resolve_physical_id(w.resource);
+        if (pid != ~0u) {
+            for (usize i = 0; i < slot_count; ++i) {
+                if (slot_touches_pid(i, pid, false)) {
+                    return i;
+                }
+            }
+        }
+        return fallback;
+    };
 
-            // duplicated resources share the entry with some other resources (avoid double creation)
-            if (!resource.duplicate)
-                resource.entry->create(allocator);
-            registry.put(rsid.id, resource.entry);
+    auto resolve_signal_slot = [&](const FrameGraphExternalSignal& s, usize slot_count, auto&& slot_touches_pid, usize fallback) -> usize {
+        uint pid = resolve_physical_id(s.resource);
+        if (pid != ~0u) {
+            for (usize i = slot_count; i-- > 0;) {
+                if (slot_touches_pid(i, pid, true)) {
+                    return i;
+                }
+            }
+            for (usize i = slot_count; i-- > 0;) {
+                if (slot_touches_pid(i, pid, false)) {
+                    return i;
+                }
+            }
+        }
+        return fallback;
+    };
+
+    if (!has_multi_queue || !context || !context->device.valid()) {
+        FrameGraphBarrierBatch barriers;
+
+        ulong frame_timeline = allocator->get_timeline().submitted(GPUQueueType::DEFAULT) + 1;
+
+        Vector<usize> wait_exec_idx;
+        Vector<usize> signal_exec_idx;
+        usize         first_active_idx = ~0ull;
+        usize         last_active_idx  = ~0ull;
+
+        for (usize i = 0; i < execution_order.size(); ++i) {
+            if (!passes.at(execution_order[i]).active()) continue;
+            if (first_active_idx == ~0ull) first_active_idx = i;
+            last_active_idx = i;
         }
 
-        // pre-read
-        for (auto& read : pass.reads) {
-            auto& resource = resources.at(read.resource.id);
-            resource.entry->pre_read(context, pass.entry.get(), read.read_op, &barriers);
+        if (context && context->cmdlist.handle.valid()) {
+            auto pass_slot_touches = [&](usize i, uint pid, bool write_or_present_only) {
+                const auto& pass = passes.at(execution_order[i]);
+                return pass.active() && pass_touches_pid(pass, pid, write_or_present_only);
+            };
+
+            wait_exec_idx.reserve(context->external_waits.size());
+            for (const auto& w : context->external_waits) {
+                wait_exec_idx.push_back(resolve_wait_slot(w, execution_order.size(), pass_slot_touches, first_active_idx));
+            }
+
+            signal_exec_idx.reserve(context->external_signals.size());
+            for (const auto& s : context->external_signals) {
+                signal_exec_idx.push_back(resolve_signal_slot(s, execution_order.size(), pass_slot_touches, last_active_idx));
+            }
         }
 
-        // pre-write
-        for (auto& write : pass.writes) {
-            auto& resource = resources.at(write.resource.id);
-            resource.entry->pre_write(context, pass.entry.get(), write.write_op, &barriers);
+        if (context && context->cmdlist.handle.valid() && first_active_idx == ~0ull) {
+            for (const auto& w : context->external_waits) {
+                if (w.fence.valid()) {
+                    context->cmdlist.wait(w.fence, w.sync);
+                }
+            }
         }
 
-        // flush batched barriers before executing the pass
-        barriers.submit(context->cmdlist);
+        for (usize i = 0; i < execution_order.size(); ++i) {
+            uint  psid = execution_order[i];
+            auto& pass = passes.at(psid);
+            if (!pass.active()) continue;
 
-        // execute pass callback
-        if (pass.entry && pass.entry->callback) {
-            std::invoke(pass.entry->callback, registry, context);
+            // emit external waits attached to this pass before barriers/execution
+            if (context && context->cmdlist.handle.valid()) {
+                for (usize wi = 0; wi < context->external_waits.size(); ++wi) {
+                    if (wait_exec_idx[wi] == i && context->external_waits[wi].fence.valid()) {
+                        context->cmdlist.wait(context->external_waits[wi].fence, context->external_waits[wi].sync);
+                    }
+                }
+            }
+
+            // create physical resources that become active in this pass
+            for (uint pid : pass.creates) {
+                physical_resources.at(pid)->create(allocator, GPUQueueType::DEFAULT);
+            }
+
+            // pre-read
+            for (auto& read : pass.reads) {
+                auto& resource = resources.at(read.resource.id);
+                resource.entry->pre_read(context, pass.entry.get(), read.read_op, &barriers);
+            }
+
+            // pre-write
+            for (auto& write : pass.writes) {
+                auto& resource = resources.at(write.resource.id);
+                resource.entry->pre_write(context, pass.entry.get(), write.write_op, &barriers);
+            }
+
+            // flush batched barriers before executing the pass
+            barriers.submit(context ? context->cmdlist : GPUCommandBuffer{});
+
+            // debug marker push
+            if (context && context->cmdlist.handle.valid() && pass.entry) {
+                context->cmdlist.push_debug_group(pass.entry->name.c_str());
+            }
+
+            // execute pass callback
+            if (pass.entry && pass.entry->callback) {
+                std::invoke(pass.entry->callback, registry, context);
+            }
+
+            // debug marker pop
+            if (context && context->cmdlist.handle.valid() && pass.entry) {
+                context->cmdlist.pop_debug_group();
+            }
+
+            // delete physical resources whose lifetime ends in this pass
+            for (uint pid : pass.deletes) {
+                physical_resources.at(pid)->destroy(allocator, GPUQueueType::DEFAULT, frame_timeline);
+            }
+
+            // emit external signals attached to this pass after barriers/execution
+            if (context && context->cmdlist.handle.valid()) {
+                for (usize si = 0; si < context->external_signals.size(); ++si) {
+                    if (signal_exec_idx[si] == i && context->external_signals[si].fence.valid()) {
+                        context->cmdlist.signal(context->external_signals[si].fence, context->external_signals[si].sync);
+                    }
+                }
+            }
         }
 
-        // delete resources
-        for (auto& rsid : pass.deletes) {
-            auto& resource = resources.at(rsid.id);
-
-            // duplicated resources share the entry with some other resources (avoid double deletion)
-            if (!resource.duplicate)
-                resource.entry->destroy(allocator);
+        if (context && context->cmdlist.handle.valid() && last_active_idx == ~0ull) {
+            for (const auto& s : context->external_signals) {
+                if (s.fence.valid()) {
+                    context->cmdlist.signal(s.fence, s.sync);
+                }
+            }
         }
+
+        if (context && context->device.valid() && context->cmdlist.handle.valid()) {
+            allocator->get_timeline().signal(context->device, context->cmdlist, GPUQueueType::DEFAULT);
+        }
+        return;
+    }
+
+    // multi-queue execution path
+    Vector<GPUFence> sync_fences;
+    sync_fences.reserve(sync_points.size());
+    for (usize i = 0; i < sync_points.size(); ++i) {
+        sync_fences.push_back(context->device.create_fence());
+    }
+
+    Vector<usize> wait_batch_idx;
+    Vector<usize> signal_batch_idx;
+    if (!batches.empty()) {
+        auto batch_touches = [&](usize bi, uint pid, bool write_or_present_only) {
+            for (uint psid : batches[bi].passes) {
+                const auto& pass = passes.at(psid);
+                if (pass.active() && pass_touches_pid(pass, pid, write_or_present_only)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        wait_batch_idx.reserve(context->external_waits.size());
+        for (const auto& w : context->external_waits) {
+            wait_batch_idx.push_back(resolve_wait_slot(w, batches.size(), batch_touches, 0));
+        }
+
+        signal_batch_idx.reserve(context->external_signals.size());
+        for (const auto& s : context->external_signals) {
+            signal_batch_idx.push_back(resolve_signal_slot(s, batches.size(), batch_touches, batches.size() - 1));
+        }
+    }
+
+    GPUCommandBuffer original_cmdlist = context->cmdlist;
+
+    struct MultiQueueGuard
+    {
+        FrameGraphContext* ctx;
+        ResourceRetire*    retire;
+        GPUCommandBuffer   saved_cmdlist;
+        Vector<GPUFence>&  fences;
+
+        ~MultiQueueGuard()
+        {
+            ctx->cmdlist = saved_cmdlist;
+            for (auto& fence : fences) {
+                if (fence.valid()) {
+                    retire->retire(fence);
+                }
+            }
+        }
+    } guard{context, retire, original_cmdlist, sync_fences};
+
+    Vector<GPUQueueType> last_queue(physical_resources.size(), GPUQueueType::DEFAULT);
+    Vector<ulong>        last_timeline(physical_resources.size(), 0);
+
+    for (usize bi = 0; bi < batches.size(); ++bi) {
+        auto&            batch     = batches[bi];
+        GPUCommandBuffer batch_cmd = context->device.create_command_buffer({.queue = batch.queue_type});
+        context->cmdlist           = batch_cmd;
+
+        ulong batch_timeline = allocator->get_timeline().submitted(batch.queue_type) + 1;
+
+        // wait on external dependencies whose first consumer is in this batch
+        for (usize wi = 0; wi < context->external_waits.size(); ++wi) {
+            if (wait_batch_idx[wi] == bi && context->external_waits[wi].fence.valid()) {
+                batch_cmd.wait(context->external_waits[wi].fence, context->external_waits[wi].sync);
+            }
+        }
+
+        // wait on cross-queue sync points before executing batch
+        for (uint s_id : batch.wait_syncs) {
+            batch_cmd.wait(sync_fences.at(s_id), GPUBarrierSync::ALL);
+        }
+
+        FrameGraphBarrierBatch barriers;
+
+        for (uint psid : batch.passes) {
+            auto& pass = passes.at(psid);
+            if (!pass.active()) continue;
+
+            // create physical resources that become active in this pass
+            for (uint pid : pass.creates) {
+                physical_resources.at(pid)->create(allocator, batch.queue_type);
+                last_queue[pid]    = batch.queue_type;
+                last_timeline[pid] = batch_timeline;
+            }
+
+            // pre-read
+            for (auto& read : pass.reads) {
+                auto& resource = resources.at(read.resource.id);
+                resource.entry->pre_read(context, pass.entry.get(), read.read_op, &barriers);
+                if (resource.physical_id < physical_resources.size()) {
+                    last_queue[resource.physical_id]    = batch.queue_type;
+                    last_timeline[resource.physical_id] = batch_timeline;
+                }
+            }
+
+            // pre-write
+            for (auto& write : pass.writes) {
+                auto& resource = resources.at(write.resource.id);
+                resource.entry->pre_write(context, pass.entry.get(), write.write_op, &barriers);
+                if (resource.physical_id < physical_resources.size()) {
+                    last_queue[resource.physical_id]    = batch.queue_type;
+                    last_timeline[resource.physical_id] = batch_timeline;
+                }
+            }
+
+            // flush batched barriers before executing the pass
+            barriers.submit(batch_cmd);
+
+            // debug marker push
+            if (batch_cmd.handle.valid() && pass.entry) {
+                batch_cmd.push_debug_group(pass.entry->name.c_str());
+            }
+
+            // execute pass callback
+            if (pass.entry && pass.entry->callback) {
+                std::invoke(pass.entry->callback, registry, context);
+            }
+
+            // debug marker pop
+            if (batch_cmd.handle.valid() && pass.entry) {
+                batch_cmd.pop_debug_group();
+            }
+
+            // delete physical resources whose lifetime ends in this pass
+            for (uint pid : pass.deletes) {
+                physical_resources.at(pid)->destroy(allocator, batch.queue_type, batch_timeline);
+            }
+        }
+
+        // signal cross-queue sync points after executing batch
+        for (uint s_id : batch.signal_syncs) {
+            batch_cmd.signal(sync_fences.at(s_id), GPUBarrierSync::ALL);
+        }
+
+        // signal external dependencies after the final writer/present transition in this batch
+        for (usize si = 0; si < context->external_signals.size(); ++si) {
+            if (signal_batch_idx[si] == bi && context->external_signals[si].fence.valid()) {
+                batch_cmd.signal(context->external_signals[si].fence, context->external_signals[si].sync);
+            }
+        }
+
+        // signal per-queue GPU timeline for deferred retirement & cross-queue allocator safety
+        allocator->get_timeline().signal(context->device, batch_cmd, batch.queue_type);
+
+        // submit completed batch command buffer
+        batch_cmd.submit();
+    }
+
+    // destroy transient physical resources whose lifetimes could overlap unsynchronized batches
+    for (uint pid : deferred_deletes) {
+        physical_resources.at(pid)->destroy(allocator, last_queue[pid], last_timeline[pid]);
     }
 }
 
@@ -82,7 +387,7 @@ void FrameGraph::compile()
         // pop a resource and decrement refcnt of its producer
         auto& resource = resources.at(rsid);
         for_all_producers(resource, [&](auto& pass) {
-            if (pass.entry && pass.entry->is_preserved()) return;
+            if (pass.entry && pass.entry->preserved()) return;
             if (--pass.refcnt > 0) return;
 
             // decrement ref counts of resources that it reads if producer.refcnt == 0
@@ -94,33 +399,55 @@ void FrameGraph::compile()
         });
     }
 
+    constexpr uint invalid_pass = FrameGraphResourceNode::invalid_pass;
+
     // topological sort on active passes using Kahn's algorithm
-    Vector<uint>                 in_degree(passes.size(), 0);
-    HashMap<uint, HashSet<uint>> adj;
+    Vector<uint>         in_degree(passes.size(), 0);
+    Vector<Vector<uint>> adj(passes.size());
+
+    auto add_edge = [&](uint from, uint to) {
+        auto& edges = adj[from];
+        if (std::find(edges.begin(), edges.end(), to) == edges.end()) {
+            edges.push_back(to);
+            in_degree[to]++;
+        }
+    };
 
     for (uint p = 0; p < passes.size(); ++p) {
         auto& pass = passes[p];
         if (!pass.active()) continue;
 
-        // pass reads resources produced by other passes
+        // 1. Read-after-Write dependencies:
+        // Pass p reads a resource at a specific version. It depends on the pass that produced that version.
         for (auto& read : pass.reads) {
-            auto& res = resources.at(read.resource.id);
-            for (uint prod : res.producers) {
+            auto& res  = resources.at(read.resource.id);
+            uint  prod = res.get_version_producer(read.resource.version);
+            if (prod != invalid_pass) {
                 if (prod != p && passes.at(prod).active()) {
-                    if (adj[prod].insert(p).second) {
-                        in_degree[p]++;
-                    }
+                    add_edge(prod, p);
                 }
+            } else if (res.creator_pass != invalid_pass && res.creator_pass != p && passes.at(res.creator_pass).active()) {
+                add_edge(res.creator_pass, p);
             }
         }
 
-        // write-after-read hazards: if a pass writes to a resource already read by previous passes
+        // 2. Write dependencies:
+        // Pass p writes to a resource at write.resource.version, producing version + 1.
         for (auto& write : pass.writes) {
             auto& res = resources.at(write.resource.id);
-            for (uint consumer : res.consumers) {
-                if (consumer != p && consumer < p && passes.at(consumer).active()) {
-                    if (adj[consumer].insert(p).second) {
-                        in_degree[p]++;
+
+            // Previous producer dependency (Write-after-Write)
+            uint prev_prod = res.get_version_producer(write.resource.version);
+            if (prev_prod != invalid_pass && prev_prod != p && passes.at(prev_prod).active()) {
+                add_edge(prev_prod, p);
+            }
+
+            // Write-after-Read hazard:
+            // Any active pass that read this exact version must complete before pass p overwrites it!
+            if (write.resource.version < res.version_consumers.size()) {
+                for (uint consumer : res.version_consumers[write.resource.version]) {
+                    if (consumer != p && passes.at(consumer).active()) {
+                        add_edge(consumer, p);
                     }
                 }
             }
@@ -140,11 +467,9 @@ void FrameGraph::compile()
         q.pop_front();
         execution_order.push_back(u);
 
-        if (auto it = adj.find(u); it != adj.end()) {
-            for (uint v : it->second) {
-                if (--in_degree[v] == 0) {
-                    q.push_back(v);
-                }
+        for (uint v : adj[u]) {
+            if (--in_degree[v] == 0) {
+                q.push_back(v);
             }
         }
     }
@@ -156,68 +481,201 @@ void FrameGraph::compile()
     }
     assert(execution_order.size() == active_count && "FrameGraph: Cycle detected in render pass dependencies!");
 
-    // determine resource lifetimes based on actual execution order
+    // identify if any active pass runs on a non-default queue (compute or transfer)
+    has_compute_queue = false;
+    has_multi_queue   = false;
+    for (uint psid : execution_order) {
+        GPUQueueType q_type = passes.at(psid).get_queue();
+        if (q_type == GPUQueueType::COMPUTE) {
+            has_compute_queue = true;
+            has_multi_queue   = true;
+        } else if (q_type != GPUQueueType::DEFAULT) {
+            has_multi_queue = true;
+        }
+    }
+
+    batches.clear();
+    sync_points.clear();
+
+    if (!has_multi_queue) {
+        if (!execution_order.empty()) {
+            FrameGraphQueueBatch batch;
+            batch.batch_id   = 0;
+            batch.queue_type = GPUQueueType::DEFAULT;
+            batch.passes     = execution_order;
+            batches.push_back(std::move(batch));
+        }
+    } else {
+        // collect cross-queue dependency edges
+        HashMap<uint, Vector<uint>> pass_signals;
+        HashMap<uint, Vector<uint>> pass_waits;
+
+        for (uint u : execution_order) {
+            GPUQueueType q_u = passes.at(u).get_queue();
+
+            for (uint v : adj[u]) {
+                if (!passes.at(v).active()) continue;
+                GPUQueueType q_v = passes.at(v).get_queue();
+
+                if (q_u != q_v) {
+                    uint                sync_id = static_cast<uint>(sync_points.size());
+                    FrameGraphSyncPoint sp;
+                    sp.sync_id    = sync_id;
+                    sp.from_queue = q_u;
+                    sp.to_queue   = q_v;
+                    sp.from_pass  = u;
+                    sp.to_pass    = v;
+                    sync_points.push_back(sp);
+
+                    pass_signals[u].push_back(sync_id);
+                    pass_waits[v].push_back(sync_id);
+                }
+            }
+        }
+
+        // partition topological execution order into non-empty queue batches
+        for (uint psid : execution_order) {
+            GPUQueueType q_type    = passes.at(psid).get_queue();
+            bool         has_waits = pass_waits.contains(psid);
+
+            bool need_new_batch = batches.empty() ||
+                                  batches.back().queue_type != q_type ||
+                                  has_waits ||
+                                  !batches.back().signal_syncs.empty();
+
+            if (need_new_batch) {
+                FrameGraphQueueBatch new_batch;
+                new_batch.batch_id   = static_cast<uint>(batches.size());
+                new_batch.queue_type = q_type;
+                batches.push_back(std::move(new_batch));
+            }
+
+            auto& current_batch = batches.back();
+            current_batch.passes.push_back(psid);
+
+            if (auto it = pass_waits.find(psid); it != pass_waits.end()) {
+                for (uint s_id : it->second) {
+                    if (std::find(current_batch.wait_syncs.begin(), current_batch.wait_syncs.end(), s_id) == current_batch.wait_syncs.end()) {
+                        current_batch.wait_syncs.push_back(s_id);
+                    }
+                }
+            }
+            if (auto it = pass_signals.find(psid); it != pass_signals.end()) {
+                for (uint s_id : it->second) {
+                    if (std::find(current_batch.signal_syncs.begin(), current_batch.signal_syncs.end(), s_id) == current_batch.signal_syncs.end()) {
+                        current_batch.signal_syncs.push_back(s_id);
+                    }
+                }
+            }
+        }
+    }
+
+    // determine physical resource lifetimes based on actual execution order
     for (auto& pass : passes) {
         pass.creates.clear();
         pass.deletes.clear();
     }
+    deferred_deletes.clear();
 
-    HashSet<uint>       active_resources;
-    HashMap<uint, uint> resource_last_pass;
+    struct PhysicalLifetime
+    {
+        usize first_idx  = ~0ull;
+        usize last_idx   = 0;
+        uint  first_pass = ~0u;
+        uint  last_pass  = ~0u;
+        bool  has_access = false;
+    };
 
-    for (uint psid : execution_order) {
+    Vector<PhysicalLifetime> physical_lifetimes(physical_resources.size());
+    for (usize i = 0; i < execution_order.size(); ++i) {
+        uint  psid = execution_order[i];
         auto& pass = passes.at(psid);
-        for (auto& read : pass.reads) {
-            uint rsid = read.resource.id;
-            active_resources.insert(rsid);
-            resource_last_pass[rsid] = psid;
+
+        auto update_physical = [&](uint rsid) {
+            auto& res = resources.at(rsid);
+            uint  pid = res.physical_id;
+            if (pid < physical_lifetimes.size()) {
+                auto& lt      = physical_lifetimes[pid];
+                lt.has_access = true;
+                if (i < lt.first_idx) {
+                    lt.first_idx  = i;
+                    lt.first_pass = psid;
+                }
+                if (i >= lt.last_idx) {
+                    lt.last_idx  = i;
+                    lt.last_pass = psid;
+                }
+            }
+        };
+
+        for (auto& read : pass.reads)
+            update_physical(read.resource.id);
+        for (auto& write : pass.writes)
+            update_physical(write.resource.id);
+    }
+
+    const usize     n_exec = execution_order.size();
+    Vector<uint8_t> hb_matrix;
+    auto            hb = [&](usize i, usize j) -> bool {
+        return hb_matrix[i * n_exec + j] != 0;
+    };
+
+    if (has_multi_queue && n_exec > 0) {
+        hb_matrix.assign(n_exec * n_exec, 0);
+        for (usize i = 0; i < n_exec; ++i) {
+            uint         u   = execution_order[i];
+            GPUQueueType q_u = passes.at(u).get_queue();
+            const auto&  eu  = adj[u];
+            for (usize j = i + 1; j < n_exec; ++j) {
+                uint v = execution_order[j];
+                if (q_u == passes.at(v).get_queue() || std::find(eu.begin(), eu.end(), v) != eu.end()) {
+                    hb_matrix[i * n_exec + j] = 1;
+                }
+            }
         }
-        for (auto& write : pass.writes) {
-            uint rsid = write.resource.id;
-            active_resources.insert(rsid);
-            resource_last_pass[rsid] = psid;
+        // transitive closure over topological order
+        for (usize k = 0; k < n_exec; ++k) {
+            for (usize i = 0; i < k; ++i) {
+                if (hb_matrix[i * n_exec + k]) {
+                    for (usize j = k + 1; j < n_exec; ++j) {
+                        if (hb_matrix[k * n_exec + j]) {
+                            hb_matrix[i * n_exec + j] = 1;
+                        }
+                    }
+                }
+            }
         }
     }
 
-    for (uint rsid : active_resources) {
-        auto& res = resources.at(rsid);
-        if (passes.at(res.creator_pass).active()) {
-            passes.at(res.creator_pass).creates.push_back(FrameGraphResource{rsid});
-        }
-        if (auto it = resource_last_pass.find(rsid); it != resource_last_pass.end()) {
-            passes.at(it->second).deletes.push_back(FrameGraphResource{rsid});
+    for (usize pid = 0; pid < physical_lifetimes.size(); ++pid) {
+        auto& lt = physical_lifetimes[pid];
+        if (lt.has_access && physical_resources.at(pid)->type == FrameGraphResourceType::TRANSIENT) {
+            passes.at(lt.first_pass).creates.push_back(static_cast<uint>(pid));
+
+            bool safe_immediate_delete = true;
+            if (has_multi_queue) {
+                for (usize j = lt.last_idx + 1; j < n_exec; ++j) {
+                    if (!hb(lt.last_idx, j)) {
+                        safe_immediate_delete = false;
+                        break;
+                    }
+                }
+            }
+
+            if (safe_immediate_delete) {
+                passes.at(lt.last_pass).deletes.push_back(static_cast<uint>(pid));
+            } else {
+                deferred_deletes.push_back(static_cast<uint>(pid));
+            }
         }
     }
 }
 
 bool FrameGraph::has_cycles() const
 {
-    HashSet<uint> visited_passes;
-    HashSet<uint> recursion_set;
-    for (auto& pass : passes)
-        if (visited_passes.find(pass.psid) == visited_passes.end())
-            if (has_cycles(visited_passes, recursion_set, pass.psid))
-                return true;
-    return false;
-}
-
-bool FrameGraph::has_cycles(HashSet<uint>& visited_passes, HashSet<uint>& recursion_set, uint psid) const
-{
-    visited_passes.insert(psid);
-    recursion_set.insert(psid);
-
-    const auto& pass = passes.at(psid);
-    for (auto& write : pass.writes) {
-        const auto& resource = resources.at(write.resource.id);
-        for (auto& consumer : resource.consumers) {
-            if (visited_passes.find(consumer) == visited_passes.end()) {
-                if (has_cycles(visited_passes, recursion_set, consumer))
-                    return true;
-            } else if (recursion_set.find(consumer) != recursion_set.end()) {
-                return true;
-            }
-        }
+    uint active_count = 0;
+    for (auto& pass : passes) {
+        if (pass.active()) active_count++;
     }
-    recursion_set.erase(psid);
-    return false;
+    return execution_order.size() != active_count;
 }

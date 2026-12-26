@@ -1,3 +1,5 @@
+#pragma once
+
 #ifndef LYRA_MODULE_GRAPHICS_VULKAN_VKUTILS_H
 #define LYRA_MODULE_GRAPHICS_VULKAN_VKUTILS_H
 
@@ -24,28 +26,47 @@
 
 #define VK_EXT_debug_utils
 #include <volk.h>
-#define VMA_STATIC_VULKAN_FUNCTIONS 0
+#define VMA_STATIC_VULKAN_FUNCTIONS  0
 #define VMA_DYNAMIC_VULKAN_FUNCTIONS 0
-#include <vk_mem_alloc.h>
 #include <sstream>
+#include <vk_mem_alloc.h>
 
+#include <Lyra/Windowing.hpp>
+#include <Lyra/Utilities/Sync.h>
+#include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Utilities/Msgbox.h>
+#include <Lyra/Graphics/RHIDescs.h>
+#include <Lyra/Graphics/RHIError.h>
+#include <Lyra/Utilities/Pointer.h>
+#include <Lyra/Utilities/BitFlags.h>
 #include <Lyra/Utilities/Function.h>
 #include <Lyra/Utilities/Conversion.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Utilities/Compatibility.h>
-#include <Lyra/Graphics/RHIAPI.h>
-#include <Lyra/Graphics/RHIDescs.h>
-#include <Lyra/Graphics/RHIError.h>
-#include <Lyra/Windowing/WSIAPI.h>
-#include <Lyra/Windowing/WSIUtils.h>
-#include <Lyra/Windowing/WSITypes.h>
 
 using namespace lyra;
 
 static const char* KHR_PORTABILITY_EXTENSION_NAME = "VK_KHR_portability_subset";
 static const char* LUNARG_VALIDATION_LAYER_NAME   = "VK_LAYER_KHRONOS_validation";
+
+enum struct VulkanBufferFlag : uint
+{
+    NONE = 0,
+};
+
+enum struct VulkanTextureFlag : uint
+{
+    NONE             = 0,
+    OWNED_ALLOCATION = 1 << 0,
+    SWAPCHAIN_IMAGE  = 1 << 1,
+};
+
+ENABLE_BIT_FLAGS(VulkanBufferFlag);
+using VulkanBufferFlags = BitFlags<VulkanBufferFlag>;
+
+ENABLE_BIT_FLAGS(VulkanTextureFlag);
+using VulkanTextureFlags = BitFlags<VulkanTextureFlag>;
 
 template <typename T>
 struct VulkanDestroyer
@@ -87,8 +108,9 @@ struct VulkanBuffer
     VmaAllocationInfo alloc_info     = {};
     VkDeviceAddress   device_address = 0ull;
 
-    uint8_t* mapped_data = nullptr;
-    uint64_t mapped_size = 0ull;
+    uint8_t*          mapped_data = nullptr;
+    ulong             mapped_size = 0ull;
+    VulkanBufferFlags flags       = VulkanBufferFlag::NONE;
 
     // implementation in VkBuffer.cpp
     explicit VulkanBuffer();
@@ -102,7 +124,7 @@ struct VulkanBuffer
     bool valid() const { return buffer != VK_NULL_HANDLE; }
 
     template <typename T>
-    auto get_mapped_data_typed() -> T*
+    T* get_mapped_data_typed()
     {
         return reinterpret_cast<T*>(mapped_data);
     }
@@ -118,12 +140,15 @@ struct VulkanBuffer
 struct VulkanTextureView;
 struct VulkanTexture
 {
-    VkImage            image = VK_NULL_HANDLE;
-    VmaAllocation      allocation;
-    VmaAllocationInfo  alloc_info = {};
-    VkFormat           format     = VK_FORMAT_UNDEFINED;
-    VkImageAspectFlags aspects    = 0;
-    VkExtent2D         area       = {}; // only used for Render Area
+    VkImage            image        = VK_NULL_HANDLE;
+    VmaAllocation      allocation   = {};
+    VmaAllocationInfo  alloc_info   = {};
+    VkFormat           format       = VK_FORMAT_UNDEFINED;
+    VkImageType        image_type   = VK_IMAGE_TYPE_2D;
+    uint               array_layers = 1;
+    VkImageAspectFlags aspects      = 0;
+    VkExtent2D         area         = {}; // only used for Render Area
+    VulkanTextureFlags flags        = VulkanTextureFlag::NONE;
 
     // implementation in VkImage.cpp
     explicit VulkanTexture();
@@ -132,6 +157,8 @@ struct VulkanTexture
     void destroy();
 
     bool valid() const { return image != VK_NULL_HANDLE; }
+    bool is_owned() const { return flags.contains(VulkanTextureFlag::OWNED_ALLOCATION); }
+    bool is_swapchain() const { return flags.contains(VulkanTextureFlag::SWAPCHAIN_IMAGE); }
 };
 
 struct VulkanTextureView
@@ -170,7 +197,7 @@ struct VulkanFence
     explicit VulkanFence();
     explicit VulkanFence(bool signaled);
 
-    void wait(uint64_t timeout = UINT64_MAX);
+    void wait(ulong timeout = UINT64_MAX);
     void reset();
     void destroy();
 
@@ -204,7 +231,7 @@ struct VulkanQuerySet
 {
     VkQueryPool pool  = VK_NULL_HANDLE;
     VkQueryType type  = VK_QUERY_TYPE_TIMESTAMP;
-    uint32_t    count = 0;
+    uint        count = 0;
 
     // implementation in VkQuery.cpp
     explicit VulkanQuerySet();
@@ -234,6 +261,7 @@ struct VulkanBindGroupLayout
     bool                  bindless = false;
 
     HashMap<uint, VkDescriptorType> binding_types = {};
+    Vector<GPUBindGroupLayoutEntry> entries       = {};
 
     // implementation in VkLayout.cpp
     explicit VulkanBindGroupLayout();
@@ -244,9 +272,50 @@ struct VulkanBindGroupLayout
     bool valid() const { return layout != VK_NULL_HANDLE; }
 };
 
+struct VulkanResourceTable
+{
+    struct BoundSet
+    {
+        VkDescriptorPool pool              = VK_NULL_HANDLE;
+        VkDescriptorSet  set               = VK_NULL_HANDLE;
+        ulong            synced_generation = 0;
+    };
+
+    struct HandleBuffer
+    {
+        VkBuffer      buffer     = VK_NULL_HANDLE;
+        VmaAllocation allocation = VK_NULL_HANDLE;
+        void*         mapped     = nullptr;
+    };
+
+    GPUResourceTableDescriptor            desc;
+    HashMap<ulong, GPUResourceTableEntry> entries;
+    HashMap<uintptr_t, BoundSet>          cached_sets;
+    HashMap<GPUIndex32, HandleBuffer>     binding_buffers;
+    VkDescriptorPool                      heap_pool              = VK_NULL_HANDLE;
+    VkDescriptorSet                       heap_set               = VK_NULL_HANDLE;
+    ulong                                 heap_synced_generation = 0;
+    ulong                                 generation             = 1;
+    CString                               label                  = "";
+
+    explicit VulkanResourceTable() = default;
+    explicit VulkanResourceTable(const GPUResourceTableDescriptor& descriptor)
+        : desc(descriptor), label(descriptor.label) {}
+
+    // implementation in VkLayout.cpp
+    auto get_or_create_handle_buffer(GPUIndex32 binding, uint capacity) -> HandleBuffer&;
+    void update(uint count, const GPUResourceTableEntry* in_entries);
+    auto get_or_sync_descriptor_set(const VulkanBindGroupLayout& bgl) -> VkDescriptorSet;
+    auto get_or_sync_heap_set() -> VkDescriptorSet;
+    void destroy();
+    bool valid() const { return true; }
+};
+
 struct VulkanPipelineLayout
 {
-    VkPipelineLayout layout = VK_NULL_HANDLE;
+    VkPipelineLayout                 layout                    = VK_NULL_HANDLE;
+    Vector<GPUBindGroupLayoutHandle> bind_group_layout_handles = {};
+    bool                             has_bindless_heap         = false;
 
     // implementation in VkLayout.cpp
     explicit VulkanPipelineLayout();
@@ -259,13 +328,15 @@ struct VulkanPipelineLayout
 
 struct VulkanPipeline
 {
-    VkPipeline       pipeline = VK_NULL_HANDLE;
-    VkPipelineCache  cache    = VK_NULL_HANDLE;
-    VkPipelineLayout layout   = VK_NULL_HANDLE; // VulkanPipeline does NOT own this.
+    VkPipeline              pipeline               = VK_NULL_HANDLE;
+    VkPipelineCache         cache                  = VK_NULL_HANDLE;
+    VkPipelineLayout        layout                 = VK_NULL_HANDLE; // VulkanPipeline does NOT own this.
+    GPUPipelineLayoutHandle pipeline_layout_handle = {};
 
     // implementation in VkPipeline.cpp
     explicit VulkanPipeline();
     explicit VulkanPipeline(const GPURenderPipelineDescriptor& desc);
+    explicit VulkanPipeline(const GPUMeshPipelineDescriptor& desc);
     explicit VulkanPipeline(const GPUComputePipelineDescriptor& desc);
     explicit VulkanPipeline(const GPURayTracingPipelineDescriptor& desc);
 
@@ -302,7 +373,7 @@ struct VulkanTlas
 
 struct VulkanBlas
 {
-    uint64_t                                         reference  = 0ull;
+    ulong                                            reference  = 0ull;
     VkAccelerationStructureKHR                       blas       = VK_NULL_HANDLE;
     VkAccelerationStructureBuildGeometryInfoKHR      build      = {};
     VkAccelerationStructureBuildSizesInfoKHR         sizes      = {};
@@ -326,10 +397,18 @@ struct VulkanBlas
 
 struct VulkanDescriptorPool
 {
+    struct PoolPage
+    {
+        VkDescriptorPool                pool        = VK_NULL_HANDLE;
+        uint                            used_sets   = 0;
+        uint                            max_sets    = 0;
+        HashMap<VkDescriptorType, uint> used_counts = {};
+        HashMap<VkDescriptorType, uint> max_counts  = {};
+    };
+
     GPUBindGroupHeapDescriptor desc      = {};
-    Vector<VkDescriptorPool>   pools     = {};
-    Vector<uint32_t>           counts    = {};
-    uint32_t                   poolindex = 0;
+    Vector<PoolPage>           pages     = {};
+    uint                       poolindex = 0;
 
     explicit VulkanDescriptorPool() : desc({}) {}
     explicit VulkanDescriptorPool(const GPUBindGroupHeapDescriptor& desc) : desc(desc) {}
@@ -342,55 +421,17 @@ struct VulkanDescriptorPool
 
     void reset();
 
-    auto allocate(
-        VkDescriptorSetLayout layout,
-        uint                  set_count      = 1,
-        uint                  bindless_count = 0) -> VkDescriptorSet;
+    auto allocate(const VulkanBindGroupLayout& layout) -> VkDescriptorSet;
+    auto allocate_batch(const VulkanBindGroupLayout& layout, uint set_count) -> Vector<VkDescriptorSet>;
 
-    uint find_pool_index(uint index);
-};
-
-struct VulkanCommandBuffer
-{
-    // used to check vulkan buffer usage,
-    // vulkan command buffers are short-lived, only usable within the frame.
-    // frame id must match VulkanFrame's id
-    uint32_t frame_id = 0u;
-
-    // cpu/gpu synchronization
-    VulkanFence fence;
-
-    // query sets
-    VulkanQuerySet     query_set;
-    Optional<uint32_t> query_index;
-
-    VkQueue         command_queue  = VK_NULL_HANDLE;
-    VkCommandBuffer command_buffer = VK_NULL_HANDLE;
-
-    // cache for pipeline
-    VkPipeline          last_bound_pipeline = VK_NULL_HANDLE;
-    VkPipelineLayout    last_bound_layout   = VK_NULL_HANDLE;
-    VkPipelineBindPoint last_bound_point    = VK_PIPELINE_BIND_POINT_COMPUTE;
-
-    // gpu/gpu synchronization
-    Vector<VkSemaphoreSubmitInfo> wait_semaphores   = {};
-    Vector<VkSemaphoreSubmitInfo> signal_semaphores = {};
-
-    // additional resources to be clean-up after command buffer is reset
-    Vector<VulkanBuffer> temporary_buffers;
-
-    // implementation in VkCommandBuffer.cpp
-    void wait(const VulkanSemaphore& fence, GPUBarrierSyncFlags sync);
-    void signal(const VulkanSemaphore& fence, GPUBarrierSyncFlags sync);
-    void reset();
-    void submit();
-    void begin();
-    void end();
+    uint find_or_create_page(const HashMap<VkDescriptorType, uint>& required_per_set, uint set_count);
+    uint create_page(const HashMap<VkDescriptorType, uint>& required_per_set, uint set_count);
 };
 
 struct VulkanCommandPool
 {
     VkCommandPool command_pool = VK_NULL_HANDLE;
+    VkFence       fence        = VK_NULL_HANDLE;
 
     // implementation in VkCommandPool.cpp
     void init(uint queue_family_index);
@@ -401,7 +442,7 @@ struct VulkanCommandPool
     struct AllocatedCommandBuffers
     {
         Vector<VkCommandBuffer> allocated;
-        uint32_t                index;
+        uint                    index = 0;
 
         auto allocate(VkCommandPool pool, VkCommandBufferLevel level) -> VkCommandBuffer;
         void reset(VkCommandPool pool, bool free);
@@ -411,12 +452,78 @@ struct VulkanCommandPool
     AllocatedCommandBuffers secondary;
 };
 
+struct VulkanCommandBuffer
+{
+    // used to check vulkan buffer usage,
+    // vulkan command buffers are short-lived, only usable within the frame.
+    // frame id must match VulkanFrame's id
+    uint frame_id = 0u;
+
+    // cpu/gpu synchronization
+    VulkanFence fence;
+
+    // query sets
+    VulkanQuerySet query_set;
+    Optional<uint> query_index;
+
+    VkQueue         command_queue  = VK_NULL_HANDLE;
+    VkCommandBuffer command_buffer = VK_NULL_HANDLE;
+
+    // cache for pipeline
+    VkPipeline              last_bound_pipeline        = VK_NULL_HANDLE;
+    VkPipelineLayout        last_bound_layout          = VK_NULL_HANDLE;
+    GPUPipelineLayoutHandle last_bound_pipeline_layout = {};
+    VkPipelineBindPoint     last_bound_point           = VK_PIPELINE_BIND_POINT_COMPUTE;
+
+    // gpu/gpu synchronization
+    Vector<VkSemaphoreSubmitInfo> wait_semaphores   = {};
+    Vector<VkSemaphoreSubmitInfo> signal_semaphores = {};
+
+    VulkanCommandPool* pool       = nullptr;
+    GPUQueueType       queue_type = GPUQueueType::DEFAULT;
+
+    HashMap<GPUIndex32, GPUResourceTableHandle> bound_resource_tables = {};
+
+    // implementation in VkCommandBuffer.cpp
+    void wait(const VulkanSemaphore& fence, GPUBarrierSyncFlags sync);
+    void signal(const VulkanSemaphore& fence, GPUBarrierSyncFlags sync);
+    void reset();
+    void submit();
+    void begin();
+    void end();
+    void destroy();
+};
+
+struct VulkanCommandPoolManager
+{
+    uint queue_family_index = 0;
+
+    struct InflightEntry
+    {
+        VulkanCommandPool*      pool = nullptr;
+        GPUCommandEncoderHandle cmd_handle;
+        VkFence                 fence_to_wait = VK_NULL_HANDLE;
+    };
+
+    Vector<Own<VulkanCommandPool>> all_pools;
+    Vector<VulkanCommandPool*>     unused_pools;
+    Vector<InflightEntry>          inflight_pools;
+    Mutex                          mutex;
+
+    void init(uint family_index);
+    void destroy();
+    auto acquire_pool() -> VulkanCommandPool*;
+    void release_pool(VulkanCommandPool* pool, GPUCommandEncoderHandle cmd_handle, VkFence fence_to_wait);
+    void process_completed_pools();
+    void wait_idle();
+};
+
 struct VulkanFrame
 {
     // used to check command buffer usage,
     // command buffers are short-lived, only usable within the frame.
     // frame id must match VulkanFrame's id
-    uint32_t frame_id = 0u;
+    uint frame_id = 0u;
 
     // NOTE: VulkanFrame does NOT own these synchronization primitives.
     // these should be copied from VulkanSwapchain::Frame when frame is selected.
@@ -424,26 +531,13 @@ struct VulkanFrame
     GPUFenceHandle  image_available_semaphore;
     GPUFenceHandle  render_complete_semaphore;
     Vector<VkFence> existing_fences;
-
-    VulkanCommandPool compute_command_pool;
-    VulkanCommandPool graphics_command_pool;
-    VulkanCommandPool transfer_command_pool;
-
-    // allocate command buffers
-    Vector<VulkanCommandBuffer> allocated_command_buffers;
-
-    // shortcut for cmd buffer
-    auto& command(GPUCommandEncoderHandle handle)
-    {
-        return allocated_command_buffers.at(handle.value);
-    }
+    bool            frame_has_work = false;
 
     // implementation in VkFrame.cpp
     void init();
     void wait();
     void reset();
     void free();
-    auto allocate(GPUQueueType type, bool primary) -> GPUCommandEncoderHandle;
     void destroy();
 };
 
@@ -505,6 +599,8 @@ using VulkanPipelineManager        = VulkanResourceManager<VulkanPipeline>;
 using VulkanPipelineLayoutManager  = VulkanResourceManager<VulkanPipelineLayout>;
 using VulkanDescriptorPoolManager  = VulkanResourceManager<VulkanDescriptorPool>;
 using VulkanBindGroupLayoutManager = VulkanResourceManager<VulkanBindGroupLayout>;
+using VulkanResourceTableManager   = VulkanResourceManager<VulkanResourceTable>;
+using VulkanCommandBufferManager   = VulkanResourceManager<VulkanCommandBuffer>;
 
 struct VulkanRHI
 {
@@ -539,6 +635,14 @@ struct VulkanRHI
     // swapchain tracker
     GPUSurfaceHandle surface_tracker;
 
+    // command pool managers
+    VulkanCommandPoolManager   compute_pool_mgr;
+    VulkanCommandPoolManager   transfer_pool_mgr;
+    VulkanCommandPoolManager   graphics_pool_mgr;
+    VulkanCommandBufferManager command_buffers;
+    Mutex                      command_buffers_mutex;
+    Mutex                      queue_mutex;
+
     // collection of objects
     VulkanSwapchainManager       swapchains;
     VulkanSemaphoreManager       fences;
@@ -554,11 +658,33 @@ struct VulkanRHI
     VulkanPipelineLayoutManager  pipeline_layouts;
     VulkanDescriptorPoolManager  descriptor_pools;
     VulkanBindGroupLayoutManager bind_group_layouts;
+    VulkanResourceTableManager   resource_tables;
+    VkDescriptorSetLayout        bindless_heap_set_layout = VK_NULL_HANDLE;
 
-    auto current_frame() -> VulkanFrame& { return frames.at(current_frame_index % frames.size()); }
+    auto get_or_create_bindless_heap_set_layout() -> VkDescriptorSetLayout;
+
+    VulkanCommandPoolManager& get_pool_mgr(GPUQueueType type)
+    {
+        switch (type) {
+            case GPUQueueType::DEFAULT:
+                return graphics_pool_mgr;
+            case GPUQueueType::COMPUTE:
+                return compute_pool_mgr;
+            case GPUQueueType::TRANSFER:
+                return transfer_pool_mgr;
+        }
+        return graphics_pool_mgr;
+    }
+
+    auto command(GPUCommandEncoderHandle handle) -> VulkanCommandBuffer&;
+
+    VulkanFrame& current_frame()
+    {
+        return frames.at(current_frame_index % frames.size());
+    }
 
     // debug label
-    void set_debug_label(VkObjectType type, uint64_t handle, CString name)
+    void set_debug_label(VkObjectType type, ulong handle, CString name)
     {
         static auto vkSetDebugUtilsObjectNameEXT = (PFN_vkSetDebugUtilsObjectNameEXT)
             vkGetInstanceProcAddr(instance, "vkSetDebugUtilsObjectNameEXT");
@@ -648,10 +774,12 @@ namespace api
     // pipeline apis
     bool create_render_pipeline(GPURenderPipelineHandle& handle, const GPURenderPipelineDescriptor& desc);
     void delete_render_pipeline(GPURenderPipelineHandle pipeline);
+    bool create_mesh_pipeline(GPURenderPipelineHandle& handle, const GPUMeshPipelineDescriptor& desc);
     bool create_compute_pipeline(GPUComputePipelineHandle& handle, const GPUComputePipelineDescriptor& desc);
     void delete_compute_pipeline(GPUComputePipelineHandle pipeline);
     bool create_raytracing_pipeline(GPURayTracingPipelineHandle& handle, const GPURayTracingPipelineDescriptor& desc);
     void delete_raytracing_pipeline(GPURayTracingPipelineHandle pipeline);
+    bool get_raytracing_shader_group_handles(GPURayTracingPipelineHandle pipeline, uint first_group, uint group_count, GPUSize64 data_size, void* data);
 
     // vulkan frame logic
     void new_frame();
@@ -667,6 +795,10 @@ namespace api
     void delete_bind_group_heap(GPUBindGroupHeapHandle heap);
     void reset_bind_group_heap(GPUBindGroupHeapHandle heap);
 
+    bool create_resource_table(GPUResourceTableHandle& table, const GPUResourceTableDescriptor& desc);
+    void delete_resource_table(GPUResourceTableHandle table);
+    void update_resource_table(GPUResourceTableHandle table, uint count, const GPUResourceTableEntry* entries);
+
     // command buffer
     bool create_command_buffer(GPUCommandEncoderHandle& cmdbuffer, const GPUCommandBufferDescriptor& descriptor);
     bool create_command_bundle(GPUCommandEncoderHandle& cmdbuffer, const GPUCommandBundleDescriptor& descriptor);
@@ -675,6 +807,7 @@ namespace api
     // device/queue related
     void wait_idle();
     void wait_fence(GPUFenceHandle handle);
+    bool poll_fence(GPUFenceHandle handle);
 
 } // namespace api
 
@@ -692,6 +825,7 @@ namespace cmd
     void set_compute_pipeline(GPUCommandEncoderHandle cmdbuffer, GPUComputePipelineHandle pipeline);
     void set_raytracing_pipeline(GPUCommandEncoderHandle cmdbuffer, GPURayTracingPipelineHandle pipeline);
     void set_bind_group(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUBindGroupHandle bind_group, GPUBufferDynamicOffsets dynamic_offsets);
+    void set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUResourceTableHandle table);
     void set_immediates(GPUCommandEncoderHandle cmdbuffer, uint offset, uint size, const void* data);
     void set_index_buffer(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle buffer, GPUIndexFormat format, GPUSize64 offset, GPUSize64 size);
     void set_vertex_buffer(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 slot, GPUBufferHandle buffer, GPUSize64 offset, GPUSize64 size);
@@ -699,8 +833,11 @@ namespace cmd
     void draw_indexed(GPUCommandEncoderHandle cmdbuffer, GPUSize32 index_count, GPUSize32 instance_count, GPUSize32 first_index, GPUSignedOffset32 base_vertex, GPUSize32 first_instance);
     void draw_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count);
     void draw_indexed_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count);
+    void draw_mesh_tasks(GPUCommandEncoderHandle cmdbuffer, GPUSize32 group_count_x, GPUSize32 group_count_y, GPUSize32 group_count_z);
+    void draw_mesh_tasks_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset);
     void dispatch_workgroups(GPUCommandEncoderHandle cmdbuffer, GPUSize32 x, GPUSize32 y, GPUSize32 z);
     void dispatch_workgroups_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset);
+    void trace_rays(GPUCommandEncoderHandle cmdbuffer, const GPUTraceRaysDescriptor& descriptor);
     void copy_buffer_to_buffer(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle source, GPUSize64 source_offset, GPUBufferHandle destination, GPUSize64 destination_offset, GPUSize64 size);
     void copy_buffer_to_texture(GPUCommandEncoderHandle cmdbuffer, const GPUTexelCopyBufferInfo& source, const GPUTexelCopyTextureInfo& destination, GPUExtent3D copy_size);
     void copy_texture_to_buffer(GPUCommandEncoderHandle cmdbuffer, const GPUTexelCopyTextureInfo& source, const GPUTexelCopyBufferInfo& destination, const GPUExtent3D& copy_size);
@@ -779,14 +916,45 @@ auto get_buffer_device_address(VkBuffer buffer) -> VkDeviceAddress;
 
 // vulkan descriptor pool
 auto create_bind_group(const GPUBindGroupDescriptor& desc) -> GPUBindGroupHandle;
-auto create_descriptor_pool(uint max_sets) -> VkDescriptorPool;
+auto create_descriptor_pool(uint max_sets, const HashMap<VkDescriptorType, uint>& type_capacities, bool update_after_bind) -> VkDescriptorPool;
 void reset_descriptor_pool(VkDescriptorPool pool);
 void delete_descriptor_pool(VkDescriptorPool pool);
 
 // adapter/device utils
+struct VulkanPhysicalDeviceFeatures
+{
+    VkPhysicalDeviceFeatures2                        features2{};
+    VkPhysicalDeviceVulkan11Features                 vulkan11{};
+    VkPhysicalDeviceScalarBlockLayoutFeatures        scalar_layout{};
+    VkPhysicalDeviceSynchronization2Features         synchronization2{};
+    VkPhysicalDeviceTimelineSemaphoreFeatures        timeline_semaphore{};
+    VkPhysicalDeviceImagelessFramebufferFeatures     imageless_framebuffer{};
+    VkPhysicalDeviceDynamicRenderingFeatures         dynamic_rendering{};
+    VkPhysicalDeviceDescriptorIndexingFeatures       descriptor_indexing{};
+    VkPhysicalDeviceBufferDeviceAddressFeatures      buffer_device_address{};
+    VkPhysicalDeviceHostQueryResetFeatures           host_query_reset{};
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration_structure{};
+    VkPhysicalDeviceRayTracingPipelineFeaturesKHR    raytracing_pipeline{};
+    VkPhysicalDeviceRayQueryFeaturesKHR              ray_query{};
+    VkPhysicalDeviceMaintenance5FeaturesKHR          maintenance5{};
+    VkPhysicalDeviceDepthClipControlFeaturesEXT      depth_clip_control{};
+};
+
 bool has_portability_subset(VkPhysicalDevice physicalDevice);
 auto get_supported_instance_extensions() -> HashSet<String>;
 auto get_supported_device_extensions(VkPhysicalDevice device) -> HashSet<String>;
+auto query_physical_device_features(VkPhysicalDevice device, const HashSet<String>& supported_extensions) -> VulkanPhysicalDeviceFeatures;
+/**
+ * @brief Query supported RHI feature flags from physical device capabilities, queue families, and format properties.
+ */
+auto query_device_supported_features(
+    VkPhysicalDevice                          device,
+    VkSurfaceKHR                              surface,
+    const HashSet<String>&                    supported_extensions,
+    const VulkanPhysicalDeviceFeatures&       queried,
+    const VkPhysicalDeviceSubgroupProperties* subgroup_props = nullptr) -> GPUSupportedFeatures;
+bool supports_bindless_features(const VkPhysicalDeviceDescriptorIndexingFeatures& features);
+bool supports_acceleration_structure_features(const HashSet<String>& supported_extensions, const VulkanPhysicalDeviceFeatures& features);
 auto find_queue_family_indices(VkPhysicalDevice device, VkSurfaceKHR surface) -> QueueFamilyIndices;
 
 // swaphain utils
@@ -816,6 +984,11 @@ T& fetch_resource(VulkanResourceManager<T>& manager, Handle handle)
     return *resource;
 }
 
+inline VulkanCommandBuffer& VulkanRHI::command(GPUCommandEncoderHandle handle)
+{
+    return fetch_resource(command_buffers, handle);
+}
+
 inline VKAPI_ATTR VkBool32 VKAPI_CALL vulkan_debug_callback(
     VkDebugUtilsMessageSeverityFlagBitsEXT      messageSeverity,
     VkDebugUtilsMessageTypeFlagsEXT             messageType,
@@ -838,7 +1011,7 @@ inline VKAPI_ATTR VkBool32 VKAPI_CALL vulkan_debug_callback(
         VkResult res = (result);                                                            \
         if (res != VK_SUCCESS) {                                                            \
             get_logger()->error("{}:{}", __FILE__, __LINE__);                               \
-            auto msg = std::string(to_string(res));                                         \
+            auto msg = String(to_string(res));                                              \
             get_logger()->error("{}", msg);                                                 \
             if (res == VK_ERROR_OUT_OF_HOST_MEMORY || res == VK_ERROR_OUT_OF_DEVICE_MEMORY) \
                 throw GPUOutOfMemoryError(msg);                                             \

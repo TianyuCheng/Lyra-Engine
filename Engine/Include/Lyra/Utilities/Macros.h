@@ -3,6 +3,8 @@
 #ifndef LYRA_ENGINE_UTILITIES_MACROS_H
 #define LYRA_ENGINE_UTILITIES_MACROS_H
 
+#include <cassert>
+
 // force inline
 #ifdef _MSC_VER
 #define FORCE_INLINE __forceinline

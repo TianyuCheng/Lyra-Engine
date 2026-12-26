@@ -148,9 +148,9 @@ void SceneTree::update_node_recursive(NodeIndex node_idx, const Matrix4x4& paren
     auto& node            = nodes[node_idx];
     auto  entity          = node.entity;
     auto& local_transform = world.get_component<TransformLocal>(entity);
-    auto& world_transform = world.get_component<TransformWorld>(entity);
 
-    bool is_dirty = parent_dirty || local_transform.flags.contains(TransformFlag::LOCAL_DIRTY);
+    Matrix4x4 next_world_xform = Matrix4x4(1.0f);
+    bool      is_dirty         = parent_dirty || local_transform.flags.contains(TransformFlag::LOCAL_DIRTY);
     if (is_dirty) {
         // mark world dirty for children
         local_transform.flags.set(TransformFlag::WORLD_DIRTY);
@@ -161,11 +161,15 @@ void SceneTree::update_node_recursive(NodeIndex node_idx, const Matrix4x4& paren
         Matrix4x4 translation = glm::translate(Matrix4x4(1.0f), local_transform.position);
         Matrix4x4 local_xform = translation * rotation * scale;
 
-        world_transform.xform = parent_xform * local_xform;
+        next_world_xform = parent_xform * local_xform;
+        world.registry.patch<TransformWorld>(entity, [&](TransformWorld& world_transform) {
+            world_transform.xform = next_world_xform;
+        });
 
         // clear local dirty flag
         local_transform.flags.unset(TransformFlag::LOCAL_DIRTY);
     } else {
+        next_world_xform = world.get_component<TransformWorld>(entity).xform;
         // ensure world dirty is cleared if we didn't update
         local_transform.flags.unset(TransformFlag::WORLD_DIRTY);
     }
@@ -173,7 +177,7 @@ void SceneTree::update_node_recursive(NodeIndex node_idx, const Matrix4x4& paren
     // traverse children
     NodeIndex child_idx = node.first_child;
     while (child_idx != INVALID_NODE) {
-        update_node_recursive(child_idx, world_transform.xform, is_dirty);
+        update_node_recursive(child_idx, next_world_xform, is_dirty);
         child_idx = nodes[child_idx].next_sibling;
     }
 }

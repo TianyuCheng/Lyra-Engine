@@ -1,6 +1,5 @@
 // reference: https://alain.xyz/blog/raw-directx12
-#include <Lyra/Windowing/WSIAPI.h>
-#include <Lyra/Windowing/WSITypes.h>
+#include <Lyra/Windowing.hpp>
 
 #include "D3D12Utils.h"
 
@@ -28,9 +27,13 @@ D3D12Swapchain::D3D12Swapchain(const GPUSurfaceDescriptor& desc) : desc(desc)
     uint existing_image_available_fences = static_cast<uint>(image_available_fences.size());
     assert(existing_image_available_fences == 0u || existing_image_available_fences == logic_frame_count);
     if (existing_image_available_fences == 0u) {
+        auto rhi = get_rhi();
         image_available_fences.resize(logic_frame_count);
-        for (uint i = 0; i < logic_frame_count; i++)
-            api::create_fence(image_available_fences.at(i));
+        for (uint i = 0; i < logic_frame_count; i++) {
+            auto obj                     = D3D12Fence(true);
+            auto ind                     = rhi->fences.add(obj);
+            image_available_fences.at(i) = GPUFenceHandle::create(ind);
+        }
     }
 
     // create render complete semaphores (each image must have its own render complete semaphore)
@@ -149,6 +152,7 @@ void D3D12Swapchain::Frame::init(D3D12Swapchain* swp, uint backbuffer_index, uin
     D3D12Texture texture;
     texture.samples     = 1;
     texture.format      = infer_texture_format(swp->format);
+    texture.rhi_format  = swp->format;
     texture.area.width  = width;
     texture.area.height = height;
     texture.usages      = GPUTextureUsage::RENDER_ATTACHMENT | GPUTextureUsage::COPY_DST;
@@ -227,6 +231,12 @@ void api::new_frame()
 
     // clear all existing fences
     frame.existing_fences.clear();
+
+    // process completed pools
+    rhi->graphics_pool_mgr.process_completed_pools();
+    rhi->compute_pool_mgr.process_completed_pools();
+    rhi->transfer_pool_mgr.process_completed_pools();
+    rhi->bundle_pool_mgr.process_completed_pools();
 }
 
 void api::end_frame()
@@ -302,16 +312,15 @@ bool api::present_curr_frame(GPUSurfaceHandle surface)
     auto& image_available_fence = fetch_resource(rhi->fences, frame.image_available_fence);
     auto& render_complete_fence = fetch_resource(rhi->fences, frame.render_complete_fence);
 
-    // check if nothing has been down, insert dummy workloads if needed
-    if (frame.allocated_command_buffers.empty()) {
-        auto  command_buffer_handle = frame.allocate(GPUQueueType::COMPUTE, true);
-        auto& command_buffer        = frame.command(command_buffer_handle);
-        command_buffer.begin();
+    // check if nothing has been done, insert dummy workloads if needed
+    if (!frame.frame_has_work) {
+        GPUCommandEncoderHandle command_buffer_handle;
+        api::create_command_buffer(command_buffer_handle, GPUCommandBufferDescriptor{.queue = GPUQueueType::COMPUTE});
+        auto& command_buffer = rhi->command(command_buffer_handle);
         default_swapchain_image_barrier(swp, command_buffer.command_buffer);
-        command_buffer.end();
         command_buffer.wait(image_available_fence, GPUBarrierSync::NONE);
         command_buffer.signal(render_complete_fence, GPUBarrierSync::ALL);
-        command_buffer.submit();
+        api::submit_command_buffer(command_buffer_handle);
     }
 
     // signal the image available for current frame

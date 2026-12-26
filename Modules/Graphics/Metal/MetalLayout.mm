@@ -37,13 +37,20 @@ MetalBindGroupLayout::MetalBindGroupLayout(const GPUBindGroupLayoutDescriptor& d
             return;
         }
 
-        if (entries[0].binding.from_argument_buffer) {
+        bool use_argument_buffer = false;
+        for (const auto& entry : entries) {
+            if (entry.count == static_cast<GPUIndex32>(~0u) || entry.count >= 1024u) {
+                is_unbounded = true;
+            }
+            if (entry.binding.from_argument_buffer || entry.count > 1) {
+                use_argument_buffer = true;
+            }
+        }
+
+        if (use_argument_buffer && !is_unbounded) {
             auto            rhi       = get_rhi();
             NSMutableArray* arguments = [NSMutableArray new];
             for (const auto& entry : entries) {
-                if (!entry.binding.from_argument_buffer) {
-                    throw GPUValidationError("Mixing argument buffer and direct bindings in one bind group layout is not supported.");
-                }
                 MTLArgumentDescriptor* arg = [MTLArgumentDescriptor new];
                 arg.index                  = entry.binding.index;
                 arg.dataType               = get_mtl_data_type(entry.type);
@@ -99,7 +106,7 @@ void MetalPipelineLayout::init(const GPUPipelineLayoutDescriptor& desc)
 
         auto& layout = fetch_resource(rhi->bind_group_layouts, handle);
 
-        if (layout.encoder) {
+        if (layout.encoder || layout.is_unbounded) {
             uint key            = (set << 16) | 0; // Use binding 0 as representative for the set
             buffer_indices[key] = current_buffer_index++;
         } else {

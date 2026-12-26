@@ -1,16 +1,17 @@
 #include <fstream>
-#include <Lyra/Utilities/Macros.h>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Assets/AMSAPI.h>
-#include <Lyra/FileSystem/VFSAPI.h>
-#include <Lyra/Assets/Format/ModelAsset.h>
-#include "ModelUtils.h"
 
+// library headers
+#include <Lyra/Assets.hpp>
+#include <Lyra/Utilities.hpp>
+#include <Lyra/FileSystem.hpp>
+
+// third-party
 #include <tinyusdz.hh>
 #include <usda-reader.hh>
 #include <stream-reader.hh>
+
+// local headers
+#include "ModelUtils.h"
 
 using namespace lyra;
 using namespace lyra::model;
@@ -81,14 +82,14 @@ static uint extract_model_nodes(
 static void* load_model_asset(FileLoader* loader, FSPath path)
 {
     auto content = loader->read<char>(path);
-    if (content.empty()) {
+    if (!content || content->empty()) {
         get_logger()->error("failed to read model file: {}", path);
         return nullptr;
     }
 
     tinyusdz::StreamReader sr(
-        reinterpret_cast<const uint8_t*>(content.data()),
-        content.size(),
+        reinterpret_cast<const uint8_t*>(content->data()),
+        content->size(),
         false);
 
     tinyusdz::usda::USDAReader reader(&sr);
@@ -122,7 +123,7 @@ static uint get_model_extensions(CString* extensions)
 
 static bool save_model_asset(const void* raw_asset, OSPath path)
 {
-    const auto* asset = reinterpret_cast<const ModelAsset*>(raw_asset);
+    auto asset = reinterpret_cast<const ModelAsset*>(raw_asset);
     if (!asset) return false;
 
     std::ofstream file(path);
@@ -187,9 +188,11 @@ namespace lyra::model::loader
         get_logger()->set_level(parse_log_level_from_env("LYRA_MODEL_VERBOSITY"));
     }
 
-    void cleanup() {}
+    void cleanup()
+    {
+    }
 
-    auto create() -> AssetLoaderAPI
+    AssetLoaderAPI create()
     {
         auto api                     = AssetLoaderAPI{};
         api.load                     = load_model_asset;
@@ -201,10 +204,15 @@ namespace lyra::model::loader
 
 namespace lyra::model::saver
 {
-    void prepare() {}
-    void cleanup() {}
+    void prepare()
+    {
+    }
 
-    auto create() -> AssetSaverAPI
+    void cleanup()
+    {
+    }
+
+    AssetSaverAPI create()
     {
         auto api                     = AssetSaverAPI{};
         api.configure                = nullptr;

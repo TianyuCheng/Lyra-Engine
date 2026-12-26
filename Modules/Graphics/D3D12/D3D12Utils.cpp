@@ -1,5 +1,4 @@
 #include "D3D12Utils.h"
-#include "d3d12.h"
 #include "dxgiformat.h"
 
 static Logger logger = create_logger("D3D12", LogLevel::trace);
@@ -11,7 +10,7 @@ void set_rhi(D3D12RHI* instance)
     D3D12_RHI = instance;
 }
 
-auto get_rhi() -> D3D12RHI*
+D3D12RHI* get_rhi()
 {
     return D3D12_RHI;
 }
@@ -52,7 +51,9 @@ D3D12_RESOURCE_FLAGS infer_buffer_flags(GPUBufferUsageFlags usages)
 {
     D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE;
 
-    if (usages.contains(GPUBufferUsage::STORAGE)) {
+    if (usages.contains(GPUBufferUsage::STORAGE) &&
+        !usages.contains(GPUBufferUsage::MAP_WRITE) &&
+        !usages.contains(GPUBufferUsage::MAP_READ)) {
         flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
     }
 
@@ -156,8 +157,8 @@ DXGI_FORMAT infer_texture_format(GPUTextureFormat format)
             return DXGI_FORMAT_R10G10B10A2_UINT;
         case GPUTextureFormat::RGB10A2UNORM:
             return DXGI_FORMAT_R10G10B10A2_UNORM;
-        case GPUTextureFormat::RG11B10UFLOAT: // TODO: Check if this mapping is correct.
-            return DXGI_FORMAT_R10G10B10A2_TYPELESS;
+        case GPUTextureFormat::RG11B10UFLOAT:
+            return DXGI_FORMAT_R11G11B10_FLOAT;
         case GPUTextureFormat::RG32UINT:
             return DXGI_FORMAT_R32G32_UINT;
         case GPUTextureFormat::RG32SINT:
@@ -185,9 +186,9 @@ DXGI_FORMAT infer_texture_format(GPUTextureFormat format)
         case GPUTextureFormat::DEPTH16UNORM:
             return DXGI_FORMAT_D16_UNORM;
         case GPUTextureFormat::DEPTH24PLUS:
-            return DXGI_FORMAT_D24_UNORM_S8_UINT; // TODO: Check if this mapping is correct.
+            return DXGI_FORMAT_D32_FLOAT;
         case GPUTextureFormat::DEPTH24PLUS_STENCIL8:
-            return DXGI_FORMAT_D24_UNORM_S8_UINT;
+            return DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
         case GPUTextureFormat::DEPTH32FLOAT:
             return DXGI_FORMAT_D32_FLOAT;
         case GPUTextureFormat::DEPTH32FLOAT_STENCIL8:
@@ -266,6 +267,40 @@ DXGI_FORMAT infer_texture_format(GPUTextureFormat format)
     throw std::invalid_argument("invalid argument for GPUTextureFormat");
 }
 
+DXGI_FORMAT infer_typeless_depth_format(GPUTextureFormat format)
+{
+    switch (format) {
+        case GPUTextureFormat::DEPTH16UNORM:
+            return DXGI_FORMAT_R16_TYPELESS;
+        case GPUTextureFormat::DEPTH24PLUS:
+        case GPUTextureFormat::DEPTH24PLUS_STENCIL8:
+            return DXGI_FORMAT_R24G8_TYPELESS;
+        case GPUTextureFormat::DEPTH32FLOAT:
+            return DXGI_FORMAT_R32_TYPELESS;
+        case GPUTextureFormat::DEPTH32FLOAT_STENCIL8:
+            return DXGI_FORMAT_R32G8X24_TYPELESS;
+        default:
+            return infer_texture_format(format);
+    }
+}
+
+DXGI_FORMAT infer_srv_depth_format(GPUTextureFormat format)
+{
+    switch (format) {
+        case GPUTextureFormat::DEPTH16UNORM:
+            return DXGI_FORMAT_R16_UNORM;
+        case GPUTextureFormat::DEPTH24PLUS:
+        case GPUTextureFormat::DEPTH24PLUS_STENCIL8:
+            return DXGI_FORMAT_R24_UNORM_X8_TYPELESS;
+        case GPUTextureFormat::DEPTH32FLOAT:
+            return DXGI_FORMAT_R32_FLOAT;
+        case GPUTextureFormat::DEPTH32FLOAT_STENCIL8:
+            return DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS;
+        default:
+            return infer_texture_format(format);
+    }
+}
+
 D3D12_PRIMITIVE_TOPOLOGY_TYPE infer_topology_type(GPUPrimitiveTopology topology)
 {
     switch (topology) {
@@ -323,6 +358,7 @@ DXGI_ALPHA_MODE d3d12enum(GPUCompositeAlphaMode mode)
             return DXGI_ALPHA_MODE_UNSPECIFIED;
     }
 }
+
 DXGI_SWAP_EFFECT d3d12enum(GPUPresentMode mode)
 {
     switch (mode) {
@@ -723,7 +759,7 @@ D3D12_BARRIER_SYNC d3d12enum(GPUBarrierSyncFlags sync)
     return result;
 }
 
-auto d3d12enum(GPUBarrierAccessFlags access) -> D3D12_BARRIER_ACCESS
+D3D12_BARRIER_ACCESS d3d12enum(GPUBarrierAccessFlags access)
 {
     D3D12_BARRIER_ACCESS result = D3D12_BARRIER_ACCESS_COMMON;
 
@@ -758,7 +794,7 @@ auto d3d12enum(GPUBarrierAccessFlags access) -> D3D12_BARRIER_ACCESS
     return result;
 }
 
-auto d3d12enum(GPUBVHFlags flags) -> D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS
+D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS d3d12enum(GPUBVHFlags flags)
 {
     D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS result = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_NONE;
     // clang-format off
@@ -771,7 +807,7 @@ auto d3d12enum(GPUBVHFlags flags) -> D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUI
     return result;
 }
 
-auto d3d12enum(GPUBVHGeometryFlags flags) -> D3D12_RAYTRACING_GEOMETRY_FLAGS
+D3D12_RAYTRACING_GEOMETRY_FLAGS d3d12enum(GPUBVHGeometryFlags flags)
 {
     D3D12_RAYTRACING_GEOMETRY_FLAGS result = D3D12_RAYTRACING_GEOMETRY_FLAG_NONE;
     // clang-format off
@@ -835,6 +871,7 @@ uint size_of(DXGI_FORMAT format)
             return 4;
 
         // 64-bit formats
+        case DXGI_FORMAT_D32_FLOAT_S8X24_UINT:
         case DXGI_FORMAT_R16G16B16A16_UNORM:
         case DXGI_FORMAT_R16G16B16A16_SNORM:
         case DXGI_FORMAT_R16G16B16A16_UINT:
@@ -881,4 +918,10 @@ uint size_of(DXGI_FORMAT format)
         default:
             return 0; // unknown or unsupported format
     }
+}
+
+D3D12CommandBuffer& D3D12RHI::command(GPUCommandEncoderHandle handle)
+{
+    LockGuard lock(command_buffers_mutex);
+    return fetch_resource(command_buffers, handle);
 }

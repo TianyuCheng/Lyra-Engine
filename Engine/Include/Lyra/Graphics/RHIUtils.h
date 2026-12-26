@@ -3,27 +3,28 @@
 #ifndef LYRA_ENGINE_GRAPHICS_RHIUTILS_H
 #define LYRA_ENGINE_GRAPHICS_RHIUTILS_H
 
-#include <Lyra/Utilities/Assert.h>
-#include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Handle.h>
-#include <Lyra/Utilities/BitFlags.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Graphics/RHIEnums.h>
 
-ENABLE_BIT_FLAGS(lyra::RHIFlag);
-ENABLE_BIT_FLAGS(lyra::GPUShaderStage);
-ENABLE_BIT_FLAGS(lyra::GPUBufferUsage);
-ENABLE_BIT_FLAGS(lyra::GPUTextureUsage);
-ENABLE_BIT_FLAGS(lyra::GPUColorWrite);
-ENABLE_BIT_FLAGS(lyra::GPUBarrierSync);
-ENABLE_BIT_FLAGS(lyra::GPUBarrierAccess);
-ENABLE_BIT_FLAGS(lyra::GPUTextureAspect);
-ENABLE_BIT_FLAGS(lyra::GPUBVHFlag);
-ENABLE_BIT_FLAGS(lyra::GPUBVHGeometryFlag);
+#include <Lyra/Utilities/Assert.h>
+#include <Lyra/Utilities/Handle.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/String.h>
+#include <Lyra/Utilities/BitFlags.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {
+    ENABLE_BIT_FLAGS(RHIFlag);
+    ENABLE_BIT_FLAGS(GPUShaderStage);
+    ENABLE_BIT_FLAGS(GPUBufferUsage);
+    ENABLE_BIT_FLAGS(GPUTextureUsage);
+    ENABLE_BIT_FLAGS(GPUColorWrite);
+    ENABLE_BIT_FLAGS(GPUBarrierSync);
+    ENABLE_BIT_FLAGS(GPUBarrierAccess);
+    ENABLE_BIT_FLAGS(GPUTextureAspect);
+    ENABLE_BIT_FLAGS(GPUBVHFlag);
+    ENABLE_BIT_FLAGS(GPUBVHGeometryFlag);
+
     // NOTE: D3D12 uses root constants to implement immediates,
     // but root constant is similar to other descriptor table based
     // bind group layouts that requires both a register space, and
@@ -46,22 +47,22 @@ namespace lyra
 
     using BufferSource = uint8_t*;
 
-    using GPUBufferDynamicOffset   = uint32_t;
-    using GPUStencilValue          = uint32_t;
-    using GPUSampleMask            = uint32_t;
+    using GPUBufferDynamicOffset   = uint;
+    using GPUStencilValue          = uint;
+    using GPUSampleMask            = uint;
     using GPUDepthBias             = int32_t;
-    using GPUSize64                = uint64_t;
-    using GPUIntegerCoordinate     = uint32_t;
-    using GPUIndex32               = uint32_t;
-    using GPUSize32                = uint32_t;
+    using GPUSize64                = ulong;
+    using GPUIntegerCoordinate     = uint;
+    using GPUIndex32               = uint;
+    using GPUSize32                = uint;
     using GPUSignedOffset32        = int32_t;
-    using GPUIndex64               = uint64_t;
-    using GPUSize64Out             = uint64_t;
-    using GPUIntegerCoordinateOut  = uint32_t;
-    using GPUSize32Out             = uint32_t;
-    using GPUFlagsConstant         = uint32_t;
-    using GPUPipelineConstantValue = uint64_t;
-    using GPUBufferAddress         = uint64_t;
+    using GPUIndex64               = ulong;
+    using GPUSize64Out             = ulong;
+    using GPUIntegerCoordinateOut  = uint;
+    using GPUSize32Out             = uint;
+    using GPUFlagsConstant         = uint;
+    using GPUPipelineConstantValue = ulong;
+    using GPUBufferAddress         = ulong;
     using RHIFlags                 = BitFlags<RHIFlag>;
     using GPUShaderStageFlags      = BitFlags<GPUShaderStage>;
     using GPUBufferUsageFlags      = BitFlags<GPUBufferUsage>;
@@ -73,8 +74,63 @@ namespace lyra
     using GPUBVHGeometryFlags      = BitFlags<GPUBVHGeometryFlag>;
     using GPUTextureAspectFlags    = BitFlags<GPUTextureAspect>;
 
+    inline String to_string(GPUColorWriteFlags mask)
+    {
+        if (mask == GPUColorWrite::ALL) return "all";
+        if (mask.value == 0) return "none";
+
+        String s;
+        if (mask.contains(GPUColorWrite::RED)) s += "r";
+        if (mask.contains(GPUColorWrite::GREEN)) s += "g";
+        if (mask.contains(GPUColorWrite::BLUE)) s += "b";
+        if (mask.contains(GPUColorWrite::ALPHA)) s += "a";
+        return s;
+    }
+
     template <GPUObjectType E>
-    using GPUHandle = TypedEnumHandle<GPUObjectType, E, GPUIndex64>;
+    struct GPUHandle : public TypedEnumHandle<GPUObjectType, E, GPUIndex64>
+    {
+        static constexpr ulong RHI_MASK = 0xF000'0000'0000'0000ULL;
+        static constexpr ulong RAW_MASK = 0x0FFF'FFFF'FFFF'FFFFULL;
+
+        using Base = TypedEnumHandle<GPUObjectType, E, GPUIndex64>;
+        using Base::Base;
+        using Base::value;
+
+        FORCE_INLINE bool valid() const
+        {
+            return value != GPUIndex64(-1) && (static_cast<ulong>(value) & RAW_MASK) != RAW_MASK;
+        }
+
+        FORCE_INLINE ubyte rhi() const
+        {
+            return static_cast<ubyte>((static_cast<ulong>(value) >> 60) & 0x0F);
+        }
+
+        FORCE_INLINE GPUHandle raw() const
+        {
+            return GPUHandle(static_cast<GPUIndex64>(static_cast<ulong>(value) & RAW_MASK));
+        }
+
+        FORCE_INLINE static GPUHandle pack(GPUHandle handle, ubyte rhi)
+        {
+            ulong packed = (static_cast<ulong>(handle.value) & RAW_MASK) | (static_cast<ulong>(rhi & 0x0F) << 60);
+            return GPUHandle(static_cast<GPUIndex64>(packed));
+        }
+
+        template <typename SlotType>
+        FORCE_INLINE static GPUHandle create(apus::slot_map_handle<SlotType> handle)
+        {
+            return GPUHandle(as_type<GPUIndex64>(handle));
+        }
+
+        template <typename SlotType>
+        FORCE_INLINE apus::slot_map_handle<SlotType> to_slotmap_handle() const
+        {
+            ulong raw_val = static_cast<ulong>(value) & RAW_MASK;
+            return as_type<apus::slot_map_handle<SlotType>>(raw_val);
+        }
+    };
 
     // typed GPU handle
     using GPUSurfaceHandle            = GPUHandle<GPUObjectType::SURFACE>;
@@ -91,100 +147,107 @@ namespace lyra
     using GPUBindGroupHandle          = GPUHandle<GPUObjectType::BIND_GROUP>;
     using GPUBindGroupHeapHandle      = GPUHandle<GPUObjectType::BIND_GROUP_HEAP>;
     using GPUBindGroupLayoutHandle    = GPUHandle<GPUObjectType::BIND_GROUP_LAYOUT>;
+    using GPUResourceTableHandle      = GPUHandle<GPUObjectType::RESOURCE_TABLE>;
     using GPUPipelineLayoutHandle     = GPUHandle<GPUObjectType::PIPELINE_LAYOUT>;
     using GPURenderPipelineHandle     = GPUHandle<GPUObjectType::RENDER_PIPELINE>;
     using GPUComputePipelineHandle    = GPUHandle<GPUObjectType::COMPUTE_PIPELINE>;
     using GPURayTracingPipelineHandle = GPUHandle<GPUObjectType::RAYTRACING_PIPELINE>;
 
     // forward declarations
-    using GPUFeatureNames   = TypedView<GPUFeatureName>;
-    using GPUTextureFormats = TypedView<GPUTextureFormat>;
+    using GPUFeatureNames   = Span<GPUFeatureName>;
+    using GPUTextureFormats = Span<GPUTextureFormat>;
 
     struct GPUTlasInstance;
-    using GPUTlasInstances = TypedView<GPUTlasInstance>;
+    using GPUTlasInstances = Span<GPUTlasInstance>;
 
     struct GPUBlasTriangleGeometry;
-    using GPUBlasTriangleGeometries = TypedView<GPUBlasTriangleGeometry>;
+    using GPUBlasTriangleGeometries = Span<GPUBlasTriangleGeometry>;
 
     struct GPUBindGroupEntry;
-    using GPUBindGroupEntries = TypedView<GPUBindGroupEntry>;
+    using GPUBindGroupEntries = Span<GPUBindGroupEntry>;
 
     struct GPUBindGroupLayoutEntry;
-    using GPUBindGroupLayoutEntries = TypedView<GPUBindGroupLayoutEntry>;
-    using GPUBindGroupLayoutHandles = TypedView<GPUBindGroupLayoutHandle>;
+    using GPUBindGroupLayoutEntries = Span<GPUBindGroupLayoutEntry>;
+    using GPUBindGroupLayoutHandles = Span<GPUBindGroupLayoutHandle>;
 
     struct GPUBindGroupLayoutDescriptor;
-    using GPUBindGroupLayoutDescriptors = TypedView<GPUBindGroupLayoutDescriptor>;
+    using GPUBindGroupLayoutDescriptors = Span<GPUBindGroupLayoutDescriptor>;
 
     struct GPUPipelineConstant;
-    using GPUPipelineConstants = TypedView<GPUPipelineConstant>;
+    using GPUPipelineConstants = Span<GPUPipelineConstant>;
 
     struct GPUVertexAttribute;
-    using GPUVertexAttributes = TypedView<GPUVertexAttribute>;
+    using GPUVertexAttributes = Span<GPUVertexAttribute>;
 
     struct GPUVertexBufferLayout;
-    using GPUVertexBufferLayouts = TypedView<GPUVertexBufferLayout>;
+    using GPUVertexBufferLayouts = Span<GPUVertexBufferLayout>;
 
     struct GPUColorTargetState;
-    using GPUColorTargetStates = TypedView<GPUColorTargetState>;
+    using GPUColorTargetStates = Span<GPUColorTargetState>;
 
     struct GPURenderPassColorAttachment;
-    using GPURenderPassColorAttachments = TypedView<GPURenderPassColorAttachment>;
+    using GPURenderPassColorAttachments = Span<GPURenderPassColorAttachment>;
 
     struct GPUBlasGeometrySizeDescriptor;
-    using GPUBlasGeometrySizeDescriptors = TypedView<GPUBlasGeometrySizeDescriptor>;
+    using GPUBlasGeometrySizeDescriptors = Span<GPUBlasGeometrySizeDescriptor>;
 
     struct GPUTlasBuildEntry;
-    using GPUTlasBuildEntries = TypedView<GPUTlasBuildEntry>;
+    using GPUTlasBuildEntries = Span<GPUTlasBuildEntry>;
 
     struct GPUBlasBuildEntry;
-    using GPUBlasBuildEntries = TypedView<GPUBlasBuildEntry>;
+    using GPUBlasBuildEntries = Span<GPUBlasBuildEntry>;
+
+    struct GPUProgrammableStage;
+    using GPURayTracingMissStages = Span<GPUProgrammableStage>;
+
+    struct GPURayTracingHitGroup;
+    using GPURayTracingHitGroups = Span<GPURayTracingHitGroup>;
 
     struct GPUMemoryBarrier;
-    using GPUMemoryBarriers = TypedView<GPUMemoryBarrier>;
+    using GPUMemoryBarriers = Span<GPUMemoryBarrier>;
 
     struct GPUBufferBarrier;
-    using GPUBufferBarriers = TypedView<GPUBufferBarrier>;
+    using GPUBufferBarriers = Span<GPUBufferBarrier>;
 
     struct GPUTextureBarrier;
-    using GPUTextureBarriers = TypedView<GPUTextureBarrier>;
+    using GPUTextureBarriers = Span<GPUTextureBarrier>;
 
     struct GPUBufferBinding;
-    using GPUBufferBindings     = TypedView<GPUBufferBinding>;
-    using GPUSamplerHandles     = TypedView<GPUSamplerHandle>;
-    using GPUTextureViewHandles = TypedView<GPUTextureViewHandle>;
+    using GPUBufferBindings     = Span<GPUBufferBinding>;
+    using GPUSamplerHandles     = Span<GPUSamplerHandle>;
+    using GPUTextureViewHandles = Span<GPUTextureViewHandle>;
 
-    using GPUBufferDynamicOffsets = TypedView<GPUBufferDynamicOffset>;
+    using GPUBufferDynamicOffsets = Span<GPUBufferDynamicOffset>;
 
     struct MappedBufferRange
     {
         BufferSource data;
-        size_t       size;
+        usize        size;
     };
 
     template <typename T>
     struct TypedBufferRange
     {
-        T*     data;
-        size_t count;
+        T*    data;
+        usize count;
 
-        auto operator[](size_t i) -> T&
+        auto operator[](usize i) -> T&
         {
             return data[i];
         }
 
-        auto operator[](size_t i) const -> T&
+        auto operator[](usize i) const -> const T&
         {
             return data[i];
         }
 
-        auto at(size_t i) -> T&
+        T& at(usize i)
         {
             assert(i < count);
             return data[i];
         }
 
-        auto at(size_t i) const -> T&
+        const T& at(usize i) const
         {
             assert(i < count);
             return data[i];
@@ -196,7 +259,7 @@ namespace lyra
     struct GPUBindingIndex
     {
         // NOTE: common property shared among all RHI backends.
-        // for Vulkan: flattened binding index (unique across the bind groupgroupgroup)
+        // for Vulkan: flattened binding index (unique across the bind group)
         // for D3D12: space-based register index (different spaces might have same index binding)
         // for Metal: space-based binding index
         // While this become cumbersome for users to maintain across different platforms,
@@ -214,6 +277,7 @@ namespace lyra
 
     struct GPUSupportedFeatures
     {
+        bool core_features_and_limits           = true;
         bool bgra8unorm_storage                 = false;
         bool clip_distances                     = false;
         bool depth_clip_control                 = false;
@@ -230,10 +294,18 @@ namespace lyra
         bool texture_compression_astc           = false;
         bool texture_compression_astc_sliced_3d = false;
         bool texture_compression_etc2           = false;
+        bool texture_formats_tier1              = true;
         bool timestamp_query                    = false;
         bool bindless                           = false;
-        bool raytracing                         = false;
+        bool acceleration_structure             = false;
+        bool ray_query                          = false;
+        bool raytracing_pipeline                = false;
+        bool immediates                         = true;
+        bool mesh_shader                        = false;
     };
+
+    /// @brief Map a GPUFeatureName to its corresponding GPUSupportedFeatures member pointer (or nullptr if always enabled / unmapped).
+    auto find_feature_member(GPUFeatureName feature) -> bool GPUSupportedFeatures::*;
 
     struct GPUSupportedLimits
     {
@@ -274,10 +346,14 @@ namespace lyra
 
     struct GPUProperties
     {
-        uint subgroup_max_size            = 0;
-        uint subgroup_min_size            = 0;
-        uint texture_row_pitch_alignment  = 0;
-        uint min_uniform_buffer_alignment = 0;
+        uint subgroup_max_size             = 0;
+        uint subgroup_min_size             = 0;
+        uint texture_row_pitch_alignment   = 0;
+        uint min_uniform_buffer_alignment  = 0;
+        uint shader_group_handle_size      = 32;
+        uint shader_group_handle_alignment = 32;
+        uint shader_group_base_alignment   = 64;
+        uint max_ray_recursion_depth       = 31;
     };
 
     struct GPUAdapterInfo
@@ -456,8 +532,8 @@ namespace lyra
     struct GPUTlasInstance
     {
         float         transform[3][4]; // row major 3x4
-        uint32_t      custom_data;
-        uint8_t       mask;
+        uint          custom_data;
+        ubyte         mask;
         GPUBlasHandle blas;
     };
 
@@ -528,6 +604,22 @@ namespace lyra
         GPUPipelineConstants  constants   = {};
     };
 
+    struct GPURayTracingHitGroup
+    {
+        CString              name = "HitGroup";
+        GPUProgrammableStage closest_hit;
+        GPUProgrammableStage any_hit;
+        GPUProgrammableStage intersection;
+    };
+
+    struct GPUShaderBindingTableRegion
+    {
+        GPUBufferHandle buffer;
+        GPUSize64       offset = 0;
+        GPUSize64       size   = 0;
+        GPUSize64       stride = 0;
+    };
+
     struct GPUBufferBinding
     {
         GPUBufferHandle buffer;
@@ -553,15 +645,41 @@ namespace lyra
         };
 
         // default trivial constructor / destructor
-        GPUBindGroupEntry() {}
+        GPUBindGroupEntry() : binding(0), index(0), type(GPUResourceType::BUFFER) {}
         ~GPUBindGroupEntry() {}
     };
 
-    // NOTE: count is non-WebGPU standard, because WebGPU does not support binding an array of resources.
-    // When count = 1, we treat this the same way WebGPU handles binding.
-    // When count > 0, we treat this as an array of resources.
-    // When count = ~size_t(0), we treat this bind group layout to be bindless.
-    // https://github.com/gpuweb/gpuweb/issues/822
+    /**
+     * @brief Dynamic entry for GPUResourceTable (Bindless Resource Table: W3C #380 / Dawn ResourceTable).
+     */
+    struct GPUResourceTableEntry
+    {
+        GPUIndex32      binding = 0;
+        GPUIndex32      index   = 0;
+        GPUResourceType type    = GPUResourceType::TEXTURE;
+        union
+        {
+            GPUBufferBinding     buffer = {};
+            GPUSamplerHandle     sampler;
+            GPUTextureViewHandle texture;
+            GPUTlasHandle        tlas;
+        };
+
+        GPUResourceTableEntry() : binding(0), index(0), type(GPUResourceType::TEXTURE) {}
+        ~GPUResourceTableEntry() {}
+    };
+
+    struct GPUResourceTableDescriptor
+    {
+        GPUIndex32               size             = 1024;
+        GPUIndex32               sampler_capacity = 0;
+        GPUBindGroupLayoutHandle layout           = {};
+        CString                  label            = "";
+    };
+
+    // Sized Binding Arrays (W3C Issue #822 / WGSL binding_array<T, N>).
+    // When count = 1, standard WebGPU 1:1 binding.
+    // When count > 1, sized array of resources scoped inside an immutable GPUBindGroup.
     struct GPUBindGroupLayoutEntry
     {
         GPUResourceType     type       = GPUResourceType::BUFFER;
@@ -590,6 +708,20 @@ namespace lyra
     struct GPUFragmentState : public GPUProgrammableStage
     {
         GPUColorTargetStates targets;
+    };
+
+    // NOTE: Non-WebGPU standard API (Experimental Mesh Shader Extension)
+    // W3C WebGPU Issue #3015 / wgpu EXPERIMENTAL_MESH_SHADER
+    struct GPUTaskState : public GPUProgrammableStage
+    {
+        // inherit from programmable stage base
+    };
+
+    // NOTE: Non-WebGPU standard API (Experimental Mesh Shader Extension)
+    // W3C WebGPU Issue #3015 / wgpu EXPERIMENTAL_MESH_SHADER
+    struct GPUMeshState : public GPUProgrammableStage
+    {
+        // inherit from programmable stage base
     };
 
     struct GPUPrimitiveState
@@ -693,6 +825,57 @@ namespace lyra
         GPUTextureHandle           texture;
         GPUTextureSubresourceRange subresources;
     };
+
+    /**
+     * @brief Memory layout of a non-indexed indirect draw command in a GPU indirect buffer.
+     * Matches WebGPU drawIndirect argument layout (16 bytes).
+     */
+    struct GPUDrawIndirectCommand
+    {
+        uint vertex_count   = 0;
+        uint instance_count = 0;
+        uint first_vertex   = 0;
+        uint first_instance = 0;
+    };
+    static_assert(sizeof(GPUDrawIndirectCommand) == 16, "GPUDrawIndirectCommand must be 16 bytes");
+
+    /**
+     * @brief Memory layout of an indexed indirect draw command in a GPU indirect buffer.
+     * Matches WebGPU drawIndexedIndirect argument layout (20 bytes).
+     */
+    struct GPUDrawIndexedIndirectCommand
+    {
+        uint index_count    = 0;
+        uint instance_count = 0;
+        uint first_index    = 0;
+        int  base_vertex    = 0;
+        uint first_instance = 0;
+    };
+    static_assert(sizeof(GPUDrawIndexedIndirectCommand) == 20, "GPUDrawIndexedIndirectCommand must be 20 bytes");
+
+    /**
+     * @brief Memory layout of an indirect compute dispatch command in a GPU indirect buffer.
+     * Matches WebGPU dispatchWorkgroupsIndirect argument layout (12 bytes).
+     */
+    struct GPUDispatchIndirectCommand
+    {
+        uint x = 0;
+        uint y = 0;
+        uint z = 0;
+    };
+    static_assert(sizeof(GPUDispatchIndirectCommand) == 12, "GPUDispatchIndirectCommand must be 12 bytes");
+
+    /**
+     * @brief Memory layout of an indirect task / mesh shader dispatch command in a GPU indirect buffer.
+     * Matches wgpu::DrawMeshTasksIndirectCommand (W3C WebGPU extension proposal #3015) (12 bytes).
+     */
+    struct GPUDrawMeshTasksIndirectCommand
+    {
+        uint group_count_x = 0;
+        uint group_count_y = 1;
+        uint group_count_z = 1;
+    };
+    static_assert(sizeof(GPUDrawMeshTasksIndirectCommand) == 12, "GPUDrawMeshTasksIndirectCommand must be 12 bytes");
 
 } // namespace lyra
 

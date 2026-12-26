@@ -1,0 +1,7 @@
+add_subdirectory(Core)
+add_subdirectory(GI)
+add_subdirectory(PostProcess)
+add_subdirectory(Environment)
+add_subdirectory(Scene)
+add_subdirectory(GPUDriven)
+add_subdirectory(PathTracer)

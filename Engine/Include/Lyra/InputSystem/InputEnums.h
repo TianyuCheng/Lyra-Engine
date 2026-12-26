@@ -3,16 +3,16 @@
 #ifndef LYRA_ENGINE_INPUT_SYSTEM_INPUT_ENUMS_H
 #define LYRA_ENGINE_INPUT_SYSTEM_INPUT_ENUMS_H
 
-#include <cstdint>
-#include <cstddef>
+#include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Macros.h>
+#include <Lyra/Utilities/Stdint.h>
 
 namespace lyra
 {
     /**
      * @brief high-level digital button actions mapped from physical device inputs.
      */
-    enum struct InputAction : uint32_t
+    enum struct InputAction : uint
     {
         // directional movement
         MOVE_FORWARD,
@@ -50,14 +50,12 @@ namespace lyra
         CUSTOM_5,
         CUSTOM_6,
         CUSTOM_7,
-
-        COUNT
     };
 
     /**
      * @brief 1d scalar axes (range [-1.0, 1.0] or delta).
      */
-    enum struct InputAxis : uint32_t
+    enum struct InputAxis : uint
     {
         HORIZONTAL, // strafe left (-1) to right (+1)
         VERTICAL,   // move backward (-1) to forward (+1)
@@ -69,14 +67,12 @@ namespace lyra
         CUSTOM_1,
         CUSTOM_2,
         CUSTOM_3,
-
-        COUNT
     };
 
     /**
      * @brief 2d composite vector axes.
      */
-    enum struct InputAxis2D : uint32_t
+    enum struct InputAxis2D : uint
     {
         MOVE, // x = horizontal (left/right), y = vertical (backward/forward)
         LOOK, // x = mouse delta x (yaw), y = mouse delta y (pitch)
@@ -86,27 +82,25 @@ namespace lyra
         CUSTOM_1,
         CUSTOM_2,
         CUSTOM_3,
-
-        COUNT
     };
 
-    inline constexpr size_t CUSTOM_ACTION_COUNT  = 8;
-    inline constexpr size_t CUSTOM_AXIS_1D_COUNT = 4;
-    inline constexpr size_t CUSTOM_AXIS_2D_COUNT = 4;
+    inline constexpr usize CUSTOM_ACTION_COUNT  = 8;
+    inline constexpr usize CUSTOM_AXIS_1D_COUNT = 4;
+    inline constexpr usize CUSTOM_AXIS_2D_COUNT = 4;
 
-    FORCE_INLINE constexpr auto custom_action(size_t index) -> InputAction
+    FORCE_INLINE constexpr InputAction custom_action(usize index)
     {
-        return static_cast<InputAction>(static_cast<size_t>(InputAction::CUSTOM_0) + index);
+        return static_cast<InputAction>(static_cast<usize>(InputAction::CUSTOM_0) + index);
     }
 
-    FORCE_INLINE constexpr auto custom_axis(size_t index) -> InputAxis
+    FORCE_INLINE constexpr InputAxis custom_axis(usize index)
     {
-        return static_cast<InputAxis>(static_cast<size_t>(InputAxis::CUSTOM_0) + index);
+        return static_cast<InputAxis>(static_cast<usize>(InputAxis::CUSTOM_0) + index);
     }
 
-    FORCE_INLINE constexpr auto custom_axis_2d(size_t index) -> InputAxis2D
+    FORCE_INLINE constexpr InputAxis2D custom_axis_2d(usize index)
     {
-        return static_cast<InputAxis2D>(static_cast<size_t>(InputAxis2D::CUSTOM_0) + index);
+        return static_cast<InputAxis2D>(static_cast<usize>(InputAxis2D::CUSTOM_0) + index);
     }
 
 } // namespace lyra

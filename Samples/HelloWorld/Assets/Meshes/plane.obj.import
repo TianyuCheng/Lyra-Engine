@@ -1,0 +1,16 @@
+{
+  "dependencies": [
+    {
+      "guid": 17374800357692034182,
+      "name": "mesh/0",
+      "path": "meshes/17374800357692034182.mesh",
+      "type": "a9c372f8-0001-4f6e-9821-3810a9c8f001"
+    }
+  ],
+  "guid": 15481933584099688391,
+  "path": "models/15481933584099688391.model",
+  "thumbnail": "thumbnails/15481933584099688391.thumb.png",
+  "time": 1797833338,
+  "type": "dda828d0-0003-4c32-a110-1829a9c8f003",
+  "version": "1"
+}

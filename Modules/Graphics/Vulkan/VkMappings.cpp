@@ -497,9 +497,9 @@ VkFormat vkenum(GPUTextureFormat format)
         case GPUTextureFormat::DEPTH16UNORM:
             return VK_FORMAT_D16_UNORM;
         case GPUTextureFormat::DEPTH24PLUS:
-            return VK_FORMAT_X8_D24_UNORM_PACK32;
+            return VK_FORMAT_D32_SFLOAT;
         case GPUTextureFormat::DEPTH24PLUS_STENCIL8:
-            return VK_FORMAT_D24_UNORM_S8_UINT;
+            return VK_FORMAT_D32_SFLOAT_S8_UINT;
         case GPUTextureFormat::DEPTH32FLOAT:
             return VK_FORMAT_D32_SFLOAT;
         case GPUTextureFormat::DEPTH32FLOAT_STENCIL8:
@@ -772,8 +772,9 @@ VkBufferUsageFlags vkenum(GPUBufferUsageFlags usages)
     if (usages.contains(GPUBufferUsage::UNIFORM))    flags |= VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
     if (usages.contains(GPUBufferUsage::STORAGE))    flags |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     if (usages.contains(GPUBufferUsage::INDIRECT))   flags |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
-    if (usages.contains(GPUBufferUsage::BLAS_INPUT)) flags |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
-    if (usages.contains(GPUBufferUsage::TLAS_INPUT)) flags |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+    if (usages.contains(GPUBufferUsage::BLAS_INPUT))           flags |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+    if (usages.contains(GPUBufferUsage::TLAS_INPUT))           flags |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+    if (usages.contains(GPUBufferUsage::SHADER_BINDING_TABLE)) flags |= VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR;
     // clang-format on
 
     return flags;

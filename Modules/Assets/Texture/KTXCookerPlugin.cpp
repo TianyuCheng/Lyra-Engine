@@ -1,14 +1,16 @@
 #include <gli/gli.hpp>
 #include <gli/load.hpp>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Plugin.h>
+#include <Lyra/Utilities.hpp>
+
 #include "TextureUtils.h"
 #include "ThumbnailUtils.h"
 
 using namespace lyra;
 using namespace lyra::texture;
 
-static void configure_cooker(AssetServer* manager, const JSON& options) {}
+static void configure_cooker(const AssetConfigContext&)
+{
+}
 
 static bool process_ktx(JSON& metadata, OSPath source_path, OSPath target_path)
 {
@@ -70,9 +72,15 @@ static uint get_ktx_extensions(CString* extensions)
 
 namespace lyra::texture::cooker::ktx
 {
-    void prepare() {}
-    void cleanup() {}
-    auto create() -> AssetCookerAPI
+    void prepare()
+    {
+    }
+
+    void cleanup()
+    {
+    }
+
+    AssetCookerAPI create()
     {
         auto api                     = AssetCookerAPI{};
         api.configure                = configure_cooker;

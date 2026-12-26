@@ -2,28 +2,28 @@
 
 static bool is_device_suitable(VkPhysicalDevice device, const Vector<const char*>& requiredExtensions)
 {
-    auto               rhi     = get_rhi();
+    auto rhi = get_rhi();
+
     QueueFamilyIndices indices = find_queue_family_indices(device, rhi->surface);
 
     if (!indices.graphics.has_value() || (rhi->surface && !indices.present.has_value())) {
         return false;
     }
 
-    uint extensionCount;
-    vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, nullptr);
-    Vector<VkExtensionProperties> availableExtensions(extensionCount);
-    vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, availableExtensions.data());
+    auto supported_extensions = get_supported_device_extensions(device);
 
-    HashSet<StringView> required;
-    for (const auto* ext : requiredExtensions) {
-        required.insert(ext);
+    for (auto ext : requiredExtensions) {
+        if (!supported_extensions.contains(ext)) {
+            return false;
+        }
     }
 
-    for (const auto& extension : availableExtensions) {
-        required.erase(extension.extensionName);
-    }
-
-    return required.empty();
+    // Validate essential feature bits rather than relying solely on extension names.
+    auto queried = query_physical_device_features(device, supported_extensions);
+    return queried.timeline_semaphore.timelineSemaphore &&
+           queried.dynamic_rendering.dynamicRendering &&
+           queried.imageless_framebuffer.imagelessFramebuffer &&
+           queried.synchronization2.synchronization2;
 }
 
 static int calculate_device_score(VkPhysicalDevice device)
@@ -159,13 +159,15 @@ static void populate_device_properties(GPUProperties& properties)
     // subgroup properties (requires VK_KHR_shader_subgroup_extended_types or Vulkan 1.1+)
     if (!rhi->props2.pNext) return;
 
-    // look for VkPhysicalDeviceSubgroupProperties in the pNext chain
-    const VkPhysicalDeviceSubgroupProperties* subgroup_props = nullptr;
-    const VkBaseInStructure*                  current        = reinterpret_cast<const VkBaseInStructure*>(rhi->props2.pNext);
+    // look for subgroup and raytracing pipeline properties in the pNext chain
+    const VkPhysicalDeviceSubgroupProperties*              subgroup_props = nullptr;
+    const VkPhysicalDeviceRayTracingPipelinePropertiesKHR* rt_props       = nullptr;
+    const VkBaseInStructure*                               current        = reinterpret_cast<const VkBaseInStructure*>(rhi->props2.pNext);
     while (current) {
         if (current->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES) {
             subgroup_props = reinterpret_cast<const VkPhysicalDeviceSubgroupProperties*>(current);
-            break;
+        } else if (current->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_PROPERTIES_KHR) {
+            rt_props = reinterpret_cast<const VkPhysicalDeviceRayTracingPipelinePropertiesKHR*>(current);
         }
         current = current->pNext;
     }
@@ -174,6 +176,21 @@ static void populate_device_properties(GPUProperties& properties)
         properties.subgroup_max_size = subgroup_props->subgroupSize;
         properties.subgroup_min_size = subgroup_props->subgroupSize; // Vulkan reports fixed size
     }
+
+    if (rt_props) {
+        properties.shader_group_handle_size      = rt_props->shaderGroupHandleSize;
+        properties.shader_group_handle_alignment = rt_props->shaderGroupHandleAlignment;
+        properties.shader_group_base_alignment   = rt_props->shaderGroupBaseAlignment;
+        properties.max_ray_recursion_depth       = rt_props->maxRayRecursionDepth;
+    }
+}
+
+static void populate_device_features(GPUSupportedFeatures& features, const VkPhysicalDeviceSubgroupProperties* subgroup_props)
+{
+    auto rhi                  = get_rhi();
+    auto supported_extensions = get_supported_device_extensions(rhi->adapter);
+    auto queried              = query_physical_device_features(rhi->adapter, supported_extensions);
+    features                  = query_device_supported_features(rhi->adapter, rhi->surface, supported_extensions, queried, subgroup_props);
 }
 
 bool api::create_adapter(GPUAdapterProps& adapter, const GPUAdapterDescriptor& descriptor)
@@ -211,8 +228,14 @@ bool api::create_adapter(GPUAdapterProps& adapter, const GPUAdapterDescriptor& d
 
     rhi->adapter = candidates.rbegin()->second;
 
+    VkPhysicalDeviceRayTracingPipelinePropertiesKHR rt_props{};
+    rt_props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_PROPERTIES_KHR;
+
     VkPhysicalDeviceSubgroupProperties subgroup_props{};
     subgroup_props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES;
+    if (get_supported_device_extensions(rhi->adapter).contains(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME)) {
+        subgroup_props.pNext = &rt_props;
+    }
 
     rhi->props2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
     rhi->props2.pNext = &subgroup_props;
@@ -220,8 +243,15 @@ bool api::create_adapter(GPUAdapterProps& adapter, const GPUAdapterDescriptor& d
     // query some basic properties
     vkGetPhysicalDeviceProperties(rhi->adapter, &rhi->props);
     vkGetPhysicalDeviceProperties2(rhi->adapter, &rhi->props2);
+
+    adapter.info.device       = rhi->props.deviceName;
+    adapter.info.description  = rhi->props.deviceName;
+    adapter.info.vendor       = "Vulkan";
+    adapter.info.architecture = "Vulkan";
+
     populate_device_properties(adapter.limits);
     populate_device_properties(adapter.properties);
+    populate_device_features(adapter.features, &subgroup_props);
 
     rhi->props2.pNext = nullptr;
 

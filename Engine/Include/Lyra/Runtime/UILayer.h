@@ -3,6 +3,7 @@
 #ifndef LYRA_ENGINE_RUNTIME_UI_LAYER_H
 #define LYRA_ENGINE_RUNTIME_UI_LAYER_H
 
+#include <Lyra/Utilities/Pointer.h>
 #include <Lyra/UISystem/Renderer/GUITypes.h>
 
 // local import
@@ -22,7 +23,7 @@ namespace lyra
         explicit UILayer(const GUIDescriptor& descriptor);
 
         /**
-         * @brief Register the GUIRenderer to the toolboard and bind its lifecycle events.
+         * @brief Register the GUIRenderer to the services and bind its lifecycle events.
          */
         void bind(Application& app);
 
@@ -56,23 +57,10 @@ namespace lyra
          */
         void theme(AppContext&);
 
-        /**
-         * @brief Retrieve the raw underlying GUI context pointer.
-         * @return A pointer to the current GUI context.
-         */
-        auto context() const -> void*;
-
-        /**
-         * @brief Set the GUI context as current for the current thread/library.
-         */
-        void apply_context() const;
-
     private:
         GUIDescriptor              descriptor; ///< The GUI initialization descriptor.
         OwnedResource<GUIRenderer> gui;        ///< The managed GUIRenderer resource.
     };
-
-    using EditorLayer = UILayer;
 
 } // namespace lyra
 

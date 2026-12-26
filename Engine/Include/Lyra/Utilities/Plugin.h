@@ -5,11 +5,12 @@
 
 // system headers
 #include <sstream>
+#include <unordered_map>
 
 // library headers
-#include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Msgbox.h>
+#include <Lyra/Utilities/Result.h>
+#include <Lyra/Utilities/String.h>
 
 // Windows specific
 #ifdef _WIN32
@@ -50,8 +51,18 @@
 // declaration within namespace
 namespace lyra
 {
+    struct RawBuiltinPluginEntry
+    {
+        void* create      = nullptr;
+        void (*prepare)() = nullptr;
+        void (*cleanup)() = nullptr;
+    };
+
+    LYRA_API void register_raw_builtin_plugin(CString name, RawBuiltinPluginEntry entry);
+    LYRA_API bool find_raw_builtin_plugin(CString name, RawBuiltinPluginEntry& out_entry);
+
     template <typename APIType>
-    class Plugin
+    struct Plugin
     {
     public:
         using CreateFn  = APIType (*)();
@@ -59,19 +70,20 @@ namespace lyra
         using CleanupFn = void (*)();
 
         Plugin() = default;
-        explicit Plugin(const char* name) { load(name); }
+        explicit Plugin(const char* name) { (void)load(name); }
+        explicit Plugin(StringView name) { (void)load(name); }
         Plugin(const Plugin& other) = delete;
         Plugin(Plugin&& other) noexcept
         {
             api     = other.api;
-            name    = other.name;
+            name    = std::move(other.name);
             plugin  = other.plugin;
             create  = other.create;
             prepare = other.prepare;
             cleanup = other.cleanup;
 
-            other.api     = {};
-            other.name    = nullptr;
+            other.api = {};
+            other.name.clear();
             other.plugin  = nullptr;
             other.create  = nullptr;
             other.prepare = nullptr;
@@ -84,14 +96,14 @@ namespace lyra
                 unload();
 
                 api     = other.api;
-                name    = other.name;
+                name    = std::move(other.name);
                 plugin  = other.plugin;
                 create  = other.create;
                 prepare = other.prepare;
                 cleanup = other.cleanup;
 
-                other.api     = {};
-                other.name    = nullptr;
+                other.api = {};
+                other.name.clear();
                 other.plugin  = nullptr;
                 other.create  = nullptr;
                 other.prepare = nullptr;
@@ -102,13 +114,57 @@ namespace lyra
         virtual ~Plugin() { unload(); }
 
         // load plugin and function
-        bool load(const char* name)
+        struct BuiltinEntry
         {
+            CreateFn  create  = nullptr;
+            PrepareFn prepare = nullptr;
+            CleanupFn cleanup = nullptr;
+        };
+
+        static void register_builtin(StringView plugin_name, CreateFn create_fn, PrepareFn prepare_fn = nullptr, CleanupFn cleanup_fn = nullptr)
+        {
+            if (!plugin_name.empty() && create_fn) {
+                register_raw_builtin_plugin(
+                    String(plugin_name).c_str(),
+                    RawBuiltinPluginEntry{
+                        reinterpret_cast<void*>(create_fn),
+                        prepare_fn,
+                        cleanup_fn,
+                    });
+            }
+        }
+
+        Result<void> load(StringView name)
+        {
+            return load(String(name).c_str());
+        }
+
+        Result<void> load(const char* name)
+        {
+            if (name) {
+                RawBuiltinPluginEntry entry{};
+                if (find_raw_builtin_plugin(name, entry) && entry.create) {
+                    unload();
+                    this->name    = name;
+                    this->plugin  = nullptr;
+                    this->create  = reinterpret_cast<CreateFn>(entry.create);
+                    this->prepare = entry.prepare;
+                    this->cleanup = entry.cleanup;
+
+                    if (prepare) {
+                        prepare();
+                    }
+
+                    api = create();
+                    return {};
+                }
+            }
+
             auto new_plugin = load_dll(name);
             if (!new_plugin) {
                 String err = get_error();
                 spdlog::error("Load Plugin: {} failed: {}", name, err);
-                return false;
+                return make_unexpected("Load Plugin: " + String(name) + " failed: " + err);
             }
 
             CreateFn  new_create  = nullptr;
@@ -118,12 +174,12 @@ namespace lyra
                 String err = get_error();
                 spdlog::error("Load API: {}::Create failed: {}", name, err);
                 unload_dll(new_plugin);
-                return false;
+                return make_unexpected("Load API: " + String(name) + "::create failed: " + err);
             }
 
             unload();
 
-            this->name    = name;
+            this->name    = name ? name : "";
             this->plugin  = new_plugin;
             this->create  = new_create;
             this->prepare = new_prepare;
@@ -134,7 +190,7 @@ namespace lyra
             }
 
             api = create();
-            return true;
+            return {};
         }
 
         // unload plugin if necessary
@@ -152,28 +208,34 @@ namespace lyra
             create  = nullptr;
             prepare = nullptr;
             cleanup = nullptr;
-            name    = nullptr;
-            api     = {};
+            name.clear();
+            api = {};
         }
 
-        bool is_loaded() const { return plugin != nullptr; }
+        bool is_loaded() const { return create != nullptr; }
 
         explicit operator bool() const { return is_loaded(); }
 
         APIType* get_api() { return &api; }
 
-        APIType* get_api() const { return &api; }
+        auto get_api() const -> const APIType* { return &api; }
 
         static auto get_error() -> String;
 
     private:
+        static std::unordered_map<String, BuiltinEntry>& get_builtins()
+        {
+            static std::unordered_map<String, BuiltinEntry> builtins;
+            return builtins;
+        }
+
         static auto load_dll(const char* name) -> LYRA_PLUGIN;
         static void unload_dll(LYRA_PLUGIN lib);
         static bool load_api(LYRA_PLUGIN lib, CreateFn& out_create, PrepareFn& out_prepare, CleanupFn& out_cleanup);
 
     private:
         APIType     api{};
-        CString     name    = nullptr;
+        String      name;
         LYRA_PLUGIN plugin  = nullptr;
         CreateFn    create  = nullptr;
         PrepareFn   prepare = nullptr;
@@ -181,21 +243,21 @@ namespace lyra
     };
 
     template <typename APIType>
-    class BuiltinPlugin
+    struct BuiltinPlugin
     {
     public:
         using CreateFn  = APIType (*)();
         using PrepareFn = void (*)();
         using CleanupFn = void (*)();
 
-        explicit BuiltinPlugin() = delete;
+        BuiltinPlugin() = delete;
         explicit BuiltinPlugin(CreateFn create, PrepareFn prepare = nullptr, CleanupFn cleanup = nullptr)
             : create(create), prepare(prepare), cleanup(cleanup)
         {
             if (prepare) prepare();
             api = create();
         }
-        explicit BuiltinPlugin(const BuiltinPlugin& other) = delete;
+        BuiltinPlugin(const BuiltinPlugin& other) = delete;
         explicit BuiltinPlugin(BuiltinPlugin&& other)
         {
             api     = other.api;
@@ -214,7 +276,7 @@ namespace lyra
 
         APIType* get_api() { return &api; }
 
-        APIType* get_api() const { return &api; }
+        auto get_api() const -> const APIType* { return &api; }
 
     private:
         APIType   api;
@@ -227,7 +289,7 @@ namespace lyra
 
 #ifdef _WIN32
 template <typename APIType>
-auto lyra::Plugin<APIType>::load_dll(const char* name) -> LYRA_PLUGIN
+LYRA_PLUGIN lyra::Plugin<APIType>::load_dll(const char* name)
 {
     return LoadLibraryA(name);
 }
@@ -251,7 +313,7 @@ bool lyra::Plugin<APIType>::load_api(LYRA_PLUGIN lib, CreateFn& out_create, Prep
 }
 
 template <typename APIType>
-auto lyra::Plugin<APIType>::get_error() -> String
+lyra::String lyra::Plugin<APIType>::get_error()
 {
     // Get the error message ID, if any.
     DWORD errorMessageID = ::GetLastError();
@@ -263,7 +325,7 @@ auto lyra::Plugin<APIType>::get_error() -> String
 
     // Ask Win32 to give us the string version of that message ID.
     // The parameters we pass in, tell Win32 to create the buffer that holds the message for us (because we don't yet know how long the message string will be).
-    size_t size = FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+    usize size = FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
         NULL, errorMessageID, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), (LPSTR)&messageBuffer, 0, NULL);
 
     // Copy the error message into a std::string.
@@ -275,7 +337,7 @@ auto lyra::Plugin<APIType>::get_error() -> String
 }
 #else
 template <typename APIType>
-auto lyra::Plugin<APIType>::load_dll(const char* name) -> LYRA_PLUGIN
+LYRA_PLUGIN lyra::Plugin<APIType>::load_dll(const char* name)
 {
     std::stringstream ss;
 #if defined(__APPLE__)
@@ -312,7 +374,7 @@ bool lyra::Plugin<APIType>::load_api(LYRA_PLUGIN lib, CreateFn& out_create, Prep
 }
 
 template <typename APIType>
-auto lyra::Plugin<APIType>::get_error() -> String
+lyra::String lyra::Plugin<APIType>::get_error()
 {
     const char* err = dlerror();
     return err ? String(err) : String();

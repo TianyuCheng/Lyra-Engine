@@ -7,6 +7,12 @@
 
 namespace lyra
 {
+    enum struct WindowBackend : uint
+    {
+        GLFW,
+        MOCK,
+    };
+
     enum struct WindowFlag : uint
     {
         DECORATED  = 0x1,
@@ -14,11 +20,18 @@ namespace lyra
         FULLSCREEN = 0x4,
     };
 
+    enum struct CursorMode : uint
+    {
+        NORMAL, ///< normal visible cursor, moves freely
+        HIDDEN, ///< hidden cursor when over the window, moves freely
+        LOCKED, ///< hidden cursor locked to the window with unbounded virtual delta
+    };
+
     enum struct WindowEvent : uint
     {
         START,  // window opened
         CLOSE,  // window closed
-        TIMER,  // fixed update internal
+        TIMER,  // fixed update interval
         UPDATE, // regular update (same rate as render)
         RENDER, // render frame
         RESIZE, // window resized

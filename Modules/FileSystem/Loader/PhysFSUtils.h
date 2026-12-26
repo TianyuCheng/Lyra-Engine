@@ -1,15 +1,9 @@
 #pragma once
 
-#include <Lyra/Utilities/Path.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Collections.h>
-#include <Lyra/FileSystem/VFSTypes.h>
+#include <Lyra/Utilities.hpp>
+#include <Lyra/FileSystem.hpp>
 
 #include <physfs.h>
-
-using namespace lyra;
 
 namespace lyra::loader::physfs
 {
@@ -25,16 +19,16 @@ namespace lyra::loader::physfs
 
     struct PhysMountPoint
     {
-        String vpath;
-        Path   root;
-        uint   priority = 0;
-        uint   mount_id = 0;
+        VFSPath vprefix;
+        Path    root;
+        uint    priority = 0;
+        uint    mount_id = 0;
     };
 
     struct PhysFSLoader
     {
         Vector<PhysMountPoint*> mounts;
-        std::mutex              mounts_mutex;
+        Mutex                   mounts_mutex;
     };
 
     using PhysFSFilePtr = Own<PHYSFS_File, PhysFSFileDeleter>;

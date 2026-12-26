@@ -4,23 +4,124 @@
 #define LYRA_ENGINE_UISYSTEM_WIDGETS_UITREE_H
 
 #include <Lyra/Utilities/String.h>
+#include <Lyra/Utilities/BitFlags.h>
 #include <Lyra/UISystem/Widgets/UI.h>
 
 namespace lyra::ui
 {
-    // hierarchical expandable tree node with icon, label, and selection state.
-    // 'content' is invoked only when the item is expanded.
-    bool tree_item(uint64_t id, CString icon, CString label, bool is_selected, ActionRef on_select);
-    bool tree_item(uint64_t id, CString icon, CString label, bool is_selected, ActionRef on_select, ActionRef content);
-    bool tree_item(uint64_t id, CString icon, CString label, bool is_selected, ActionRef on_select, ActionRef on_header, ActionRef content);
+    enum struct TreeNodeFlag : uint
+    {
+        None              = 0,
+        Leaf              = 1 << 0,
+        DefaultOpen       = 1 << 1,
+        ForceOpen         = 1 << 2,
+        OpenOnDoubleClick = 1 << 3,
+        Framed            = 1 << 4,
+        SpanFullWidth     = 1 << 5,
+    };
 
-    bool tree_item(CString id_str, CString icon, CString label, bool is_selected, ActionRef on_select);
-    bool tree_item(CString id_str, CString icon, CString label, bool is_selected, ActionRef on_select, ActionRef content);
-    bool tree_item(CString id_str, CString icon, CString label, bool is_selected, ActionRef on_select, ActionRef on_header, ActionRef content);
+    ENABLE_BIT_FLAGS(TreeNodeFlag);
 
-    // terminal leaf node (non-expandable)
-    void tree_leaf(uint64_t id, CString icon, CString label, bool is_selected, ActionRef on_select);
-    void tree_leaf(CString id_str, CString icon, CString label, bool is_selected, ActionRef on_select);
+    using TreeNodeFlags = BitFlags<TreeNodeFlag>;
+
+    struct TreeItemDescriptor
+    {
+        ulong         id          = 0;
+        CString       id_str      = nullptr; // used if id == 0
+        CString       label       = "";
+        CString       icon        = nullptr;
+        bool          is_selected = false;
+        TreeNodeFlags flags       = TreeNodeFlag::SpanFullWidth;
+    };
+
+    struct TreeItemResponse
+    {
+        bool is_open           = false;
+        bool is_clicked        = false;
+        bool is_double_clicked = false;
+        bool is_right_clicked  = false;
+        bool is_toggled_open   = false;
+        bool is_hovered        = false;
+
+        explicit operator bool() const { return is_open; }
+    };
+
+    // primary tree node API
+    auto tree_node(const TreeItemDescriptor& desc) -> TreeItemResponse;
+    auto tree_node(const TreeItemDescriptor& desc, ActionRef children) -> TreeItemResponse;
+    auto tree_node(const TreeItemDescriptor& desc, ActionRef on_header, ActionRef children) -> TreeItemResponse;
+
+    // convenience overload for simple nodes / leaves by integer id
+    inline TreeItemResponse tree_node(ulong id, CString label, CString icon = nullptr, bool is_selected = false, bool is_leaf = false)
+    {
+        TreeItemDescriptor desc;
+        desc.id          = id;
+        desc.label       = label;
+        desc.icon        = icon;
+        desc.is_selected = is_selected;
+        if (is_leaf) {
+            desc.flags |= TreeNodeFlag::Leaf;
+        }
+        return tree_node(desc);
+    }
+
+    inline TreeItemResponse tree_node(ulong id, CString label, CString icon, bool is_selected, bool is_leaf, ActionRef children)
+    {
+        TreeItemDescriptor desc;
+        desc.id          = id;
+        desc.label       = label;
+        desc.icon        = icon;
+        desc.is_selected = is_selected;
+        if (is_leaf) {
+            desc.flags |= TreeNodeFlag::Leaf;
+        }
+        return tree_node(desc, children);
+    }
+
+    // convenience overload for simple nodes / leaves by string id
+    inline TreeItemResponse tree_node(CString id_str, CString label, CString icon = nullptr, bool is_selected = false, bool is_leaf = false)
+    {
+        TreeItemDescriptor desc;
+        desc.id_str      = id_str;
+        desc.label       = label;
+        desc.icon        = icon;
+        desc.is_selected = is_selected;
+        if (is_leaf) {
+            desc.flags |= TreeNodeFlag::Leaf;
+        }
+        return tree_node(desc);
+    }
+
+    inline TreeItemResponse tree_node(CString id_str, CString label, CString icon, bool is_selected, bool is_leaf, ActionRef children)
+    {
+        TreeItemDescriptor desc;
+        desc.id_str      = id_str;
+        desc.label       = label;
+        desc.icon        = icon;
+        desc.is_selected = is_selected;
+        if (is_leaf) {
+            desc.flags |= TreeNodeFlag::Leaf;
+        }
+        return tree_node(desc, children);
+    }
+
+    // convenience helpers for terminal leaves
+    inline TreeItemResponse tree_leaf(const TreeItemDescriptor& desc)
+    {
+        TreeItemDescriptor copy = desc;
+        copy.flags |= TreeNodeFlag::Leaf;
+        return tree_node(copy);
+    }
+
+    inline TreeItemResponse tree_leaf(ulong id, CString label, CString icon = nullptr, bool is_selected = false)
+    {
+        return tree_node(id, label, icon, is_selected, true);
+    }
+
+    inline TreeItemResponse tree_leaf(CString id_str, CString label, CString icon = nullptr, bool is_selected = false)
+    {
+        return tree_node(id_str, label, icon, is_selected, true);
+    }
 
 } // namespace lyra::ui
 

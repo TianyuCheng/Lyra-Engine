@@ -3,25 +3,12 @@
 #ifndef LYRA_ENGINE_RUNTIME_TIMING_LAYER_H
 #define LYRA_ENGINE_RUNTIME_TIMING_LAYER_H
 
-#include <chrono>
-
 // local imports
+#include <Lyra/Utilities/Time.h>
 #include <Lyra/Runtime/Application.h>
 
 namespace lyra
 {
-    /**
-     * @brief The Clock struct holds the current timing information.
-     * This is intended to be stored in the Blackboard for global access.
-     */
-    struct Clock
-    {
-        float delta_time = 0.0f;  ///< Elapsed time since the last frame (seconds).
-        float total_time = 0.0f;  ///< Total elapsed time since application start (seconds).
-        float time_scale = 1.0f;  ///< Scale factor for delta time.
-        bool  paused     = false; ///< If true, delta_time will be zero.
-    };
-
     /**
      * @brief TimingLayer handles the high-resolution timing of the application.
      */
@@ -31,10 +18,10 @@ namespace lyra
         /**
          * @brief Default constructor that initializes the high-resolution clock.
          */
-        explicit TimingLayer();
+        TimingLayer();
 
         /**
-         * @brief Register the Clock to the blackboard and bind its update event.
+         * @brief Register the FrameTimeContext to the services and bind its update event.
          */
         void bind(Application& app);
 
@@ -56,10 +43,16 @@ namespace lyra
          */
         void set_time_scale(float scale) { clock.time_scale = scale; }
 
+        /**
+         * @brief Queue a single fixed-dt step while the clock is paused.
+         */
+        void step(float fixed_dt = 1.0f / 60.0f);
+
     private:
-        Clock                                          clock;           ///< The timing state of the application.
-        std::chrono::high_resolution_clock::time_point start_time;      ///< Time when the application started.
-        std::chrono::high_resolution_clock::time_point last_frame_time; ///< Time of the previous frame update.
+        FrameTimeContext                               clock;               ///< The timing state of the application.
+        std::chrono::high_resolution_clock::time_point start_time;          ///< Time when the application started.
+        std::chrono::high_resolution_clock::time_point last_frame_time;     ///< Time of the previous frame update.
+        float                                          pending_step = 0.0f; ///< Queued single-step delta when paused.
     };
 
 } // namespace lyra

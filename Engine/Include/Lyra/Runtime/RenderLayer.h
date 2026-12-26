@@ -4,189 +4,185 @@
 #define LYRA_ENGINE_RUNTIME_RENDER_LAYER_H
 
 #include <Lyra/Scene/World.h>
-#include <Lyra/Graphics/RHITypes.h>
-#include <Lyra/Graphics/GPUDeletionQueue.h>
+
+#include <Lyra/Rendering/RenderView.h>
+#include <Lyra/Rendering/RenderScene.h>
+#include <Lyra/Rendering/RenderWorld.h>
+#include <Lyra/Rendering/GeometryCache.h>
+#include <Lyra/Rendering/FrameScheduler.h>
+#include <Lyra/Rendering/SystemSamplers.h>
+#include <Lyra/Rendering/SystemTextures.h>
+#include <Lyra/Rendering/RendererManager.h>
+#include <Lyra/Rendering/SystemResources.h>
+#include <Lyra/Rendering/Passes/SkinningPass.h>
+#include <Lyra/Rendering/MaterialTextureTable.h>
 
 // local import
 #include <Lyra/Runtime/Application.h>
 
 namespace lyra
 {
+    struct Camera;
     /**
      * @brief The RenderLayer manages GPU rendering infrastructure and camera ECS systems.
      *
      * Responsibilities:
-     *  - Owns typed GPUDeletionQueues for all destroyable GPU resource types (private).
-     *  - Exposes convenience template methods (enqueue / destroy_later) to defer GPU resource destruction.
-     *  - Ticks all deletion queues at RENDER_PRE (safe deferred GPU resource destruction).
-     *  - Flushes all pending deletions at DESTROY after device idle.
-     *  - Drives perspective and orthographic camera projection updates at UPDATE_PRE.
-     *  - Registers RenderLayer* on the Blackboard for render passes to enqueue deletions.
+     *  - Owns the shared GPU frame scheduler and its retirement queues.
+     *  - Exposes convenience template method retire() to defer GPU resource destruction.
+     *  - Brackets all views and skinning with RENDER_PRE and RENDER_POST.
+     *  - Flushes all pending retirements at DESTROY after device idle.
+     *  - Drives perspective and orthographic camera projection updates at UPDATE_POST.
+     *  - Registers RenderLayer*, ResourceRetire*, and GeometryCache* on the Services.
      *
-     * Resources can be enqueued for deferred deletion via:
-     *   blackboard.get<RenderLayer*>()->enqueue(my_buffer);
-     *   blackboard.get<RenderLayer*>()->enqueue(my_texture, my_view);
+     * Resources can be retired via:
+     *   services.get<ResourceRetire*>()->retire(my_buffer);
+     *   services.get<RenderLayer*>()->retire(my_texture, my_view);
      */
     struct RenderLayer
     {
     public:
         /**
-         * @brief Default constructor. Deletion queues are sized lazily in bind().
+         * @brief Default constructor.
          */
         explicit RenderLayer();
 
         /**
-         * @brief Register this layer on the toolboard and bind lifecycle events.
-         *        Sizes all deletion queues from GPUSurface::get_image_count().
+         * @brief Register this layer on the services and bind lifecycle events.
+         *        Sizes retirement and GPU arenas from the configured frames in flight.
          */
         void bind(Application& app);
 
         /**
-         * @brief Called at UPDATE_PRE: update camera projection matrices for all cameras.
+         * @brief Called at UPDATE_POST: update camera projection matrices for all cameras.
          */
-        void update(AppContext&);
+        void update(AppContext& context);
 
         /**
-         * @brief Called at RENDER_PRE: advance all deletion queues by one frame.
+         * @brief Updates camera projection matrices for all Camera components in a World.
+         */
+        void update_camera_projection(World& world);
+
+        /**
+         * @brief Updates projection matrix for a single Camera component.
+         */
+        static void update_camera_projection(Camera& camera);
+
+        /**
+         * @brief Begin the GPU frame and recycle completed slots before extraction and skinning.
          */
         void pre_render(AppContext&);
+        void post_render(AppContext&);
+
+        auto get_frame_scheduler() -> FrameScheduler& { return scheduler; }
 
         /**
-         * @brief Called at DESTROY: device idle, then drain all pending deletions.
+         * @brief Called at DESTROY: device idle, then drain all pending retirements.
          */
         void destroy(AppContext&);
 
         /**
-         * @brief Immediately drain all pending deletions across all queues.
+         * @brief Immediately drain all pending retirements.
          */
         void drain();
 
         /**
-         * @brief Enqueue a GPU resource for deferred deletion.
-         *        Dispatches to the appropriate typed queue via if constexpr.
-         * @tparam T A GPU object type (checked via is_gpu_object).
+         * @brief Access the swappable renderer manager.
          */
-        template <typename T>
-        void enqueue(T resource)
-        {
-            static_assert(is_gpu_object_v<T>, "T must be a GPU object type");
-            using DecayedT = std::decay_t<T>;
-
-            if constexpr (std::is_same_v<DecayedT, GPUBuffer>)
-                buffers.enqueue(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUTexture>)
-                textures.enqueue(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUTextureView>)
-                texture_views.enqueue(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUSampler>)
-                samplers.enqueue(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUShaderModule>)
-                shaders.enqueue(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUQuerySet>)
-                query_sets.enqueue(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUFence>)
-                fences.enqueue(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUTlas>)
-                tlases.enqueue(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUBlas>)
-                blases.enqueue(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUBindGroupHeap>)
-                bind_group_heaps.enqueue(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUBindGroupLayout>)
-                bind_group_layouts.enqueue(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUPipelineLayout>)
-                pipeline_layouts.enqueue(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPURenderPipeline>)
-                render_pipelines.enqueue(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPUComputePipeline>)
-                compute_pipelines.enqueue(resource);
-            else if constexpr (std::is_same_v<DecayedT, GPURayTracingPipeline>)
-                raytracing_pipelines.enqueue(resource);
-            else
-                static_assert(!sizeof(T), "Unsupported GPU object type for deferred deletion");
-        }
+        auto get_renderer_manager() -> RendererManager& { return renderer_manager; }
+        auto get_renderer_manager() const -> const RendererManager& { return renderer_manager; }
 
         /**
-         * @brief Enqueue multiple GPU resources for deferred deletion.
+         * @brief Access standard built-in fallback system textures and procedural LUTs.
          */
-        template <typename T, typename... Rest>
-        void enqueue(T first, Rest... rest)
-        {
-            static_assert(is_gpu_object_v<T>, "T must be a GPU object type");
-            static_assert((is_gpu_object_v<Rest> && ...), "All rest arguments must be GPU object types");
-            enqueue(first);
-            (enqueue(rest), ...);
-        }
+        auto get_system_textures() -> SystemTextures& { return system_textures; }
+        auto get_system_textures() const -> const SystemTextures& { return system_textures; }
 
         /**
-         * @brief Convenience alias for enqueue().
+         * @brief Access standard built-in immutable GPU samplers.
+         */
+        auto get_system_samplers() -> SystemSamplers& { return system_samplers; }
+        auto get_system_samplers() const -> const SystemSamplers& { return system_samplers; }
+
+        /**
+         * @brief Access bundled non-owning view of system textures and samplers.
+         */
+        auto get_system_resources() const -> SystemResources { return {&system_textures, &system_samplers, &material_texture_table}; }
+
+        /**
+         * @brief Access the engine-wide bindless material texture & sampler table.
+         */
+        auto get_material_texture_table() -> MaterialTextureTable& { return material_texture_table; }
+        auto get_material_texture_table() const -> const MaterialTextureTable& { return material_texture_table; }
+
+        /**
+         * @brief Access extracted scene and view packets for the current frame.
+         */
+        auto get_extracted_scene() -> RenderScene& { return render_world.get_scene(); }
+        auto get_extracted_scene() const -> const RenderScene& { return render_world.get_scene(); }
+        auto get_extracted_view() -> RenderView& { return render_world.get_view(); }
+        auto get_extracted_view() const -> const RenderView& { return render_world.get_view(); }
+        auto get_extracted_view(RenderViewID id) -> RenderView* { return render_world.get_view(id); }
+        auto get_extracted_view(RenderViewID id) const -> const RenderView* { return render_world.get_view(id); }
+
+        auto create_render_view(const RenderViewSettings& settings = {}) -> RenderViewID { return render_world.create_view(settings); }
+        bool destroy_render_view(RenderViewID id) { return render_world.destroy_view(id); }
+
+        /**
+         * @brief Access the GPU render world bridge.
+         */
+        auto get_render_world() -> RenderWorld& { return render_world; }
+        auto get_render_world() const -> const RenderWorld& { return render_world; }
+
+        /**
+         * @brief Access the GPU geometry cache.
+         */
+        auto get_geometry_cache() -> GeometryCache& { return geometry_cache; }
+        auto get_geometry_cache() const -> const GeometryCache& { return geometry_cache; }
+
+        /**
+         * @brief Access the composite ResourceRetire manager.
+         */
+        auto get_resource_retire() -> ResourceRetire& { return scheduler.get_resource_retire(); }
+        auto get_resource_retire() const -> const ResourceRetire& { return scheduler.get_resource_retire(); }
+
+        /**
+         * @brief Retire a GPU resource when in-flight GPU frames complete.
          */
         template <typename... Args>
-        void destroy_later(Args&&... args)
+        void retire(Args&&... args)
         {
-            enqueue(std::forward<Args>(args)...);
+            get_resource_retire().retire(std::forward<Args>(args)...);
         }
 
         /**
-         * @brief Access the underlying typed deletion queue for a given GPU object type.
+         * @brief Access the underlying typed retirement queue for a given GPU object type.
          */
         template <typename T>
         auto& get_queue()
         {
-            static_assert(is_gpu_object_v<T>, "T must be a GPU object type");
-            using DecayedT = std::decay_t<T>;
-
-            if constexpr (std::is_same_v<DecayedT, GPUBuffer>)
-                return buffers;
-            else if constexpr (std::is_same_v<DecayedT, GPUTexture>)
-                return textures;
-            else if constexpr (std::is_same_v<DecayedT, GPUTextureView>)
-                return texture_views;
-            else if constexpr (std::is_same_v<DecayedT, GPUSampler>)
-                return samplers;
-            else if constexpr (std::is_same_v<DecayedT, GPUShaderModule>)
-                return shaders;
-            else if constexpr (std::is_same_v<DecayedT, GPUQuerySet>)
-                return query_sets;
-            else if constexpr (std::is_same_v<DecayedT, GPUFence>)
-                return fences;
-            else if constexpr (std::is_same_v<DecayedT, GPUTlas>)
-                return tlases;
-            else if constexpr (std::is_same_v<DecayedT, GPUBlas>)
-                return blases;
-            else if constexpr (std::is_same_v<DecayedT, GPUBindGroupHeap>)
-                return bind_group_heaps;
-            else if constexpr (std::is_same_v<DecayedT, GPUBindGroupLayout>)
-                return bind_group_layouts;
-            else if constexpr (std::is_same_v<DecayedT, GPUPipelineLayout>)
-                return pipeline_layouts;
-            else if constexpr (std::is_same_v<DecayedT, GPURenderPipeline>)
-                return render_pipelines;
-            else if constexpr (std::is_same_v<DecayedT, GPUComputePipeline>)
-                return compute_pipelines;
-            else if constexpr (std::is_same_v<DecayedT, GPURayTracingPipeline>)
-                return raytracing_pipelines;
-            else
-                static_assert(!sizeof(T), "Unsupported GPU object type for deletion queue");
+            return get_resource_retire().get_queue<T>();
         }
 
     private:
-        // -- per-type deferred deletion queues --
-        GPUDeletionQueue<GPUBuffer>             buffers;
-        GPUDeletionQueue<GPUTexture>            textures;
-        GPUDeletionQueue<GPUTextureView>        texture_views;
-        GPUDeletionQueue<GPUSampler>            samplers;
-        GPUDeletionQueue<GPUShaderModule>       shaders;
-        GPUDeletionQueue<GPUQuerySet>           query_sets;
-        GPUDeletionQueue<GPUFence>              fences;
-        GPUDeletionQueue<GPUTlas>               tlases;
-        GPUDeletionQueue<GPUBlas>               blases;
-        GPUDeletionQueue<GPUBindGroupHeap>      bind_group_heaps;
-        GPUDeletionQueue<GPUBindGroupLayout>    bind_group_layouts;
-        GPUDeletionQueue<GPUPipelineLayout>     pipeline_layouts;
-        GPUDeletionQueue<GPURenderPipeline>     render_pipelines;
-        GPUDeletionQueue<GPUComputePipeline>    compute_pipelines;
-        GPUDeletionQueue<GPURayTracingPipeline> raytracing_pipelines;
+        // The scheduler must outlive users of its retirement queues.
+        FrameScheduler scheduler;
+
+        // -- GPU geometry residency cache --
+        GeometryCache geometry_cache;
+
+        // -- pluggable renderer manager --
+        RendererManager renderer_manager;
+
+        // -- system fallback textures & procedural LUTs --
+        SystemTextures       system_textures;
+        SystemSamplers       system_samplers;
+        MaterialTextureTable material_texture_table;
+
+        // -- GPU compute skinning pass --
+        SkinningPass skinning_pass;
+
+        // -- GPU render world & extracted per-frame scene --
+        RenderWorld render_world;
     };
 
 } // namespace lyra

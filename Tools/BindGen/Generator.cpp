@@ -104,16 +104,13 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
     ss << "#include <Lyra/Lyra.hpp>\n";
     ss << "#include <Lyra/Scripting/ScriptTypes.h>\n";
     ss << "#include <Lyra/Scripting/ScriptContext.h>\n";
+    ss << "#include <Lyra/Scripting/ScriptRegistry.h>\n";
     ss << "#include <Lyra/Scripting/Disabled.h>\n\n";
 
     // Include original source headers
     ss << "// Annotated source headers\n";
     for (const auto& header : module.included_headers) {
-        if (!module.include_prefix.empty()) {
-            ss << "#include <" << module.include_prefix << "/" << header << ">\n";
-        } else {
-            ss << "#include \"" << header << "\"\n";
-        }
+        ss << "#include <" << header << ">\n";
     }
     ss << "\n";
     ss << "using namespace lyra;\n\n";
@@ -286,7 +283,7 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
             }
         }
 
-        ss << "    inline void draw_inspector__" << comp.name << "(World& world, SceneNode node)\n    {\n";
+        ss << "    inline void inspect__" << comp.name << "(World& world, SceneNode node)\n    {\n";
         ss << "        if (!world.any_of<" << comp.name << ">(node)) return;\n";
         ss << "        auto& component = world.get_component<" << comp.name << ">(node);\n";
         ss << "        ui::section(\"" << title << "\", " << icon << ", [&]() {\n";
@@ -404,8 +401,8 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
             ss << "            .name           = \"" << comp.name << "\",\n";
             ss << "            .category       = \"" << comp.category << "\",\n";
             ss << "            .icon           = " << icon << ",\n";
-            ss << "            .has_component  = [](World& world, SceneNode node) -> bool { return world.any_of<" << comp.name << ">(node); },\n";
-            ss << "            .draw_inspector = [](World& world, SceneNode node) { draw_inspector__" << comp.name << "(world, node); },\n";
+            ss << "            .has_component = [](World& world, SceneNode node) -> bool { return world.any_of<" << comp.name << ">(node); },\n";
+            ss << "            .inspect       = [](World& world, SceneNode node) { inspect__" << comp.name << "(world, node); },\n";
             ss << "        }";
             if (i + 1 < module.components.size()) ss << ",";
             ss << "\n";
@@ -470,7 +467,9 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
     ss << "    auto create() -> ScriptAPI\n";
     ss << "    {\n";
     ss << "        return lyra::generated::" << mod_ns << "::create_script_api();\n";
-    ss << "    }\n";
+    ss << "    }\n\n";
+    ss << "    // auto-registration hook\n";
+    ss << "    static const ::lyra::detail::ScriptAutoRegistrar registrar__" << mod_ns << "(&create);\n";
     ss << "} // namespace lyra::scripts::" << mod_ns << "\n\n";
 
     if (!is_cpp) {

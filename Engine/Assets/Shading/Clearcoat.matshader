@@ -1,0 +1,16 @@
+#usda 1.0
+(
+    defaultPrim = "Clearcoat"
+)
+
+def MaterialShader "Clearcoat"
+{
+    uniform token  info:id           = "lyra:Clearcoat"
+    uniform string lyra:shaderModule = "sys://Shaders/Shading/Clearcoat.slang"
+    uniform string lyra:shaderType   = "ClearcoatMaterial"
+    uniform string lyra:domain       = "surface"
+    uniform string lyra:blendMode    = "opaque"
+    uniform string lyra:cullMode     = "back"
+    uniform bool   lyra:depthWrite   = true
+    uniform bool   lyra:depthTest    = true
+}

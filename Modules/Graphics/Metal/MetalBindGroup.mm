@@ -47,6 +47,7 @@ void MetalBindGroup::init_argument_buffer(const GPUBindGroupDescriptor& desc, co
         auto&       dst = entries[i];
 
         dst.binding = src.binding;
+        dst.index   = src.index;
         dst.type    = src.type;
         dst.usage   = MTLResourceUsageRead;
 
@@ -79,7 +80,7 @@ void MetalBindGroup::init_argument_buffer(const GPUBindGroupDescriptor& desc, co
             case GPUResourceType::BUFFER:
             {
                 auto& buffer = fetch_resource(rhi->buffers, src.buffer.buffer);
-                [layout.encoder setBuffer:buffer.buffer offset:src.buffer.offset atIndex:src.binding];
+                [layout.encoder setBuffer:buffer.buffer offset:src.buffer.offset atIndex:src.binding + src.index];
                 dst.buffer.buffer = buffer.buffer;
                 dst.buffer.offset = src.buffer.offset;
                 break;
@@ -87,7 +88,7 @@ void MetalBindGroup::init_argument_buffer(const GPUBindGroupDescriptor& desc, co
             case GPUResourceType::SAMPLER:
             {
                 auto& sampler = fetch_resource(rhi->samplers, src.sampler);
-                [layout.encoder setSamplerState:sampler.sampler atIndex:src.binding];
+                [layout.encoder setSamplerState:sampler.sampler atIndex:src.binding + src.index];
                 dst.sampler = sampler.sampler;
                 break;
             }
@@ -95,7 +96,7 @@ void MetalBindGroup::init_argument_buffer(const GPUBindGroupDescriptor& desc, co
             case GPUResourceType::STORAGE_TEXTURE:
             {
                 auto& view = fetch_resource(rhi->views, src.texture);
-                [layout.encoder setTexture:view.texture atIndex:src.binding];
+                [layout.encoder setTexture:view.texture atIndex:src.binding + src.index];
                 dst.texture = view.texture;
                 break;
             }
@@ -104,9 +105,10 @@ void MetalBindGroup::init_argument_buffer(const GPUBindGroupDescriptor& desc, co
                 if (!src.tlas.valid()) {
                     throw GPUValidationError("Invalid TLAS handle for acceleration structure binding");
                 }
-                auto& tlas = fetch_resource(rhi->tlases, src.tlas);
-                [layout.encoder setAccelerationStructure:tlas.tlas atIndex:src.binding];
-                dst.tlas = tlas.tlas;
+                auto& tlas      = fetch_resource(rhi->tlases, src.tlas);
+                [layout.encoder setAccelerationStructure:tlas.tlas atIndex:src.binding + src.index];
+                dst.tlas        = tlas.tlas;
+                dst.tlas_handle = src.tlas;
                 break;
             }
         }
@@ -125,6 +127,7 @@ void MetalBindGroup::init_direct_binding(const GPUBindGroupDescriptor& desc)
         auto&       dst = entries[i];
 
         dst.binding = src.binding;
+        dst.index   = src.index;
         dst.type    = src.type;
         dst.usage   = MTLResourceUsageRead;
 
@@ -154,8 +157,9 @@ void MetalBindGroup::init_direct_binding(const GPUBindGroupDescriptor& desc)
                 if (!src.tlas.valid()) {
                     throw GPUValidationError("Invalid TLAS handle for acceleration structure binding");
                 }
-                auto& tlas = fetch_resource(rhi->tlases, src.tlas);
-                dst.tlas   = tlas.tlas;
+                auto& tlas      = fetch_resource(rhi->tlases, src.tlas);
+                dst.tlas        = tlas.tlas;
+                dst.tlas_handle = src.tlas;
                 break;
             }
         }
@@ -210,7 +214,7 @@ void MetalBindGroup::bind_direct(MetalCommandBuffer& cmd, const MetalPipelineLay
                 }
 
                 if (pipeline_layout.buffer_indices.find(key) != pipeline_layout.buffer_indices.end()) {
-                    uint slot = pipeline_layout.buffer_indices.at(key);
+                    uint slot = pipeline_layout.buffer_indices.at(key) + entry.index;
                     if (cmd.render_encoder) {
                         [cmd.render_encoder setVertexBuffer:entry.buffer.buffer offset:final_offset atIndex:slot];
                         [cmd.render_encoder setFragmentBuffer:entry.buffer.buffer offset:final_offset atIndex:slot];
@@ -224,7 +228,7 @@ void MetalBindGroup::bind_direct(MetalCommandBuffer& cmd, const MetalPipelineLay
             case GPUResourceType::STORAGE_TEXTURE:
             {
                 if (pipeline_layout.texture_indices.find(key) != pipeline_layout.texture_indices.end()) {
-                    uint slot = pipeline_layout.texture_indices.at(key);
+                    uint slot = pipeline_layout.texture_indices.at(key) + entry.index;
                     if (cmd.render_encoder) {
                         [cmd.render_encoder setVertexTexture:entry.texture atIndex:slot];
                         [cmd.render_encoder setFragmentTexture:entry.texture atIndex:slot];
@@ -237,7 +241,7 @@ void MetalBindGroup::bind_direct(MetalCommandBuffer& cmd, const MetalPipelineLay
             case GPUResourceType::SAMPLER:
             {
                 if (pipeline_layout.sampler_indices.find(key) != pipeline_layout.sampler_indices.end()) {
-                    uint slot = pipeline_layout.sampler_indices.at(key);
+                    uint slot = pipeline_layout.sampler_indices.at(key) + entry.index;
                     if (cmd.render_encoder) {
                         [cmd.render_encoder setVertexSamplerState:entry.sampler atIndex:slot];
                         [cmd.render_encoder setFragmentSamplerState:entry.sampler atIndex:slot];
@@ -259,6 +263,26 @@ void MetalBindGroup::bind_direct(MetalCommandBuffer& cmd, const MetalPipelineLay
                             [cmd.compute_encoder setAccelerationStructure:entry.tlas atBufferIndex:slot];
                         }
                     }
+                    if (cmd.render_encoder) {
+                        [cmd.render_encoder useResource:entry.tlas usage:MTLResourceUsageRead];
+                    } else if (cmd.compute_encoder) {
+                        [cmd.compute_encoder useResource:entry.tlas usage:MTLResourceUsageRead];
+                    }
+                    if (entry.tlas_handle.valid()) {
+                        auto  rhi      = get_rhi();
+                        auto& tlas_res = fetch_resource(rhi->tlases, entry.tlas_handle);
+                        if (tlas_res.descriptor) {
+                            auto instance_desc = (MTLInstanceAccelerationStructureDescriptor*)tlas_res.descriptor;
+                            for (NSUInteger b = 0; b < instance_desc.instancedAccelerationStructures.count; ++b) {
+                                id<MTLAccelerationStructure> blas = instance_desc.instancedAccelerationStructures[b];
+                                if (cmd.render_encoder) {
+                                    [cmd.render_encoder useResource:blas usage:MTLResourceUsageRead];
+                                } else if (cmd.compute_encoder) {
+                                    [cmd.compute_encoder useResource:blas usage:MTLResourceUsageRead];
+                                }
+                            }
+                        }
+                    }
                 }
                 break;
             }
@@ -278,14 +302,14 @@ MetalBindGroupHeap::MetalBindGroupHeap(const GPUBindGroupHeapDescriptor& desc)
     arena = std::make_shared<lyra::MemoryArena>(desc.page_size > 0 ? desc.page_size : 64 * 1024);
 }
 
-void* MetalBindGroupHeap::allocate(size_t size, size_t alignment)
+void* MetalBindGroupHeap::allocate(usize size, usize alignment)
 {
     return arena->allocate(size, alignment);
 }
 
 GPUBindGroupHandle MetalBindGroupHeap::allocate(const GPUBindGroupDescriptor& desc)
 {
-    size_t total_size = sizeof(MetalBindGroup) + desc.entries.size() * sizeof(MetalBindGroup::Entry);
+    usize total_size = sizeof(MetalBindGroup) + desc.entries.size() * sizeof(MetalBindGroup::Entry);
 
     void* memory = allocate(total_size, alignof(MetalBindGroup));
     if (!memory) {

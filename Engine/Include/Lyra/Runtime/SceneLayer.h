@@ -8,6 +8,7 @@
 #include <Lyra/Scene/SceneManager.h>
 
 // local import
+#include <Lyra/Runtime/AppTypes.h>
 #include <Lyra/Runtime/Application.h>
 
 namespace lyra
@@ -21,10 +22,10 @@ namespace lyra
         /**
          * @brief Default constructor for SceneLayer.
          */
-        explicit SceneLayer();
+        SceneLayer();
 
         /**
-         * @brief Register the World, SceneTree, and SceneManager to the toolboard.
+         * @brief Register the World, SceneTree, and SceneManager to the services.
          */
         void bind(Application& app);
 
@@ -36,20 +37,20 @@ namespace lyra
         /**
          * @brief Access the SceneManager instance.
          */
-        FORCE_INLINE SceneManager&       get_manager() { return *scene_manager; }
-        FORCE_INLINE const SceneManager& get_manager() const { return *scene_manager; }
+        FORCE_INLINE auto get_manager() -> SceneManager& { return *scene_manager; }
+        FORCE_INLINE auto get_manager() const -> const SceneManager& { return *scene_manager; }
 
         /**
          * @brief Access the World instance.
          */
-        FORCE_INLINE World&       get_world() { return world; }
-        FORCE_INLINE const World& get_world() const { return world; }
+        FORCE_INLINE World& get_world() { return world; }
+        FORCE_INLINE auto   get_world() const -> const World& { return world; }
 
         /**
          * @brief Access the SceneTree instance.
          */
-        FORCE_INLINE SceneTree&       get_hierarchy() { return hierarchy; }
-        FORCE_INLINE const SceneTree& get_hierarchy() const { return hierarchy; }
+        FORCE_INLINE auto get_hierarchy() -> SceneTree& { return hierarchy; }
+        FORCE_INLINE auto get_hierarchy() const -> const SceneTree& { return hierarchy; }
 
     private:
         World             world;         ///< The ECS world instance.

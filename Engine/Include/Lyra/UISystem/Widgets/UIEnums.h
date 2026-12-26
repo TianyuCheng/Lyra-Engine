@@ -4,9 +4,24 @@
 #define LYRA_ENGINE_UISYSTEM_WIDGETS_UIENUMS_H
 
 #include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/BitFlags.h>
 
 namespace lyra::ui
 {
+    // panel window flags
+    enum struct PanelFlag : uint
+    {
+        None              = 0,
+        NoScrollbar       = 1 << 0,
+        NoScrollWithMouse = 1 << 1,
+        NoScroll          = NoScrollbar | NoScrollWithMouse,
+        MenuBar           = 1 << 2,
+    };
+
+    ENABLE_BIT_FLAGS(PanelFlag);
+
+    using PanelFlags = BitFlags<PanelFlag>;
+
     // semantic button roles (dictates uniform styling across the engine)
     enum struct ButtonRole : uint8_t
     {
@@ -15,7 +30,7 @@ namespace lyra::ui
         Success, // Positive / Play action (e.g. Play, Run)
         Warning, // Cautionary action (e.g. Pause)
         Danger,  // Destructive action (e.g. Delete, Purge)
-        Ghost    // Borderless / Minimal (e.g. toolbars, breadcrumbs)
+        Ghost,   // Borderless / Minimal (e.g. toolbars, breadcrumbs)
     };
 
     // semantic status roles for text, badges, and filters
@@ -29,7 +44,7 @@ namespace lyra::ui
         Success,
         Warning,
         Error,
-        Critical
+        Critical,
     };
 
     // directional alignment along layout axes
@@ -37,7 +52,7 @@ namespace lyra::ui
     {
         Start,
         Center,
-        End
+        End,
     };
 
     // vertical alignment along cross-layout axes
@@ -46,7 +61,7 @@ namespace lyra::ui
         Top,
         Center,
         Bottom,
-        Baseline
+        Baseline,
     };
 
     // docking workspace areas
@@ -56,7 +71,7 @@ namespace lyra::ui
         Left,
         Right,
         Top,
-        Bottom
+        Bottom,
     };
 
 } // namespace lyra::ui

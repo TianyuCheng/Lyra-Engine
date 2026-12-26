@@ -9,7 +9,8 @@
 #include <spdlog/sinks/stdout_color_sinks.h>
 
 // library headers
-#include <Lyra/Utilities/Macros.h>
+#include <Lyra/Utilities/Enums.h>
+#include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Collections.h>
@@ -21,22 +22,14 @@ namespace lyra
     using LogView  = fmt::string_view;
     using LogLevel = spdlog::level::level_enum;
 
-    inline LogLevel parse_log_level(const std::string& level)
+    inline LogLevel parse_log_level(StringView level)
     {
-        if (level == "trace")
-            return LogLevel::trace;
-        if (level == "debug")
-            return LogLevel::debug;
-        if (level == "info")
-            return LogLevel::info;
-        if (level == "warn")
-            return LogLevel::warn;
-        if (level == "error")
+        if (auto parsed = parse_enum<LogLevel>(level)) {
+            return *parsed;
+        }
+        if (level == "error") {
             return LogLevel::err;
-        if (level == "critical")
-            return LogLevel::critical;
-        if (level == "off")
-            return LogLevel::off;
+        }
         return LogLevel::info; // default to info if no match
     }
 
@@ -59,10 +52,10 @@ namespace lyra
     struct ConsoleSink
     {
     public:
-        explicit ConsoleSink(size_t capacity = 2048);
+        explicit ConsoleSink(usize capacity = 2048);
 
         void clear();
-        void resize(size_t new_capacity);
+        void resize(usize new_capacity);
         void append(LogLevel level, LogView component, String&& payload);
 
         bool modified() const { return changed; }
@@ -70,7 +63,7 @@ namespace lyra
         // only clear "changed" flag
         void reset() { changed = false; }
 
-        size_t count(spdlog::level_t level) const;
+        usize count(spdlog::level_t level) const;
 
         template <typename F>
         void for_each(F&& f) const
@@ -81,7 +74,7 @@ namespace lyra
 
     private:
         using Logs   = RingBuffer<ConsoleLog>;
-        using Counts = Array<size_t, spdlog::level::n_levels>;
+        using Counts = Array<usize, spdlog::level::n_levels>;
 
         Logs   logs;
         Counts counts;

@@ -3,21 +3,16 @@
 #ifndef LYRA_ENGINE_UTILITIES_BITFLAGS_H
 #define LYRA_ENGINE_UTILITIES_BITFLAGS_H
 
+#include <utility>
 #include <type_traits>
 
-template <typename E>
-struct enable_bitflags : std::false_type
-{
-};
+std::false_type lyra_enable_bitflags(...);
 
-#define ENABLE_BIT_FLAGS(E)                    \
-    template <>                                \
-    struct enable_bitflags<E> : std::true_type \
-    {                                          \
-    };
+#define ENABLE_BIT_FLAGS(E) \
+    std::true_type lyra_enable_bitflags(E);
 
 template <typename E>
-constexpr bool enable_bitflags_v = enable_bitflags<E>::value;
+constexpr bool enable_bitflags_v = std::is_enum_v<E> && decltype(lyra_enable_bitflags(std::declval<E>()))::value;
 
 template <typename E, typename = std::enable_if_t<std::is_enum_v<E>>>
 struct BitFlags

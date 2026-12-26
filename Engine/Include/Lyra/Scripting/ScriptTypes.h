@@ -3,12 +3,13 @@
 #ifndef LYRA_ENGINE_SCRIPTING_SCRIPT_TYPES_H
 #define LYRA_ENGINE_SCRIPTING_SCRIPT_TYPES_H
 
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/String.h>
+#include <Lyra/Runtime/AppEnums.h>
+
 #include <Lyra/Utilities/GUID.h>
 #include <Lyra/Utilities/Hash.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/BitFlags.h>
-#include <Lyra/Runtime/AppEnums.h>
 
 namespace lyra
 {
@@ -23,12 +24,9 @@ namespace lyra
         NONE          = 0x0,
         RUN_IN_EDITOR = 0x1, ///< Allow system to run while in edit mode
     };
-} // namespace lyra
 
-ENABLE_BIT_FLAGS(lyra::ScriptFlag);
+    ENABLE_BIT_FLAGS(ScriptFlag);
 
-namespace lyra
-{
     using ScriptFlags = BitFlags<ScriptFlag>;
 
     /**
@@ -78,11 +76,11 @@ namespace lyra
      */
     struct ComponentDescriptor
     {
-        CString name                                         = nullptr;
-        CString category                                     = nullptr;
-        CString icon                                         = nullptr;
-        bool (*has_component)(World& world, SceneNode node)  = nullptr;
-        void (*draw_inspector)(World& world, SceneNode node) = nullptr;
+        CString name                                        = nullptr;
+        CString category                                    = nullptr;
+        CString icon                                        = nullptr;
+        bool (*has_component)(World& world, SceneNode node) = nullptr;
+        void (*inspect)(World& world, SceneNode node)       = nullptr;
     };
 
     /**
@@ -100,7 +98,7 @@ namespace lyra
     /**
      * @brief Computes a stable, deterministic ScriptID from a script name at compile-time or runtime.
      */
-    constexpr auto hash_script_name(StringView name) -> ScriptID
+    constexpr ScriptID hash_script_name(StringView name)
     {
         std::size_t seed = 0;
         for (char c : name) {

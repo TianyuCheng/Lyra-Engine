@@ -66,7 +66,7 @@ VkResult create_surface(VkInstance instance, const WindowHandle& window, VkSurfa
 
 VkSurfaceKHR create_surface(VkInstance instance, const WindowHandle& handle)
 {
-    if (handle.window == nullptr)
+    if (handle.window == nullptr || handle.native == nullptr)
         return VK_NULL_HANDLE;
 
     VkSurfaceKHR surface = VK_NULL_HANDLE;

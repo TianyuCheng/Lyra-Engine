@@ -13,12 +13,17 @@ SortIncludes: false
 AllowAllParametersOfDeclarationOnNextLine: true
 AllowShortFunctionsOnASingleLine: true
 AllowShortIfStatementsOnASingleLine: true
-AllowShortLambdasOnASingleLine: true
+AllowShortLambdasOnASingleLine: false
 AllowAllArgumentsOnNextLine: true
 AllowShortBlocksOnASingleLine: true
 AlignAfterOpenBracket: DontAlign
-AlignConsecutiveAssignments: true
-AlignConsecutiveDeclarations: true
+AlignConsecutiveAssignments:
+  Enabled: true
+  AcrossEmptyLines: false
+  AcrossComments: false
+AlignConsecutiveDeclarations:
+  Enabled: true
+  AlignFunctionDeclarations: true
 AlignConsecutiveMacros:
   Enabled: true
   AcrossEmptyLines: true
@@ -44,5 +49,5 @@ BraceWrapping:
   SplitEmptyFunction: true
   SplitEmptyRecord: true
   SplitEmptyNamespace: true
-LambdaBodyIndentation: OuterScope
+LambdaBodyIndentation: Signature
 IndentRequiresClause: false

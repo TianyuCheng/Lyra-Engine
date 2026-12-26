@@ -4,13 +4,15 @@
 #define LYRA_ENGINE_WINDOWING_WSITYPES_H
 
 #include <Lyra/Utilities/Enums.h>
+#include <Lyra/Utilities/Result.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Function.h>
-#include <Lyra/Windowing/WSIEnums.h>
+
 #include <Lyra/Windowing/WSIDescs.h>
-#include <Lyra/Windowing/WSIUtils.h>
+#include <Lyra/Windowing/WSIEnums.h>
 #include <Lyra/Windowing/WSIEvent.h>
 #include <Lyra/Windowing/WSIState.h>
+#include <Lyra/Windowing/WSIUtils.h>
 
 namespace lyra
 {
@@ -28,23 +30,29 @@ namespace lyra
     {
         friend struct EventLoop;
 
-        static auto init(const WindowDescriptor& descriptor) -> OwnedResource<Window>;
+        static auto init(const WindowDescriptor& descriptor) -> Result<OwnedResource<Window>>;
 
         static auto api() -> WindowAPI*;
 
         // implicit conversion
-        operator WindowHandle() { return handle; }
         operator WindowHandle() const { return handle; }
 
         // NOTE: only a convenience method for launching window and run.
         // use EventLoop::bind(...) and EventLoop::run() for multiple windows
         void loop();
 
+        void close();
+
         void destroy();
 
         auto get_input_state() const -> const WindowInput& { return inputs; }
         auto get_input_state() -> WindowInput& { return inputs; }
         void reset_input_state() { inputs.reset(); }
+
+        void set_cursor_mode(CursorMode mode);
+        auto get_cursor_mode() const -> CursorMode;
+        void set_cursor_pos(float xpos, float ypos);
+        auto get_cursor_pos() const -> Vector2;
 
         void get_position(int& x, int& y) const;
 
@@ -99,7 +107,6 @@ namespace lyra
     private:
         void dispatch(WindowEvent event);
 
-    private:
         WindowCallbacks callbacks;
         WindowInput     inputs;
         WindowHandle    handle;

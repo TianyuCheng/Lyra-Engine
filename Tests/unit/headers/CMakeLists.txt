@@ -1,0 +1,20 @@
+target_sources(lyra-unit-tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_umbrella_master.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_umbrella_utilities.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_umbrella_job_system.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_umbrella_file_system.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_umbrella_assets.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_umbrella_geometry.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_umbrella_windowing.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_umbrella_graphics.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_umbrella_compiler.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_umbrella_physics.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_umbrella_audio.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_umbrella_components.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_umbrella_scene.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_umbrella_scripting.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_umbrella_rendering.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_umbrella_ui_system.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_umbrella_input_system.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_umbrella_runtime.cpp
+)

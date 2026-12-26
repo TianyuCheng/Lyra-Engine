@@ -1,13 +1,11 @@
 #include <fstream>
-#include <functional>
-#include <Lyra/Utilities/Macros.h>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Assets/AMSAPI.h>
-#include <Lyra/FileSystem/VFSAPI.h>
-#include <Lyra/Assets/Format/SceneAsset.h>
 
+// library headers
+#include <Lyra/Assets.hpp>
+#include <Lyra/Utilities.hpp>
+#include <Lyra/FileSystem.hpp>
+
+// third-party
 #include <tinyusdz.hh>
 #include <usda-reader.hh>
 #include <stream-reader.hh>
@@ -38,10 +36,10 @@ static uint extract_scene_nodes(SceneAsset& scene, const tinyusdz::Prim& prim)
         const auto& attr = prop.get_attribute();
 
         if (prop_name == "lyra:name") {
-            std::string s;
+            String s;
             if (attr.get_value(&s)) node.name = s;
         } else if (prop_name == "lyra:model") {
-            std::string s;
+            String s;
             if (attr.get_value(&s) && !s.empty()) {
                 try {
                     node.model = ModelAssetHandle(std::stoull(s));
@@ -49,7 +47,7 @@ static uint extract_scene_nodes(SceneAsset& scene, const tinyusdz::Prim& prim)
                 }
             }
         } else if (prop_name == "lyra:mesh") {
-            std::string s;
+            String s;
             if (attr.get_value(&s) && !s.empty()) {
                 try {
                     node.mesh = MeshAssetHandle(std::stoull(s));
@@ -57,7 +55,7 @@ static uint extract_scene_nodes(SceneAsset& scene, const tinyusdz::Prim& prim)
                 }
             }
         } else if (prop_name == "lyra:material") {
-            std::string s;
+            String s;
             if (attr.get_value(&s) && !s.empty()) {
                 try {
                     node.material = MaterialAssetHandle(std::stoull(s));
@@ -65,9 +63,45 @@ static uint extract_scene_nodes(SceneAsset& scene, const tinyusdz::Prim& prim)
                 }
             }
         } else if (prop_name == "lyra:camera") {
-            std::string s;
+            String s;
             if (attr.get_value(&s) && s == "1") {
                 node.has_camera = true;
+            }
+        } else if (prop_name == "lyra:fly_camera") {
+            String s;
+            if (attr.get_value(&s) && !s.empty()) {
+                std::istringstream        iss(s);
+                SceneAsset::FlyCameraData fc{};
+                if (iss >> fc.move_speed >> fc.boost_multiplier >> fc.look_sensitivity >> fc.move_damping >> fc.look_damping >> fc.yaw >> fc.pitch >> fc.target_yaw >> fc.target_pitch) {
+                    node.fly_camera = fc;
+                }
+            }
+        } else if (prop_name == "lyra:camera_exposure") {
+            String s;
+            if (attr.get_value(&s) && !s.empty()) {
+                std::istringstream             iss(s);
+                SceneAsset::CameraExposureData ce{};
+                if (iss >> ce.exposure_mode >> ce.aperture >> ce.shutter_speed >> ce.iso >> ce.manual_ev100 >> ce.exposure_compensation >> ce.min_ev >> ce.max_ev >> ce.speed_up >> ce.speed_down >> ce.low_percent >> ce.high_percent) {
+                    node.camera_exposure = ce;
+                }
+            }
+        } else if (prop_name == "lyra:directional_light") {
+            String s;
+            if (attr.get_value(&s) && !s.empty()) {
+                std::istringstream               iss(s);
+                SceneAsset::DirectionalLightData dl{};
+                if (iss >> dl.direction.x >> dl.direction.y >> dl.direction.z >> dl.color.x >> dl.color.y >> dl.color.z >> dl.intensity >> dl.profile) {
+                    node.directional_light = dl;
+                }
+            }
+        } else if (prop_name == "lyra:sun") {
+            String s;
+            if (attr.get_value(&s) && !s.empty()) {
+                std::istringstream  iss(s);
+                SceneAsset::SunData sun{};
+                if (iss >> sun.angular_radius >> sun.halo_size >> sun.halo_falloff >> sun.limb_darkening) {
+                    node.sun = sun;
+                }
             }
         }
     }
@@ -97,14 +131,14 @@ static uint extract_scene_nodes(SceneAsset& scene, const tinyusdz::Prim& prim)
 static void* load_scene_asset(FileLoader* loader, FSPath path)
 {
     auto content = loader->read<char>(path);
-    if (content.empty()) {
+    if (!content || content->empty()) {
         get_logger()->error("failed to read scene file: {}", path);
         return nullptr;
     }
 
     tinyusdz::StreamReader sr(
-        reinterpret_cast<const uint8_t*>(content.data()),
-        content.size(),
+        reinterpret_cast<const uint8_t*>(content->data()),
+        content->size(),
         false);
 
     tinyusdz::usda::USDAReader reader(&sr);
@@ -138,17 +172,18 @@ static uint get_scene_extensions(CString* extensions)
 
 static bool save_scene_asset(const void* raw_asset, OSPath path)
 {
-    const auto* asset = reinterpret_cast<const SceneAsset*>(raw_asset);
+    auto asset = reinterpret_cast<const SceneAsset*>(raw_asset);
     if (!asset) return false;
 
     std::ofstream file(path);
     if (!file.is_open()) return false;
 
-    std::string default_prim = asset->nodes.empty() ? "node_0" : ("node_" + std::to_string(asset->root));
+    String default_prim = asset->nodes.empty() ? "node_0" : ("node_" + std::to_string(asset->root));
     file << "#usda 1.0\n"
          << "(\n"
          << "    defaultPrim = \"" << default_prim << "\"\n"
          << "    customLayerData = {\n"
+         << "        string lyra_version = \"" << asset->version << "\"\n"
          << "        string lyra_root = \"" << asset->root << "\"\n"
          << "    }\n"
          << ")\n\n";
@@ -156,10 +191,10 @@ static bool save_scene_asset(const void* raw_asset, OSPath path)
     std::function<void(uint, int)> write_node = [&](uint idx, int indent) {
         if (idx >= asset->nodes.size()) return;
         const auto& node = asset->nodes[idx];
-        std::string pad(indent * 4, ' ');
-        std::string child_pad((indent + 1) * 4, ' ');
+        String      pad(indent * 4, ' ');
+        String      child_pad((indent + 1) * 4, ' ');
 
-        std::string prim_name = "node_" + std::to_string(idx);
+        String prim_name = "node_" + std::to_string(idx);
 
         file << pad << "def Xform \"" << prim_name << "\"\n"
              << pad << "{\n"
@@ -172,6 +207,34 @@ static bool save_scene_asset(const void* raw_asset, OSPath path)
             file << child_pad << "custom string lyra:material = \"" << std::to_string(node.material.guid) << "\"\n";
         if (node.has_camera)
             file << child_pad << "custom string lyra:camera = \"1\"\n";
+        if (node.fly_camera) {
+            const auto& fc = *node.fly_camera;
+            file << child_pad << "custom string lyra:fly_camera = \""
+                 << fc.move_speed << " " << fc.boost_multiplier << " " << fc.look_sensitivity << " "
+                 << fc.move_damping << " " << fc.look_damping << " " << fc.yaw << " "
+                 << fc.pitch << " " << fc.target_yaw << " " << fc.target_pitch << "\"\n";
+        }
+        if (node.camera_exposure) {
+            const auto& ce = *node.camera_exposure;
+            file << child_pad << "custom string lyra:camera_exposure = \""
+                 << ce.exposure_mode << " " << ce.aperture << " " << ce.shutter_speed << " "
+                 << ce.iso << " " << ce.manual_ev100 << " " << ce.exposure_compensation << " "
+                 << ce.min_ev << " " << ce.max_ev << " " << ce.speed_up << " "
+                 << ce.speed_down << " " << ce.low_percent << " " << ce.high_percent << "\"\n";
+        }
+        if (node.directional_light) {
+            const auto& dl = *node.directional_light;
+            file << child_pad << "custom string lyra:directional_light = \""
+                 << dl.direction.x << " " << dl.direction.y << " " << dl.direction.z << " "
+                 << dl.color.x << " " << dl.color.y << " " << dl.color.z << " "
+                 << dl.intensity << " " << dl.profile << "\"\n";
+        }
+        if (node.sun) {
+            const auto& sun = *node.sun;
+            file << child_pad << "custom string lyra:sun = \""
+                 << sun.angular_radius << " " << sun.halo_size << " "
+                 << sun.halo_falloff << " " << sun.limb_darkening << "\"\n";
+        }
         file << child_pad << "matrix4d xformOp:transform = ( ";
         for (int r = 0; r < 4; ++r) {
             file << "(";
@@ -207,9 +270,11 @@ namespace lyra::scene::loader
         get_logger()->set_level(parse_log_level_from_env("LYRA_SCENE_VERBOSITY"));
     }
 
-    void cleanup() {}
+    void cleanup()
+    {
+    }
 
-    auto create() -> AssetLoaderAPI
+    AssetLoaderAPI create()
     {
         auto api                     = AssetLoaderAPI{};
         api.load                     = load_scene_asset;
@@ -221,10 +286,15 @@ namespace lyra::scene::loader
 
 namespace lyra::scene::saver
 {
-    void prepare() {}
-    void cleanup() {}
+    void prepare()
+    {
+    }
 
-    auto create() -> AssetSaverAPI
+    void cleanup()
+    {
+    }
+
+    AssetSaverAPI create()
     {
         auto api                     = AssetSaverAPI{};
         api.configure                = nullptr;

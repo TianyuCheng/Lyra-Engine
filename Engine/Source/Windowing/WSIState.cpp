@@ -1,7 +1,5 @@
-#include <Lyra/Windowing/WSIAPI.h>
-#include <Lyra/Windowing/WSIEvent.h>
-#include <Lyra/Windowing/WSIState.h>
-#include <Lyra/Windowing/WSITypes.h>
+#include <cmath>
+#include <Lyra/Windowing.hpp>
 
 using namespace lyra;
 
@@ -94,7 +92,7 @@ void WindowInput::reset()
 
 bool WindowInput::is_mouse_down(MouseButton button) const
 {
-    return current_state().mouse.status[static_cast<size_t>(button)] == ButtonState::ON;
+    return current_state().mouse.status[static_cast<usize>(button)] == ButtonState::ON;
 }
 
 Vector2 WindowInput::get_mouse_position() const
@@ -181,8 +179,8 @@ bool WindowInput::has_dropped_files() const
     return !current_state().files.entries.empty();
 }
 
-lyra::detail::typed_view<String> WindowInput::get_dropped_files() const
+View<String> WindowInput::get_dropped_files() const
 {
     const auto& entries = current_state().files.entries;
-    return detail::typed_view(entries.data(), entries.size());
+    return View<String>(entries.data(), entries.size());
 }

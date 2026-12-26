@@ -3,16 +3,20 @@
 #ifndef LYRA_ENGINE_RUNTIME_APPLICATION_H
 #define LYRA_ENGINE_RUNTIME_APPLICATION_H
 
+#include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Graphics/RHITypes.h>
+#include <Lyra/Windowing/WSITypes.h>
+#include <Lyra/FileSystem/VFSTypes.h>
+#include <Lyra/Compiler/ShaderCache.h>
+
+#include <Lyra/Runtime/AppDescs.h>
+#include <Lyra/Runtime/AppEnums.h>
+#include <Lyra/Runtime/AppTypes.h>
+
 #include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Function.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/Runtime/AppEnums.h>
-#include <Lyra/Runtime/AppDescs.h>
-#include <Lyra/Runtime/AppTypes.h>
-#include <Lyra/Windowing/WSITypes.h>
-#include <Lyra/Compiler/SLCTypes.h>
-#include <Lyra/Graphics/RHITypes.h>
 
 namespace lyra
 {
@@ -21,7 +25,7 @@ namespace lyra
      */
     struct Application
     {
-        static constexpr size_t STAGE_COUNT = magic_enum::enum_count<AppEvent>();
+        static constexpr usize STAGE_COUNT = enum_count_v<AppEvent>;
 
     public:
         using Callback  = Delegate<void(AppContext&)>;
@@ -39,6 +43,9 @@ namespace lyra
          * @brief Starts the application main loop.
          */
         void run();
+
+        /// @brief Drain destroy callbacks while borrowed layers are still alive.
+        void shutdown();
 
         /**
          * @brief Bind an application bundle that will run with the application loop.
@@ -92,26 +99,28 @@ namespace lyra
         auto& get_context() const { return context; }
 
         /**
-         * @brief Get the application toolboard for physical devices and subsystems.
+         * @brief Get the application service locator for devices and subsystems.
          */
-        auto& get_toolboard() { return context.toolboard; }
-        auto& get_toolboard() const { return context.toolboard; }
+        auto& get_services() { return context.services; }
+        auto& get_services() const { return context.services; }
 
         /**
-         * @brief Get the application blackboard for global data sharing.
-         */
-        auto& get_blackboard() { return context.blackboard; }
-        auto& get_blackboard() const { return context.blackboard; }
-
-        /**
-         * @brief Get window and graphics descriptors.
+         * @brief Get application subsystem descriptors.
          */
         auto& get_window_descriptor() const { return descriptor.wsi; }
         auto& get_graphics_descriptor() const { return descriptor.rhi; }
         auto& get_compiler_descriptor() const { return descriptor.slc; }
         auto& get_job_system_descriptor() const { return descriptor.jobs; }
-        auto  get_max_workers() const -> uint { return descriptor.jobs.max_workers; }
-        auto  get_max_background_workers() const -> uint { return descriptor.jobs.max_background_workers; }
+        auto& get_filesystem_descriptor() const { return descriptor.vfs; }
+
+        auto get_file_loader() -> FileLoader* { return loader ? loader.get() : descriptor.slc.fs_loader; }
+        auto get_file_loader() const -> const FileLoader* { return loader ? loader.get() : descriptor.slc.fs_loader; }
+
+        auto get_shader_cache() -> ShaderCache* { return cache.get(); }
+        auto get_shader_cache() const -> const ShaderCache* { return cache.get(); }
+
+        uint get_max_workers() const { return descriptor.jobs.max_workers; }
+        uint get_max_background_workers() const { return descriptor.jobs.max_background_workers; }
 
     private:
         void init(const Window&);
@@ -122,11 +131,13 @@ namespace lyra
 
     private:
         void init_logger();
+        void init_filesystem();
         void init_window();
         void init_graphics();
         void init_compiler();
         void init_job_system();
         void bind_events();
+        void run_destroy_callbacks();
 
         template <AppEvent E>
         void run_callbacks()
@@ -144,6 +155,8 @@ namespace lyra
         OwnedResource<Window>   wsi;
         OwnedResource<RHI>      rhi;
         OwnedResource<Compiler> slc;
+        Own<ShaderCache>        cache;
+        Own<FileLoader>         loader;
         GPUDevice               device;
         GPUAdapter              adapter;
         GPUSurface              surface;

@@ -1,85 +1,165 @@
-#include <Lyra/Assets/AMSRegistry.h>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Collections.h>
-#include <Lyra/Utilities/Path.h>
-#include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Macros.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Config.h>
-
 #include <fstream>
-#include <filesystem>
-#include <cstring>
 
-#include <toml++/toml.hpp>
+#include <Lyra/Assets/AMSRegistry.h>
+#include <Lyra/FileSystem/VFSPath.h>
+
+#include <Lyra/Utilities/Path.h>
+#include <Lyra/Utilities/Config.h>
+#include <Lyra/Utilities/Logger.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/String.h>
+#include <Lyra/Utilities/Collections.h>
 
 using namespace lyra;
 
 /**
  * binary file structure:
  * <char[4]> magic "LYRA"
- * <uint> version (default 0)
+ * <uint> version (current: 1)
  * <uint> entry count
- * <AssetEntry_v0[]> array of entries:
+ * <AssetEntry[]> array of entries:
  *   <AssetID> guid
  *   <AssetTypeID> type
- *   <uint32_t> path_index
+ *   <uint> path_index
+ *   <uint> cooked_path_index
  *   <uint> dependency_count
  *   <AssetID[]> dependencies
  * <uint> string table count
- * <uint8_t:length> <string content> (repeated for each string)
+ * <uint:length> <string content> (repeated for each string)
  */
 
-static constexpr uint    REGISTRY_VERSION = 1;
-static constexpr CString REGISTRY_MAGIC   = "LYRA";
+static constexpr uint REGISTRY_VERSION = 1;
 
-bool AssetRegistry::load(const OSPath& path)
+static AssetTypeID parse_toml_type_id(const toml::node* node)
 {
-    if (!path) {
-        spdlog::error("registry file is not specified!");
-        return false;
+    if (!node) {
+        return {};
     }
-    auto ext = Path(path).extension().string();
-    if (!fs::exists(path)) {
-        return false;
+    if (auto str = node->as_string()) {
+        return parse_uuid(str->get());
     }
-    if (ext == ".bin") {
-        return load_binary(path);
+    if (auto num = node->as_integer()) {
+        return AssetTypeID(static_cast<ulong>(num->get()));
     }
-    if (ext == ".toml") {
-        return load_toml(path);
-    }
-    spdlog::error("Unsupported registry file: {}", Path(path).string());
-    return false;
+    return {};
 }
 
-bool AssetRegistry::save(const OSPath& path)
+static Vector<AssetID> parse_toml_deps(const toml::node* node)
 {
-    if (!path) {
-        spdlog::error("registry file is not specified!");
-        return false;
+    Vector<AssetID> deps;
+    auto            deps_arr = node ? node->as_array() : nullptr;
+    if (!deps_arr) {
+        return deps;
     }
-    auto ext = Path(path).extension().string();
-    if (ext == ".bin") {
-        return save_binary(path);
+    for (auto& dep : *deps_arr) {
+        if (auto dep_int = dep.as_integer()) {
+            deps.push_back(static_cast<AssetID>(dep_int->get()));
+        }
     }
-    if (ext == ".toml") {
-        return save_toml(path);
-    }
-    spdlog::error("Unsupported registry file: {}", Path(path).string());
-    return false;
+    return deps;
 }
+static constexpr CString REGISTRY_MAGIC = "LYRA";
 
-bool AssetRegistry::flush(const OSPath& path)
+static bool atomic_rename(const Path& tmp_path, const Path& target_path)
 {
-    if (!dirty) {
-        return false;
-    }
-    if (save(path)) {
-        dirty = false;
+    std::error_code ec;
+    fs::rename(tmp_path, target_path, ec);
+    if (!ec) {
         return true;
     }
+    fs::remove(tmp_path, ec);
     return false;
+}
+
+Result<void> AssetRegistry::load(const OSPath& path)
+{
+    if (!path) {
+        spdlog::error("registry file is not specified!");
+        return make_unexpected("Registry file path is not specified");
+    }
+    if (!fs::exists(path)) {
+        return make_unexpected("Registry file does not exist: " + Path(path).string());
+    }
+    auto ext = Path(path).extension().string();
+    if (ext == ".bin") {
+        if (!load_binary(path)) {
+            return make_unexpected("Failed to load binary registry: " + Path(path).string());
+        }
+        return {};
+    }
+    if (ext == ".toml") {
+        if (!load_toml(path)) {
+            return make_unexpected("Failed to load TOML registry: " + Path(path).string());
+        }
+        return {};
+    }
+    spdlog::error("Unsupported registry file: {}", Path(path).string());
+    return make_unexpected("Unsupported registry file: " + Path(path).string());
+}
+
+Result<void> AssetRegistry::save(const OSPath& path)
+{
+    if (!path) {
+        spdlog::error("registry file is not specified!");
+        return make_unexpected("Registry file path is not specified");
+    }
+    auto ext = Path(path).extension().string();
+    if (ext == ".bin") {
+        if (!save_binary(path)) {
+            return make_unexpected("Failed to save binary registry: " + Path(path).string());
+        }
+        return {};
+    }
+    if (ext == ".toml") {
+        if (!save_toml(path)) {
+            return make_unexpected("Failed to save TOML registry: " + Path(path).string());
+        }
+        return {};
+    }
+    spdlog::error("Unsupported registry file: {}", Path(path).string());
+    return make_unexpected("Unsupported registry file: " + Path(path).string());
+}
+
+Result<void> AssetRegistry::flush(const OSPath& path)
+{
+    if (!dirty) {
+        return {};
+    }
+    auto res = save(path);
+    if (!res) {
+        return res;
+    }
+    dirty = false;
+    return {};
+}
+
+bool AssetRegistry::read_binary_entry(const char*& ptr, const char* end)
+{
+    if (ptr + sizeof(AssetID) + sizeof(AssetTypeID) + sizeof(uint) + sizeof(uint) > end) return false;
+
+    AssetEntry entry;
+    entry.guid = *reinterpret_cast<const AssetID*>(ptr);
+    ptr += sizeof(AssetID);
+    entry.type = *reinterpret_cast<const AssetTypeID*>(ptr);
+    ptr += sizeof(AssetTypeID);
+    entry.path = *reinterpret_cast<const uint*>(ptr);
+    ptr += sizeof(uint);
+    entry.cooked_path = *reinterpret_cast<const uint*>(ptr);
+    ptr += sizeof(uint);
+
+    if (ptr + sizeof(uint) > end) return false;
+    uint dep_count = *reinterpret_cast<const uint*>(ptr);
+    ptr += sizeof(uint);
+
+    if (dep_count > 0) {
+        if (ptr + dep_count * sizeof(AssetID) > end) return false;
+        entry.dependencies.resize(dep_count);
+        std::memcpy(entry.dependencies.data(), ptr, dep_count * sizeof(AssetID));
+        ptr += dep_count * sizeof(AssetID);
+    }
+
+    entries.push_back(std::move(entry));
+    return true;
 }
 
 bool AssetRegistry::load_binary(const OSPath& bin_path)
@@ -87,7 +167,7 @@ bool AssetRegistry::load_binary(const OSPath& bin_path)
     std::ifstream f(bin_path, std::ios::binary | std::ios::ate);
     if (!f.good()) return false;
 
-    size_t size = f.tellg();
+    usize size = static_cast<usize>(f.tellg());
     f.seekg(0, std::ios::beg);
 
     Vector<char> data(size);
@@ -105,7 +185,7 @@ bool AssetRegistry::load_binary(const OSPath& bin_path)
     if (ptr + sizeof(uint) > end) return false;
     uint version = *reinterpret_cast<const uint*>(ptr);
     ptr += sizeof(uint);
-    (void)version;
+    if (version != REGISTRY_VERSION) return false;
 
     // entries count
     if (ptr + sizeof(uint) > end) return false;
@@ -115,38 +195,7 @@ bool AssetRegistry::load_binary(const OSPath& bin_path)
     entries.clear();
     entries.reserve(entry_count);
     for (uint i = 0; i < entry_count; ++i) {
-        AssetEntry entry;
-
-        // base fields
-        if (ptr + sizeof(AssetID) + sizeof(AssetTypeID) + sizeof(uint) > end) return false;
-        entry.guid = *reinterpret_cast<const AssetID*>(ptr);
-        ptr += sizeof(AssetID);
-        entry.type = *reinterpret_cast<const AssetTypeID*>(ptr);
-        ptr += sizeof(AssetTypeID);
-        entry.path = *reinterpret_cast<const uint*>(ptr);
-        ptr += sizeof(uint);
-
-        if (version >= 1) {
-            if (ptr + sizeof(uint) > end) return false;
-            entry.cooked_path = *reinterpret_cast<const uint*>(ptr);
-            ptr += sizeof(uint);
-        } else {
-            entry.cooked_path = 0xFFFFFFFF;
-        }
-
-        // dependencies
-        if (ptr + sizeof(uint) > end) return false;
-        uint dep_count = *reinterpret_cast<const uint*>(ptr);
-        ptr += sizeof(uint);
-
-        if (dep_count > 0) {
-            if (ptr + dep_count * sizeof(AssetID) > end) return false;
-            entry.dependencies.resize(dep_count);
-            std::memcpy(entry.dependencies.data(), ptr, dep_count * sizeof(AssetID));
-            ptr += dep_count * sizeof(AssetID);
-        }
-
-        entries.push_back(std::move(entry));
+        if (!read_binary_entry(ptr, end)) return false;
     }
 
     // string table count
@@ -157,11 +206,11 @@ bool AssetRegistry::load_binary(const OSPath& bin_path)
     string_table.clear();
     string_table.resize(string_count);
     for (uint i = 0; i < string_count; ++i) {
-        if (ptr + sizeof(uint8_t) > end) return false;
-        uint8_t length = *reinterpret_cast<const uint8_t*>(ptr);
-        ptr += sizeof(uint8_t);
+        if (ptr + sizeof(uint) > end) return false;
+        uint length = *reinterpret_cast<const uint*>(ptr);
+        ptr += sizeof(uint);
 
-        if (ptr + length > end) return false;
+        if (static_cast<usize>(end - ptr) < length) return false;
         string_table[i].assign(ptr, length);
         ptr += length;
     }
@@ -173,7 +222,11 @@ bool AssetRegistry::load_binary(const OSPath& bin_path)
 
 bool AssetRegistry::save_binary(const OSPath& bin_path)
 {
-    std::ofstream f(bin_path, std::ios::binary);
+    Path target_path(bin_path);
+    Path tmp_path = target_path;
+    tmp_path += ".tmp";
+
+    std::ofstream f(tmp_path, std::ios::binary | std::ios::trunc);
     if (!f.good()) return false;
 
     f.write(REGISTRY_MAGIC, 4);
@@ -198,13 +251,79 @@ bool AssetRegistry::save_binary(const OSPath& bin_path)
     uint string_count = static_cast<uint>(string_table.size());
     f.write(reinterpret_cast<const char*>(&string_count), sizeof(uint));
     for (const auto& str : string_table) {
-        uint8_t length = static_cast<uint8_t>(str.length());
-        f.write(reinterpret_cast<const char*>(&length), sizeof(uint8_t));
+        uint length = static_cast<uint>(str.length());
+        f.write(reinterpret_cast<const char*>(&length), sizeof(uint));
         f.write(str.data(), length);
     }
 
+    f.flush();
+    bool ok = f.good();
     f.close();
-    return true;
+    if (!ok) {
+        std::error_code ec;
+        fs::remove(tmp_path, ec);
+        return false;
+    }
+    return atomic_rename(tmp_path, target_path);
+}
+
+void AssetRegistry::parse_toml_entry(const toml::array& e)
+{
+    if (e.size() < 3) return;
+
+    auto guid_node = e.get(0) ? e.get(0)->as_integer() : nullptr;
+    auto path_node = e.get(2) ? e.get(2)->as_string() : nullptr;
+    if (!guid_node || !path_node) return;
+
+    const AssetID     guid = static_cast<AssetID>(guid_node->get());
+    const AssetTypeID type = parse_toml_type_id(e.get(1));
+    String            path = path_node->get();
+    Vector<AssetID>   deps;
+    String            cooked_path;
+
+    if (e.size() > 3) {
+        if (auto cp = e.get(3)->as_string()) {
+            cooked_path = cp->get();
+        } else {
+            deps = parse_toml_deps(e.get(3));
+        }
+    }
+
+    if (e.size() > 4 && cooked_path.empty()) {
+        if (auto cp = e.get(4)->as_string()) {
+            cooked_path = cp->get();
+        }
+    }
+
+    update(guid, path, type, deps, cooked_path);
+}
+
+Result<void> AssetRegistry::load_toml_text(StringView toml_text)
+{
+    try {
+        auto config   = toml::parse(toml_text);
+        auto ver_node = config["version"].as_integer();
+        if (!ver_node || ver_node->get() < REGISTRY_VERSION) {
+            return make_unexpected("AssetRegistry TOML is outdated or missing version");
+        }
+
+        entries.clear();
+        string_table.clear();
+
+        if (auto arr = config["entries"].as_array()) {
+            for (auto& entry_node : *arr) {
+                if (auto e = entry_node.as_array()) {
+                    parse_toml_entry(*e);
+                }
+            }
+        }
+
+        build_lookup_tables();
+        dirty = false;
+        return {};
+    } catch (const std::exception& e) {
+        return make_unexpected(String("Failed to parse TOML registry: ") + e.what());
+    }
 }
 
 bool AssetRegistry::load_toml(const OSPath& toml_path)
@@ -223,36 +342,7 @@ bool AssetRegistry::load_toml(const OSPath& toml_path)
         if (auto arr = config["entries"].as_array()) {
             for (auto& entry_node : *arr) {
                 if (auto e = entry_node.as_array()) {
-                    AssetID     guid = e->get(0)->as_integer()->get();
-                    AssetTypeID type{};
-                    if (auto type_node = e->get(1)) {
-                        if (auto str = type_node->as_string()) {
-                            type = parse_uuid(str->get());
-                        } else if (auto num = type_node->as_integer()) {
-                            type = AssetTypeID(static_cast<ulong>(num->get()));
-                        }
-                    }
-                    String path = e->get(2)->as_string()->get();
-
-                    Vector<AssetID> deps;
-                    String          cooked_path;
-                    if (e->size() > 3) {
-                        if (auto deps_arr = e->get(3)->as_array()) {
-                            for (auto& dep : *deps_arr) {
-                                deps.push_back(dep.as_integer()->get());
-                            }
-                        } else if (auto cp = e->get(3)->as_string()) {
-                            cooked_path = cp->get();
-                        }
-                    }
-
-                    if (e->size() > 4 && cooked_path.empty()) {
-                        if (auto cp = e->get(4)->as_string()) {
-                            cooked_path = cp->get();
-                        }
-                    }
-
-                    update(guid, path, type, deps, cooked_path);
+                    parse_toml_entry(*e);
                 }
             }
         }
@@ -266,33 +356,41 @@ bool AssetRegistry::load_toml(const OSPath& toml_path)
     }
 }
 
+toml::array AssetRegistry::serialize_toml_entry(const AssetEntry& entry) const
+{
+    toml::array e;
+    e.push_back(static_cast<int64_t>(entry.guid));
+    e.push_back(to_string(entry.type));
+    e.push_back(string_table[entry.path]);
+
+    if (!entry.dependencies.empty()) {
+        toml::array deps_arr;
+        for (auto dep : entry.dependencies) {
+            deps_arr.push_back(static_cast<int64_t>(dep));
+        }
+        e.push_back(std::move(deps_arr));
+    } else {
+        e.push_back(toml::array{});
+    }
+
+    if (entry.cooked_path != 0xFFFFFFFF && entry.cooked_path < string_table.size()) {
+        e.push_back(string_table[entry.cooked_path]);
+    }
+    return e;
+}
+
 bool AssetRegistry::save_toml(const OSPath& toml_path)
 {
-    std::ofstream f(toml_path);
+    Path target_path(toml_path);
+    Path tmp_path = target_path;
+    tmp_path += ".tmp";
+
+    std::ofstream f(tmp_path, std::ios::trunc);
     if (!f.good()) return false;
 
     toml::array entries_arr;
     for (const auto& entry : entries) {
-        toml::array e;
-        e.push_back(static_cast<int64_t>(entry.guid));
-        e.push_back(to_string(entry.type));
-        e.push_back(string_table[entry.path]);
-
-        if (!entry.dependencies.empty()) {
-            toml::array deps_arr;
-            for (auto dep : entry.dependencies) {
-                deps_arr.push_back(static_cast<int64_t>(dep));
-            }
-            e.push_back(std::move(deps_arr));
-        } else {
-            e.push_back(toml::array{});
-        }
-
-        if (entry.cooked_path != 0xFFFFFFFF && entry.cooked_path < string_table.size()) {
-            e.push_back(string_table[entry.cooked_path]);
-        }
-
-        entries_arr.push_back(e);
+        entries_arr.push_back(serialize_toml_entry(entry));
     }
 
     toml::table root;
@@ -300,126 +398,177 @@ bool AssetRegistry::save_toml(const OSPath& toml_path)
     root.insert("entries", entries_arr);
 
     f << root;
+    f.flush();
+    bool ok = f.good();
     f.close();
-    return true;
+    if (!ok) {
+        std::error_code ec;
+        fs::remove(tmp_path, ec);
+        return false;
+    }
+    return atomic_rename(tmp_path, target_path);
 }
 
-void AssetRegistry::rebuild(const OSPath& assets_dir)
+void AssetRegistry::parse_import_dependency(const JSON& item, StringView canonical_parent, StringView scheme, Vector<AssetID>& out_dependencies)
+{
+    if (item.is_number()) {
+        out_dependencies.push_back(item.get<AssetID>());
+        return;
+    }
+
+    if (!item.is_object() || !item.contains("guid")) {
+        return;
+    }
+
+    AssetID dep_guid = item["guid"].get<AssetID>();
+    out_dependencies.push_back(dep_guid);
+
+    if (!item.contains("name") || !item.contains("type")) {
+        return;
+    }
+
+    String      dep_name = item["name"].get<String>();
+    AssetTypeID dep_type{};
+    if (item["type"].is_string()) {
+        dep_type = parse_uuid(item["type"].get<String>());
+    } else if (item["type"].is_number()) {
+        dep_type = AssetTypeID(item["type"].get<ulong>());
+    }
+
+    String dep_cooked_path;
+    if (item.contains("path") && item["path"].is_string()) {
+        String raw_dep  = item["path"].get<String>();
+        dep_cooked_path = VFSPath::has_protocol(raw_dep) ? raw_dep : VFSPath(scheme, raw_dep).to_string();
+    }
+
+    update(dep_guid, String(canonical_parent) + "#" + dep_name, dep_type, {}, dep_cooked_path);
+}
+
+void AssetRegistry::scan_import_file(const Path& import_path, const OSPath& assets_dir, StringView scheme)
+{
+    std::ifstream f(import_path);
+    if (!f.good()) return;
+
+    try {
+        JSON metadata = JSON::parse(f);
+        if (!metadata.contains("guid")) return;
+
+        AssetID     guid = metadata["guid"].get<AssetID>();
+        AssetTypeID type{};
+        if (metadata.contains("type")) {
+            if (metadata["type"].is_string()) {
+                type = parse_uuid(metadata["type"].get<String>());
+            } else if (metadata["type"].is_number()) {
+                type = AssetTypeID(metadata["type"].get<ulong>());
+            }
+        }
+
+        // path relative to assets_dir, without .import
+        String relative_path  = fs::relative(import_path, assets_dir).generic_string();
+        relative_path         = relative_path.substr(0, relative_path.find_last_of('.'));
+        String canonical_path = VFSPath(scheme, relative_path).to_string();
+
+        String cooked_path;
+        if (metadata.contains("path") && metadata["path"].is_string()) {
+            String raw_cooked = metadata["path"].get<String>();
+            cooked_path       = VFSPath::has_protocol(raw_cooked) ? raw_cooked : VFSPath(scheme, raw_cooked).to_string();
+        }
+
+        Vector<AssetID> dependencies;
+        if (metadata.contains("dependencies") && metadata["dependencies"].is_array()) {
+            for (const auto& item : metadata["dependencies"]) {
+                parse_import_dependency(item, canonical_path, scheme, dependencies);
+            }
+        }
+
+        update(guid, canonical_path, type, dependencies, cooked_path);
+    } catch (const std::exception& e) {
+        spdlog::error("Failed to parse metadata from {}: {}", import_path.string(), e.what());
+    }
+}
+
+void AssetRegistry::scan(const OSPath& assets_dir, StringView scheme)
+{
+    if (!assets_dir || !fs::exists(assets_dir) || !fs::is_directory(assets_dir)) {
+        return;
+    }
+
+    StringView scheme_str = scheme.empty() ? vfs::SchemeApp : scheme;
+
+    for (const auto& entry : fs::recursive_directory_iterator(assets_dir)) {
+        if (!entry.is_regular_file() || entry.path().extension() != ".import") {
+            continue;
+        }
+        scan_import_file(entry.path(), assets_dir, scheme_str);
+    }
+    dirty = true;
+}
+
+void AssetRegistry::rebuild(const RebuildDesc& desc)
 {
     entries.clear();
     string_table.clear();
     guid_to_entry_index.clear();
     path_to_guid.clear();
 
-    namespace fs = std::filesystem;
-    if (!fs::exists(assets_dir) || !fs::is_directory(assets_dir)) {
-        spdlog::error("Asset directory does not exist: {}", Path(assets_dir).string());
-        return;
+    if (desc.sys) {
+        scan(desc.sys, vfs::SchemeSys);
     }
+    if (desc.app) {
+        scan(desc.app, vfs::SchemeApp);
+    }
+}
 
-    for (const auto& entry : fs::recursive_directory_iterator(assets_dir)) {
-        if (entry.is_regular_file() && entry.path().extension() == ".import") {
-            Path import_path = entry.path();
+uint AssetRegistry::intern_string(StringView str)
+{
+    if (str.empty()) return 0xFFFFFFFF;
 
-            std::ifstream f(import_path);
-            if (!f.good()) continue;
-
-            try {
-                JSON metadata = JSON::parse(f);
-                if (metadata.contains("guid")) {
-                    AssetID     guid = metadata["guid"].get<AssetID>();
-                    AssetTypeID type{};
-                    if (metadata.contains("type")) {
-                        if (metadata["type"].is_string()) {
-                            type = parse_uuid(metadata["type"].get<String>());
-                        } else if (metadata["type"].is_number()) {
-                            type = AssetTypeID(metadata["type"].get<ulong>());
-                        }
-                    }
-
-                    // path relative to assets_dir, without .import
-                    String relative_path = fs::relative(import_path, assets_dir).generic_string();
-                    // remove .import
-                    relative_path = relative_path.substr(0, relative_path.find_last_of('.'));
-
-                    String cooked_path;
-                    if (metadata.contains("path") && metadata["path"].is_string()) {
-                        cooked_path = metadata["path"].get<String>();
-                    }
-
-                    Vector<AssetID> dependencies;
-                    if (metadata.contains("dependencies") && metadata["dependencies"].is_array()) {
-                        for (const auto& item : metadata["dependencies"]) {
-                            if (item.is_number()) {
-                                dependencies.push_back(item.get<AssetID>());
-                            } else if (item.is_object() && item.contains("guid")) {
-                                AssetID dep_guid = item["guid"].get<AssetID>();
-                                dependencies.push_back(dep_guid);
-                                if (item.contains("name") && item.contains("type")) {
-                                    String      dep_name = item["name"].get<String>();
-                                    AssetTypeID dep_type{};
-                                    if (item["type"].is_string()) {
-                                        dep_type = parse_uuid(item["type"].get<String>());
-                                    } else if (item["type"].is_number()) {
-                                        dep_type = AssetTypeID(item["type"].get<ulong>());
-                                    }
-                                    String dep_cooked_path;
-                                    if (item.contains("path") && item["path"].is_string()) {
-                                        dep_cooked_path = item["path"].get<String>();
-                                    }
-                                    update(dep_guid, relative_path + "#" + dep_name, dep_type, {}, dep_cooked_path);
-                                }
-                            }
-                        }
-                    }
-
-                    update(guid, relative_path, type, dependencies, cooked_path);
-                }
-            } catch (const std::exception& e) {
-                spdlog::error("Failed to parse metadata from {}: {}", import_path.string(), e.what());
-            }
+    for (uint i = 0; i < string_table.size(); ++i) {
+        if (string_table[i] == str) {
+            return i;
         }
     }
-    dirty = true;
+    uint index = static_cast<uint>(string_table.size());
+    string_table.push_back(String(str));
+    return index;
 }
 
 void AssetRegistry::update(AssetID guid, StringView path, AssetTypeID type, const Vector<AssetID>& dependencies, StringView cooked_path)
 {
-    uint string_index = 0xFFFFFFFF;
-    for (uint i = 0; i < string_table.size(); ++i) {
-        if (string_table[i] == path) {
-            string_index = i;
-            break;
-        }
-    }
-
-    if (string_index == 0xFFFFFFFF) {
-        string_index = static_cast<uint>(string_table.size());
-        string_table.push_back(String(path));
-    }
-
-    uint cooked_index = 0xFFFFFFFF;
-    if (!cooked_path.empty()) {
-        for (uint i = 0; i < string_table.size(); ++i) {
-            if (string_table[i] == cooked_path) {
-                cooked_index = i;
-                break;
-            }
-        }
-        if (cooked_index == 0xFFFFFFFF) {
-            cooked_index = static_cast<uint>(string_table.size());
-            string_table.push_back(String(cooked_path));
-        }
-    }
+    uint string_index = intern_string(path);
+    uint cooked_index = intern_string(cooked_path);
 
     auto it = guid_to_entry_index.find(guid);
     if (it != guid_to_entry_index.end()) {
-        uint entry_index                  = it->second;
-        entries[entry_index].path         = string_index;
-        entries[entry_index].type         = type;
-        entries[entry_index].dependencies = dependencies;
+        uint  entry_index = it->second;
+        auto& entry       = entries[entry_index];
+
+        // Remove old source path mapping before updating the entry
+        if (entry.path < string_table.size()) {
+            auto pit = path_to_guid.find(string_table[entry.path]);
+            if (pit != path_to_guid.end() && pit->second == guid) {
+                path_to_guid.erase(pit);
+            }
+        }
+
+        // Remove old cooked path mapping when cooked_path is being replaced
+        if (cooked_index != 0xFFFFFFFF && entry.cooked_path != 0xFFFFFFFF && entry.cooked_path < string_table.size()) {
+            auto cit = path_to_guid.find(string_table[entry.cooked_path]);
+            if (cit != path_to_guid.end() && cit->second == guid) {
+                path_to_guid.erase(cit);
+            }
+        }
+
+        entry.path         = string_index;
+        entry.type         = type;
+        entry.dependencies = dependencies;
         if (cooked_index != 0xFFFFFFFF) {
-            entries[entry_index].cooked_path = cooked_index;
+            entry.cooked_path = cooked_index;
+        }
+
+        // Re-register preserved cooked path in case it matched the removed source path
+        if (entry.cooked_path != 0xFFFFFFFF && entry.cooked_path < string_table.size()) {
+            path_to_guid[string_table[entry.cooked_path]] = guid;
         }
     } else {
         uint entry_index = static_cast<uint>(entries.size());
@@ -427,7 +576,9 @@ void AssetRegistry::update(AssetID guid, StringView path, AssetTypeID type, cons
         guid_to_entry_index[guid] = entry_index;
     }
 
-    path_to_guid[string_table[string_index]] = guid;
+    if (string_index != 0xFFFFFFFF) {
+        path_to_guid[string_table[string_index]] = guid;
+    }
     if (cooked_index != 0xFFFFFFFF) {
         path_to_guid[string_table[cooked_index]] = guid;
     }
@@ -482,22 +633,6 @@ void AssetRegistry::remove(StringView path)
     auto it = path_to_guid.find(path);
     if (it != path_to_guid.end()) {
         remove(it->second);
-        return;
-    }
-
-    String p(path);
-    std::replace(p.begin(), p.end(), '\\', '/');
-    it = path_to_guid.find(p);
-    if (it != path_to_guid.end()) {
-        remove(it->second);
-        return;
-    }
-
-    std::replace(p.begin(), p.end(), '/', '\\');
-    it = path_to_guid.find(p);
-    if (it != path_to_guid.end()) {
-        remove(it->second);
-        return;
     }
 }
 
@@ -544,20 +679,6 @@ AssetID AssetRegistry::get_guid(StringView path) const
     if (it != path_to_guid.end()) {
         return it->second;
     }
-
-    String p(path);
-    std::replace(p.begin(), p.end(), '\\', '/');
-    it = path_to_guid.find(p);
-    if (it != path_to_guid.end()) {
-        return it->second;
-    }
-
-    std::replace(p.begin(), p.end(), '/', '\\');
-    it = path_to_guid.find(p);
-    if (it != path_to_guid.end()) {
-        return it->second;
-    }
-
     return 0;
 }
 
@@ -570,15 +691,13 @@ AssetTypeID AssetRegistry::get_type(AssetID guid) const
     return 0;
 }
 
-const Vector<AssetID>& AssetRegistry::get_dependencies(AssetID guid) const
+Vector<AssetID> AssetRegistry::get_dependencies(AssetID guid) const
 {
-    static const Vector<AssetID> empty;
-
     auto it = guid_to_entry_index.find(guid);
     if (it != guid_to_entry_index.end()) {
         return entries[it->second].dependencies;
     }
-    return empty;
+    return {};
 }
 
 AssetID AssetRegistry::generate_guid()

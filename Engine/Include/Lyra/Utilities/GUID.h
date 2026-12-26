@@ -32,9 +32,9 @@ namespace lyra
 
         uint64_t hash = FNV_OFFSET_BASIS;
 
-        auto hash_bytes = [&](const void* data, size_t len) {
-            const auto* bytes = static_cast<const uint8_t*>(data);
-            for (size_t i = 0; i < len; ++i) {
+        auto hash_bytes = [&](const void* data, usize len) {
+            auto bytes = static_cast<const uint8_t*>(data);
+            for (usize i = 0; i < len; ++i) {
                 hash ^= bytes[i];
                 hash *= FNV_PRIME;
             }
@@ -60,7 +60,7 @@ namespace lyra
     {
         constexpr uint64_t PROBE_SALT = 0x9e3779b97f4a7c15ull;
 
-        uint64_t hash = current_guid ^ (PROBE_SALT * static_cast<uint64_t>(attempt + 1));
+        uint64_t hash = current_guid ^ (PROBE_SALT * (static_cast<uint64_t>(attempt) + 1));
         hash ^= hash >> 30;
         hash *= 0xbf58476d1ce4e5b9ull;
         hash ^= hash >> 27;

@@ -13,8 +13,9 @@ MetalPipeline::MetalPipeline(const GPURenderPipelineDescriptor& desc)
         auto rhi = get_rhi();
 
         // detect depth/stencil
-        bool depth_enabled = desc.depth_stencil.depth_write_enabled || desc.depth_stencil.depth_compare != GPUCompareFunction::ALWAYS;
+        bool depth_enabled = is_depth_format(desc.depth_stencil.format);
         bool stencil_test_enabled =
+            is_stencil_format(desc.depth_stencil.format) ||
             desc.depth_stencil.stencil_front.compare != GPUCompareFunction::ALWAYS ||
             desc.depth_stencil.stencil_front.pass_op != GPUStencilOperation::KEEP ||
             desc.depth_stencil.stencil_front.fail_op != GPUStencilOperation::KEEP ||
@@ -113,7 +114,9 @@ MetalPipeline::MetalPipeline(const GPURenderPipelineDescriptor& desc)
         front_face     = mtlenum(desc.primitive.front_face);
 
         // store depth bias
-        depth_bias       = desc.depth_stencil.depth_bias_constant;
+        depth_bias       = desc.depth_stencil.depth_bias_constant != 0.0f
+                               ? desc.depth_stencil.depth_bias_constant
+                               : static_cast<float>(desc.depth_stencil.depth_bias);
         depth_bias_slope = desc.depth_stencil.depth_bias_slope_scale;
         depth_bias_clamp = desc.depth_stencil.depth_bias_clamp;
 
@@ -166,16 +169,67 @@ MetalPipeline::MetalPipeline(const GPURenderPipelineDescriptor& desc)
     }
 }
 
+MetalPipeline::MetalPipeline(const GPUMeshPipelineDescriptor& desc)
+{
+    @autoreleasepool {
+        auto rhi = get_rhi();
+        layout   = desc.layout;
+
+        MTLMeshRenderPipelineDescriptor* mtl_desc = [MTLMeshRenderPipelineDescriptor new];
+
+        if (desc.mesh.module.valid()) {
+            auto&     mshader     = fetch_resource(rhi->shaders, desc.mesh.module);
+            NSString* ms_entry    = [NSString stringWithUTF8String:desc.mesh.entry_point];
+            mtl_desc.meshFunction = [mshader.library newFunctionWithName:ms_entry];
+        }
+
+        if (desc.task.module.valid()) {
+            auto&     tshader       = fetch_resource(rhi->shaders, desc.task.module);
+            NSString* ts_entry      = [NSString stringWithUTF8String:desc.task.entry_point];
+            mtl_desc.objectFunction = [tshader.library newFunctionWithName:ts_entry];
+        }
+
+        if (desc.fragment.module.valid()) {
+            auto&     fshader         = fetch_resource(rhi->shaders, desc.fragment.module);
+            NSString* fs_entry        = [NSString stringWithUTF8String:desc.fragment.entry_point];
+            mtl_desc.fragmentFunction = [fshader.library newFunctionWithName:fs_entry];
+        }
+
+        for (uint i = 0; i < desc.fragment.targets.size(); ++i) {
+            const auto& target                       = desc.fragment.targets[i];
+            mtl_desc.colorAttachments[i].pixelFormat = mtlenum(target.format);
+        }
+        if (is_depth_format(desc.depth_stencil.format)) {
+            mtl_desc.depthAttachmentPixelFormat = mtlenum(desc.depth_stencil.format);
+        }
+
+        primitive_type = mtlenum(desc.primitive.topology);
+        cull_mode      = mtlenum(desc.primitive.cull_mode);
+        front_face     = mtlenum(desc.primitive.front_face);
+
+        NSError* error = nil;
+        render_pso     = [rhi->device newRenderPipelineStateWithMeshDescriptor:mtl_desc options:MTLPipelineOptionNone reflection:nil error:&error];
+        if (!render_pso && error) {
+            get_logger()->trace("Metal mesh pipeline creation info: {}", [[error localizedDescription] UTF8String]);
+        }
+
+        if (desc.label && render_pso) {
+            rhi->set_debug_label(render_pso, desc.label);
+        }
+    }
+}
+
 MetalPipeline::MetalPipeline(const GPUComputePipelineDescriptor& desc)
 {
     @autoreleasepool {
         auto rhi = get_rhi();
 
-        // store layout handle
+        // store layout handle and shader-reflected compute threadgroup size (if present)
         layout = desc.layout;
 
         // get shader
-        auto& shader = fetch_resource(rhi->shaders, desc.compute.module);
+        auto& shader             = fetch_resource(rhi->shaders, desc.compute.module);
+        compute_threadgroup_size = shader.compute_threadgroup_size;
 
         // get compute function
         NSString*       entry    = [NSString stringWithUTF8String:desc.compute.entry_point];

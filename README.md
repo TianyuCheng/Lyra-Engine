@@ -1,34 +1,58 @@
 # Lyra Engine
 
-**Lyra Engine** is an effort to build a rendering engine from scratch.
+**Lyra Engine** is a cross-platform, rendering-focused C++20 engine built from scratch.
 
-NOTE: This project is still a work in progress, some of the features might be defined, but unimplemented.
-This is a project develop and maintained by single person. Feedbacks and contributons are welcome, but I
-have limited time for this project after work, so please do expect slower response time and development speed.
+> **Note:** This project is a work in progress—some features may be defined but still under active development. It is developed and maintained by a single person after work. Feedback and contributions are welcome, though response times and development cadence may be slower.
+
+## Highlights
+
+- **Multi-Backend RHI (`Lyra/Graphics/`)**: WebGPU-inspired abstraction with Vulkan, D3D12, Metal, `SoftGPU` (reference rasterizer), and `MockGPU` backends, bindless `GPUResourceTable`, mesh shaders, hardware ray tracing, and Frame Graph synchronization.
+- **Slang Shading & Data-Driven Materials (`Lyra/Compiler/`, `Lyra/Rendering/`)**: Unified `.slang` authoring with `[[lyra::...]]` layout attributes, content-addressable `ShaderCache`, and `.matshader` / `IMaterialShader` shading models.
+- **Modular Renderers & Features (`Modules/Renderers/`, `Modules/Features/`)**: Hot-swappable `Forward`, `Deferred`, and `PathTracer` renderers composed with pluggable `RenderFeature` modules (GI, GPU-driven visibility, atmosphere, volumetrics, post-processing, Gaussian splats).
+- **ECS, Scripting & Assets (`Lyra/Scene/`, `Lyra/Scripting/`, `Lyra/Assets/`)**: EnTT-backed scene hierarchy, `lyra-bindgen` C++ component/system reflection, asynchronous cooked Asset Management System, and `sys://` / `app://` Virtual File System.
+- **SDK, Editor & `lyra` CLI (`Tools/CLI/`, `Modules/Toolkit/`)**: Standalone CMake SDK (`find_package(Lyra-Engine REQUIRED)`), plugin-hosted `lyra-editor` and `lyra-player`, offline asset cooking, and standalone `.app` / directory release packaging.
+
+## Gallery
+
+Golden reference captures from the cross-backend RHI regression suite ([`Tests/rhi/`](Tests/rhi/)):
+
+| Volumetric Fog & Shadows | Path Tracing (Multi-Light) | Global Illumination (SSGI) |
+| :---: | :---: | :---: |
+| [![Volumetric Fog & Shadows](Tests/rhi/volumetric_fog/reference.png)](Tests/rhi/volumetric_fog) | [![Path Tracing (Multi-Light)](Tests/rhi/path_tracer_multilight/reference.png)](Tests/rhi/path_tracer_multilight) | [![Global Illumination (SSGI)](Tests/rhi/ssgi/reference.png)](Tests/rhi/ssgi) |
+
+| Clustered Deferred Lighting | PBR Shading Models & Atmosphere | FFT Ocean & Physical Sky |
+| :---: | :---: | :---: |
+| [![Clustered Deferred Lighting](Tests/rhi/deferred_renderer_multilight/reference.png)](Tests/rhi/deferred_renderer_multilight) | [![PBR Shading Models & Atmosphere](Tests/rhi/shading_models/reference.png)](Tests/rhi/shading_models) | [![FFT Ocean & Physical Sky](Tests/rhi/ocean/reference.png)](Tests/rhi/ocean) |
 
 ## Design
 
-For more details in project design and development, please refer to `Docs` directory.
+For architecture details and step-by-step tutorials, see the [`Design/`](Design/) directory:
 
-* [Overview](Docs/Overview.md)
-* [RHI Design & Implementation](Docs/RHI.md)
-* [Asset Management System](Docs/Assets.md)
+* [Overview](Design/Overview.md)
+* [Projects & `lyra` CLI](Design/Projects.md)
+* [Graphics & RHI](Design/Graphics.md)
+* [Rendering Architecture](Design/Rendering.md)
+* [Materials & Shading Models](Design/Materials.md)
+* [Asset Management System](Design/Assets.md)
+* [Scripting System](Design/Scripting.md)
+* [Scene Architecture](Design/Scene.md)
+* [UI System & Editor](Design/UISystem.md)
+* [Job System](Design/JobSystem.md)
+* [Virtual File System](Design/FileSystem.md)
+* [Shader Compiler](Design/Compiler.md)
+* [Physics System](Design/Physics.md)
+* [Audio System](Design/Audio.md)
+* [Windowing & Input](Design/Platform.md)
 
 ## Build
 
-**Lyra-Engine** uses [CMake](https://cmake.org/) with [vckpkg](https://vcpkg.io/en/) to
-manage the build system and the 3rd party dependencies. To simplify the command line,
-we adopt [just](https://just.systems/) as the primary command invoker for a lot of
-the commonly used commands.
+**Lyra-Engine** uses [CMake](https://cmake.org/) with [vcpkg](https://vcpkg.io/en/) to manage the build system and third-party dependencies, and [just](https://just.systems/) as the task runner for common commands.
 
-Prior to build, user must specify environment variable **VCPKG_ROOT**.
-User can specify one of the presets from **CMakePresets.json**.
-User can also create **CMakeUserPresets.json** to overwrite the default configuration.
+Prior to configuring, set the `VCPKG_ROOT` environment variable. Presets are defined in [`CMakePresets.json`](CMakePresets.json) and can be customized via `CMakeUserPresets.json`.
 
-Prior to configure, user could run `just list` to query the available build presets.
-For example, this is the output from my development machine.
+Run `just list` to inspect the available configure and build presets:
 
-```
+```text
 Available configure presets:
 
   "ninja" - Ninja
@@ -45,63 +69,89 @@ Available build presets:
   "ninja-release" - Ninja Release Build
 ```
 
-Selecting from one of the build presets above, user could run one of the following
-command to configure cmake. This build reciple contains two parts: generator and build mode.
-The generator is from one of the configure presets, and the build mode is either "debug" or "release".
+Configure CMake by passing a generator preset and build mode (`debug` or `release`):
 
 ```bash
-just config msvc  debug  # use MSVC, recommended on Windows
-just config xcode debug  # use Xcode, recommended on MacOS
-just config ninja debug  # use Ninja multi-config, recommended on Linux
+just config msvc  debug  # MSVC, recommended on Windows
+just config xcode debug  # Xcode, recommended on macOS
+just config ninja debug  # Ninja Multi-Config, recommended on Linux (also works on macOS/Windows)
 ```
 
-Once the configure command is invoked, vcpkg will automatically install the required
-dependencies defined by **vcpkg.json**. Some of the dependencies might take a while
-to compile.
+vcpkg automatically installs the dependencies declared in [`vcpkg.json`](vcpkg.json) during configure (the initial install may take a while). The selected preset is cached in `Scratch/config.json` for subsequent commands; use `just switch <debug|release>` to change build mode without reconfiguring.
 
-The above configure command also caches the user specified preset into `Scratch/config.json`.
-This is used for all following `build/test/run` commands. Users can run `config` command again
-to update this selected build config.
-
-To build the project, users can use the following command:
+Build the project:
 
 ```bash
 just build              # build everything
-just build vulkan       # build specific lyra component (target in `lyra-*` form)
+just build vulkan       # build a specific lyra-* target
 ```
+
+### Developer Recipes
+
+```bash
+just switch release     # switch active build mode (debug / release)
+just format             # format C/C++ sources with clang-format (use format-check in CI)
+just headers            # regenerate umbrella headers (use headers-check in CI)
+just lint               # run repository style & include linter
+just clean              # clean build products
+```
+
+## Install (SDK)
+
+Install the SDK libraries, headers, engine assets, and `lyra` CLI (`just install` builds only the SDK targets, registers `Lyra-Engine` in the CMake user package registry so external projects can call `find_package(Lyra-Engine REQUIRED)` with no extra flags, and records an install manifest for clean uninstall):
+
+```bash
+just install                    # installs to ~/.local (macOS/Linux) or %LOCALAPPDATA%/Lyra-Engine (Windows)
+just install /custom/prefix     # install to a custom prefix
+just uninstall                  # remove installed SDK files using the saved manifest
+```
+
+Make sure `<prefix>/bin` is on your `PATH` to invoke `lyra` directly.
+
+> **SDK UI Note:** The installed SDK intentionally does not ship Dear ImGui headers or raw context accessors. Author plugin UI using `lyra::ui` widgets and let `UILayer` manage the UI context (see [UI System & Editor](Design/UISystem.md)).
+
+## Samples & Projects
+
+`lyra-editor` and `lyra-player` are shared plugins hosted by the installed `lyra` CLI. After running `just install`, try [`Samples/HelloWorld`](Samples/HelloWorld):
+
+```bash
+# From Samples/HelloWorld/ (builds the sample plugin first, then launches the CLI)
+cd Samples/HelloWorld
+just edit
+just play
+just cook
+just pack
+```
+
+Or invoke `lyra` directly from the repository root once the sample plugin is built:
+
+```bash
+lyra edit -p Samples/HelloWorld
+lyra play -p Samples/HelloWorld
+lyra cook -p Samples/HelloWorld
+lyra pack -p Samples/HelloWorld
+```
+
+- `lyra cook` and `lyra pack` run in-process (use `lyra cook` in scripts that previously called `lyra-cooker`).
+- `lyra pack` stages a `<ProjectName>.app` bundle under `Dist/` on macOS or `Dist/<ProjectName>/` on Windows and Linux. Keep `lyra.package.toml` inside the bundle when moving a release, use a dedicated output directory (repacking replaces the entire previous package), and keep plugin filenames unique.
+- Run `just run app-tests` to exercise plugin startup and teardown headlessly.
+
+See [Projects & `lyra` CLI](Design/Projects.md) for the complete `Project.toml` schema, CLI flags, CMake helpers (`lyra_project()`), and step-by-step project creation tutorial.
 
 ## Test
 
-To keep the development process robust, users can build the `testkit` target.
-This target is a custom target to launch the test script using Python3. This
-script will call the testkit binary in order and compose an HTML page for result.
-Currently there is no automatic checking for graphics result, so manual check is
-still required.
+Run the test suite via `just test`, which executes unit tests and cross-backend RHI rendering tests (comparing outputs against reference images via RMSE / pixel diff and generating an HTML report):
 
 ```bash
-just test                   # run all tests and generate report
-just test graphics_pipeline # only run tests with "graphics_pipeline" in the test name
-```
-
-## Samples
-
-**Lyra-Engine** plans to include both editor and player samples in this repository.
-To run the editor/player, user can run the following command:
-
-```bash
-just run editor
-```
-
-## Install
-
-User can also install the built (release) binary into system directory.
-Once installed, other projects can use `find_pacakge(Lyra-Engine)` and
-use it from other projects.
-
-```bash
-cmake --install Scratch  # copy the built libraries and headers into system directory
+just test                                       # run all unit + RHI tests and generate report
+just test unit-tests                            # run only C++ unit tests
+just test rhi-tests                             # run only RHI rendering tests
+just test pipeline_basic                        # run tests matching "pipeline_basic"
+just test --exclude "ray_tracing|path_tracer"   # exclude RHI tests matching regex (unit tests still run)
+just test --headless                            # run in headless CI mode
+just test --include-long                        # include long-running rendering tests
 ```
 
 ## Author(s)
 
-[Tianyu Cheng](tianyu.cheng@utexas.edu)
+[Tianyu Cheng](mailto:tianyu.cheng@utexas.edu)

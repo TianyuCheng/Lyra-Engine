@@ -6,7 +6,6 @@
 // THIS IS PURELY A HEADER WRAPPER FOR EnTT.
 
 #include <entt/entt.hpp>
-#include <entt/entity/registry.hpp>
 
 using Entity   = entt::entity;
 using Registry = entt::registry;

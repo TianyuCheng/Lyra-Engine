@@ -1,73 +1,11 @@
 #include <Lyra/UISystem/Widgets/UI.h>
-#include "UIInternals.h"
+#include <Lyra/UISystem/Widgets/UIInternals.h>
 
 using namespace lyra;
 using namespace lyra::ui;
 
 // =============================================================================
 // 1. Panels & Viewport
-// =============================================================================
-
-void lyra::ui::panel(CString title, ActionRef content)
-{
-    internal::reset_layout_counters();
-    if (ImGui::Begin(title)) {
-        content();
-    }
-    ImGui::End();
-}
-
-void lyra::ui::panel(CString title, bool* p_open, ActionRef content)
-{
-    internal::reset_layout_counters();
-    if (ImGui::Begin(title, p_open)) {
-        content();
-    }
-    ImGui::End();
-}
-
-auto lyra::ui::get_available_space() -> Vector2
-{
-    ImVec2 s = ImGui::GetContentRegionAvail();
-    return Vector2{s.x, s.y};
-}
-
-auto lyra::ui::get_mouse_pos() -> Vector2
-{
-    ImVec2 pos = ImGui::GetMousePos();
-    return Vector2{pos.x, pos.y};
-}
-
-bool lyra::ui::is_panel_appearing()
-{
-    return ImGui::IsWindowAppearing();
-}
-
-bool lyra::ui::is_panel_hovered()
-{
-    constexpr uint hovered_flags = ImGuiHoveredFlags_AllowWhenBlockedByActiveItem |
-                                   ImGuiHoveredFlags_ChildWindows |
-                                   ImGuiHoveredFlags_AllowWhenBlockedByPopup;
-    return ImGui::IsWindowHovered(hovered_flags);
-}
-
-bool lyra::ui::is_panel_focused()
-{
-    return ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
-}
-
-bool lyra::ui::is_any_item_hovered()
-{
-    return ImGui::IsAnyItemHovered();
-}
-
-bool lyra::ui::is_any_item_active()
-{
-    return ImGui::IsAnyItemActive();
-}
-
-// =============================================================================
-// 2. Input Queries
 // =============================================================================
 
 static ImGuiMouseButton to_imgui_mouse_button(MouseButton button)
@@ -178,6 +116,160 @@ static ImGuiKey to_imgui_key_button(KeyButton button)
     }
     // clang-format on
 }
+
+static FORCE_INLINE ImU32 to_imgui_color(Vector4 color)
+{
+    return ImGui::ColorConvertFloat4ToU32(ImVec4(color.x, color.y, color.z, color.w));
+}
+
+static ImGuiWindowFlags to_imgui_window_flags(PanelFlags flags)
+{
+    ImGuiWindowFlags imgui_flags = ImGuiWindowFlags_None;
+    if (flags.contains(PanelFlag::NoScrollbar)) {
+        imgui_flags |= ImGuiWindowFlags_NoScrollbar;
+    }
+    if (flags.contains(PanelFlag::NoScrollWithMouse)) {
+        imgui_flags |= ImGuiWindowFlags_NoScrollWithMouse;
+    }
+    if (flags.contains(PanelFlag::MenuBar)) {
+        imgui_flags |= ImGuiWindowFlags_MenuBar;
+    }
+    return imgui_flags;
+}
+
+void lyra::ui::set_next_panel_bounds(Vector2 position, Vector2 size)
+{
+    ImGui::SetNextWindowPos({position.x, position.y});
+    ImGui::SetNextWindowSize({size.x, size.y});
+}
+
+void lyra::ui::apply_compact_theme()
+{
+    ImGuiStyle& style  = ImGui::GetStyle();
+    ImVec4*     colors = style.Colors;
+
+    // ui config
+    style.WindowPadding        = ImVec2(10.0f, 10.0f);
+    style.FramePadding         = ImVec2(8.0f, 6.0f);
+    style.ItemSpacing          = ImVec2(8.0f, 6.0f);
+    style.ItemInnerSpacing     = ImVec2(6.0f, 6.0f);
+    style.GrabMinSize          = 10.0f;
+    style.DockingSeparatorSize = 6.0f;
+    style.IndentSpacing        = 20.0f;
+
+    // corners
+    style.WindowRounding    = 6.0f;
+    style.ChildRounding     = 6.0f;
+    style.FrameRounding     = 4.0f;
+    style.PopupRounding     = 4.0f;
+    style.ScrollbarRounding = 4.0f;
+    style.GrabRounding      = 4.0f;
+    style.TabRounding       = 4.0f;
+
+    // colors
+    colors[ImGuiCol_Text]                 = ImVec4(0.92f, 0.93f, 0.94f, 1.00f);
+    colors[ImGuiCol_TextDisabled]         = ImVec4(0.50f, 0.52f, 0.54f, 1.00f);
+    colors[ImGuiCol_WindowBg]             = ImVec4(0.14f, 0.14f, 0.16f, 1.00f);
+    colors[ImGuiCol_ChildBg]              = ImVec4(0.16f, 0.16f, 0.18f, 1.00f);
+    colors[ImGuiCol_PopupBg]              = ImVec4(0.18f, 0.18f, 0.20f, 1.00f);
+    colors[ImGuiCol_Border]               = ImVec4(0.28f, 0.29f, 0.30f, 0.60f);
+    colors[ImGuiCol_BorderShadow]         = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
+    colors[ImGuiCol_FrameBg]              = ImVec4(0.20f, 0.22f, 0.24f, 1.00f);
+    colors[ImGuiCol_FrameBgHovered]       = ImVec4(0.22f, 0.24f, 0.26f, 1.00f);
+    colors[ImGuiCol_FrameBgActive]        = ImVec4(0.24f, 0.26f, 0.28f, 1.00f);
+    colors[ImGuiCol_TitleBg]              = ImVec4(0.14f, 0.14f, 0.16f, 1.00f);
+    colors[ImGuiCol_TitleBgActive]        = ImVec4(0.16f, 0.16f, 0.18f, 1.00f);
+    colors[ImGuiCol_TitleBgCollapsed]     = ImVec4(0.14f, 0.14f, 0.16f, 1.00f);
+    colors[ImGuiCol_MenuBarBg]            = ImVec4(0.20f, 0.20f, 0.22f, 1.00f);
+    colors[ImGuiCol_ScrollbarBg]          = ImVec4(0.16f, 0.16f, 0.18f, 1.00f);
+    colors[ImGuiCol_ScrollbarGrab]        = ImVec4(0.24f, 0.26f, 0.28f, 1.00f);
+    colors[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.28f, 0.30f, 0.32f, 1.00f);
+    colors[ImGuiCol_ScrollbarGrabActive]  = ImVec4(0.32f, 0.34f, 0.36f, 1.00f);
+    colors[ImGuiCol_CheckMark]            = ImVec4(0.46f, 0.56f, 0.66f, 1.00f);
+    colors[ImGuiCol_SliderGrab]           = ImVec4(0.36f, 0.46f, 0.56f, 1.00f);
+    colors[ImGuiCol_SliderGrabActive]     = ImVec4(0.40f, 0.50f, 0.60f, 1.00f);
+    colors[ImGuiCol_Button]               = ImVec4(0.24f, 0.34f, 0.44f, 1.00f);
+    colors[ImGuiCol_ButtonHovered]        = ImVec4(0.28f, 0.38f, 0.48f, 1.00f);
+    colors[ImGuiCol_ButtonActive]         = ImVec4(0.32f, 0.42f, 0.52f, 1.00f);
+    colors[ImGuiCol_Header]               = ImVec4(0.24f, 0.34f, 0.44f, 1.00f);
+    colors[ImGuiCol_HeaderHovered]        = ImVec4(0.28f, 0.38f, 0.48f, 1.00f);
+    colors[ImGuiCol_HeaderActive]         = ImVec4(0.32f, 0.42f, 0.52f, 1.00f);
+    colors[ImGuiCol_Separator]            = ImVec4(0.28f, 0.29f, 0.30f, 1.00f);
+    colors[ImGuiCol_SeparatorHovered]     = ImVec4(0.46f, 0.56f, 0.66f, 1.00f);
+    colors[ImGuiCol_SeparatorActive]      = ImVec4(0.46f, 0.56f, 0.66f, 1.00f);
+}
+
+void lyra::ui::panel(CString title, ActionRef content)
+{
+    panel(title, PanelFlag::None, content);
+}
+
+void lyra::ui::panel(CString title, PanelFlags flags, ActionRef content)
+{
+    internal::reset_layout_counters();
+    if (ImGui::Begin(title, nullptr, to_imgui_window_flags(flags))) {
+        content();
+    }
+    ImGui::End();
+}
+
+void lyra::ui::panel(CString title, bool* p_open, ActionRef content)
+{
+    panel(title, p_open, PanelFlag::None, content);
+}
+
+void lyra::ui::panel(CString title, bool* p_open, PanelFlags flags, ActionRef content)
+{
+    internal::reset_layout_counters();
+    if (ImGui::Begin(title, p_open, to_imgui_window_flags(flags))) {
+        content();
+    }
+    ImGui::End();
+}
+
+Vector2 lyra::ui::get_available_space()
+{
+    ImVec2 s = ImGui::GetContentRegionAvail();
+    return Vector2{s.x, s.y};
+}
+
+Vector2 lyra::ui::get_mouse_pos()
+{
+    ImVec2 pos = ImGui::GetMousePos();
+    return Vector2{pos.x, pos.y};
+}
+
+bool lyra::ui::is_panel_appearing()
+{
+    return ImGui::IsWindowAppearing();
+}
+
+bool lyra::ui::is_panel_hovered()
+{
+    constexpr uint hovered_flags = ImGuiHoveredFlags_AllowWhenBlockedByActiveItem |
+                                   ImGuiHoveredFlags_ChildWindows |
+                                   ImGuiHoveredFlags_AllowWhenBlockedByPopup;
+    return ImGui::IsWindowHovered(hovered_flags);
+}
+
+bool lyra::ui::is_panel_focused()
+{
+    return ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+}
+
+bool lyra::ui::is_any_item_hovered()
+{
+    return ImGui::IsAnyItemHovered();
+}
+
+bool lyra::ui::is_any_item_active()
+{
+    return ImGui::IsAnyItemActive();
+}
+
+// =============================================================================
+// 2. Input Queries
+// =============================================================================
 
 bool lyra::ui::is_mouse_down(MouseButton button)
 {
@@ -354,6 +446,10 @@ void lyra::ui::open_modal(CString id)
 
 void lyra::ui::modal(CString id, bool* p_open, ActionRef content)
 {
+    ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(300.0f, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
+
     if (ImGui::BeginPopupModal(id, p_open, ImGuiWindowFlags_AlwaysAutoResize)) {
         content();
         ImGui::EndPopup();
@@ -374,7 +470,7 @@ bool lyra::ui::is_modal_active()
 // 7. Geometry & Item Metrics
 // =============================================================================
 
-auto lyra::ui::get_cursor_screen_pos() -> Vector2
+Vector2 lyra::ui::get_cursor_screen_pos()
 {
     ImVec2 pos = ImGui::GetCursorScreenPos();
     return {pos.x, pos.y};
@@ -385,7 +481,7 @@ void lyra::ui::set_cursor_screen_pos(Vector2 pos)
     ImGui::SetCursorScreenPos(ImVec2(pos.x, pos.y));
 }
 
-auto lyra::ui::get_cursor_pos() -> Vector2
+Vector2 lyra::ui::get_cursor_pos()
 {
     ImVec2 pos = ImGui::GetCursorPos();
     return {pos.x, pos.y};
@@ -396,26 +492,52 @@ void lyra::ui::set_cursor_pos(Vector2 pos)
     ImGui::SetCursorPos(ImVec2(pos.x, pos.y));
 }
 
-auto lyra::ui::get_item_rect() -> Rect
+float lyra::ui::get_font_size()
+{
+    return ImGui::GetFontSize();
+}
+
+float lyra::ui::get_char_width()
+{
+    ImVec2 sz = ImGui::CalcTextSize("M");
+    if (sz.x > 0.0f) {
+        return sz.x;
+    }
+    return ImGui::GetFontSize() * 0.5f;
+}
+
+Vector2 lyra::ui::calc_text_size(CString text)
+{
+    if (!text || *text == '\0') return Vector2(0.0f, 0.0f);
+    ImVec2 sz = ImGui::CalcTextSize(text);
+    return Vector2(sz.x, sz.y);
+}
+
+float lyra::ui::calc_text_width(usize num_chars)
+{
+    return static_cast<float>(num_chars) * get_char_width();
+}
+
+Rect lyra::ui::get_item_rect()
 {
     ImVec2 min = ImGui::GetItemRectMin();
     ImVec2 max = ImGui::GetItemRectMax();
     return Rect(Vector2(min.x, min.y), Vector2(max.x, max.y));
 }
 
-auto lyra::ui::get_item_rect_min() -> Vector2
+Vector2 lyra::ui::get_item_rect_min()
 {
     ImVec2 min = ImGui::GetItemRectMin();
     return {min.x, min.y};
 }
 
-auto lyra::ui::get_item_rect_max() -> Vector2
+Vector2 lyra::ui::get_item_rect_max()
 {
     ImVec2 max = ImGui::GetItemRectMax();
     return {max.x, max.y};
 }
 
-auto lyra::ui::get_item_rect_size() -> Vector2
+Vector2 lyra::ui::get_item_rect_size()
 {
     ImVec2 size = ImGui::GetItemRectSize();
     return {size.x, size.y};
@@ -428,7 +550,7 @@ bool lyra::ui::is_item_hovered()
 
 bool lyra::ui::is_item_clicked(MouseButton button)
 {
-    return ImGui::IsItemClicked(static_cast<ImGuiMouseButton>(button));
+    return ImGui::IsItemClicked(to_imgui_mouse_button(button));
 }
 
 bool lyra::ui::is_item_active()
@@ -445,7 +567,7 @@ bool lyra::ui::is_item_visible()
 // 8. Drag and Drop
 // =============================================================================
 
-bool lyra::ui::drag_drop_source(CString type, const void* data, size_t size)
+bool lyra::ui::drag_drop_source(CString type, const void* data, usize size)
 {
     if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
         ImGui::SetDragDropPayload(type, data, size);
@@ -458,7 +580,7 @@ bool lyra::ui::drag_drop_source(CString type, const void* data, size_t size)
     return false;
 }
 
-bool lyra::ui::drag_drop_source(CString type, const void* data, size_t size, ActionRef preview)
+bool lyra::ui::drag_drop_source(CString type, const void* data, usize size, ActionRef preview)
 {
     if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
         ImGui::SetDragDropPayload(type, data, size);
@@ -469,11 +591,11 @@ bool lyra::ui::drag_drop_source(CString type, const void* data, size_t size, Act
     return false;
 }
 
-bool lyra::ui::drag_drop_target(CString type, FunctionRef<void(const void* data, size_t size)> on_drop)
+bool lyra::ui::drag_drop_target(CString type, FunctionRef<void(const void* data, usize size)> on_drop)
 {
     if (ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(type)) {
-            on_drop(payload->Data, static_cast<size_t>(payload->DataSize));
+            on_drop(payload->Data, static_cast<usize>(payload->DataSize));
             ImGui::EndDragDropTarget();
             return true;
         }
@@ -485,11 +607,6 @@ bool lyra::ui::drag_drop_target(CString type, FunctionRef<void(const void* data,
 // =============================================================================
 // 9. Canvas & 2D Custom Drawing
 // =============================================================================
-
-static FORCE_INLINE auto to_imgui_color(Vector4 color) -> ImU32
-{
-    return ImGui::ColorConvertFloat4ToU32(ImVec4(color.x, color.y, color.z, color.w));
-}
 
 void lyra::ui::draw_line(Vector2 p1, Vector2 p2, Vector4 color, float thickness)
 {

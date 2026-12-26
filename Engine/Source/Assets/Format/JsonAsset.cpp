@@ -1,5 +1,4 @@
 #include <fstream>
-#include <iomanip>
 #include <Lyra/FileSystem/VFSAPI.h>
 
 #include <Lyra/Assets/Format/JsonAsset.h>
@@ -9,7 +8,10 @@ using namespace lyra;
 static void* load_json_asset(FileLoader* loader, FSPath path)
 {
     auto content = loader->read<char>(path);
-    return new JsonAsset{JSON::parse(content.begin(), content.end())};
+    if (!content) {
+        return nullptr;
+    }
+    return new JsonAsset{JSON::parse(content->begin(), content->end())};
 }
 
 static uint get_json_extensions(CString* extensions)
@@ -28,7 +30,7 @@ static bool json_process(JSON& metadata, OSPath source_path, OSPath)
 
 static bool save_json_asset(const void* raw_asset, OSPath path)
 {
-    const auto* asset = reinterpret_cast<const JsonAsset*>(raw_asset);
+    auto asset = reinterpret_cast<const JsonAsset*>(raw_asset);
     if (!asset) return false;
 
     std::ofstream file(path);
@@ -41,10 +43,12 @@ static bool save_json_asset(const void* raw_asset, OSPath path)
 
 AssetLoaderAPI JsonAsset::loader()
 {
-    auto api                     = AssetLoaderAPI{};
-    api.configure                = nullptr;
-    api.load                     = load_json_asset;
-    api.unload                   = [](void* asset) { delete reinterpret_cast<JsonAsset*>(asset); };
+    auto api      = AssetLoaderAPI{};
+    api.configure = nullptr;
+    api.load      = load_json_asset;
+    api.unload    = [](void* asset) {
+        delete reinterpret_cast<JsonAsset*>(asset);
+    };
     api.get_supported_extensions = get_json_extensions;
     return api;
 }

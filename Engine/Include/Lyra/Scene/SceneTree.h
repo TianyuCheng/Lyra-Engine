@@ -3,12 +3,12 @@
 #ifndef LYRA_ENGINE_SCENE_SCENE_TREE_H
 #define LYRA_ENGINE_SCENE_SCENE_TREE_H
 
+#include <Lyra/Scene/World.h>
+
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Collections.h>
-
-#include <Lyra/Scene/World.h>
 
 namespace lyra
 {
@@ -19,7 +19,7 @@ namespace lyra
      * this class maintains a tree representation of the scene graph and a cached traversal order.
      * it uses entt signals to stay in sync with the world ecs incrementally.
      */
-    class SceneTree
+    struct SceneTree
     {
     public:
         using NodeIndex = uint;
@@ -64,28 +64,23 @@ namespace lyra
          */
         FORCE_INLINE auto begin() { return roots.begin(); }
         FORCE_INLINE auto begin() const { return roots.begin(); }
-        FORCE_INLINE auto cegin() const { return roots.begin(); }
-        FORCE_INLINE auto regin() const { return roots.begin(); }
 
         /**
          * @brief helpers for iterator end
          */
         FORCE_INLINE auto end() { return roots.end(); }
         FORCE_INLINE auto end() const { return roots.end(); }
-        FORCE_INLINE auto cend() const { return roots.end(); }
-        FORCE_INLINE auto rend() const { return roots.end(); }
 
         /**
          * @brief helpers to retrieve SceneTree::Node.
          */
-        FORCE_INLINE Node&       at(NodeIndex i) { return nodes.at(i); }
-        FORCE_INLINE const Node& at(NodeIndex i) const { return nodes.at(i); }
-        FORCE_INLINE Node&       operator[](NodeIndex i) { return nodes[i]; }
+        FORCE_INLINE Node& at(NodeIndex i) { return nodes.at(i); }
+        FORCE_INLINE auto  at(NodeIndex i) const -> const Node& { return nodes.at(i); }
 
         /**
          * @brief helper to retrieve total number of nodes in the scene.
          */
-        FORCE_INLINE std::size_t size() const { return nodes.size(); }
+        FORCE_INLINE usize size() const { return nodes.size(); }
 
     private:
         // incremental update helpers

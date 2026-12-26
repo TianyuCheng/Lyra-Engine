@@ -3,12 +3,13 @@
 #ifndef LYRA_ENGINE_UTILITIES_HANDLE_H
 #define LYRA_ENGINE_UTILITIES_HANDLE_H
 
+#include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Conversion.h>
 
-// for conversion conversion betwen slot_map_handle and our handles
+// for conversion between slot_map_handle and our handles
 #include <apus/slot_map.hpp>
 
 namespace lyra
@@ -43,7 +44,7 @@ namespace lyra
             return as_type<apus::slot_map_handle<SlotType>>(value);
         }
 
-        constexpr static auto type_name() -> CString
+        constexpr static StringView type_name()
         {
             return to_string(TYPE);
         }

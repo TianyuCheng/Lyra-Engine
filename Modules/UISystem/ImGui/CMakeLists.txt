@@ -18,7 +18,7 @@ cmrc_add_resource_library(
 )
 
 find_package(imgui REQUIRED)
-target_link_libraries(lyra-imgui PUBLIC  imgui)
+target_link_libraries(lyra-imgui PRIVATE imgui::headers)
 target_link_libraries(lyra-imgui PRIVATE imgui-resources)
 
 # move resources under folder

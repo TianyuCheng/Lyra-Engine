@@ -47,11 +47,12 @@ void MetalCommandBuffer::reset()
 {
     end_current_encoder();
     @autoreleasepool {
-        command_buffer            = nil;
-        bound_render_pso          = nil;
-        bound_compute_pso         = nil;
-        bound_depth_stencil_state = nil;
-        bound_index_buffer        = nil;
+        command_buffer                 = nil;
+        bound_render_pso               = nil;
+        bound_compute_pso              = nil;
+        bound_compute_threadgroup_size = MTLSizeMake(0, 0, 0);
+        bound_depth_stencil_state      = nil;
+        bound_index_buffer             = nil;
         wait_events.clear();
         wait_values.clear();
         signal_events.clear();
@@ -64,14 +65,14 @@ void MetalCommandBuffer::submit()
     end_current_encoder();
 
     // encode wait events
-    for (size_t i = 0; i < wait_events.size(); ++i) {
+    for (usize i = 0; i < wait_events.size(); ++i) {
         [command_buffer encodeWaitForEvent:wait_events[i] value:wait_values[i]];
     }
     wait_events.clear();
     wait_values.clear();
 
     // encode signal events
-    for (size_t i = 0; i < signal_events.size(); ++i) {
+    for (usize i = 0; i < signal_events.size(); ++i) {
         [command_buffer encodeSignalEvent:signal_events[i] value:signal_values[i]];
     }
     signal_events.clear();
@@ -82,6 +83,12 @@ void MetalCommandBuffer::submit()
         inflight_fence->target++;
         [command_buffer encodeSignalEvent:inflight_fence->event value:inflight_fence->target];
     }
+
+    [command_buffer addCompletedHandler:^(id<MTLCommandBuffer> cb) {
+      if (cb.status == MTLCommandBufferStatusError && cb.error) {
+          get_logger()->error("Metal command buffer error: {}", [[cb.error localizedDescription] UTF8String]);
+      }
+    }];
 
     [command_buffer commit];
 }
@@ -236,17 +243,27 @@ void cmd::begin_render_pass(GPUCommandEncoderHandle cmdbuffer, const GPURenderPa
 
         // depth/stencil attachment
         if (desc.depth_stencil_attachment.view.valid()) {
-            auto& view                           = fetch_resource(rhi->views, desc.depth_stencil_attachment.view);
-            mtl_pass.depthAttachment.texture     = view.texture;
-            mtl_pass.depthAttachment.loadAction  = mtlenum(desc.depth_stencil_attachment.depth_load_op);
-            mtl_pass.depthAttachment.storeAction = mtlenum(desc.depth_stencil_attachment.depth_store_op);
-            mtl_pass.depthAttachment.clearDepth  = desc.depth_stencil_attachment.depth_clear_value;
+            auto& view       = fetch_resource(rhi->views, desc.depth_stencil_attachment.view);
+            bool  is_depth   = (view.format == MTLPixelFormatDepth16Unorm ||
+                                view.format == MTLPixelFormatDepth32Float ||
+                                view.format == MTLPixelFormatDepth32Float_Stencil8);
+            bool  is_stencil = (view.format == MTLPixelFormatStencil8 ||
+                                view.format == MTLPixelFormatDepth32Float_Stencil8);
+
+            if (is_depth) {
+                mtl_pass.depthAttachment.texture     = view.texture;
+                mtl_pass.depthAttachment.loadAction  = mtlenum(desc.depth_stencil_attachment.depth_load_op);
+                mtl_pass.depthAttachment.storeAction = mtlenum(desc.depth_stencil_attachment.depth_store_op);
+                mtl_pass.depthAttachment.clearDepth  = desc.depth_stencil_attachment.depth_clear_value;
+            }
 
             // stencil (if format supports it)
-            mtl_pass.stencilAttachment.texture      = view.texture;
-            mtl_pass.stencilAttachment.loadAction   = mtlenum(desc.depth_stencil_attachment.stencil_load_op);
-            mtl_pass.stencilAttachment.storeAction  = mtlenum(desc.depth_stencil_attachment.stencil_store_op);
-            mtl_pass.stencilAttachment.clearStencil = desc.depth_stencil_attachment.stencil_clear_value;
+            if (is_stencil) {
+                mtl_pass.stencilAttachment.texture      = view.texture;
+                mtl_pass.stencilAttachment.loadAction   = mtlenum(desc.depth_stencil_attachment.stencil_load_op);
+                mtl_pass.stencilAttachment.storeAction  = mtlenum(desc.depth_stencil_attachment.stencil_store_op);
+                mtl_pass.stencilAttachment.clearStencil = desc.depth_stencil_attachment.stencil_clear_value;
+            }
         }
 
         // occlusion query buffer
@@ -297,12 +314,10 @@ void cmd::set_render_pipeline(GPUCommandEncoderHandle cmdbuffer, GPURenderPipeli
     [cmd.render_encoder setCullMode:pipeline.cull_mode];
     [cmd.render_encoder setFrontFacingWinding:pipeline.front_face];
 
-    // set depth bias if needed
-    if (pipeline.depth_bias != 0.0f || pipeline.depth_bias_slope != 0.0f) {
-        [cmd.render_encoder setDepthBias:pipeline.depth_bias
-                              slopeScale:pipeline.depth_bias_slope
-                                   clamp:pipeline.depth_bias_clamp];
-    }
+    // set depth bias
+    [cmd.render_encoder setDepthBias:pipeline.depth_bias
+                          slopeScale:pipeline.depth_bias_slope
+                               clamp:pipeline.depth_bias_clamp];
 }
 
 void cmd::set_compute_pipeline(GPUCommandEncoderHandle cmdbuffer, GPUComputePipelineHandle pipeline_handle)
@@ -318,8 +333,9 @@ void cmd::set_compute_pipeline(GPUCommandEncoderHandle cmdbuffer, GPUComputePipe
     }
 
     [cmd.compute_encoder setComputePipelineState:pipeline.compute_pso];
-    cmd.bound_compute_pso = pipeline.compute_pso;
-    cmd.bound_layout      = pipeline.layout;
+    cmd.bound_compute_pso              = pipeline.compute_pso;
+    cmd.bound_compute_threadgroup_size = pipeline.compute_threadgroup_size;
+    cmd.bound_layout                   = pipeline.layout;
 }
 
 void cmd::set_raytracing_pipeline(GPUCommandEncoderHandle cmdbuffer, GPURayTracingPipelineHandle pipeline_handle)
@@ -380,7 +396,7 @@ void cmd::set_bind_group(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GP
     }
 
     // cast handle value directly to pointer
-    auto* bind_group = reinterpret_cast<MetalBindGroup*>(bind_group_handle.value);
+    auto bind_group = reinterpret_cast<MetalBindGroup*>(bind_group_handle.value);
     if (!bind_group) {
         get_logger()->error("bind group is invalid!");
         throw GPUValidationError("Invalid bind group handle");
@@ -388,6 +404,83 @@ void cmd::set_bind_group(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GP
 
     auto& pipeline_layout = fetch_resource(rhi->pipeline_layouts, cmd.bound_layout);
     bind_group->bind(cmd, pipeline_layout, index, offsets);
+}
+
+void cmd::set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUResourceTableHandle table_handle)
+{
+    if (!table_handle.valid()) return;
+
+    auto  rhi   = get_rhi();
+    auto& cmd   = rhi->current_frame().command(cmdbuffer);
+    auto& table = fetch_resource(rhi->resource_tables, table_handle);
+
+    uint buffer_index = index;
+    if (cmd.bound_layout.valid()) {
+        auto& pipeline_layout = fetch_resource(rhi->pipeline_layouts, cmd.bound_layout);
+        uint  key             = (index << 16) | 0;
+        if (auto it = pipeline_layout.buffer_indices.find(key); it != pipeline_layout.buffer_indices.end()) {
+            buffer_index = it->second;
+        }
+    }
+
+    if (cmd.render_encoder) {
+        if (table.argument_buffer) {
+            [cmd.render_encoder setVertexBuffer:table.argument_buffer offset:0 atIndex:buffer_index];
+            [cmd.render_encoder setFragmentBuffer:table.argument_buffer offset:0 atIndex:buffer_index];
+        }
+        for (const auto& [_, buf] : table.binding_buffers) {
+            if (buf) {
+                [cmd.render_encoder useResource:buf usage:MTLResourceUsageRead];
+            }
+        }
+        for (const auto& [_, entry] : table.entries) {
+            switch (entry.type) {
+                case GPUResourceType::BUFFER:
+                    if (entry.buffer.buffer.valid()) {
+                        auto& buf = fetch_resource(rhi->buffers, entry.buffer.buffer);
+                        if (buf.buffer) [cmd.render_encoder useResource:buf.buffer usage:MTLResourceUsageRead | MTLResourceUsageWrite];
+                    }
+                    break;
+                case GPUResourceType::TEXTURE:
+                case GPUResourceType::STORAGE_TEXTURE:
+                    if (entry.texture.valid()) {
+                        auto& view = fetch_resource(rhi->views, entry.texture);
+                        if (view.texture) [cmd.render_encoder useResource:view.texture usage:MTLResourceUsageRead];
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+    } else if (cmd.compute_encoder) {
+        if (table.argument_buffer) {
+            [cmd.compute_encoder setBuffer:table.argument_buffer offset:0 atIndex:buffer_index];
+        }
+        for (const auto& [_, buf] : table.binding_buffers) {
+            if (buf) {
+                [cmd.compute_encoder useResource:buf usage:MTLResourceUsageRead];
+            }
+        }
+        for (const auto& [_, entry] : table.entries) {
+            switch (entry.type) {
+                case GPUResourceType::BUFFER:
+                    if (entry.buffer.buffer.valid()) {
+                        auto& buf = fetch_resource(rhi->buffers, entry.buffer.buffer);
+                        if (buf.buffer) [cmd.compute_encoder useResource:buf.buffer usage:MTLResourceUsageRead | MTLResourceUsageWrite];
+                    }
+                    break;
+                case GPUResourceType::TEXTURE:
+                case GPUResourceType::STORAGE_TEXTURE:
+                    if (entry.texture.valid()) {
+                        auto& view = fetch_resource(rhi->views, entry.texture);
+                        if (view.texture) [cmd.compute_encoder useResource:view.texture usage:MTLResourceUsageRead];
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
 }
 
 void cmd::set_immediates(GPUCommandEncoderHandle cmdbuffer, uint offset, uint size, const void* data)
@@ -451,8 +544,8 @@ void cmd::draw_indexed(GPUCommandEncoderHandle cmdbuffer, GPUSize32 index_count,
 
     if (!cmd.render_encoder || !cmd.bound_index_buffer) return;
 
-    size_t index_size   = (cmd.index_type == MTLIndexTypeUInt16) ? 2 : 4;
-    size_t index_offset = cmd.index_buffer_offset + first_index * index_size;
+    usize index_size   = (cmd.index_type == MTLIndexTypeUInt16) ? 2 : 4;
+    usize index_offset = cmd.index_buffer_offset + first_index * index_size;
 
     [cmd.render_encoder drawIndexedPrimitives:cmd.primitive_type
                                    indexCount:index_count
@@ -497,6 +590,55 @@ void cmd::draw_indexed_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHand
     }
 }
 
+void cmd::draw_mesh_tasks(GPUCommandEncoderHandle cmdbuffer, GPUSize32 group_count_x, GPUSize32 group_count_y, GPUSize32 group_count_z)
+{
+    auto  rhi = get_rhi();
+    auto& cmd = rhi->current_frame().command(cmdbuffer);
+
+    if (!cmd.render_encoder) return;
+
+#if defined(__MAC_13_0) || defined(__IPHONE_16_0)
+    if (@available(macOS 13.0, iOS 16.0, *)) {
+        MTLSize threadgroups    = MTLSizeMake(group_count_x, group_count_y, group_count_z);
+        MTLSize threadsPerGroup = MTLSizeMake(1, 1, 1);
+        [cmd.render_encoder drawMeshThreadgroups:threadgroups
+                     threadsPerObjectThreadgroup:threadsPerGroup
+                       threadsPerMeshThreadgroup:threadsPerGroup];
+    }
+#endif
+}
+
+void cmd::draw_mesh_tasks_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer_handle, GPUSize64 indirect_offset)
+{
+    auto  rhi             = get_rhi();
+    auto& cmd             = rhi->current_frame().command(cmdbuffer);
+    auto& indirect_buffer = fetch_resource(rhi->buffers, indirect_buffer_handle);
+
+    if (!cmd.render_encoder) return;
+
+#if defined(__MAC_13_0) || defined(__IPHONE_16_0)
+    if (@available(macOS 13.0, iOS 16.0, *)) {
+        MTLSize threadsPerGroup = MTLSizeMake(1, 1, 1);
+        [cmd.render_encoder drawMeshThreadgroupsWithIndirectBuffer:indirect_buffer.buffer
+                                              indirectBufferOffset:indirect_offset
+                                       threadsPerObjectThreadgroup:threadsPerGroup
+                                         threadsPerMeshThreadgroup:threadsPerGroup];
+    }
+#endif
+}
+
+static MTLSize resolve_threads_per_group(const MetalCommandBuffer& cmd)
+{
+    if (cmd.bound_compute_threadgroup_size.width > 0 &&
+        cmd.bound_compute_threadgroup_size.height > 0 &&
+        cmd.bound_compute_threadgroup_size.depth > 0) {
+        return cmd.bound_compute_threadgroup_size;
+    }
+    NSUInteger width  = [cmd.bound_compute_pso threadExecutionWidth];
+    NSUInteger height = [cmd.bound_compute_pso maxTotalThreadsPerThreadgroup] / width;
+    return MTLSizeMake(width, height > 0 ? height : 1, 1);
+}
+
 void cmd::dispatch_workgroups(GPUCommandEncoderHandle cmdbuffer, GPUSize32 x, GPUSize32 y, GPUSize32 z)
 {
     auto  rhi = get_rhi();
@@ -504,12 +646,8 @@ void cmd::dispatch_workgroups(GPUCommandEncoderHandle cmdbuffer, GPUSize32 x, GP
 
     if (!cmd.compute_encoder || !cmd.bound_compute_pso) return;
 
-    MTLSize threadgroups = MTLSizeMake(x, y, z);
-
-    // Get optimal threadgroup size from pipeline
-    NSUInteger width             = [cmd.bound_compute_pso threadExecutionWidth];
-    NSUInteger height            = [cmd.bound_compute_pso maxTotalThreadsPerThreadgroup] / width;
-    MTLSize    threads_per_group = MTLSizeMake(width, height > 0 ? height : 1, 1);
+    MTLSize threadgroups      = MTLSizeMake(x, y, z);
+    MTLSize threads_per_group = resolve_threads_per_group(cmd);
 
     [cmd.compute_encoder dispatchThreadgroups:threadgroups
                         threadsPerThreadgroup:threads_per_group];
@@ -523,13 +661,19 @@ void cmd::dispatch_workgroups_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBuf
 
     if (!cmd.compute_encoder || !cmd.bound_compute_pso) return;
 
-    NSUInteger width             = [cmd.bound_compute_pso threadExecutionWidth];
-    NSUInteger height            = [cmd.bound_compute_pso maxTotalThreadsPerThreadgroup] / width;
-    MTLSize    threads_per_group = MTLSizeMake(width, height > 0 ? height : 1, 1);
+    MTLSize threads_per_group = resolve_threads_per_group(cmd);
 
     [cmd.compute_encoder dispatchThreadgroupsWithIndirectBuffer:indirect_buffer.buffer
                                            indirectBufferOffset:indirect_offset
                                           threadsPerThreadgroup:threads_per_group];
+}
+
+void cmd::trace_rays(GPUCommandEncoderHandle cmdbuffer, const GPUTraceRaysDescriptor& descriptor)
+{
+    (void)cmdbuffer;
+    (void)descriptor;
+    get_logger()->error("Metal backend does not yet support cmd::trace_rays!");
+    assert(false && "Metal backend does not yet support cmd::trace_rays!");
 }
 
 void cmd::copy_buffer_to_buffer(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle source_handle, GPUSize64 source_offset, GPUBufferHandle dest_handle, GPUSize64 dest_offset, GPUSize64 size)
@@ -575,8 +719,8 @@ void cmd::copy_buffer_to_texture(GPUCommandEncoderHandle cmdbuffer, const GPUTex
         uint bh = block_height(texture.format);
         uint bs = size_of(texture.format);
         if (bytes_per_row == 0) {
-            uint pitch = ((copy_size.width + bw - 1) / bw) * bs;
-            bytes_per_row  = (pitch + rhi->texture_row_pitch_alignment - 1) & ~(rhi->texture_row_pitch_alignment - 1);
+            uint pitch    = ((copy_size.width + bw - 1) / bw) * bs;
+            bytes_per_row = (pitch + rhi->texture_row_pitch_alignment - 1) & ~(rhi->texture_row_pitch_alignment - 1);
         }
         if (rows_per_image == 0) {
             rows_per_image = (copy_size.height + bh - 1) / bh;
@@ -629,8 +773,8 @@ void cmd::copy_texture_to_buffer(GPUCommandEncoderHandle cmdbuffer, const GPUTex
         uint bh = block_height(texture.format);
         uint bs = size_of(texture.format);
         if (bytes_per_row == 0) {
-            uint pitch = ((copy_size.width + bw - 1) / bw) * bs;
-            bytes_per_row  = (pitch + rhi->texture_row_pitch_alignment - 1) & ~(rhi->texture_row_pitch_alignment - 1);
+            uint pitch    = ((copy_size.width + bw - 1) / bw) * bs;
+            bytes_per_row = (pitch + rhi->texture_row_pitch_alignment - 1) & ~(rhi->texture_row_pitch_alignment - 1);
         }
         if (rows_per_image == 0) {
             rows_per_image = (copy_size.height + bh - 1) / bh;
@@ -852,11 +996,11 @@ void cmd::resolve_query_set(GPUCommandEncoderHandle cmdbuffer, GPUQuerySetHandle
         {
             if (query_set.visibility_buffer) {
                 // copy from visibility buffer to destination
-                size_t element_size  = (query_set.type == GPUQueryType::OCCLUSION)
-                                           ? sizeof(ulong)
-                                           : sizeof(MTLAccelerationStructureSizes);
-                size_t copy_size     = query_count * element_size;
-                size_t source_offset = first_query * element_size;
+                usize element_size  = (query_set.type == GPUQueryType::OCCLUSION)
+                                          ? sizeof(ulong)
+                                          : sizeof(MTLAccelerationStructureSizes);
+                usize copy_size     = query_count * element_size;
+                usize source_offset = first_query * element_size;
 
                 [cmd.blit_encoder copyFromBuffer:query_set.visibility_buffer
                                     sourceOffset:source_offset
@@ -885,11 +1029,27 @@ void cmd::memory_barrier(GPUCommandEncoderHandle cmdbuffer, GPUMemoryBarriers ba
         [cmd.render_encoder memoryBarrierWithScope:scope afterStages:after beforeStages:before];
     } else if (cmd.compute_encoder) {
         [cmd.compute_encoder memoryBarrierWithScope:MTLBarrierScopeBuffers | MTLBarrierScopeTextures];
+    } else if (cmd.accel_encoder) {
+        cmd.end_current_encoder();
     }
 }
 
 void cmd::buffer_barrier(GPUCommandEncoderHandle cmdbuffer, GPUBufferBarriers barriers)
 {
+    auto  rhi = get_rhi();
+    auto& cmd = rhi->current_frame().command(cmdbuffer);
+
+    // Metal's dispatchThreadgroupsWithIndirectBuffer reads indirect args on the command processor;
+    // end the compute encoder when transitioning a buffer to INDIRECT_ARGUMENT so writes are visible.
+    if (cmd.compute_encoder) {
+        for (const auto& barrier : barriers) {
+            if (barrier.dst_access == GPUBarrierAccess::INDIRECT_ARGUMENT) {
+                cmd.end_current_encoder();
+                return;
+            }
+        }
+    }
+
     // buffer barriers handled through memory barrier
     memory_barrier(cmdbuffer, {});
 }
@@ -930,6 +1090,9 @@ void cmd::build_tlases(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle scratc
         MTLInstanceAccelerationStructureDescriptor* as_desc =
             (MTLInstanceAccelerationStructureDescriptor*)tlas.descriptor;
 
+        as_desc.instanceDescriptorType   = MTLAccelerationStructureInstanceDescriptorTypeUserID;
+        as_desc.instanceDescriptorStride = sizeof(MTLAccelerationStructureUserIDInstanceDescriptor);
+
         // create instance buffer from GPUTlasInstances
         if (!entry.instances.empty()) {
             NSUInteger instance_count = entry.instances.size();
@@ -941,16 +1104,17 @@ void cmd::build_tlases(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle scratc
 
             MTLAccelerationStructureUserIDInstanceDescriptor* descriptors =
                 (MTLAccelerationStructureUserIDInstanceDescriptor*)[instance_buffer contents];
+            std::memset(descriptors, 0, buffer_size);
 
             // collect unique referenced BLAS acceleration structures and build index map
             NSMutableArray<id<MTLAccelerationStructure>>* blas_array = [NSMutableArray new];
-            HashMap<ulong, uint>                           blas_index_map;
+            HashMap<ulong, uint>                          blas_index_map;
 
             for (auto& src_instance : entry.instances) {
                 if (src_instance.blas.valid()) {
                     ulong blas_val = src_instance.blas.value;
                     if (blas_index_map.find(blas_val) == blas_index_map.end()) {
-                        auto& blas = fetch_resource(rhi->blases, src_instance.blas);
+                        auto& blas               = fetch_resource(rhi->blases, src_instance.blas);
                         blas_index_map[blas_val] = static_cast<uint>(blas_array.count);
                         [blas_array addObject:blas.blas];
                     }
@@ -959,13 +1123,13 @@ void cmd::build_tlases(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle scratc
             as_desc.instancedAccelerationStructures = blas_array;
 
             for (NSUInteger i = 0; i < instance_count; ++i) {
-                auto& src_instance   = entry.instances.at(i);
+                auto& src_instance   = entry.instances[i];
                 auto& dst_descriptor = descriptors[i];
 
                 // copy transform (3x4 matrix in row-major order)
                 for (int row = 0; row < 3; ++row) {
                     for (int col = 0; col < 4; ++col) {
-                        dst_descriptor.transformationMatrix.columns[col][row] = src_instance.transform[col][row];
+                        dst_descriptor.transformationMatrix.columns[col][row] = src_instance.transform[row][col];
                     }
                 }
 
@@ -1031,13 +1195,14 @@ void cmd::build_blases(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle scratc
         if (entry.geometries.type == GPUBlasType::TRIANGLE) {
             auto& triangles = entry.geometries.triangles;
             for (NSUInteger i = 0; i < triangles.size() && i < geom_descs.count; ++i) {
-                auto&                                               triangle_geom = triangles.at(i);
+                auto&                                               triangle_geom = triangles[i];
                 MTLAccelerationStructureTriangleGeometryDescriptor* geom          = geom_descs[i];
 
                 auto& vertex_buffer     = fetch_resource(rhi->buffers, triangle_geom.vertex_buffer);
                 geom.vertexBuffer       = vertex_buffer.buffer;
                 geom.vertexBufferOffset = triangle_geom.first_vertex * triangle_geom.vertex_stride;
                 geom.vertexStride       = triangle_geom.vertex_stride;
+                geom.vertexFormat       = static_cast<MTLAttributeFormat>(mtlenum(triangle_geom.size.vertex_format));
 
                 if (triangle_geom.index_buffer.valid()) {
                     auto& index_buffer = fetch_resource(rhi->buffers, triangle_geom.index_buffer);

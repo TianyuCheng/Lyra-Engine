@@ -1,0 +1,16 @@
+#usda 1.0
+(
+    defaultPrim = "Toon"
+)
+
+def MaterialShader "Toon"
+{
+    uniform token  info:id           = "lyra:Toon"
+    uniform string lyra:shaderModule = "sys://Shaders/Shading/Toon.slang"
+    uniform string lyra:shaderType   = "ToonMaterial"
+    uniform string lyra:domain       = "surface"
+    uniform string lyra:blendMode    = "opaque"
+    uniform string lyra:cullMode     = "back"
+    uniform bool   lyra:depthWrite   = true
+    uniform bool   lyra:depthTest    = true
+}

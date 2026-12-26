@@ -5,11 +5,12 @@
 
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Compiler/SLCEnums.h>
-#include <Lyra/Compiler/SLCUtils.h>
-#include <Lyra/Compiler/SLCDescs.h>
-#include <Lyra/Compiler/SLCTypes.h>
 #include <Lyra/Graphics/RHIDescs.h>
+
+#include <Lyra/Compiler/SLCDescs.h>
+#include <Lyra/Compiler/SLCEnums.h>
+#include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Compiler/SLCUtils.h>
 
 namespace lyra
 {
@@ -17,6 +18,8 @@ namespace lyra
     {
         // backend api name for shader compiler
         CString (*get_api_name)();
+        // optional cache fingerprint combining compiler build tag, built-in module digest, and preprocess version
+        CString (*get_cache_tag)();
 
         bool (*create_compiler)(CompilerHandle& compiler, const CompilerDescriptor& descriptor);
         void (*delete_compiler)(CompilerHandle compiler);
@@ -31,10 +34,11 @@ namespace lyra
 
         // retrieve shader blobs
         bool (*get_shader_blob)(ShaderEntryPoint entry, ShaderBlob& blob);
-        bool (*get_vertex_attributes)(ShaderReflectionHandle reflection, ShaderAttributes attrs, GPUVertexAttribute* attributes);
+        View<ShaderVertexInput> (*get_vertex_inputs)(ShaderReflectionHandle reflection);
         bool (*get_bind_group_layouts)(ShaderReflectionHandle reflection, uint& count, GPUBindGroupLayoutDescriptor* layouts);
         bool (*get_bind_group_location)(ShaderReflectionHandle reflection, CString name, uint& location);
         bool (*get_immediate_size)(ShaderReflectionHandle reflection, uint& size);
+        bool (*get_struct_layout)(ShaderReflectionHandle reflection, CString name, uint& struct_size, uint& field_count, ShaderParamFieldDesc* fields);
     };
 
 } // namespace lyra

@@ -1,94 +1,191 @@
+#include <Lyra/Scene/World.h>
+#include <Lyra/Assets/AMSServer.h>
+#include <Lyra/Components/Camera.h>
 #include <Lyra/Runtime/RenderLayer.h>
+#include <Lyra/Scene/AnimationSystem.h>
+#include <Lyra/Rendering/ProceduralMesh.h>
+
+#include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Time.h>
+#include <Lyra/Utilities/Logger.h>
 
 using namespace lyra;
 
-RenderLayer::RenderLayer()
+static void update_camera_projection(Camera& camera)
 {
-    // deletion queues are initialized in bind() once we know the surface frame count
+    if (camera.type == ProjectionType::PERSPECTIVE) {
+        camera.projection = glm::perspective(
+            glm::radians(camera.fov), camera.aspect, camera.near_plane, camera.far_plane);
+    } else {
+        float half_size   = camera.size * 0.5f;
+        camera.projection = glm::ortho(
+            -half_size * camera.aspect, half_size * camera.aspect,
+            -half_size, half_size, camera.near_plane, camera.far_plane);
+    }
+}
+
+RenderLayer::RenderLayer()
+    : geometry_cache(scheduler.get_resource_retire()), render_world(geometry_cache)
+{
 }
 
 void RenderLayer::bind(Application& app)
 {
-    // query frame count from the surface already registered on the toolboard
-    auto surface          = app.get_toolboard().get<GPUSurface*>();
-    uint frames_in_flight = surface->get_image_count();
+    auto surface = app.get_services().get<GPUSurface*>();
+    assert(surface != nullptr && "RenderLayer requires a valid GPUSurface registered on the services");
 
-    // initialize all per-type deletion queues
-    buffers.init(frames_in_flight);
-    textures.init(frames_in_flight);
-    texture_views.init(frames_in_flight);
-    samplers.init(frames_in_flight);
-    shaders.init(frames_in_flight);
-    query_sets.init(frames_in_flight);
-    fences.init(frames_in_flight);
-    tlases.init(frames_in_flight);
-    blases.init(frames_in_flight);
-    bind_group_heaps.init(frames_in_flight);
-    bind_group_layouts.init(frames_in_flight);
-    pipeline_layouts.init(frames_in_flight);
-    render_pipelines.init(frames_in_flight);
-    compute_pipelines.init(frames_in_flight);
-    raytracing_pipelines.init(frames_in_flight);
+    // query device and compiler to initialize renderer manager and engine resources
+    auto p_assets   = app.get_services().try_get<AssetServer*>();
+    auto device     = app.get_services().get<GPUDevice*>();
+    auto p_compiler = app.get_services().try_get<Compiler*>();
 
-    // register on toolboard so render passes can enqueue deletions via RenderLayer*
-    app.get_toolboard().add<RenderLayer*>(this);
+    if (p_assets) {
+        render_world.set_asset_server(p_assets);
+    }
 
-    // camera projection: runs before rendering
-    app.bind<AppEvent::UPDATE_PRE, &RenderLayer::update>(*this);
+    // Logical flight slots can differ from the number of swapchain images.
+    scheduler.init(*device, app.get_graphics_descriptor().frames);
+    auto& resource_retire = scheduler.get_resource_retire();
 
-    // deletion queue tick: advance all queues once per frame before rendering
+    Compiler compiler = p_compiler ? *p_compiler : Compiler{};
+    auto     desc     = RendererDescriptor{};
+    desc.device       = *device;
+    desc.compiler     = compiler;
+    desc.shader_cache = app.get_services().try_get<ShaderCache*>();
+    desc.file_loader  = app.get_services().try_get<FileLoader*>();
+
+    system_textures.init(*device, compiler, p_assets, desc.shader_cache, desc.file_loader);
+    system_samplers.init(*device);
+    material_texture_table.init(
+        *device,
+        SystemResources{&system_textures, &system_samplers},
+        MaterialTextureTable::DEFAULT_MAX_TEXTURES,
+        &resource_retire);
+    render_world.set_material_texture_table(&material_texture_table);
+
+    desc.system_textures   = &system_textures;
+    desc.system_samplers   = &system_samplers;
+    desc.material_textures = &material_texture_table;
+
+    desc.color_format   = surface->get_current_format();
+    desc.initial_extent = surface->get_current_extent();
+
+    renderer_manager.init(app.get_context(), desc);
+    skinning_pass.init({.device = *device, .compiler = compiler, .shader_cache = desc.shader_cache, .file_loader = desc.file_loader}, {.retire = &resource_retire});
+    render_world.set_skinning_pass(&skinning_pass);
+    init_procedural_meshes(geometry_cache);
+
+    // register on services so passes, renderers, and systems can resolve them
+    app.get_services().add<RenderLayer*>(this);
+    app.get_services().add<RenderWorld*>(&render_world);
+    app.get_services().add<ResourceRetire*>(&resource_retire);
+    app.get_services().add<GeometryCache*>(&geometry_cache);
+    app.get_services().add<RendererManager*>(&renderer_manager);
+    app.get_services().add<SystemTextures*>(&system_textures);
+    app.get_services().add<SystemSamplers*>(&system_samplers);
+    app.get_services().add<MaterialTextureTable*>(&material_texture_table);
+    app.get_services().add<FrameScheduler*>(&scheduler);
+    app.get_services().add<FrameGraphAllocator*>(&scheduler.get_allocator());
+
+    // camera projection and animation: run after TimingLayer and gameplay updates
+    app.bind<AppEvent::UPDATE_POST, &RenderLayer::update>(*this);
+
+    // One frame per RHI slot, regardless of how many views are rendered.
     app.bind<AppEvent::RENDER_PRE, &RenderLayer::pre_render>(*this);
+    app.bind<AppEvent::RENDER_POST, &RenderLayer::post_render>(*this);
 
-    // on shutdown: device idle + flush all remaining deletions
+    // on shutdown: device idle + flush all remaining retirements
     app.bind<AppEvent::DESTROY, &RenderLayer::destroy>(*this);
 }
 
-void RenderLayer::update(AppContext&)
+void RenderLayer::update(AppContext& context)
 {
+    if (auto world = context.services.try_get<World>()) {
+        update_camera_projection(*world);
+        auto  ams  = context.services.try_get<AssetServer*>();
+        auto  time = context.try_service<FrameTimeContext>();
+        float dt   = time ? time->delta_time : 0.0f;
+        update_skinned_animations(*world, ams, dt);
+    }
 }
 
-void RenderLayer::pre_render(AppContext&)
+void RenderLayer::pre_render(AppContext& context)
 {
-    // tick all per-type queues — each flushes resources that are now N frames old
-    buffers.tick();
-    textures.tick();
-    texture_views.tick();
-    samplers.tick();
-    shaders.tick();
-    query_sets.tick();
-    fences.tick();
-    tlases.tick();
-    blases.tick();
-    bind_group_heaps.tick();
-    bind_group_layouts.tick();
-    pipeline_layouts.tick();
-    render_pipelines.tick();
-    compute_pipelines.tick();
-    raytracing_pipelines.tick();
+    scheduler.begin_frame();
+    material_texture_table.tick();
+    geometry_cache.tick();
+
+    if (auto world = context.services.try_get<World>()) {
+        auto ams = context.services.try_get<AssetServer*>();
+        render_world.set_asset_server(ams);
+
+        RendererCapabilities caps{};
+        if (renderer_manager.has_active_renderer()) {
+            caps = renderer_manager.get_active_api()->get_capabilities();
+        } else {
+            caps.supported_primitives = PrimitiveSupport::MESH;
+        }
+
+        FrameTimeContext frame_time{};
+        if (auto time = context.try_service<FrameTimeContext>()) {
+            frame_time = *time;
+        }
+
+        render_world.extract(*world, caps, frame_time);
+
+        if (skinning_pass.is_initialized() && !render_world.get_skinning_jobs().empty()) {
+            if (auto device = context.services.try_get<GPUDevice*>()) {
+                auto cmd_desc  = GPUCommandBufferDescriptor{};
+                cmd_desc.label = "compute_skinning_cmd";
+                auto cmd       = device->create_command_buffer(cmd_desc);
+                skinning_pass.execute(cmd, render_world.get_skinning_jobs(), scheduler.get_arena());
+                // Acquisition can fail later, leaving this as the slot's only submission.
+                scheduler.submit(cmd);
+            }
+        }
+    }
+}
+
+void RenderLayer::post_render(AppContext&)
+{
+    scheduler.end_frame();
 }
 
 void RenderLayer::drain()
 {
-    buffers.drain();
-    textures.drain();
-    texture_views.drain();
-    samplers.drain();
-    shaders.drain();
-    query_sets.drain();
-    fences.drain();
-    tlases.drain();
-    blases.drain();
-    bind_group_heaps.drain();
-    bind_group_layouts.drain();
-    pipeline_layouts.drain();
-    render_pipelines.drain();
-    compute_pipelines.drain();
-    raytracing_pipelines.drain();
+    get_resource_retire().drain();
 }
 
 void RenderLayer::destroy(AppContext& context)
 {
-    auto device = context.toolboard.get<GPUDevice*>();
-    device->wait();
-    drain();
+    renderer_manager.shutdown(context);
+    skinning_pass.destroy();
+    material_texture_table.destroy();
+    system_samplers.shutdown();
+    system_textures.shutdown();
+    render_world.invalidate_cache();
+    geometry_cache.clear();
+
+    scheduler.shutdown();
+}
+
+void RenderLayer::update_camera_projection(World& world)
+{
+    auto view = world.registry.view<Camera>();
+    for (auto entity : view) {
+        update_camera_projection(view.get<Camera>(entity));
+    }
+}
+
+void RenderLayer::update_camera_projection(Camera& camera)
+{
+    if (camera.type == ProjectionType::PERSPECTIVE) {
+        camera.projection = glm::perspective(
+            glm::radians(camera.fov), camera.aspect, camera.near_plane, camera.far_plane);
+    } else {
+        float half_size   = camera.size * 0.5f;
+        camera.projection = glm::ortho(
+            -half_size * camera.aspect, half_size * camera.aspect,
+            -half_size, half_size, camera.near_plane, camera.far_plane);
+    }
 }

@@ -1,0 +1,63 @@
+#pragma once
+
+#ifndef LYRA_ENGINE_RENDERING_FEATURES_DEFERRED_FEATURE_H
+#define LYRA_ENGINE_RENDERING_FEATURES_DEFERRED_FEATURE_H
+
+#include <Lyra/Rendering/RenderFeature.h>
+#include <Lyra/Rendering/Passes/GBufferPass.h>
+#include <Lyra/Rendering/Passes/LightCullingPass.h>
+
+namespace lyra
+{
+    /**
+     * @brief Reusable Deferred GBuffer + Clustered Lighting RenderFeature.
+     *
+     * Hooks RenderEvent::OPAQUE, consumes SceneTargets, ShadowTargets, and
+     * LightCullingTargets from frame_data, and writes lit HDR pixels into SceneTargets::color.
+     */
+    struct DeferredFeature : public RenderFeature
+    {
+        DeferredFeature()           = default;
+        ~DeferredFeature() override = default;
+
+        auto get_name() const -> StringView override { return "Deferred"; }
+        int  priority(RenderEvent event) const override { return 0; }
+
+        void bind(RenderFeatureSet& features) override;
+        bool init(const RenderInitContext& ctx) override;
+        void shutdown() override;
+
+        void execute(const RenderFrameContext& ctx);
+
+        void set_depth_format(GPUTextureFormat depth_fmt) { cached_depth_format = depth_fmt; }
+        bool valid() const { return gbuffer_pass.valid() && lighting_pipeline.valid(); }
+
+        uint draw_calls       = 0;
+        uint primitives_count = 0;
+
+    private:
+        GPUDevice        device;
+        Compiler         compiler;
+        GPUTextureFormat cached_depth_format = GPUTextureFormat::DEPTH32FLOAT;
+
+        GBufferPass      gbuffer_pass;
+        LightCullingPass fallback_culling_pass;
+
+        RenderPipelineBundle lighting_pipeline;
+
+        GPUSamplerHandle     shadow_sampler;
+        GPUTexture           default_shadow_map;
+        GPUTextureView       default_shadow_view;
+        GPUTexture           default_spot_shadow_map;
+        GPUTextureView       default_spot_shadow_view;
+        GPUTexture           default_point_shadow_map;
+        GPUTextureView       default_point_shadow_view;
+        GPUBuffer            default_spot_shadows_buffer;
+        GPUSamplerHandle     environment_sampler;
+        GPUTextureViewHandle default_env_view;
+        GPUTextureViewHandle default_brdf_lut_view;
+    };
+
+} // namespace lyra
+
+#endif // LYRA_ENGINE_RENDERING_FEATURES_DEFERRED_FEATURE_H

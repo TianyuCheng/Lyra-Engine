@@ -3,28 +3,24 @@
 #ifndef LYRA_ENGINE_ASSETS_AMSSERVER_H
 #define LYRA_ENGINE_ASSETS_AMSSERVER_H
 
-#include <memory>
-#include <atomic>
-#include <shared_mutex>
-
-#include <absl/strings/ascii.h>
-#include <Lyra/Utilities/UUID.h>
-#include <Lyra/Utilities/GUID.h>
-#include <Lyra/Utilities/Path.h>
-#include <Lyra/Utilities/Config.h>
-#include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Handle.h>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Promise.h>
-#include <Lyra/Utilities/Collections.h>
+#include <Lyra/Assets/AMSAPI.h>
+#include <Lyra/Assets/AMSUtils.h>
 #include <Lyra/FileSystem/VFSEnums.h>
 #include <Lyra/FileSystem/VFSUtils.h>
-#include <Lyra/Utilities/Sync.h>
-#include <Lyra/JobSystem/JobSystem.h>
-#include <Lyra/Assets/AMSAPI.h>
-#include <Lyra/Assets/AMSRegistry.h>
-#include <Lyra/Assets/AMSWatcher.h>
+
+#include <Lyra/Utilities/GUID.h>
+#include <Lyra/Utilities/Path.h>
+#include <Lyra/Utilities/UUID.h>
+#include <Lyra/Utilities/Config.h>
+#include <Lyra/Utilities/Handle.h>
+#include <Lyra/Utilities/Logger.h>
+#include <Lyra/Utilities/Result.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/String.h>
+#include <Lyra/Utilities/Pointer.h>
+#include <Lyra/Utilities/Promise.h>
+#include <Lyra/Utilities/Function.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {
@@ -50,8 +46,12 @@ namespace lyra
     {
     public:
         explicit AssetServer(const AMSDescriptor& descriptor);
-
         virtual ~AssetServer();
+
+        AssetServer(const AssetServer&)            = delete;
+        AssetServer& operator=(const AssetServer&) = delete;
+        AssetServer(AssetServer&&) noexcept;
+        AssetServer& operator=(AssetServer&&) noexcept;
 
         /**
          * @brief Internal detection for cooker support.
@@ -90,136 +90,123 @@ namespace lyra
         void flush();
 
         /**
+         * @brief Stop background producers (watcher), reject new jobs, and wait for in-flight work.
+         *
+         * Safe to call multiple times. Must be called before JobScheduler and FileLoader are shut down.
+         */
+        void shutdown();
+
+        /**
          * @brief Register a loader for an asset type.
          * If the asset type also provides a cooker() method, it will be registered automatically.
          */
         template <typename AssetType>
-        void register_asset(const JSON& options = {})
+        void register_asset(AssetConfigContext context = {})
         {
-            auto info       = std::make_unique<AssetProcessor>();
-            info->type_name = AssetType::name;
-            info->type_id   = AssetType::type;
-            info->loader    = AssetType::loader();
-            info->assets    = {};
-
-            if (info->loader.configure) {
-                info->loader.configure(this, options);
-            }
-
-            uint count = info->loader.get_supported_extensions(nullptr);
-
-            Vector<CString> exts(count);
-            info->loader.get_supported_extensions(exts.data());
-
-            auto [it, success]       = processors.emplace(AssetType::type, std::move(info));
-            AssetProcessor* proc_ptr = it->second.get();
-
-            for (uint i = 0; i < count; ++i) {
-                loader_extensions.emplace(absl::AsciiStrToLower(exts[i]), proc_ptr);
-            }
+            register_loader_api(AssetType::type, AssetType::name, AssetType::loader(), context);
 
             // automatically register cooker if provided by the AssetType
             if constexpr (has_cooker<AssetType>::value) {
-                register_asset<AssetType, AssetType>(options);
+                register_asset<AssetType, AssetType>(context);
             }
 
             // automatically register saver if provided by the AssetType
             if constexpr (has_saver<AssetType>::value) {
-                register_saver<AssetType>(options);
+                register_saver<AssetType>(context);
             }
+        }
+
+        template <typename AssetType, typename DescType>
+        requires(!std::is_same_v<std::decay_t<DescType>, AssetConfigContext>)
+        void register_asset(const DescType& desc)
+        {
+            AssetConfigContext ctx{
+                .server    = this,
+                .desc_data = &desc,
+                .desc_size = sizeof(DescType),
+                .desc_type = DescType::type};
+            register_asset<AssetType>(ctx);
         }
 
         /**
          * @brief Register a cooker for an asset type from a specific source format.
          */
         template <typename AssetType, typename CookerType>
-        void register_asset(const JSON& options = {})
+        void register_asset(AssetConfigContext context = {})
         {
-            auto it = processors.find(AssetType::type);
-            if (it == processors.end()) {
-                spdlog::error("AssetType ({}) has not been registered! Please register the loader first.", AssetType::name);
-                return;
-            }
+            register_cooker_api(AssetType::type, AssetType::name, CookerType::cooker(), context);
+        }
 
-            auto& proc = it->second;
-
-            AssetCookerAPI cooker = CookerType::cooker();
-            if (cooker.configure) {
-                cooker.configure(this, options);
-            }
-
-            uint count = cooker.get_supported_extensions(nullptr);
-
-            Vector<CString> exts(count);
-            cooker.get_supported_extensions(exts.data());
-
-            // add cooker to processor's list (stable pointers)
-            proc->cookers.push_back(cooker);
-            AssetCookerAPI* cooker_ptr = &proc->cookers.back();
-
-            for (uint i = 0; i < count; ++i) {
-                cooker_extensions.emplace(absl::AsciiStrToLower(exts[i]), cooker_ptr);
-            }
+        template <typename AssetType, typename CookerType, typename DescType>
+        requires(!std::is_same_v<std::decay_t<DescType>, AssetConfigContext>)
+        void register_asset(const DescType& desc)
+        {
+            AssetConfigContext ctx{
+                .server    = this,
+                .desc_data = &desc,
+                .desc_size = sizeof(DescType),
+                .desc_type = DescType::type};
+            register_asset<AssetType, CookerType>(ctx);
         }
 
         /**
          * @brief Register a saver for an asset type.
          */
         template <typename AssetType>
-        void register_saver(const JSON& options = {})
+        void register_saver(AssetConfigContext context = {})
         {
-            auto it = processors.find(AssetType::type);
-            if (it == processors.end()) {
-                spdlog::error("AssetType ({}) has not been registered! Please register the loader first.", AssetType::name);
-                return;
-            }
+            register_saver_api(AssetType::type, AssetType::name, AssetType::saver(), context);
+        }
 
-            auto& proc = it->second;
-
-            AssetSaverAPI saver = AssetType::saver();
-            if (saver.configure) {
-                saver.configure(this, options);
-            }
-
-            uint count = saver.get_supported_extensions(nullptr);
-
-            Vector<CString> exts(count);
-            saver.get_supported_extensions(exts.data());
-
-            proc->saver = saver;
-
-            for (uint i = 0; i < count; ++i) {
-                saver_extensions.emplace(absl::AsciiStrToLower(exts[i]), proc.get());
-            }
+        template <typename AssetType, typename DescType>
+        requires(!std::is_same_v<std::decay_t<DescType>, AssetConfigContext>)
+        void register_saver(const DescType& desc)
+        {
+            AssetConfigContext ctx{
+                .server    = this,
+                .desc_data = &desc,
+                .desc_size = sizeof(DescType),
+                .desc_type = DescType::type};
+            register_saver<AssetType>(ctx);
         }
 
         /**
-         * @brief Get the raw asset pointer. Returns nullptr if not loaded.
+         * @brief Get a pinned, read-only reference to a loaded asset version.
+         *        Returns nullptr if not loaded. The referenced data remains valid
+         *        across hot reloads, deletes, and purges for as long as the Ref is held.
          */
         template <typename AssetType>
-        auto get_asset(AssetHandle<AssetType> handle) -> AssetType*
+        Ref<const AssetType> get_asset(AssetHandle<AssetType> handle)
         {
-            return reinterpret_cast<AssetType*>(get_asset(AssetType::type, handle));
+            auto ref = get_asset(AssetType::type, handle);
+            if (!ref) return nullptr;
+            return std::static_pointer_cast<const AssetType>(ref);
         }
 
         /**
          * @brief Load an asset and increment its handle reference count.
          */
         template <typename AssetType>
-        auto load_asset(FSPath path) -> AssetHandle<AssetType>
+        Result<AssetHandle<AssetType>> load_asset(FSPath path)
         {
             auto handle = load_asset(AssetType::type, path);
-            return AssetHandle<AssetType>{handle.guid};
+            if (!handle) {
+                return make_unexpected(handle.error());
+            }
+            return AssetHandle<AssetType>{handle->guid};
         }
 
         /**
          * @brief Load an asset by its GUID and increment its handle reference count.
          */
         template <typename AssetType>
-        auto load_asset(AssetID guid) -> AssetHandle<AssetType>
+        Result<AssetHandle<AssetType>> load_asset(AssetID guid)
         {
             auto handle = load_asset(AssetType::type, guid);
-            return AssetHandle<AssetType>{handle.guid};
+            if (!handle) {
+                return make_unexpected(handle.error());
+            }
+            return AssetHandle<AssetType>{handle->guid};
         }
 
         /**
@@ -235,7 +222,7 @@ namespace lyra
          * @brief Increment the reference count for an asset handle.
          */
         template <typename AssetType>
-        auto clone_asset(AssetHandle<AssetType> handle) -> AssetHandle<AssetType>
+        AssetHandle<AssetType> clone_asset(AssetHandle<AssetType> handle)
         {
             clone_asset(AssetType::type, handle);
             return handle;
@@ -245,21 +232,21 @@ namespace lyra
          * @brief Save a loaded asset by its handle to an OS filesystem path.
          */
         template <typename AssetType>
-        bool save_asset(AssetHandle<AssetType> handle, OSPath path)
+        Result<void> save_asset(AssetHandle<AssetType> handle, OSPath path)
         {
-            auto* asset = get_asset(handle);
+            auto asset = get_asset(handle);
             if (!asset) {
                 spdlog::error("Cannot save asset: handle not loaded or invalid");
-                return false;
+                return make_unexpected("Cannot save asset: handle not loaded or invalid");
             }
-            return save_asset(AssetType::type, asset, path);
+            return save_asset(AssetType::type, asset.get(), path);
         }
 
         /**
          * @brief Save an in-memory asset to an OS filesystem path.
          */
         template <typename AssetType>
-        bool save_asset(const AssetType& asset, OSPath path)
+        Result<void> save_asset(const AssetType& asset, OSPath path)
         {
             return save_asset(AssetType::type, &asset, path);
         }
@@ -272,7 +259,7 @@ namespace lyra
         /**
          * @brief Get the virtual asset path associated with a GUID.
          */
-        auto get_path(AssetID guid) const -> StringView;
+        auto get_path(AssetID guid) const -> String;
 
         /**
          * @brief Register or update an asset entry in the registry.
@@ -282,37 +269,37 @@ namespace lyra
         /**
          * @brief Preprocess asset into engine compatible format.
          */
-        Future<AssetID> import_asset(const Path& path, bool force = false);
+        auto import_asset(const Path& path, bool force = false) -> Future<Result<AssetID>>;
 
         /**
          * @brief Delete an asset (source file, .import metadata, cache) and unregister it.
          * @param path Asset path (can be relative to assets root or absolute).
-         * @return True if deletion was successful.
+         * @return Result<void> indicating success or error.
          */
-        bool delete_asset(const Path& path);
+        auto delete_asset(const Path& path) -> Result<void>;
 
         /**
          * @brief Delete an asset by its GUID (source file, .import metadata, cache) and unregister it.
          * @param guid Asset GUID.
-         * @return True if deletion was successful.
+         * @return Result<void> indicating success or error.
          */
-        bool delete_asset(AssetID guid);
+        auto delete_asset(AssetID guid) -> Result<void>;
 
         /**
          * @brief Move or rename an asset (including source file and .import metadata) and update registry.
          * @param source_path Path to source asset (relative to assets root or absolute).
          * @param destination_path Path to destination asset or target directory.
-         * @return True if move was successful.
+         * @return Result<void> indicating success or error.
          */
-        bool move_asset(const Path& source_path, const Path& destination_path);
+        auto move_asset(const Path& source_path, const Path& destination_path) -> Result<void>;
 
         /**
          * @brief Move or rename an asset by GUID (including source file and .import metadata) and update registry.
          * @param guid GUID of the asset to move.
          * @param destination_path Destination path (file or directory).
-         * @return True if move was successful.
+         * @return Result<void> indicating success or error.
          */
-        bool move_asset(AssetID guid, const Path& destination_path);
+        auto move_asset(AssetID guid, const Path& destination_path) -> Result<void>;
 
         /**
          * @brief Hot-reload an asset that is currently loaded in memory.
@@ -342,7 +329,7 @@ namespace lyra
         /**
          * @brief Get current pipeline cooking metrics and status.
          */
-        AssetPipelineStats get_pipeline_stats() const;
+        auto get_pipeline_stats() const -> AssetPipelineStats;
 
         /**
          * @brief Check if an extension has a registered cooker.
@@ -376,79 +363,20 @@ namespace lyra
         void set_on_filesystem_changed(FileSystemChangeCallback callback);
 
     private:
-        struct AssetRecord
-        {
-            void*             data   = nullptr;
-            std::atomic<uint> refcnt = 0;
-        };
+        void register_loader_api(AssetTypeID type_id, StringView type_name, AssetLoaderAPI loader, AssetConfigContext context);
+        void register_cooker_api(AssetTypeID type_id, StringView type_name, AssetCookerAPI cooker, AssetConfigContext context);
+        void register_saver_api(AssetTypeID type_id, StringView type_name, AssetSaverAPI saver, AssetConfigContext context);
 
-        struct AssetProcessor
-        {
-            String                         type_name;
-            AssetTypeID                    type_id;
-            AssetLoaderAPI                 loader;
-            Optional<AssetSaverAPI>        saver;
-            List<AssetCookerAPI>           cookers; // storage for cookers (stable pointers)
-            Own<std::shared_mutex>         mutex;
-            HashMap<AssetID, AssetRecord*> assets;
-
-            AssetProcessor() : mutex(std::make_unique<std::shared_mutex>()) {}
-            AssetProcessor(const AssetProcessor&)                      = delete;
-            AssetProcessor(AssetProcessor&& other) noexcept            = default;
-            AssetProcessor& operator=(const AssetProcessor&)           = delete;
-            AssetProcessor& operator=(AssetProcessor&& other) noexcept = default;
-        };
-
-        auto get_asset(AssetTypeID type_id, RawAssetHandle handle) -> void*;
-        auto load_asset(AssetTypeID type_id, FSPath path) -> RawAssetHandle;
-        auto load_asset(AssetTypeID type_id, AssetID guid) -> RawAssetHandle;
+        auto get_asset(AssetTypeID type_id, RawAssetHandle handle) -> Ref<const void>;
+        auto load_asset(AssetTypeID type_id, FSPath path) -> Result<RawAssetHandle>;
+        auto load_asset(AssetTypeID type_id, AssetID guid) -> Result<RawAssetHandle>;
         void unload_asset(AssetTypeID type_id, RawAssetHandle handle);
         void clone_asset(AssetTypeID type_id, RawAssetHandle handle);
-        bool save_asset(AssetTypeID type_id, const void* asset, OSPath path);
-        void handle_watch_events(const Vector<AssetWatchEvent>& events);
-        void handle_watch_rename(const AssetWatchEvent& evt);
-
-        // cooking & import helpers
-        auto find_asset_type_for_cooker(const AssetCookerAPI* cooker) const -> AssetTypeID;
-        bool is_cook_up_to_date(const Path& source_path, const Path& import_path) const;
-        auto resolve_or_create_guid(const Path& rel_path, const Path& import_path) -> AssetID;
-        bool execute_cooker(AssetCookerAPI* cooker, const Path& source_path, JSON& metadata);
-        void commit_cooked_asset(const Path& import_path, const Path& rel_path, AssetID guid, AssetTypeID type_id, const JSON& metadata);
-        auto cook_asset_task(AssetCookerAPI* cooker, const Path& source_path, const Path& import_path, const Path& rel_path, AssetID guid) -> AssetID;
-
-        // dependency helpers
-        void load_dependencies(AssetID guid);
-        void unload_dependencies(AssetID guid);
-
-        // deletion helpers
-        void unload_record(AssetID guid);
-        void delete_metadata_and_caches(const Path& import_path, AssetID guid);
-        bool delete_directory_assets(const Path& dir_path);
-        bool delete_single_asset(const Path& full_path, const Path& rel_path);
-
-        // move helpers
-        auto resolve_destination_path(const Path& src_full, const Path& destination) const -> std::pair<Path, Path>;
-        bool move_directory_assets(const Path& src_full, const Path& src_rel, const Path& dst_full, const Path& dst_rel);
-        bool move_single_asset(const Path& src_full, const Path& src_rel, const Path& dst_full, const Path& dst_rel);
+        auto save_asset(AssetTypeID type_id, const void* asset, OSPath path) -> Result<void>;
 
     private:
-        AMSDescriptor                             descriptor;
-        AssetRegistry                             registry;
-        HashMap<AssetTypeID, Own<AssetProcessor>> processors;
-        HashMap<String, AssetProcessor*>          saver_extensions;
-        HashMap<String, AssetProcessor*>          loader_extensions;
-        HashMap<String, AssetCookerAPI*>          cooker_extensions;
-
-        Own<AssetWatcher>                       watcher;
-        std::atomic<uint>                       pending_cooks   = 0;
-        std::atomic<uint>                       completed_cooks = 0;
-        std::atomic<uint>                       failed_cooks    = 0;
-        mutable std::mutex                      pipeline_mutex;
-        String                                  current_cooking_asset;
-        Deque<AssetWatchEvent>                  queued_fs_events;
-        Vector<std::pair<AssetID, AssetTypeID>> queued_reloaded_assets;
-        AssetReloadCallback                     on_asset_reloaded;
-        FileSystemChangeCallback                on_fs_changed;
+        struct Impl;
+        Own<Impl> impl;
     };
 
 } // namespace lyra

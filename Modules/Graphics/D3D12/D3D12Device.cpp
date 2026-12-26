@@ -5,8 +5,10 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
 {
     auto rhi = get_rhi();
 
-    // create device
-    ThrowIfFailed(D3D12CreateDevice(rhi->adapter, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&rhi->device)));
+    // create device (reuse device created during adapter property query if available)
+    if (!rhi->device) {
+        ThrowIfFailed(D3D12CreateDevice(rhi->adapter, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&rhi->device)));
+    }
 
     // fetch debug device
     if (rhi->rhiflags.contains(RHIFlag::DEBUG))
@@ -40,14 +42,20 @@ bool api::create_device(const GPUDeviceDescriptor& desc)
     rhi->idle_fence.fence->SetName(L"idle fence");
 
     // create cpu descriptor heaps
-    rhi->rtv_heap.init(32, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, D3D12_DESCRIPTOR_HEAP_FLAG_NONE);
-    rhi->dsv_heap.init(32, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, D3D12_DESCRIPTOR_HEAP_FLAG_NONE);
-    rhi->sampler_heap.init(32, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, D3D12_DESCRIPTOR_HEAP_FLAG_NONE);
-    rhi->cbv_srv_uav_heap.init(512, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, D3D12_DESCRIPTOR_HEAP_FLAG_NONE);
+    rhi->rtv_heap.init(256, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, D3D12_DESCRIPTOR_HEAP_FLAG_NONE);
+    rhi->dsv_heap.init(256, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, D3D12_DESCRIPTOR_HEAP_FLAG_NONE);
+    rhi->sampler_heap.init(64, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, D3D12_DESCRIPTOR_HEAP_FLAG_NONE);
+    rhi->cbv_srv_uav_heap.init(4096, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, D3D12_DESCRIPTOR_HEAP_FLAG_NONE);
 
     // create gpu descriptor heap allocators
-    rhi->gpu_default_heap.init(4096, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE);
+    rhi->gpu_default_heap.init(65536, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE);
     rhi->gpu_sampler_heap.init(2048, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE);
+
+    // initialize command pool managers
+    rhi->graphics_pool_mgr.init(D3D12_COMMAND_LIST_TYPE_DIRECT);
+    rhi->compute_pool_mgr.init(D3D12_COMMAND_LIST_TYPE_COMPUTE);
+    rhi->transfer_pool_mgr.init(D3D12_COMMAND_LIST_TYPE_COPY);
+    rhi->bundle_pool_mgr.init(D3D12_COMMAND_LIST_TYPE_BUNDLE);
 
     // create a default frame (for headless cases)
     rhi->frames.emplace_back();
@@ -67,6 +75,14 @@ void api::delete_device()
     for (auto& frame : rhi->frames)
         frame.destroy();
     rhi->frames.clear();
+
+    // clean up command pool managers and command buffers
+    rhi->graphics_pool_mgr.destroy();
+    rhi->compute_pool_mgr.destroy();
+    rhi->transfer_pool_mgr.destroy();
+    rhi->bundle_pool_mgr.destroy();
+    for (auto& cmd : rhi->command_buffers)
+        cmd.destroy();
 
     // clean up remaining swapchains
     for (auto& swapchain : rhi->swapchains)

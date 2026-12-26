@@ -1,5 +1,5 @@
-#include <algorithm>
 #include "VkUtils.h"
+#include <algorithm>
 
 #pragma region VulkanSwapchain
 VulkanSwapchain::VulkanSwapchain()
@@ -72,7 +72,7 @@ void VulkanSwapchain::recreate(bool force)
     auto surface_format = choose_swap_surface_format(swapchain_support.formats);
     auto present_mode   = choose_swap_present_mode(desc.present_mode, swapchain_support.present_modes);
 
-    uint32_t image_count = desc.frames;
+    uint image_count = desc.frames;
     if (image_count < swapchain_support.capabilities.minImageCount)
         image_count = swapchain_support.capabilities.minImageCount;
     if (swapchain_support.capabilities.maxImageCount > 0 && image_count > swapchain_support.capabilities.maxImageCount)
@@ -130,7 +130,7 @@ void VulkanSwapchain::recreate(bool force)
     }
 
     // clean up excess frames if any
-    for (size_t i = count; i < frames.size(); i++)
+    for (usize i = count; i < frames.size(); i++)
         frames.at(i).destroy();
 
     // create swapchain data
@@ -199,6 +199,7 @@ void VulkanSwapchain::Frame::init(VkImage image, VkFormat format, VkExtent2D ext
     texture.format  = format;
     texture.aspects = VK_IMAGE_ASPECT_COLOR_BIT;
     texture.area    = extent;
+    texture.flags   = VulkanTextureFlag::SWAPCHAIN_IMAGE;
     this->texture   = GPUTextureHandle::create(rhi->textures.add(texture));
 
     // re-create new texture view
@@ -291,6 +292,11 @@ void api::new_frame()
 
     // clear all existing fences
     frame.existing_fences.clear();
+
+    // recycle completed command pools
+    rhi->compute_pool_mgr.process_completed_pools();
+    rhi->transfer_pool_mgr.process_completed_pools();
+    rhi->graphics_pool_mgr.process_completed_pools();
 }
 
 void api::end_frame()
@@ -383,16 +389,15 @@ bool api::present_curr_frame(GPUSurfaceHandle surface)
     auto& image_available_fence = fetch_resource(rhi->fences, frame.image_available_semaphore);
     auto& render_complete_fence = fetch_resource(rhi->fences, frame.render_complete_semaphore);
 
-    // check if nothing has been down, insert dummy workloads if needed
-    if (frame.allocated_command_buffers.empty()) {
-        auto  command_buffer_handle = frame.allocate(GPUQueueType::COMPUTE, true);
-        auto& command_buffer        = frame.allocated_command_buffers.at(command_buffer_handle.value);
-        command_buffer.begin();
+    // check if nothing has been done, insert dummy workloads if needed
+    if (!frame.frame_has_work) {
+        GPUCommandEncoderHandle command_buffer_handle;
+        api::create_command_buffer(command_buffer_handle, GPUCommandBufferDescriptor{.queue = GPUQueueType::COMPUTE});
+        auto& command_buffer = rhi->command(command_buffer_handle);
         default_swapchain_image_barrier(swp, command_buffer.command_buffer);
-        command_buffer.end();
         command_buffer.wait(image_available_fence, GPUBarrierSync::NONE);
         command_buffer.signal(render_complete_fence, GPUBarrierSync::ALL);
-        command_buffer.submit();
+        api::submit_command_buffer(command_buffer_handle);
     }
 
     // present to swapchain

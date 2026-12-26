@@ -3,13 +3,14 @@
 #ifndef LYRA_ENGINE_FILESYSTEM_VFSTYPES_H
 #define LYRA_ENGINE_FILESYSTEM_VFSTYPES_H
 
-#include <Lyra/Utilities/Path.h>
-#include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Utilities/Macros.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Pointer.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/FileSystem/VFSAPI.h>
+#include <Lyra/FileSystem/VFSEnums.h>
+
+#include <Lyra/Utilities/Path.h>
+#include <Lyra/Utilities/Macros.h>
+#include <Lyra/Utilities/Result.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {
@@ -23,41 +24,46 @@ namespace lyra
 
         bool exists(FSPath vpath) const;
 
-        auto size(FSPath vpath) const -> size_t;
+        usize size(FSPath vpath) const;
 
-        auto open(FSPath vpath) const -> FileHandle;
+        auto open(FSPath vpath) const -> Result<FileHandle>;
 
         void close(FileHandle file) const;
 
         template <typename T>
-        auto read(FSPath vpath) const -> Vector<T>
+        Result<Vector<T>> read(FSPath vpath) const
         {
+            if (!exists(vpath)) {
+                return make_unexpected("File does not exist: " + String(vpath ? vpath : ""));
+            }
             auto sz = size(vpath);
-            if (sz == 0) return {};
+            if (sz == 0) {
+                return Vector<T>{};
+            }
             Vector<T> data(sz / sizeof(T), 0);
             if (!api_->read_whole_file(loader, vpath, reinterpret_cast<void*>(data.data()))) {
-                return {};
+                return make_unexpected("Failed to read whole file: " + String(vpath ? vpath : ""));
             }
             return data;
         }
 
-        auto read(FileHandle file, void* buffer, size_t size) const -> size_t;
+        auto read(FileHandle file, void* buffer, usize size) const -> Result<usize>;
 
-        void seek(FileHandle file, int64_t offset) const;
+        auto seek(FileHandle file, int64_t offset) const -> Result<void>;
 
-        auto mount(FSPath vpath, const Path& path, uint priority) const -> MountHandle;
+        auto mount(FSPath vpath, const Path& path, uint priority) const -> Result<MountHandle>;
 
-        auto mount(FSPath vpath, OSPath path, uint priority) const -> MountHandle;
+        auto mount(FSPath vpath, OSPath path, uint priority) const -> Result<MountHandle>;
 
         void unmount(MountHandle mount) const;
 
-        FORCE_INLINE FileLoaderAPI* api() { return api_; }
+        FORCE_INLINE auto api() -> FileLoaderAPI* { return api_; }
 
-        FORCE_INLINE FileLoaderAPI* api() const { return api_; }
+        FORCE_INLINE auto api() const -> FileLoaderAPI* { return api_; }
 
-        FORCE_INLINE FileLoaderHandle handle() { return loader; }
+        FORCE_INLINE auto handle() -> FileLoaderHandle { return loader; }
 
-        FORCE_INLINE FileLoaderHandle handle() const { return loader; }
+        FORCE_INLINE auto handle() const -> FileLoaderHandle { return loader; }
 
     private:
         FileLoaderAPI*   api_ = nullptr;
@@ -72,17 +78,17 @@ namespace lyra
 
         void destroy();
 
-        void write(FSPath vpath, void* buffer, size_t size) const;
+        auto write(FSPath vpath, void* buffer, usize size) const -> Result<void>;
 
-        void write(FSPath vpath, const Path& path) const;
+        auto write(FSPath vpath, const Path& path) const -> Result<void>;
 
-        FORCE_INLINE FilePackerAPI* api() { return api_; }
+        FORCE_INLINE auto api() -> FilePackerAPI* { return api_; }
 
-        FORCE_INLINE FilePackerAPI* api() const { return api_; }
+        FORCE_INLINE auto api() const -> FilePackerAPI* { return api_; }
 
-        FORCE_INLINE FilePackerHandle handle() { return packer; }
+        FORCE_INLINE auto handle() -> FilePackerHandle { return packer; }
 
-        FORCE_INLINE FilePackerHandle handle() const { return packer; }
+        FORCE_INLINE auto handle() const -> FilePackerHandle { return packer; }
 
     private:
         FilePackerAPI*   api_ = nullptr;

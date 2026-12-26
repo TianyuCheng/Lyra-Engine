@@ -1,7 +1,7 @@
 // library headers
+#include <Lyra/FileSystem.hpp>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Plugin.h>
-#include <Lyra/FileSystem/VFSAPI.h>
 
 // plugin headers
 #include "PakUtils.h"
@@ -35,14 +35,14 @@ static bool create_packer(FilePackerHandle& packer, OSPath path)
 
     // create parent directories if they don't exist
     Path parent = archive_path.parent_path();
-    if (!parent.empty() && !std::filesystem::exists(parent, ec)) {
-        if (!std::filesystem::create_directories(parent, ec)) {
+    if (!parent.empty() && !fs::exists(parent, ec)) {
+        if (!fs::create_directories(parent, ec)) {
             get_logger()->error("create_packer: failed to create parent directories for {}: {}", Path(path).string(), ec.message());
             return false;
         }
     }
 
-    auto* handle_data         = new PakArchive();
+    auto handle_data          = new PakArchive();
     handle_data->archive_path = archive_path;
 
     packer.pointer = handle_data;
@@ -58,7 +58,7 @@ static void delete_packer(FilePackerHandle packer)
         return;
     }
 
-    auto* handle_data = static_cast<PakArchive*>(packer.pointer);
+    auto handle_data = static_cast<PakArchive*>(packer.pointer);
     get_logger()->info("delete_packer: finalizing and closing PAK archive with handle {}", packer.pointer);
 
     // finalize the archive before closing
@@ -71,14 +71,14 @@ static void delete_packer(FilePackerHandle packer)
     // remove the packer from the global list
     auto it = std::find_if(g_packers.begin(), g_packers.end(),
         [packer](const FilePackerHandle& p) {
-        return p.pointer == packer.pointer;
-    });
+            return p.pointer == packer.pointer;
+        });
     if (it != g_packers.end()) {
         g_packers.erase(it);
     }
 }
 
-static bool write(FilePackerHandle packer, FSPath path, void* buffer, size_t size)
+static bool write(FilePackerHandle packer, FSPath path, void* buffer, usize size)
 {
     if (!packer.valid() || !path || !buffer) {
         get_logger()->error("write: invalid parameters - handle valid: {}, path: {}, buffer: {}",
@@ -86,7 +86,7 @@ static bool write(FilePackerHandle packer, FSPath path, void* buffer, size_t siz
         return false;
     }
 
-    auto* archive_data = static_cast<PakArchive*>(packer.pointer);
+    auto archive_data = static_cast<PakArchive*>(packer.pointer);
     if (archive_data->is_finalized) {
         get_logger()->error("write: cannot write to finalized archive (handle {})", packer.pointer);
         return false;
@@ -101,8 +101,8 @@ static bool write(FilePackerHandle packer, FSPath path, void* buffer, size_t siz
     // check if file already exists and replace it
     auto existing = std::find_if(archive_data->files.begin(), archive_data->files.end(),
         [&normalized_path](const PakFileEntry& entry) {
-        return entry.filename == normalized_path;
-    });
+            return entry.filename == normalized_path;
+        });
 
     if (existing != archive_data->files.end()) {
         get_logger()->warn("write: replacing existing file {} in PAK", normalized_path);
@@ -140,7 +140,7 @@ namespace lyra::packer::pak
         g_packers.clear();
     }
 
-    auto create() -> FilePackerAPI
+    FilePackerAPI create()
     {
         auto api          = FilePackerAPI{};
         api.get_api_name  = get_api_name;

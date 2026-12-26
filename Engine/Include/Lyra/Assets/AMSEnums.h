@@ -3,9 +3,9 @@
 #ifndef LYRA_ENGINE_ASSETS_AMSENUMS_H
 #define LYRA_ENGINE_ASSETS_AMSENUMS_H
 
+#include <Lyra/Utilities/UUID.h>
 #include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/UUID.h>
 
 /**
  * @file AMSEnums.h
@@ -22,7 +22,7 @@ namespace lyra
         Added,
         Modified,
         Removed,
-        Renamed
+        Renamed,
     };
 
     enum struct AssetCookStatus : uint8_t
@@ -32,7 +32,7 @@ namespace lyra
         Cooking,
         Succeeded,
         Failed,
-        Skipped
+        Skipped,
     };
 
 } // namespace lyra

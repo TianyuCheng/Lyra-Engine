@@ -3,13 +3,12 @@
 #ifndef LYRA_ENGINE_UISYSTEM_WIDGETS_UIPROPERTY_H
 #define LYRA_ENGINE_UISYSTEM_WIDGETS_UIPROPERTY_H
 
-#include <array>
-#include <type_traits>
-#include <Lyra/Utilities/Enums.h>
+#include <Lyra/UISystem/Widgets/UI.h>
+
 #include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/UISystem/Widgets/UI.h>
 
 namespace lyra::ui
 {
@@ -44,8 +43,8 @@ namespace lyra::ui
     // collapsible component section with standardized header and icon
     void section(CString title, CString icon, ActionRef content);
 
-    // standardized two-column property sheet (auto-aligned labels on left, widgets on right)
-    void properties(ActionRef content);
+    // standardized property sheet (pre-calculated label auto-fit on wide views, adaptive stacked layout on narrow views)
+    void properties(ActionRef content, float min_widget_width = 120.0f);
 
     // vector inputs
     void vec3(CString label, Vector3& value, const VectorConfig& config = {});
@@ -78,32 +77,32 @@ namespace lyra::ui
     void color_picker(CString label, Vector4& rgba, ActionRef on_change, const ColorConfig& config = {});
 
     // text inputs
-    void text(CString label, char* buffer, size_t buffer_size);
-    void text(CString label, char* buffer, size_t buffer_size, ActionRef on_commit);
+    void text(CString label, char* buffer, usize buffer_size);
+    void text(CString label, char* buffer, usize buffer_size, ActionRef on_commit);
 
     // toggle
     void toggle(CString label, bool& value);
     void toggle(CString label, bool& value, ChangeRef<bool> on_toggle);
 
     // dropdown selection
-    void dropdown(CString label, CString current_item, const CString* items, size_t count, ChangeRef<size_t> on_select);
+    void dropdown(CString label, CString current_item, const CString* items, usize count, ChangeRef<usize> on_select);
 
-    // templated enum dropdown using magic_enum
+    // templated enum dropdown using Lyra/Utilities/Enums.h
     template <typename E>
     requires std::is_enum_v<E>
     void enumeration(CString label, E& value)
     {
-        constexpr auto entries      = magic_enum::enum_entries<E>();
-        auto           current_name = String(magic_enum::enum_name(value));
+        constexpr auto entries      = enum_entries_v<E>;
+        auto           current_name = enum_to_string(value);
 
         Array<String, entries.size()>  item_strings;
         Array<CString, entries.size()> items;
-        for (size_t i = 0; i < entries.size(); ++i) {
+        for (usize i = 0; i < entries.size(); ++i) {
             item_strings[i] = String(entries[i].second);
             items[i]        = item_strings[i].c_str();
         }
 
-        dropdown(label, current_name.c_str(), items.data(), entries.size(), [&](size_t selected_index) {
+        dropdown(label, current_name.c_str(), items.data(), entries.size(), [&](usize selected_index) {
             if (selected_index < entries.size()) {
                 value = entries[selected_index].first;
             }
@@ -114,17 +113,17 @@ namespace lyra::ui
     requires std::is_enum_v<E>
     void enumeration(CString label, E& value, ChangeRef<E> on_change)
     {
-        constexpr auto entries      = magic_enum::enum_entries<E>();
-        auto           current_name = String(magic_enum::enum_name(value));
+        constexpr auto entries      = enum_entries_v<E>;
+        auto           current_name = enum_to_string(value);
 
         Array<String, entries.size()>  item_strings;
         Array<CString, entries.size()> items;
-        for (size_t i = 0; i < entries.size(); ++i) {
+        for (usize i = 0; i < entries.size(); ++i) {
             item_strings[i] = String(entries[i].second);
             items[i]        = item_strings[i].c_str();
         }
 
-        dropdown(label, current_name.c_str(), items.data(), entries.size(), [&](size_t selected_index) {
+        dropdown(label, current_name.c_str(), items.data(), entries.size(), [&](usize selected_index) {
             if (selected_index < entries.size()) {
                 value = entries[selected_index].first;
                 on_change(value);

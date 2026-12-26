@@ -3,21 +3,17 @@
 #ifndef LYRA_ENGINE_INPUT_SYSTEM_INPUT_MANAGER_H
 #define LYRA_ENGINE_INPUT_SYSTEM_INPUT_MANAGER_H
 
+#include <Lyra/InputSystem/InputMap.h>
+#include <Lyra/InputSystem/InputEnums.h>
+#include <Lyra/InputSystem/InputFilter.h>
+
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/InputSystem/InputMap.h>
-#include <Lyra/InputSystem/InputEnums.h>
 
 namespace lyra
 {
     struct WindowInput;
-
-    struct InputFilter
-    {
-        bool block_mouse    = false;
-        bool block_keyboard = false;
-    };
 
     /**
      * @brief manager evaluating abstract input actions and composite axes from physical inputs.
@@ -25,7 +21,7 @@ namespace lyra
     struct InputManager
     {
     public:
-        explicit InputManager();
+        InputManager();
 
         // action queries
         bool is_action_down(InputAction action) const;
@@ -33,12 +29,12 @@ namespace lyra
         bool is_action_released(InputAction action) const;
 
         // custom action queries & binding helpers
-        bool is_custom_action_down(size_t index) const;
-        bool is_custom_action_pressed(size_t index) const;
-        bool is_custom_action_released(size_t index) const;
-        void bind_custom_action(size_t index, ButtonChord chord);
-        void bind_custom_action(size_t index, DeviceButton button);
-        void clear_custom_action(size_t index);
+        bool is_custom_action_down(usize index) const;
+        bool is_custom_action_pressed(usize index) const;
+        bool is_custom_action_released(usize index) const;
+        void bind_custom_action(usize index, ButtonChord chord);
+        void bind_custom_action(usize index, DeviceButton button);
+        void clear_custom_action(usize index);
 
         // named action aliases
         void register_action_alias(StringView name, InputAction action);
@@ -50,15 +46,15 @@ namespace lyra
         auto get_action_by_name(StringView name) const -> Optional<InputAction>;
 
         // axis queries
-        auto get_axis(InputAxis axis) const -> float;
-        auto get_axis_2d(InputAxis2D axis) const -> Vector2;
+        float get_axis(InputAxis axis) const;
+        auto  get_axis_2d(InputAxis2D axis) const -> Vector2;
 
         // custom axis queries & binding helpers
-        auto get_custom_axis(size_t index) const -> float;
-        void bind_custom_axis_1d(size_t index, const Axis1DComposite& composite);
+        float get_custom_axis(usize index) const;
+        void  bind_custom_axis_1d(usize index, const Axis1DComposite& composite);
 
-        auto get_custom_axis_2d(size_t index) const -> Vector2;
-        void bind_custom_axis_2d(size_t index, const Axis2DComposite& composite);
+        auto get_custom_axis_2d(usize index) const -> Vector2;
+        void bind_custom_axis_2d(usize index, const Axis2DComposite& composite);
 
         // binding manipulation
         void bind_action(InputAction action, ButtonChord chord);
@@ -79,6 +75,8 @@ namespace lyra
 
         // state reset
         void reset();
+        void reset_mouse();
+        void reset_keyboard();
 
         // evaluation loop
         void update(const WindowInput* raw_input, float dt, const InputFilter& filter = {});
@@ -90,9 +88,9 @@ namespace lyra
             bool previous = false;
         };
 
-        static constexpr size_t ACTION_COUNT  = static_cast<size_t>(InputAction::COUNT);
-        static constexpr size_t AXIS_1D_COUNT = static_cast<size_t>(InputAxis::COUNT);
-        static constexpr size_t AXIS_2D_COUNT = static_cast<size_t>(InputAxis2D::COUNT);
+        static constexpr usize ACTION_COUNT  = enum_count_v<InputAction>;
+        static constexpr usize AXIS_1D_COUNT = enum_count_v<InputAxis>;
+        static constexpr usize AXIS_2D_COUNT = enum_count_v<InputAxis2D>;
 
         Array<SmallVector<ButtonChord, 3>, ACTION_COUNT> action_bindings;
         Array<ActionState, ACTION_COUNT>                 action_states;
@@ -104,6 +102,7 @@ namespace lyra
         Array<Vector2, AXIS_2D_COUNT>         axis_2d_values;
 
         HashMap<String, InputAction> action_aliases;
+        InputFilter                  previous_filter;
     };
 
 } // namespace lyra

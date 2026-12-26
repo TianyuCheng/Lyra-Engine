@@ -8,7 +8,9 @@ AssetDependencyScope::AssetDependencyScope(JSON& metadata, const Path& source_pa
 {
     if (metadata.contains("dependencies") && metadata["dependencies"].is_array()) {
         for (const auto& item : metadata["dependencies"]) {
-            if (item.is_object() && item.contains("name") && item.contains("guid")) {
+            if (item.is_object() &&
+                item.contains("name") && item["name"].is_string() &&
+                item.contains("guid") && item["guid"].is_number_unsigned()) {
                 String  name    = item["name"].get<String>();
                 AssetID guid    = item["guid"].get<AssetID>();
                 prev_deps[name] = guid;

@@ -1,13 +1,16 @@
 #include <fstream>
-#include <Lyra/Assets/Format/TextAsset.h>
 #include <Lyra/FileSystem/VFSAPI.h>
+#include <Lyra/Assets/Format/TextAsset.h>
 
 using namespace lyra;
 
 static void* load_text_asset(FileLoader* loader, FSPath path)
 {
     auto content = loader->read<char>(path);
-    return new TextAsset{String(content.begin(), content.end())};
+    if (!content) {
+        return nullptr;
+    }
+    return new TextAsset{String(content->begin(), content->end())};
 }
 
 static uint get_text_extensions(CString* extensions)
@@ -26,7 +29,7 @@ static bool text_process(JSON& metadata, OSPath source_path, OSPath)
 
 static bool save_text_asset(const void* raw_asset, OSPath path)
 {
-    const auto* asset = reinterpret_cast<const TextAsset*>(raw_asset);
+    auto asset = reinterpret_cast<const TextAsset*>(raw_asset);
     if (!asset) return false;
 
     std::ofstream file(path);
@@ -39,10 +42,12 @@ static bool save_text_asset(const void* raw_asset, OSPath path)
 
 AssetLoaderAPI TextAsset::loader()
 {
-    auto api                     = AssetLoaderAPI{};
-    api.configure                = nullptr;
-    api.load                     = load_text_asset;
-    api.unload                   = [](void* asset) { delete reinterpret_cast<TextAsset*>(asset); };
+    auto api      = AssetLoaderAPI{};
+    api.configure = nullptr;
+    api.load      = load_text_asset;
+    api.unload    = [](void* asset) {
+        delete reinterpret_cast<TextAsset*>(asset);
+    };
     api.get_supported_extensions = get_text_extensions;
     return api;
 }

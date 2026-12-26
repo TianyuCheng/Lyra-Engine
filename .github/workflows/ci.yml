@@ -1,0 +1,214 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [master, main]
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: Format & Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup just
+        uses: extractions/setup-just@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install clang-format (LLVM 23)
+        run: python3 -m pip install --upgrade "clang-format>=23,<24"
+
+      - name: Show tool versions
+        run: |
+          just --version
+          clang-format --version
+          python3 --version
+
+      - name: Check formatting
+        run: just format-check
+
+      - name: Run linter and header checks
+        run: just lint
+
+  build-and-test:
+    name: Build & Test (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-latest
+          - name: macOS
+            os: macos-latest
+          - name: Windows
+            os: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup just
+        uses: extractions/setup-just@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python test dependencies
+        run: python -m pip install --upgrade numpy
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build \
+            pkg-config \
+            curl \
+            zip \
+            unzip \
+            tar \
+            libvulkan-dev \
+            libgl1-mesa-dev \
+            libglu1-mesa-dev \
+            libx11-dev \
+            libxext-dev \
+            libxrandr-dev \
+            libxinerama-dev \
+            libxcursor-dev \
+            libxi-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            libgtk-3-dev
+
+      - name: Install macOS build dependencies
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Setup MSVC environment (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Ensure Ninja is installed (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+            choco install ninja -y --no-progress
+          }
+
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ccache-${{ runner.os }}-${{ runner.arch }}-ninja-release
+          max-size: 1G
+
+      - name: Restore vcpkg binary cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-archives
+          key: vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          restore-keys: |
+            vcpkg-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Configure vcpkg environment and baseline
+        shell: python
+        run: |
+          import json
+          import os
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          cfg = json.loads(Path("vcpkg-configuration.json").read_text(encoding="utf-8"))
+          baseline = cfg["default-registry"]["baseline"]
+          repo_url = cfg["default-registry"]["repository"]
+
+          runner_temp = Path(os.environ["RUNNER_TEMP"])
+          archives_dir = runner_temp / "vcpkg-archives"
+          archives_dir.mkdir(parents=True, exist_ok=True)
+
+          def has_commit(root: Path) -> bool:
+              res = subprocess.run(
+                  ["git", "-C", str(root), "cat-file", "-e", f"{baseline}^{{commit}}"],
+                  stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL,
+              )
+              return res.returncode == 0
+
+          def try_fetch(root: Path) -> bool:
+              res = subprocess.run(
+                  ["git", "-C", str(root), "fetch", "--depth=1", "origin", baseline],
+              )
+              if res.returncode == 0 and has_commit(root):
+                  return True
+              res = subprocess.run(
+                  ["git", "-C", str(root), "fetch", "origin", baseline],
+              )
+              return res.returncode == 0 and has_commit(root)
+
+          candidate = os.environ.get("VCPKG_ROOT") or os.environ.get("VCPKG_INSTALLATION_ROOT")
+          vcpkg_root = Path(candidate) if candidate else None
+
+          if vcpkg_root and vcpkg_root.is_dir():
+              if not has_commit(vcpkg_root) and not try_fetch(vcpkg_root):
+                  vcpkg_root = None
+
+          if not vcpkg_root:
+              vcpkg_root = runner_temp / "vcpkg"
+              if not vcpkg_root.exists():
+                  subprocess.run(
+                      ["git", "clone", "--depth=1", repo_url, str(vcpkg_root)],
+                      check=True,
+                  )
+              if not has_commit(vcpkg_root):
+                  if not try_fetch(vcpkg_root):
+                      raise RuntimeError(f"Failed to fetch vcpkg baseline {baseline}")
+              bootstrap = vcpkg_root / ("bootstrap-vcpkg.bat" if sys.platform == "win32" else "bootstrap-vcpkg.sh")
+              subprocess.run([str(bootstrap), "-disableMetrics"], check=True)
+
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              env_file.write(f"VCPKG_ROOT={vcpkg_root}\n")
+              env_file.write(f"VCPKG_BINARY_SOURCES=clear;files,{archives_dir.as_posix()},readwrite\n")
+
+          print(f"VCPKG_ROOT={vcpkg_root}")
+          print(f"VCPKG_BINARY_SOURCES=clear;files,{archives_dir.as_posix()},readwrite")
+
+      - name: Configure (Ninja Multi-Config, Release)
+        run: just config ninja release
+
+      - name: Build all targets
+        run: just build all
+
+      - name: Run headless tests
+        run: just test --headless --pattern softgpu
+
+      - name: Upload TestKit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: testkit-report-${{ matrix.name }}
+          path: Scratch/ninja/Tests/runs
+          if-no-files-found: ignore
+          retention-days: 14

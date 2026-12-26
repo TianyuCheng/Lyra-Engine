@@ -5,14 +5,14 @@
 
 // reference: https://gpuweb.github.io/gpuweb/#
 
-#include <type_traits>
+#include <Lyra/Graphics/RHIDescs.h>
+#include <Lyra/Graphics/RHIEnums.h>
+#include <Lyra/Graphics/RHIError.h>
+#include <Lyra/Graphics/RHIUtils.h>
 
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Pointer.h>
-#include <Lyra/Graphics/RHIEnums.h>
-#include <Lyra/Graphics/RHIUtils.h>
-#include <Lyra/Graphics/RHIDescs.h>
-#include <Lyra/Graphics/RHIError.h>
+#include <Lyra/Utilities/TypeTraits.h>
 
 namespace lyra
 {
@@ -34,6 +34,7 @@ namespace lyra
 
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
+        bool poll() const;
         void wait() const;
 
         void destroy();
@@ -119,7 +120,7 @@ namespace lyra
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
         template <typename T>
-        FORCE_INLINE auto get_mapped_range() const -> TypedBufferRange<T>
+        FORCE_INLINE TypedBufferRange<T> get_mapped_range() const
         {
             auto range  = get_mapped_range();
             auto typed  = TypedBufferRange<T>{};
@@ -149,7 +150,7 @@ namespace lyra
 
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
-        auto destroy() -> void;
+        void destroy();
     };
 
     struct GPUTlas : public GPUObjectBase
@@ -163,7 +164,7 @@ namespace lyra
 
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
-        auto destroy() -> void;
+        void destroy();
     };
 
     struct GPUBlas : public GPUObjectBase
@@ -177,7 +178,7 @@ namespace lyra
 
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
-        auto destroy() -> void;
+        void destroy();
     };
 
     struct GPUBindGroup : public GPUObjectBase
@@ -206,6 +207,7 @@ namespace lyra
 
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
+        void reset();
         void destroy();
     };
 
@@ -220,6 +222,28 @@ namespace lyra
 
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
+        void destroy();
+    };
+
+    struct GPUResourceTable : public GPUObjectBase
+    {
+        GPUResourceTableHandle handle;
+        GPUIndex32             size = 0;
+
+        // implicit conversion
+        FORCE_INLINE GPUResourceTable() : handle() {}
+        FORCE_INLINE GPUResourceTable(GPUResourceTableHandle handle, GPUIndex32 size = 0)
+            : handle(handle), size(size) {}
+        FORCE_INLINE operator GPUResourceTableHandle() const { return handle; }
+
+        FORCE_INLINE bool valid() const { return handle.valid(); }
+        FORCE_INLINE void reset()
+        {
+            handle.reset();
+            size = 0;
+        }
+
+        void update(Span<GPUResourceTableEntry> entries) const;
         void destroy();
     };
 
@@ -276,6 +300,8 @@ namespace lyra
 
         FORCE_INLINE bool valid() const { return handle.valid(); }
 
+        bool get_shader_group_handles(uint first_group, uint group_count, GPUSize64 data_size, void* data) const;
+
         void destroy();
     };
 
@@ -301,6 +327,7 @@ namespace lyra
         void set_pipeline(const GPUComputePipeline& pipeline) const;
         void set_pipeline(const GPURayTracingPipeline& pipeline) const;
         void set_bind_group(GPUIndex32 index, const GPUBindGroup& bind_group, const Vector<GPUBufferDynamicOffset>& dynamic_offsets = {}) const;
+        void set_resource_table(GPUIndex32 index, const GPUResourceTable& table) const;
 
         void set_immediates(uint offset, uint size, const void* data) const;
 
@@ -312,6 +339,7 @@ namespace lyra
 
         void dispatch_workgroups(GPUSize32 x, GPUSize32 y = 1, GPUSize32 z = 1) const;
         void dispatch_workgroups_indirect(const GPUBuffer& indirect_buffer, GPUSize64 indirect_offset) const;
+        void trace_rays(const GPUTraceRaysDescriptor& descriptor) const;
 
         void set_index_buffer(const GPUBuffer& buffer, GPUIndexFormat index_format, GPUSize64 offset = 0, GPUSize64 size = 0) const;
         void set_vertex_buffer(GPUIndex32 slot, const GPUBuffer& buffer, GPUSize64 offset = 0, GPUSize64 size = 0) const;
@@ -320,6 +348,10 @@ namespace lyra
         void draw_indexed(GPUSize32 index_count, GPUSize32 instance_count = 1, GPUSize32 first_index = 0, GPUSignedOffset32 base_vertex = 0, GPUSize32 first_instance = 0) const;
         void draw_indirect(const GPUBuffer& indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count) const;
         void draw_indexed_indirect(const GPUBuffer& indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count) const;
+        // NOTE: Non-WebGPU standard API (Experimental Mesh Shader Extension)
+        // Matches wgpu::RenderPass::draw_mesh_tasks (W3C WebGPU Issue #3015)
+        void draw_mesh_tasks(GPUSize32 group_count_x, GPUSize32 group_count_y = 1, GPUSize32 group_count_z = 1) const;
+        void draw_mesh_tasks_indirect(const GPUBuffer& indirect_buffer, GPUSize64 indirect_offset = 0) const;
 
         void begin_render_pass(const GPURenderPassDescriptor& descriptor) const;
         void end_render_pass() const;
@@ -358,9 +390,6 @@ namespace lyra
         // implicit conversion
         FORCE_INLINE GPUCommandBundle() : GPUCommandEncoder() {}
         FORCE_INLINE GPUCommandBundle(GPUCommandEncoderHandle handle) : GPUCommandEncoder(handle) {}
-        FORCE_INLINE operator GPUCommandEncoderHandle() const { return handle; }
-
-        FORCE_INLINE bool valid() const { return handle.valid(); }
     };
 
     struct GPUCommandBuffer : public GPUCommandEncoder
@@ -368,9 +397,6 @@ namespace lyra
         // implicit conversion
         FORCE_INLINE GPUCommandBuffer() : GPUCommandEncoder() {}
         FORCE_INLINE GPUCommandBuffer(GPUCommandEncoderHandle handle) : GPUCommandEncoder(handle) {}
-        FORCE_INLINE operator GPUCommandEncoderHandle() const { return handle; }
-
-        FORCE_INLINE bool valid() const { return handle.valid(); }
 
         void submit() const;
 
@@ -396,9 +422,40 @@ namespace lyra
     {
         GPUAdapterInfo       adapter_info = {};
         GPUSupportedFeatures features     = {};
+        uint                 rhi          = uint(-1);
+
+        FORCE_INLINE bool valid() const { return rhi != uint(-1); }
+        FORCE_INLINE void reset() { rhi = uint(-1); }
+
+        auto backend() const -> RHIBackend;
 
         auto create_fence() const -> GPUFence;
         auto create_buffer(const GPUBufferDescriptor& descriptor) const -> GPUBuffer;
+
+        template <typename T>
+        FORCE_INLINE GPUBuffer create_mapped_buffer(CString label, GPUBufferUsageFlags usage, const T* data, usize count) const
+        {
+            GPUBufferDescriptor desc{};
+            desc.label              = label;
+            desc.size               = sizeof(T) * count;
+            desc.usage              = usage | GPUBufferUsage::MAP_WRITE;
+            desc.mapped_at_creation = true;
+            GPUBuffer buf           = create_buffer(desc);
+            if (buf.valid() && data && count > 0) {
+                auto mapped = buf.get_mapped_range<T>();
+                if (mapped.data) {
+                    std::memcpy(mapped.data, data, desc.size);
+                }
+                buf.unmap();
+            }
+            return buf;
+        }
+
+        template <typename T>
+        FORCE_INLINE GPUBuffer create_mapped_buffer(CString label, GPUBufferUsageFlags usage, View<T> data) const
+        {
+            return create_mapped_buffer(label, usage, data.data(), data.size());
+        }
         auto create_texture(const GPUTextureDescriptor& descriptor) const -> GPUTexture;
         auto create_sampler(const GPUSamplerDescriptor& descriptor) const -> GPUSampler;
         auto create_shader_module(const GPUShaderModuleDescriptor& descriptor) const -> GPUShaderModule;
@@ -408,8 +465,12 @@ namespace lyra
         auto create_bind_group(const GPUBindGroupDescriptor& descriptor) const -> GPUBindGroup;
         auto create_bind_group_heap(const GPUBindGroupHeapDescriptor& descriptor) const -> GPUBindGroupHeap;
         auto create_bind_group_layout(const GPUBindGroupLayoutDescriptor& descriptor) const -> GPUBindGroupLayout;
+        auto create_resource_table(const GPUResourceTableDescriptor& descriptor) const -> GPUResourceTable;
         auto create_pipeline_layout(const GPUPipelineLayoutDescriptor& descriptor) const -> GPUPipelineLayout;
         auto create_render_pipeline(const GPURenderPipelineDescriptor& descriptor) const -> GPURenderPipeline;
+        // NOTE: Non-WebGPU standard API (Experimental Mesh Shader Extension)
+        // Matches wgpu::Device::create_mesh_pipeline (W3C WebGPU Issue #3015)
+        auto create_mesh_pipeline(const GPUMeshPipelineDescriptor& descriptor) const -> GPURenderPipeline;
         auto create_compute_pipeline(const GPUComputePipelineDescriptor& descriptor) const -> GPUComputePipeline;
         auto create_raytracing_pipeline(const GPURayTracingPipelineDescriptor& descriptor) const -> GPURayTracingPipeline;
         auto create_command_buffer(const GPUCommandBufferDescriptor& descriptor) const -> GPUCommandBuffer;
@@ -418,48 +479,75 @@ namespace lyra
         auto get_blas_sizes(GPUBlasHandle blas) const -> GPUBVHSizes;
         auto get_tlas_sizes(GPUTlasHandle tlas) const -> GPUBVHSizes;
 
-        auto wait() const -> void;
-        auto wait(GPUFence fence) const -> void;
+        void wait() const;
+        void wait(GPUFence fence) const;
 
-        auto destroy() const -> void;
+        void destroy() const;
     };
 
     struct GPUSurface : public GPUObjectBase
     {
         GPUSurfaceHandle handle;
+        uint             rhi = uint(-1);
 
         // implicit conversion
         FORCE_INLINE GPUSurface() : handle() {}
         FORCE_INLINE GPUSurface(GPUSurfaceHandle handle) : handle(handle) {}
         FORCE_INLINE operator GPUSurfaceHandle() const { return handle; }
 
+        FORCE_INLINE bool valid() const { return handle.valid(); }
+        FORCE_INLINE void reset()
+        {
+            handle.reset();
+            rhi = uint(-1);
+        }
+
         auto get_current_texture() const -> GPUSurfaceTexture;
         auto get_current_format() const -> GPUTextureFormat;
         auto get_current_extent() const -> GPUExtent2D;
         uint get_image_count() const;
 
-        auto destroy() const -> void;
+        void destroy() const;
     };
 
     struct GPUAdapter : public GPUObjectBase
     {
+        uint                 rhi        = uint(-1);
         GPUAdapterInfo       info       = {};
         GPUSupportedFeatures features   = {};
         GPUSupportedLimits   limits     = {};
         GPUProperties        properties = {};
+
+        FORCE_INLINE bool valid() const { return rhi != uint(-1); }
+        FORCE_INLINE void reset() { rhi = uint(-1); }
+
+        auto backend() const -> RHIBackend;
+
+        bool has_feature(GPUFeatureName feature) const;
 
         auto request_device(const GPUDeviceDescriptor& descriptor) -> GPUDevice;
     };
 
     struct RHI
     {
-        RHIFlags     flags = 0;
-        RHIBackend   backend;
-        WindowHandle window = {};
+        uint       id    = uint(-1);
+        RHIFlags   flags = 0;
+        RHIBackend backend;
+        StringView custom_backend = {};
 
         static auto init(const RHIDescriptor& descriptor) -> OwnedResource<RHI>;
+        static auto init(StringView custom_backend, const RHIDescriptor& descriptor = {}) -> OwnedResource<RHI>;
 
         static auto api() -> RenderAPI*;
+        static auto api(uint rhi) -> RenderAPI*;
+        static auto api(ubyte rhi) -> RenderAPI* { return api(static_cast<uint>(rhi)); }
+
+        template <typename HandleType>
+        requires(!std::is_integral_v<HandleType>)
+        static RenderAPI* api(HandleType handle)
+        {
+            return api(handle.rhi());
+        }
 
         static void wait();
 
@@ -472,7 +560,7 @@ namespace lyra
         auto request_adapter(const GPUAdapterDescriptor& descriptor = {}) const -> GPUAdapter;
         auto request_surface(const GPUSurfaceDescriptor& descriptor = {}) const -> GPUSurface;
 
-        auto destroy() const -> void;
+        void destroy() const;
     };
 
     // -------------------------------------------------------------------------

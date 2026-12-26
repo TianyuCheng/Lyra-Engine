@@ -29,13 +29,22 @@ bool api::create_adapter(GPUAdapterProps& adapter, const GPUAdapterDescriptor& d
     adapter.features.indirect_first_instance = true;
     adapter.features.shader_f16              = true;
     adapter.features.bgra8unorm_storage      = true;
+    adapter.features.bindless                = true;
+    if (@available(macOS 13.0, iOS 16.0, *)) {
+        adapter.features.mesh_shader = [rhi->device supportsFamily:MTLGPUFamilyMetal3];
+    }
     // adapter.features.pipeline_statistics_query = false;
 
     // check for raytracing support (Metal 3+)
     if (@available(macOS 12.0, iOS 15.0, *)) {
-        adapter.features.raytracing = [rhi->device supportsRaytracing];
+        bool supported                          = [rhi->device supportsRaytracing];
+        adapter.features.acceleration_structure = supported;
+        adapter.features.ray_query              = supported;
+        adapter.features.raytracing_pipeline    = supported;
     } else {
-        adapter.features.raytracing = false;
+        adapter.features.acceleration_structure = false;
+        adapter.features.ray_query              = false;
+        adapter.features.raytracing_pipeline    = false;
     }
 
     // set limits

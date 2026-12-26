@@ -1,4 +1,3 @@
-#include <cstdio>
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <Lyra/UISystem/Widgets/UIProperty.h>
@@ -6,13 +5,42 @@
 using namespace lyra;
 using namespace lyra::ui;
 
+struct PropertySheetState
+{
+    float max_label_width = 0.0f;
+};
+
+static HashMap<ImGuiID, PropertySheetState> s_sheet_states;
+
+static float s_current_max_label_len = 0.0f;
+static bool  s_is_stacked_layout     = false;
+
 static void begin_property_row(CString label)
 {
-    if (GImGui->CurrentTable != nullptr) {
+    float text_width = ImGui::CalcTextSize(label).x;
+    if (text_width > s_current_max_label_len) {
+        s_current_max_label_len = text_width;
+    }
+
+    if (s_is_stacked_layout) {
+        ImGui::Spacing();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(label);
+        ImGui::SetNextItemWidth(-1.0f);
+    } else if (GImGui->CurrentTable != nullptr) {
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::AlignTextToFramePadding();
+
+        float avail_width = ImGui::GetContentRegionAvail().x;
+        bool  is_clipped  = (text_width > avail_width);
+
         ImGui::TextUnformatted(label);
+
+        // fallback tooltip if label is clipped in wide mode
+        if (is_clipped && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+            ImGui::SetTooltip("%s", label);
+        }
 
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(-1.0f);
@@ -104,14 +132,48 @@ void lyra::ui::section(CString title, CString icon, ActionRef content)
     ImGui::PopID();
 }
 
-void lyra::ui::properties(ActionRef content)
+void lyra::ui::properties(ActionRef content, float min_widget_width)
 {
-    if (ImGui::BeginTable("##LyraProperties", 2, ImGuiTableFlags_SizingFixedFit)) {
-        ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, 140.0f);
-        ImGui::TableSetupColumn("Values", ImGuiTableColumnFlags_WidthStretch);
+    ImGuiID table_id = ImGui::GetID("##LyraProperties");
+    auto&   state    = s_sheet_states[table_id];
+
+    // calculate label column width from measured content plus cell padding
+    constexpr float default_label_width = 120.0f;
+
+    float label_col_width = (state.max_label_width > 0.0f)
+                                ? (state.max_label_width + ImGui::GetStyle().CellPadding.x * 2.0f + 2.0f)
+                                : default_label_width;
+
+    float avail_width    = ImGui::GetContentRegionAvail().x;
+    float required_width = label_col_width + min_widget_width;
+
+    bool  was_stacked        = s_is_stacked_layout;
+    float prev_max_label_len = s_current_max_label_len;
+
+    s_is_stacked_layout     = (avail_width < required_width);
+    s_current_max_label_len = 0.0f;
+
+    if (s_is_stacked_layout) {
+        ImGui::PushID("##LyraPropertiesStacked");
         content();
-        ImGui::EndTable();
+        ImGui::PopID();
+    } else {
+        ImGuiTableFlags flags = ImGuiTableFlags_SizingFixedFit;
+        if (ImGui::BeginTable("##LyraProperties", 2, flags)) {
+            ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize, label_col_width);
+            ImGui::TableSetupColumn("Values", ImGuiTableColumnFlags_WidthStretch | ImGuiTableColumnFlags_NoResize);
+            content();
+            ImGui::EndTable();
+        }
     }
+
+    // update state with the maximum width observed during this frame
+    if (s_current_max_label_len > 0.0f) {
+        state.max_label_width = s_current_max_label_len;
+    }
+
+    s_current_max_label_len = prev_max_label_len;
+    s_is_stacked_layout     = was_stacked;
 }
 
 void lyra::ui::vec3(CString label, Vector3& value, const VecConfig& config)
@@ -264,13 +326,13 @@ void lyra::ui::toggle(CString label, bool& value, ChangeRef<bool> on_toggle)
     }
 }
 
-void lyra::ui::text(CString label, char* buffer, size_t buffer_size)
+void lyra::ui::text(CString label, char* buffer, usize buffer_size)
 {
     begin_property_row(label);
     ImGui::InputText((String("##") + label).c_str(), buffer, buffer_size);
 }
 
-void lyra::ui::text(CString label, char* buffer, size_t buffer_size, ActionRef on_commit)
+void lyra::ui::text(CString label, char* buffer, usize buffer_size, ActionRef on_commit)
 {
     begin_property_row(label);
     if (ImGui::InputText((String("##") + label).c_str(), buffer, buffer_size, ImGuiInputTextFlags_EnterReturnsTrue)) {
@@ -278,12 +340,12 @@ void lyra::ui::text(CString label, char* buffer, size_t buffer_size, ActionRef o
     }
 }
 
-void lyra::ui::dropdown(CString label, CString current_item, const CString* items, size_t count, ChangeRef<size_t> on_select)
+void lyra::ui::dropdown(CString label, CString current_item, const CString* items, usize count, ChangeRef<usize> on_select)
 {
     begin_property_row(label);
     String label_id = String("##") + label;
     if (ImGui::BeginCombo(label_id.c_str(), current_item ? current_item : "")) {
-        for (size_t i = 0; i < count; ++i) {
+        for (usize i = 0; i < count; ++i) {
             bool is_selected = (current_item && items[i] && std::strcmp(current_item, items[i]) == 0);
             if (ImGui::Selectable(items[i], is_selected)) {
                 on_select(i);

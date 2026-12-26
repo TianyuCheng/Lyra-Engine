@@ -6,7 +6,9 @@
 
 #include <any>
 #include <cassert>
+#include <utility>
 #include <typeindex>
+#include <Lyra/Utilities/Stdint.h>
 #include <absl/container/flat_hash_map.h>
 
 namespace lyra::detail
@@ -27,25 +29,25 @@ namespace lyra::detail
         T& add(Args&&... args);
 
         template <typename T>
-        [[nodiscard]] const T& get() const;
+        const T& get() const;
         template <typename T>
-        [[nodiscard]] const T* try_get() const;
+        const T* try_get() const;
 
         template <typename T>
-        [[nodiscard]] T& get();
+        T& get();
         template <typename T>
-        [[nodiscard]] T* try_get();
+        T* try_get();
 
         template <typename T>
-        [[nodiscard]] bool has() const;
+        bool has() const;
 
         template <typename T>
         bool remove();
 
         void clear() noexcept;
 
-        [[nodiscard]] std::size_t size() const noexcept;
-        [[nodiscard]] bool        empty() const noexcept;
+        usize size() const noexcept;
+        bool  empty() const noexcept;
 
     private:
         absl::flat_hash_map<std::type_index, std::any> m_storage;
@@ -105,7 +107,7 @@ namespace lyra::detail
         m_storage.clear();
     }
 
-    inline std::size_t Blackboard::size() const noexcept
+    inline usize Blackboard::size() const noexcept
     {
         return m_storage.size();
     }

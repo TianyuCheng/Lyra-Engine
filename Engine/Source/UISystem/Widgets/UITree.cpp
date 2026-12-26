@@ -4,75 +4,92 @@
 using namespace lyra;
 using namespace lyra::ui;
 
-namespace
+static TreeItemResponse draw_tree_node_internal(const TreeItemDescriptor& desc, ActionRef* on_header, ActionRef* children)
 {
-    bool draw_tree_item_internal(const void* id_ptr, CString icon, CString label, bool is_selected, ActionRef on_select, ActionRef* on_header, ActionRef* content)
-    {
-        ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen;
-        if (is_selected) {
-            flags |= ImGuiTreeNodeFlags_Selected;
-        }
-        if (!content) {
-            flags |= ImGuiTreeNodeFlags_Leaf;
-        }
-
-        bool is_open = ImGui::TreeNodeEx(id_ptr, flags, "%s %s", icon, label);
-
-        if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
-            on_select();
-        }
-
-        if (on_header) {
-            (*on_header)();
-        }
-
-        if (is_open) {
-            if (content) {
-                (*content)();
-            }
-            ImGui::TreePop();
-        }
-
-        return is_open;
+    // handle imperative/declarative opening flags
+    if (desc.flags.contains(TreeNodeFlag::ForceOpen)) {
+        ImGui::SetNextItemOpen(true, ImGuiCond_Always);
     }
-} // namespace
 
-bool lyra::ui::tree_item(uint64_t id, CString icon, CString label, bool is_selected, ActionRef on_select)
-{
-    return draw_tree_item_internal(reinterpret_cast<const void*>(static_cast<uintptr_t>(id)), icon, label, is_selected, on_select, nullptr, nullptr);
+    ImGuiTreeNodeFlags im_flags = ImGuiTreeNodeFlags_OpenOnArrow;
+    if (desc.flags.contains(TreeNodeFlag::DefaultOpen)) {
+        im_flags |= ImGuiTreeNodeFlags_DefaultOpen;
+    }
+    if (desc.flags.contains(TreeNodeFlag::SpanFullWidth)) {
+        im_flags |= ImGuiTreeNodeFlags_SpanAvailWidth;
+    }
+    if (desc.is_selected) {
+        im_flags |= ImGuiTreeNodeFlags_Selected;
+    }
+    if (desc.flags.contains(TreeNodeFlag::Leaf) || !children) {
+        im_flags |= ImGuiTreeNodeFlags_Leaf;
+    }
+    if (desc.flags.contains(TreeNodeFlag::Framed)) {
+        im_flags |= ImGuiTreeNodeFlags_Framed;
+    }
+    if (desc.flags.contains(TreeNodeFlag::OpenOnDoubleClick)) {
+        im_flags |= ImGuiTreeNodeFlags_OpenOnDoubleClick;
+    }
+
+    // resolve stable imgui id
+    const void* id_ptr = nullptr;
+    if (desc.id != 0) {
+        id_ptr = reinterpret_cast<const void*>(static_cast<uintptr_t>(desc.id));
+    } else if (desc.id_str && *desc.id_str != '\0') {
+        id_ptr = reinterpret_cast<const void*>(static_cast<uintptr_t>(ImGui::GetID(desc.id_str)));
+    } else if (desc.label && *desc.label != '\0') {
+        id_ptr = reinterpret_cast<const void*>(static_cast<uintptr_t>(ImGui::GetID(desc.label)));
+    } else {
+        id_ptr = reinterpret_cast<const void*>(static_cast<uintptr_t>(ImGui::GetID("##empty_tree_node")));
+    }
+
+    ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing, 16.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
+
+    bool is_open = false;
+    if (desc.icon && *desc.icon != '\0') {
+        is_open = ImGui::TreeNodeEx(id_ptr, im_flags, "%s  %s", desc.icon, desc.label ? desc.label : "");
+    } else {
+        is_open = ImGui::TreeNodeEx(id_ptr, im_flags, "%s", desc.label ? desc.label : "");
+    }
+
+    TreeItemResponse response;
+    response.is_open           = is_open;
+    response.is_clicked        = ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen();
+    response.is_double_clicked = ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen();
+    response.is_right_clicked  = ImGui::IsItemClicked(ImGuiMouseButton_Right);
+    response.is_toggled_open   = ImGui::IsItemToggledOpen();
+    response.is_hovered        = ImGui::IsItemHovered();
+
+    // invoke header callback while the tree node header is the current item
+    // (enables immediate attachment of drag & drop source/target, context menu, etc.)
+    if (on_header) {
+        (*on_header)();
+    }
+
+    // render children if open
+    if (is_open) {
+        if (children) {
+            (*children)();
+        }
+        ImGui::TreePop();
+    }
+
+    ImGui::PopStyleVar(2);
+    return response;
 }
 
-bool lyra::ui::tree_item(uint64_t id, CString icon, CString label, bool is_selected, ActionRef on_select, ActionRef content)
+TreeItemResponse lyra::ui::tree_node(const TreeItemDescriptor& desc)
 {
-    return draw_tree_item_internal(reinterpret_cast<const void*>(static_cast<uintptr_t>(id)), icon, label, is_selected, on_select, nullptr, &content);
+    return draw_tree_node_internal(desc, nullptr, nullptr);
 }
 
-bool lyra::ui::tree_item(uint64_t id, CString icon, CString label, bool is_selected, ActionRef on_select, ActionRef on_header, ActionRef content)
+TreeItemResponse lyra::ui::tree_node(const TreeItemDescriptor& desc, ActionRef children)
 {
-    return draw_tree_item_internal(reinterpret_cast<const void*>(static_cast<uintptr_t>(id)), icon, label, is_selected, on_select, &on_header, &content);
+    return draw_tree_node_internal(desc, nullptr, &children);
 }
 
-bool lyra::ui::tree_item(CString id_str, CString icon, CString label, bool is_selected, ActionRef on_select)
+TreeItemResponse lyra::ui::tree_node(const TreeItemDescriptor& desc, ActionRef on_header, ActionRef children)
 {
-    return draw_tree_item_internal(reinterpret_cast<const void*>(id_str), icon, label, is_selected, on_select, nullptr, nullptr);
-}
-
-bool lyra::ui::tree_item(CString id_str, CString icon, CString label, bool is_selected, ActionRef on_select, ActionRef content)
-{
-    return draw_tree_item_internal(reinterpret_cast<const void*>(id_str), icon, label, is_selected, on_select, nullptr, &content);
-}
-
-bool lyra::ui::tree_item(CString id_str, CString icon, CString label, bool is_selected, ActionRef on_select, ActionRef on_header, ActionRef content)
-{
-    return draw_tree_item_internal(reinterpret_cast<const void*>(id_str), icon, label, is_selected, on_select, &on_header, &content);
-}
-
-void lyra::ui::tree_leaf(uint64_t id, CString icon, CString label, bool is_selected, ActionRef on_select)
-{
-    draw_tree_item_internal(reinterpret_cast<const void*>(static_cast<uintptr_t>(id)), icon, label, is_selected, on_select, nullptr, nullptr);
-}
-
-void lyra::ui::tree_leaf(CString id_str, CString icon, CString label, bool is_selected, ActionRef on_select)
-{
-    draw_tree_item_internal(reinterpret_cast<const void*>(id_str), icon, label, is_selected, on_select, nullptr, nullptr);
+    return draw_tree_node_internal(desc, &on_header, &children);
 }

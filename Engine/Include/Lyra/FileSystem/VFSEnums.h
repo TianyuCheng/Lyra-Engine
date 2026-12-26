@@ -3,7 +3,6 @@
 #ifndef LYRA_ENGINE_FILESYSTEM_VFSENUMS_H
 #define LYRA_ENGINE_FILESYSTEM_VFSENUMS_H
 
-#include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Stdint.h>
 
 namespace lyra

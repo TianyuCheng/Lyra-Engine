@@ -1,3 +1,9 @@
+# build mockgpu backend
+add_subdirectory(MockGPU)
+
+# build softgpu backend
+add_subdirectory(SoftGPU)
+
 # build d3d12 backend on Windows
 if(WIN32)
   add_subdirectory(D3D12)

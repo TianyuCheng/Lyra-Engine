@@ -1,16 +1,16 @@
-#include <mutex>
 #include <thread>
-#include <atomic>
 #include <cstdlib>
-#include <cassert>
-#include <condition_variable>
 
+#include <Lyra/JobSystem/Task.h>
+#include <Lyra/JobSystem/JobScheduler.h>
+#include <Lyra/JobSystem/JobClosurePool.h>
+#include <Lyra/JobSystem/JobSystemInternal.h>
+
+#include <Lyra/Utilities/Sync.h>
+#include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Utilities/Pointer.h>
-#include <Lyra/JobSystem/Jobs.h>
-#include "JobSystemInternal.h"
-#include "JobClosurePool.h"
+#include <Lyra/Utilities/Collections.h>
 
 #if defined(__APPLE__)
 extern "C" void* objc_autoreleasePoolPush(void);
@@ -32,7 +32,7 @@ struct AutoReleaseScope
 using namespace lyra;
 
 #pragma region Types & Aliases
-constexpr size_t PRIORITY_COUNT = static_cast<size_t>(JobPriority::COUNT);
+constexpr usize PRIORITY_COUNT = enum_count_v<JobPriority>;
 
 using JobDeque            = ChaseLevDeque<Job>;
 using JobDequeArray       = Array<JobDeque, PRIORITY_COUNT>;
@@ -50,28 +50,29 @@ using ThreadList = Vector<std::thread>;
 
 struct SchedulerState
 {
-    std::thread::id         main_thread_id;
-    std::atomic<bool>       initialized               = false;
-    std::atomic<bool>       running                   = false;
-    std::atomic<uint>       active_workers            = 0;
-    std::atomic<uint>       active_background_workers = 0;
-    uint                    worker_count              = 0;
-    uint                    max_background_workers    = 0;
-    WorkerList              workers;
-    ThreadList              threads;
-    InjectionQueueArray     injection_queues;
-    ConcurrentJobQueue      main_queue;
-    std::mutex              sleep_mutex;
-    std::condition_variable sleep_cv;
-    CentralClosurePool      closure_pool;
+    std::thread::id     main_thread_id;
+    Atomic<bool>        initialized               = false;
+    Atomic<bool>        running                   = false;
+    Atomic<uint>        active_workers            = 0;
+    Atomic<uint>        active_background_workers = 0;
+    uint                worker_count              = 0;
+    uint                max_background_workers    = 0;
+    WorkerList          workers;
+    ThreadList          threads;
+    InjectionQueueArray injection_queues;
+    ConcurrentJobQueue  main_queue;
+    Mutex               sleep_mutex;
+    ConditionVariable   sleep_cv;
+    CentralClosurePool  closure_pool;
 
     ~SchedulerState();
 };
 #pragma endregion Types& Aliases
 
 #pragma region Internal Helpers
-static SchedulerState   g_scheduler;
-static thread_local int g_tl_worker_index = -1;
+static SchedulerState                       g_scheduler;
+static thread_local int                     g_tl_worker_index = -1;
+static Atomic<JobScheduler::ExternalPumpFn> g_external_pump   = nullptr;
 
 static bool has_any_work()
 {
@@ -95,27 +96,27 @@ static bool pop_job_for_worker(uint worker_id, Job& job, bool& is_background)
     auto& worker = *g_scheduler.workers[worker_id];
 
     // 1. check own deques in priority order
-    for (size_t p = 0; p < PRIORITY_COUNT; ++p) {
-        if (p == static_cast<size_t>(JobPriority::BACKGROUND)) {
+    for (usize p = 0; p < PRIORITY_COUNT; ++p) {
+        if (p == static_cast<usize>(JobPriority::BACKGROUND)) {
             if (g_scheduler.active_background_workers.load(std::memory_order_relaxed) >= g_scheduler.max_background_workers) {
                 continue;
             }
         }
         if (worker.deques[p].pop_bottom(job)) {
-            is_background = (p == static_cast<size_t>(JobPriority::BACKGROUND));
+            is_background = (p == static_cast<usize>(JobPriority::BACKGROUND));
             return true;
         }
     }
 
     // 2. check global injection queues
-    for (size_t p = 0; p < PRIORITY_COUNT; ++p) {
-        if (p == static_cast<size_t>(JobPriority::BACKGROUND)) {
+    for (usize p = 0; p < PRIORITY_COUNT; ++p) {
+        if (p == static_cast<usize>(JobPriority::BACKGROUND)) {
             if (g_scheduler.active_background_workers.load(std::memory_order_relaxed) >= g_scheduler.max_background_workers) {
                 continue;
             }
         }
         if (g_scheduler.injection_queues[p].pop(job)) {
-            is_background = (p == static_cast<size_t>(JobPriority::BACKGROUND));
+            is_background = (p == static_cast<usize>(JobPriority::BACKGROUND));
             return true;
         }
     }
@@ -126,13 +127,13 @@ static bool pop_job_for_worker(uint worker_id, Job& job, bool& is_background)
         uint victim = (worker_id + 1) % num_workers;
         for (uint i = 0; i < num_workers - 1; ++i) {
             auto& peer = *g_scheduler.workers[victim];
-            for (size_t p = 0; p < PRIORITY_COUNT; ++p) {
-                if (p == static_cast<size_t>(JobPriority::BACKGROUND)) {
+            for (usize p = 0; p < PRIORITY_COUNT; ++p) {
+                if (p == static_cast<usize>(JobPriority::BACKGROUND)) {
                     if (g_scheduler.active_background_workers.load(std::memory_order_relaxed) >= g_scheduler.max_background_workers)
                         continue;
                 }
                 if (peer.deques[p].steal(job)) {
-                    is_background = (p == static_cast<size_t>(JobPriority::BACKGROUND));
+                    is_background = (p == static_cast<usize>(JobPriority::BACKGROUND));
                     return true;
                 }
             }
@@ -150,8 +151,8 @@ static void worker_thread_main(uint worker_id)
     while (g_scheduler.running.load(std::memory_order_relaxed)) {
         Job  job;
         bool is_background = false;
+        g_scheduler.active_workers.fetch_add(1, std::memory_order_relaxed);
         if (pop_job_for_worker(worker_id, job, is_background)) {
-            g_scheduler.active_workers.fetch_add(1, std::memory_order_relaxed);
             if (is_background) {
                 g_scheduler.active_background_workers.fetch_add(1, std::memory_order_relaxed);
             }
@@ -165,9 +166,10 @@ static void worker_thread_main(uint worker_id)
             g_scheduler.active_workers.fetch_sub(1, std::memory_order_relaxed);
             continue;
         }
+        g_scheduler.active_workers.fetch_sub(1, std::memory_order_relaxed);
 
         // back off and sleep if no work is found
-        std::unique_lock lock(g_scheduler.sleep_mutex);
+        UniqueLock lock(g_scheduler.sleep_mutex);
         if (has_any_work()) {
             continue;
         }
@@ -179,19 +181,27 @@ static void worker_thread_main(uint worker_id)
 
 bool lyra::assist_work()
 {
+    if (auto pump = g_external_pump.load(std::memory_order_relaxed)) {
+        pump();
+    }
+
     Job  job;
     bool is_background = false;
     if (g_tl_worker_index >= 0 && g_tl_worker_index < static_cast<int>(g_scheduler.worker_count)) {
         if (pop_job_for_worker(static_cast<uint>(g_tl_worker_index), job, is_background)) {
+            g_scheduler.active_workers.fetch_add(1, std::memory_order_relaxed);
             job.execute();
+            g_scheduler.active_workers.fetch_sub(1, std::memory_order_relaxed);
             return true;
         }
     } else {
         // main / external thread only steals from workers' deques to help with distributed parallel work
         for (const auto& w : g_scheduler.workers) {
-            for (size_t p = 0; p < PRIORITY_COUNT; ++p) {
+            for (usize p = 0; p < PRIORITY_COUNT; ++p) {
                 if (w->deques[p].steal(job)) {
+                    g_scheduler.active_workers.fetch_add(1, std::memory_order_relaxed);
                     job.execute();
+                    g_scheduler.active_workers.fetch_sub(1, std::memory_order_relaxed);
                     return true;
                 }
             }
@@ -227,6 +237,8 @@ void JobScheduler::init(const JobSystemDescriptor& desc)
     }
     g_scheduler.max_background_workers = bg_workers;
 
+    g_scheduler.active_workers.store(0, std::memory_order_relaxed);
+    g_scheduler.active_background_workers.store(0, std::memory_order_relaxed);
     g_scheduler.running.store(true);
 
     g_scheduler.workers.reserve(worker_count);
@@ -258,8 +270,33 @@ void JobScheduler::shutdown()
     }
 
     g_scheduler.threads.clear();
+
+    // Drain any jobs remaining in worker deques and global injection queues
+    // so closures are destroyed/freed and wait_idle()/restart cannot hang or see stale work.
+    bool drained_any = true;
+    while (drained_any) {
+        drained_any = false;
+        for (auto& w : g_scheduler.workers) {
+            for (auto& d : w->deques) {
+                Job job;
+                while (d.steal(job)) {
+                    drained_any = true;
+                    job.execute();
+                }
+            }
+        }
+        for (auto& q : g_scheduler.injection_queues) {
+            if (q.drain() > 0) {
+                drained_any = true;
+            }
+        }
+    }
+
     g_scheduler.workers.clear();
     g_scheduler.main_queue.drain();
+    g_scheduler.worker_count = 0;
+    g_scheduler.active_workers.store(0, std::memory_order_relaxed);
+    g_scheduler.active_background_workers.store(0, std::memory_order_relaxed);
 }
 
 SchedulerState::~SchedulerState()
@@ -285,7 +322,8 @@ bool JobScheduler::is_worker_thread()
 
 void JobScheduler::wait_idle()
 {
-    while (has_any_work() || g_scheduler.active_workers.load(std::memory_order_relaxed) > 0 || !g_scheduler.main_queue.empty()) {
+    while (g_scheduler.initialized.load(std::memory_order_acquire) &&
+           (has_any_work() || g_scheduler.active_workers.load(std::memory_order_relaxed) > 0 || !g_scheduler.main_queue.empty())) {
         if (is_main_thread()) {
             drain_main_thread(0);
         }
@@ -298,7 +336,7 @@ void JobScheduler::schedule(JobPriority priority, Job job)
 {
     assert(is_initialized() && "JobScheduler must be initialized before scheduling jobs!");
 
-    size_t p = static_cast<size_t>(priority);
+    usize p = static_cast<usize>(priority);
     if (g_tl_worker_index >= 0 && g_tl_worker_index < static_cast<int>(g_scheduler.worker_count)) {
         if (!g_scheduler.workers[g_tl_worker_index]->deques[p].push_bottom(job)) {
             g_scheduler.injection_queues[p].push(job);
@@ -318,16 +356,24 @@ void JobScheduler::schedule_main(Job job)
 
 void JobScheduler::drain_main_thread(uint max_jobs)
 {
+    if (auto pump = g_external_pump.load(std::memory_order_relaxed)) {
+        pump();
+    }
     g_scheduler.main_queue.drain(max_jobs);
+}
+
+void JobScheduler::register_external_pump(ExternalPumpFn fn)
+{
+    g_external_pump.store(fn, std::memory_order_release);
 }
 
 static thread_local ThreadClosureCache g_tl_closure_cache;
 
-void* JobScheduler::allocate_closure(size_t size)
+void* JobScheduler::allocate_closure(usize size)
 {
     if (size <= CLOSURE_BLOCK_SIZE) {
         if (g_tl_closure_cache.free_list) {
-            auto* b                      = g_tl_closure_cache.free_list;
+            auto b                       = g_tl_closure_cache.free_list;
             g_tl_closure_cache.free_list = b->next;
             g_tl_closure_cache.count--;
             return b;
@@ -337,11 +383,11 @@ void* JobScheduler::allocate_closure(size_t size)
     return ::operator new(size);
 }
 
-void JobScheduler::deallocate_closure(void* ptr, size_t size)
+void JobScheduler::deallocate_closure(void* ptr, usize size)
 {
     if (size <= CLOSURE_BLOCK_SIZE && ptr) {
         if (g_tl_closure_cache.count < ThreadClosureCache::MAX_CACHED) {
-            auto* b                      = static_cast<ClosureBlock*>(ptr);
+            auto b                       = static_cast<ClosureBlock*>(ptr);
             b->next                      = g_tl_closure_cache.free_list;
             g_tl_closure_cache.free_list = b;
             g_tl_closure_cache.count++;
@@ -360,11 +406,12 @@ bool MainThreadAwaiter::await_ready() const noexcept
     return JobScheduler::is_main_thread();
 }
 
-void MainThreadAwaiter::await_suspend(std::coroutine_handle<> handle) noexcept
+void MainThreadAwaiter::await_suspend(CoroutineHandle<> handle) noexcept
 {
     JobScheduler::schedule_main(Job{[](void* ptr) {
-        std::coroutine_handle<>::from_address(ptr).resume();
-    }, handle.address()});
+                                        CoroutineHandle<>::from_address(ptr).resume();
+                                    },
+        handle.address()});
 }
 
 bool WorkerAwaiter::await_ready() const noexcept
@@ -372,10 +419,11 @@ bool WorkerAwaiter::await_ready() const noexcept
     return JobScheduler::is_worker_thread();
 }
 
-void WorkerAwaiter::await_suspend(std::coroutine_handle<> handle) noexcept
+void WorkerAwaiter::await_suspend(CoroutineHandle<> handle) noexcept
 {
     JobScheduler::schedule(priority, Job{[](void* ptr) {
-        std::coroutine_handle<>::from_address(ptr).resume();
-    }, handle.address()});
+                                             CoroutineHandle<>::from_address(ptr).resume();
+                                         },
+                                         handle.address()});
 }
 #pragma endregion Coroutine Awaiters

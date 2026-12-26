@@ -3,15 +3,17 @@
 #ifndef LYRA_ENGINE_ASSETS_AMSUTILS_H
 #define LYRA_ENGINE_ASSETS_AMSUTILS_H
 
-#include <Lyra/Utilities/UUID.h>
+#include <Lyra/Assets/AMSEnums.h>
+#include <Lyra/Compiler/SLCUtils.h>
+#include <Lyra/FileSystem/VFSTypes.h>
+
 #include <Lyra/Utilities/GUID.h>
 #include <Lyra/Utilities/Path.h>
-#include <Lyra/Utilities/Macros.h>
+#include <Lyra/Utilities/UUID.h>
 #include <Lyra/Utilities/Config.h>
+#include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/FileSystem/VFSTypes.h>
-#include <Lyra/Assets/AMSEnums.h>
 
 namespace lyra
 {
@@ -36,6 +38,16 @@ namespace lyra
         }
 
         FORCE_INLINE bool valid() const { return guid != 0; }
+
+        FORCE_INLINE bool operator==(const RawAssetHandle& other) const { return guid == other.guid; }
+        FORCE_INLINE bool operator!=(const RawAssetHandle& other) const { return guid != other.guid; }
+        FORCE_INLINE bool operator<(const RawAssetHandle& other) const { return guid < other.guid; }
+
+        template <typename H>
+        friend H AbslHashValue(H h, const RawAssetHandle& handle)
+        {
+            return H::combine(std::move(h), handle.guid);
+        }
     };
 
     /**
@@ -84,21 +96,12 @@ namespace lyra
     };
 
     /**
-     * @brief Configuration for importing/cooking assets during development.
+     * @brief Configuration for source asset and cooked cache import roots.
      */
     struct AMSImportDescriptor
     {
-        OSPath assets_path; ///< Directory where source assets (e.g. .png, .obj) are located.
-        OSPath caches_path; ///< Directory where processed/cooked binary files are stored.
-    };
-
-    /**
-     * @brief Configuration for loading assets at runtime.
-     */
-    struct AMSLoaderDescriptor
-    {
-        FileLoader* assets;
-        FileLoader* caches;
+        OSPath assets_path = nullptr; ///< Directory where source assets (e.g. .png, .obj) are located.
+        OSPath caches_path = nullptr; ///< Directory where processed/cooked binary files are stored.
     };
 
     /**
@@ -106,11 +109,13 @@ namespace lyra
      */
     struct AMSDescriptor
     {
-        AMSImportDescriptor importer;
-        AMSLoaderDescriptor loader;
-        OSPath              registry;
+        AMSImportDescriptor sys;                ///< Engine assets domain import paths (sys://)
+        AMSImportDescriptor app;                ///< Project assets domain import paths (app://)
+        FileLoader*         loader   = nullptr; ///< Unified file loader mounted with sys:// and app://
+        OSPath              registry = nullptr;
+        CompilerHandle      compiler = {}; ///< Optional shader compiler handle for preview rendering.
 
-        bool watch = false; ///< Whether to monitor the asset directory for hot-reloading.
+        bool watch = false; ///< Whether to monitor the project asset directory for hot-reloading.
     };
 
 } // namespace lyra

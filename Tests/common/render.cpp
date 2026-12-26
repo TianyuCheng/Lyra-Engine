@@ -37,6 +37,22 @@ void RenderTarget::save(CString filename)
     buffer.unmap();
 }
 
+void RenderTarget::destroy()
+{
+    if (view.valid()) {
+        view.destroy();
+        view.handle.reset();
+    }
+    if (texture.valid()) {
+        texture.destroy();
+        texture.handle.reset();
+    }
+    if (buffer.valid()) {
+        buffer.destroy();
+        buffer.handle.reset();
+    }
+}
+
 RenderTarget RenderTarget::create(GPUTextureFormat format, uint width, uint height, uint samples)
 {
     RenderTarget res = {};
@@ -56,7 +72,7 @@ RenderTarget RenderTarget::create(GPUTextureFormat format, uint width, uint heig
     GPUBufferDescriptor buf_desc{};
     buf_desc.label = "host backbuffer";
     buf_desc.usage = GPUBufferUsage::COPY_DST | GPUBufferUsage::MAP_READ;
-    buf_desc.size  = sizeof(uint32_t) * width * height;
+    buf_desc.size  = sizeof(lyra::uint) * width * height;
 
     auto& device = RHI::get_current_device();
     res.format   = tex_desc.format;

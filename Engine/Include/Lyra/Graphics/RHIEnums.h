@@ -3,7 +3,7 @@
 #ifndef LYRA_ENGINE_GRAPHICS_RHIENUMS_H
 #define LYRA_ENGINE_GRAPHICS_RHIENUMS_H
 
-#include <Lyra/Utilities/String.h>
+#include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/Compatibility.h>
 
@@ -11,8 +11,9 @@ namespace lyra
 {
     enum struct RHIFlag : uint
     {
-        DEBUG      = 0x1,
-        VALIDATION = 0x2,
+        DEBUG             = 0x1,
+        VALIDATION        = 0x2,
+        CRASH_DIAGNOSTICS = 0x4,
     };
 
     enum struct RHIBackend : uint
@@ -20,6 +21,9 @@ namespace lyra
         METAL,
         D3D12,
         VULKAN,
+        SOFTGPU,
+        MOCKGPU,
+        CUSTOM,
     };
 
     enum struct GPUObjectType : uint
@@ -35,6 +39,7 @@ namespace lyra
         BIND_GROUP,
         BIND_GROUP_HEAP,
         BIND_GROUP_LAYOUT,
+        RESOURCE_TABLE,
         PIPELINE_LAYOUT,
         RENDER_PIPELINE,
         COMPUTE_PIPELINE,
@@ -73,8 +78,11 @@ namespace lyra
         SUBGROUPS,
         TEXTURE_FORMATS_TIER1,
         BINDLESS,
-        RAYTRACING,
+        ACCELERATION_STRUCTURE,
+        RAY_QUERY,
+        RAYTRACING_PIPELINE,
         IMMEDIATES,
+        MESH_SHADER,
     };
 
     enum struct GPUQueueType : uint
@@ -172,18 +180,19 @@ namespace lyra
 
     enum struct GPUBufferUsage : uint
     {
-        MAP_READ      = 0x0001,
-        MAP_WRITE     = 0x0002,
-        COPY_SRC      = 0x0004,
-        COPY_DST      = 0x0008,
-        INDEX         = 0x0010,
-        VERTEX        = 0x0020,
-        UNIFORM       = 0x0040,
-        STORAGE       = 0x0080,
-        INDIRECT      = 0x0100,
-        QUERY_RESOLVE = 0x0200,
-        BLAS_INPUT    = 0x0400,
-        TLAS_INPUT    = 0x0800,
+        MAP_READ             = 0x0001,
+        MAP_WRITE            = 0x0002,
+        COPY_SRC             = 0x0004,
+        COPY_DST             = 0x0008,
+        INDEX                = 0x0010,
+        VERTEX               = 0x0020,
+        UNIFORM              = 0x0040,
+        STORAGE              = 0x0080,
+        INDIRECT             = 0x0100,
+        QUERY_RESOLVE        = 0x0200,
+        BLAS_INPUT           = 0x0400,
+        TLAS_INPUT           = 0x0800,
+        SHADER_BINDING_TABLE = 0x1000,
     };
 
     enum struct GPUTextureUsage : uint
@@ -206,6 +215,8 @@ namespace lyra
         CHIT      = 0x20,
         AHIT      = 0x40,
         INTERSECT = 0x80,
+        TASK      = 0x100,
+        MESH      = 0x200,
     };
 
     enum struct GPUResourceType : uint
@@ -311,7 +322,7 @@ namespace lyra
         ALWAYS,
     };
 
-    enum GPUStencilOperation : uint
+    enum struct GPUStencilOperation : uint
     {
         KEEP,
         ZERO,
@@ -552,6 +563,8 @@ namespace lyra
         VIDEO_ENCODE                 = 0x1u << 18,
         ACCELERATION_STRUCTURE_BUILD = 0x1u << 19,
         ACCELERATION_STRUCTURE_COPY  = 0x1u << 20,
+        TASK_SHADING                 = 0x1u << 21,
+        MESH_SHADING                 = 0x1u << 22,
     };
 
     enum struct GPUBarrierAccess : uint
@@ -617,7 +630,7 @@ namespace lyra
         COMPUTE_QUEUE_SHADER_RESOURCE,
         COMPUTE_QUEUE_COPY_SOURCE,
         COMPUTE_QUEUE_COPY_DEST,
-        VIDEO_QUEUE_COMMON
+        VIDEO_QUEUE_COMMON,
     };
 
     enum struct GPUBlasType : uint
@@ -648,6 +661,9 @@ namespace lyra
         NO_DUPLICATE_ANY_HIT_INVOCATION = 0x0002,
     };
 
+    /**
+     * @brief Check whether a texture format contains a depth component.
+     */
     inline bool is_depth_format(GPUTextureFormat format)
     {
         switch (format) {
@@ -662,6 +678,9 @@ namespace lyra
         }
     }
 
+    /**
+     * @brief Check whether a texture format contains a stencil component.
+     */
     inline bool is_stencil_format(GPUTextureFormat format)
     {
         switch (format) {
@@ -674,34 +693,91 @@ namespace lyra
         }
     }
 
+    /**
+     * @brief Check whether a texture format contains depth or stencil components.
+     */
     inline bool is_depth_stencil_format(GPUTextureFormat format)
     {
         return is_depth_format(format) || is_stencil_format(format);
     }
 
-    inline constexpr CString to_string(GPUObjectType type)
+    /**
+     * @brief Returns the byte size / stride of a single vertex element for a given GPUVertexFormat.
+     */
+    inline constexpr uint get_vertex_format_size(GPUVertexFormat format)
     {
-        // clang-format off
-        switch (type) {
-            case GPUObjectType::FENCE:               return "GPUFence";
-            case GPUObjectType::BUFFER:              return "GPUBuffer";
-            case GPUObjectType::SAMPLER:             return "GPUSampler";
-            case GPUObjectType::TEXTURE:             return "GPUTexture";
-            case GPUObjectType::TEXTURE_VIEW:        return "GPUTextureView";
-            case GPUObjectType::SHADER_MODULE:       return "GPUShaderModule";
-            case GPUObjectType::COMMAND_ENCODER:     return "GPUCommandEncoder";
-            case GPUObjectType::BIND_GROUP:          return "GPUBindGroup";
-            case GPUObjectType::BIND_GROUP_LAYOUT:   return "GPUBindGroupLayout";
-            case GPUObjectType::PIPELINE_LAYOUT:     return "GPUPipelineLayout";
-            case GPUObjectType::RENDER_PIPELINE:     return "GPURenderPipeline";
-            case GPUObjectType::COMPUTE_PIPELINE:    return "GPUComputePipeline";
-            case GPUObjectType::RAYTRACING_PIPELINE: return "GPURayTracingPipeline";
-            case GPUObjectType::QUERY_SET:           return "GPUQuerySet";
-            case GPUObjectType::TLAS:                return "GPUTlas";
-            case GPUObjectType::BLAS:                return "GPUBlas";
-            default:                                 return "Unknown";
+        switch (format) {
+            case GPUVertexFormat::UINT8:
+            case GPUVertexFormat::SINT8:
+            case GPUVertexFormat::UNORM8:
+            case GPUVertexFormat::SNORM8:
+                return 1;
+
+            case GPUVertexFormat::UINT8x2:
+            case GPUVertexFormat::SINT8x2:
+            case GPUVertexFormat::UNORM8x2:
+            case GPUVertexFormat::SNORM8x2:
+            case GPUVertexFormat::UINT16:
+            case GPUVertexFormat::SINT16:
+            case GPUVertexFormat::UNORM16:
+            case GPUVertexFormat::SNORM16:
+            case GPUVertexFormat::FLOAT16:
+                return 2;
+
+            case GPUVertexFormat::UINT8x4:
+            case GPUVertexFormat::SINT8x4:
+            case GPUVertexFormat::UNORM8x4:
+            case GPUVertexFormat::SNORM8x4:
+            case GPUVertexFormat::UINT16x2:
+            case GPUVertexFormat::SINT16x2:
+            case GPUVertexFormat::UNORM16x2:
+            case GPUVertexFormat::SNORM16x2:
+            case GPUVertexFormat::FLOAT16x2:
+            case GPUVertexFormat::FLOAT32:
+            case GPUVertexFormat::UINT32:
+            case GPUVertexFormat::SINT32:
+            case GPUVertexFormat::UNORM10_10_10_2:
+            case GPUVertexFormat::UNORM8x4_BGRA:
+                return 4;
+
+            case GPUVertexFormat::FLOAT32x2:
+            case GPUVertexFormat::UINT32x2:
+            case GPUVertexFormat::SINT32x2:
+            case GPUVertexFormat::UINT16x4:
+            case GPUVertexFormat::SINT16x4:
+            case GPUVertexFormat::UNORM16x4:
+            case GPUVertexFormat::SNORM16x4:
+            case GPUVertexFormat::FLOAT16x4:
+                return 8;
+
+            case GPUVertexFormat::FLOAT32x3:
+            case GPUVertexFormat::UINT32x3:
+            case GPUVertexFormat::SINT32x3:
+                return 12;
+
+            case GPUVertexFormat::FLOAT32x4:
+            case GPUVertexFormat::UINT32x4:
+            case GPUVertexFormat::SINT32x4:
+                return 16;
+
+            default:
+                return 0;
         }
-        // clang-format on
+    }
+
+    /**
+     * @brief Returns the byte size of a single index element for a given GPUIndexFormat.
+     */
+    inline constexpr uint get_index_format_size(GPUIndexFormat format)
+    {
+        switch (format) {
+            case GPUIndexFormat::UINT16:
+                return 2;
+            case GPUIndexFormat::UINT32:
+                return 4;
+            default:
+                return 0;
+        }
     }
 
 } // namespace lyra

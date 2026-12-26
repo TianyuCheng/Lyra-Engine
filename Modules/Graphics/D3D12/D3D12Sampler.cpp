@@ -9,7 +9,9 @@ D3D12Sampler::D3D12Sampler()
 D3D12Sampler::D3D12Sampler(const GPUSamplerDescriptor& desc)
 {
     D3D12_SAMPLER_DESC sampler_desc{};
-    sampler_desc.Filter         = d3d12enum(desc.min_filter, desc.mag_filter, desc.mipmap_filter);
+    sampler_desc.Filter         = (desc.max_anisotropy > 1)
+                                      ? (desc.compare_enable ? D3D12_FILTER_COMPARISON_ANISOTROPIC : D3D12_FILTER_ANISOTROPIC)
+                                      : d3d12enum(desc.min_filter, desc.mag_filter, desc.mipmap_filter);
     sampler_desc.AddressU       = d3d12enum(desc.address_mode_u);
     sampler_desc.AddressV       = d3d12enum(desc.address_mode_v);
     sampler_desc.AddressW       = d3d12enum(desc.address_mode_w);

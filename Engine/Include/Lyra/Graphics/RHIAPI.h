@@ -3,17 +3,22 @@
 #ifndef LYRA_ENGINE_GRAPHICS_RHIAPI_H
 #define LYRA_ENGINE_GRAPHICS_RHIAPI_H
 
+#include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Graphics/RHIEnums.h>
 #include <Lyra/Graphics/RHIUtils.h>
-#include <Lyra/Graphics/RHIDescs.h>
-#include <Lyra/Graphics/RHIError.h>
 
 namespace lyra
 {
+    struct RHIInterop;
+
     struct RenderAPI
     {
         // api name
         CString (*get_api_name)();
+
+        // NOTE: a fallback to retrieve native handles.
+        // Never use it unless we are using third-party framework integration that requires native handles.
+        bool (*get_interop)(RHIInterop& out);
 
         bool (*create_instance)(const RHIDescriptor& descriptor);
         void (*delete_instance)();
@@ -62,11 +67,16 @@ namespace lyra
         bool (*create_render_pipeline)(GPURenderPipelineHandle& texture, const GPURenderPipelineDescriptor& descriptor);
         void (*delete_render_pipeline)(GPURenderPipelineHandle texture);
 
+        // NOTE: Non-WebGPU standard API (Experimental Mesh Shader Extension)
+        // Matches wgpu::Device::create_mesh_pipeline (W3C WebGPU Issue #3015)
+        bool (*create_mesh_pipeline)(GPURenderPipelineHandle& pipeline, const GPUMeshPipelineDescriptor& descriptor);
+
         bool (*create_compute_pipeline)(GPUComputePipelineHandle& texture, const GPUComputePipelineDescriptor& descriptor);
         void (*delete_compute_pipeline)(GPUComputePipelineHandle texture);
 
         bool (*create_raytracing_pipeline)(GPURayTracingPipelineHandle& texture, const GPURayTracingPipelineDescriptor& descriptor);
         void (*delete_raytracing_pipeline)(GPURayTracingPipelineHandle texture);
+        bool (*get_raytracing_shader_group_handles)(GPURayTracingPipelineHandle pipeline, uint first_group, uint group_count, GPUSize64 data_size, void* data);
 
         bool (*create_bind_group)(GPUBindGroupHandle& layout, const GPUBindGroupDescriptor& descriptor);
         bool (*create_bind_group_layout)(GPUBindGroupLayoutHandle& layout, const GPUBindGroupLayoutDescriptor& descriptor);
@@ -74,6 +84,10 @@ namespace lyra
         bool (*create_bind_group_heap)(GPUBindGroupHeapHandle& heap, const GPUBindGroupHeapDescriptor& descriptor);
         void (*delete_bind_group_heap)(GPUBindGroupHeapHandle heap);
         void (*reset_bind_group_heap)(GPUBindGroupHeapHandle heap);
+
+        bool (*create_resource_table)(GPUResourceTableHandle& table, const GPUResourceTableDescriptor& descriptor);
+        void (*delete_resource_table)(GPUResourceTableHandle table);
+        void (*update_resource_table)(GPUResourceTableHandle table, uint count, const GPUResourceTableEntry* entries);
 
         void (*new_frame)();
         void (*end_frame)();
@@ -88,6 +102,7 @@ namespace lyra
 
         void (*wait_idle)();
         void (*wait_fence)(GPUFenceHandle fence);
+        bool (*poll_fence)(GPUFenceHandle fence);
 
         bool (*get_blas_sizes)(GPUBlasHandle blas, GPUBVHSizes& sizes);
         bool (*get_tlas_sizes)(GPUTlasHandle tlas, GPUBVHSizes& sizes);
@@ -107,6 +122,7 @@ namespace lyra
         void (*cmd_set_compute_pipeline)(GPUCommandEncoderHandle cmdbuffer, GPUComputePipelineHandle pipeline);
         void (*cmd_set_raytracing_pipeline)(GPUCommandEncoderHandle cmdbuffer, GPURayTracingPipelineHandle pipeline);
         void (*cmd_set_bind_group)(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUBindGroupHandle bind_group, GPUBufferDynamicOffsets dynamic_offsets);
+        void (*cmd_set_resource_table)(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUResourceTableHandle table);
         void (*cmd_set_immediates)(GPUCommandEncoderHandle cmdbuffer, uint offset, uint size, const void* data);
         void (*cmd_set_index_buffer)(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle buffer, GPUIndexFormat format, GPUSize64 offset, GPUSize64 size);
         void (*cmd_set_vertex_buffer)(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 slot, GPUBufferHandle buffer, GPUSize64 offset, GPUSize64 size);
@@ -114,8 +130,11 @@ namespace lyra
         void (*cmd_draw_indexed)(GPUCommandEncoderHandle cmdbuffer, GPUSize32 index_count, GPUSize32 instance_count, GPUSize32 first_index, GPUSignedOffset32 base_vertex, GPUSize32 first_instance);
         void (*cmd_draw_indirect)(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count);
         void (*cmd_draw_indexed_indirect)(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count);
+        void (*cmd_draw_mesh_tasks)(GPUCommandEncoderHandle cmdbuffer, GPUSize32 group_count_x, GPUSize32 group_count_y, GPUSize32 group_count_z);
+        void (*cmd_draw_mesh_tasks_indirect)(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset);
         void (*cmd_dispatch_workgroups)(GPUCommandEncoderHandle cmdbuffer, GPUSize32 x, GPUSize32 y, GPUSize32 z);
         void (*cmd_dispatch_workgroups_indirect)(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset);
+        void (*cmd_trace_rays)(GPUCommandEncoderHandle cmdbuffer, const GPUTraceRaysDescriptor& descriptor);
         void (*cmd_copy_buffer_to_buffer)(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle source, GPUSize64 source_offset, GPUBufferHandle destination, GPUSize64 destination_offset, GPUSize64 size);
         void (*cmd_copy_buffer_to_texture)(GPUCommandEncoderHandle cmdbuffer, const GPUTexelCopyBufferInfo& source, const GPUTexelCopyTextureInfo& destination, GPUExtent3D copy_size);
         void (*cmd_copy_texture_to_buffer)(GPUCommandEncoderHandle cmdbuffer, const GPUTexelCopyTextureInfo& source, const GPUTexelCopyBufferInfo& destination, const GPUExtent3D& copy_size);

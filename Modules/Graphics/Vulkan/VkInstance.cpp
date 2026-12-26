@@ -18,8 +18,10 @@ bool api::create_instance(const RHIDescriptor& desc)
     Vector<const char*> debugger_extensions = {};
     Vector<const char*> validation_layers   = {};
 
-    // surface khr
-    add_surface_extension(instance_extensions);
+    // surface khr (only needed when a native OS window surface is present)
+    if (desc.window.native != nullptr) {
+        add_surface_extension(instance_extensions);
+    }
 
     // add debug utils extension
     if (desc.flags.contains(RHIFlag::DEBUG) || desc.flags.contains(RHIFlag::VALIDATION)) {

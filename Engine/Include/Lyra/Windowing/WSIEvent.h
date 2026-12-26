@@ -4,8 +4,8 @@
 #define LYRA_ENGINE_WINDOWING_WSIEVENT_H
 
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Windowing/WSIEnums.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

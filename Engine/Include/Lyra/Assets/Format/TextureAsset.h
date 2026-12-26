@@ -1,10 +1,12 @@
+#pragma once
+
 #ifndef LYRA_ENGINE_ASSETS_FORMAT_TEXTUREASSET_H
 #define LYRA_ENGINE_ASSETS_FORMAT_TEXTUREASSET_H
 
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Assets/AMSAPI.h>
 #include <Lyra/Assets/AMSEnums.h>
 #include <Lyra/Graphics/RHIEnums.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {

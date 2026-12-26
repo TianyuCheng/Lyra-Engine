@@ -2,7 +2,7 @@
 
 using namespace lyra;
 
-ConsoleSink::ConsoleSink(size_t capacity)
+ConsoleSink::ConsoleSink(usize capacity)
 {
     resize(capacity);
 }
@@ -17,7 +17,7 @@ void ConsoleSink::clear()
     changed = true;
 }
 
-void ConsoleSink::resize(size_t new_capacity)
+void ConsoleSink::resize(usize new_capacity)
 {
     logs.resize(new_capacity);
     changed = true;
@@ -34,31 +34,36 @@ void ConsoleSink::append(LogLevel level, LogView component, String&& payload)
     changed = true;
 }
 
-size_t ConsoleSink::count(spdlog::level_t level) const
+usize ConsoleSink::count(spdlog::level_t level) const
 {
     return counts.at(level);
 }
 
-auto lyra::get_stdout_sink() -> Ref<spdlog::sinks::stdout_color_sink_mt>
+Ref<spdlog::sinks::stdout_color_sink_mt> lyra::get_stdout_sink()
 {
     static auto sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
     return sink;
 }
 
-auto lyra::get_stderr_sink() -> Ref<spdlog::sinks::stderr_color_sink_mt>
+Ref<spdlog::sinks::stderr_color_sink_mt> lyra::get_stderr_sink()
 {
     static auto sink = std::make_shared<spdlog::sinks::stderr_color_sink_mt>();
     return sink;
 }
 
-auto lyra::get_console_sink() -> Ref<console_sink_mt>
+Ref<console_sink_mt> lyra::get_console_sink()
 {
     static auto sink = std::make_shared<console_sink_mt>();
     return sink;
 }
 
-auto lyra::create_logger(const String& name, LogLevel level) -> Logger
+Logger lyra::create_logger(const String& name, LogLevel level)
 {
+    if (auto existing = spdlog::get(name)) {
+        existing->set_level(level);
+        return existing;
+    }
+
     auto logger = std::make_shared<spdlog::logger>(name.c_str(),
         spdlog::sinks_init_list{
             get_stdout_sink(),
@@ -79,7 +84,7 @@ auto lyra::create_logger(const String& name, LogLevel level) -> Logger
     return logger;
 }
 
-auto lyra::create_default_logger() -> Logger
+Logger lyra::create_default_logger()
 {
     auto logger = create_logger("Core", LogLevel::trace);
     spdlog::set_default_logger(logger);

@@ -3,13 +3,16 @@
 #ifndef LYRA_ENGINE_ASSETS_FORMAT_MODELASSET_H
 #define LYRA_ENGINE_ASSETS_FORMAT_MODELASSET_H
 
-#include <Lyra/Utilities/Math.h>
-#include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Assets/AMSAPI.h>
 #include <Lyra/Assets/AMSUtils.h>
 #include <Lyra/Assets/Format/MeshAsset.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
+#include <Lyra/Assets/Format/SkeletonAsset.h>
+#include <Lyra/Assets/Format/AnimationClipAsset.h>
+
+#include <Lyra/Utilities/Math.h>
+#include <Lyra/Utilities/String.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {
@@ -58,8 +61,10 @@ namespace lyra
             Vector<uint>        children; ///< Indices into the nodes array.
         };
 
-        uint         root = 0; ///< Index of the root node.
-        Vector<Node> nodes;
+        uint                             root = 0; ///< Index of the root node.
+        Vector<Node>                     nodes;
+        SkeletonAssetHandle              skeleton;   ///< Optional shared skeleton.
+        Vector<AnimationClipAssetHandle> animations; ///< Optional animation clips.
     };
 
     using ModelAssetHandle = AssetHandle<ModelAsset>;

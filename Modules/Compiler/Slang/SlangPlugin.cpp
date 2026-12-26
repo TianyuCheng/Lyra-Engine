@@ -1,13 +1,14 @@
 // global module headers
-#include <Lyra/Utilities/String.h>
+#include <Lyra/Compiler.hpp>
 #include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Compiler/SLCAPI.h>
+#include <Lyra/Utilities/String.h>
 
-#include "SlangUtils.h"
+#include "SlangCompiler.h"
 
 using namespace lyra;
 
-auto get_api_name() -> CString { return "Slang"; }
+CString get_api_name() { return "Slang"; }
+CString get_cache_tag() { return CompilerWrapper::cache_tag(); }
 
 bool create_compiler(CompilerHandle& compiler, const CompilerDescriptor& descriptor)
 {
@@ -73,10 +74,10 @@ bool get_shader_blob(ShaderEntryPoint entry, ShaderBlob& blob)
     return res->get_shader_blob(entry.entry, blob);
 }
 
-bool get_vertex_attributes(ShaderReflectionHandle reflection, ShaderAttributes attrs, GPUVertexAttribute* attributes)
+View<ShaderVertexInput> get_vertex_inputs(ShaderReflectionHandle reflection)
 {
     auto res = reinterpret_cast<ReflectResultInternal*>(reflection.pointer);
-    return res->get_vertex_attributes(attrs, attributes);
+    return res->vertex_inputs;
 }
 
 bool get_immediate_size(ShaderReflectionHandle reflection, uint& size)
@@ -97,6 +98,12 @@ bool get_bind_group_location(ShaderReflectionHandle handle, CString name, uint& 
     return res->get_bind_group_location(name, group);
 }
 
+bool get_struct_layout(ShaderReflectionHandle handle, CString name, uint& struct_size, uint& field_count, ShaderParamFieldDesc* fields)
+{
+    auto res = reinterpret_cast<ReflectResultInternal*>(handle.pointer);
+    return res->get_struct_layout(name, struct_size, field_count, fields);
+}
+
 LYRA_EXPORT auto prepare() -> void
 {
     get_logger()->set_level(parse_log_level_from_env("LYRA_SLANG_VERBOSITY"));
@@ -113,6 +120,7 @@ LYRA_EXPORT auto create() -> ShaderAPI
 {
     auto api                    = ShaderAPI{};
     api.get_api_name            = get_api_name;
+    api.get_cache_tag           = get_cache_tag;
     api.create_compiler         = create_compiler;
     api.delete_compiler         = delete_compiler;
     api.create_module           = create_module;
@@ -120,9 +128,10 @@ LYRA_EXPORT auto create() -> ShaderAPI
     api.create_reflection       = create_reflection;
     api.delete_reflection       = delete_reflection;
     api.get_shader_blob         = get_shader_blob;
-    api.get_vertex_attributes   = get_vertex_attributes;
+    api.get_vertex_inputs       = get_vertex_inputs;
     api.get_bind_group_layouts  = get_bind_group_layouts;
     api.get_bind_group_location = get_bind_group_location;
     api.get_immediate_size      = get_immediate_size;
+    api.get_struct_layout       = get_struct_layout;
     return api;
 }

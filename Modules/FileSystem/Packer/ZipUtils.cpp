@@ -1,5 +1,5 @@
-#include <algorithm>
 #include <miniz.h>
+#include <algorithm>
 
 #include "ZipUtils.h"
 
@@ -12,17 +12,23 @@ static Logger get_shared_logger()
     return logger;
 }
 
-auto lyra::packer::zip::get_logger() -> Logger
+Logger lyra::packer::zip::get_logger()
 {
     return get_shared_logger();
 }
 
-auto ZipArchive::normalize_path(FSPath vpath) -> String
+String ZipArchive::normalize_path(FSPath vpath)
 {
     if (!vpath) return String("");
 
     String s(vpath);
     if (s.empty()) return String("");
+
+    // strip protocol scheme if present (e.g. sys:// or app://)
+    auto pos = s.find("://");
+    if (pos != String::npos) {
+        s.erase(0, pos + 3);
+    }
 
     // replace backslashes with forward slashes to be consistent
     std::replace(s.begin(), s.end(), '\\', '/');

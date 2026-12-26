@@ -17,12 +17,14 @@
 
 #include <windows.h>
 #undef min          // conflicts with std::min
-#undef max          // conflicts with std:max
+#undef max          // conflicts with std::max
 #undef near         // commonly used words
 #undef far          // commonly used words
 #undef GENERIC_READ // conflicts with RHI enum
-#undef OPAUE
+#undef OPAQUE
+#undef TRANSPARENT
 #undef DEBUG
+#undef ERROR
 #undef CreateWindow // undefine CreateWindow macro
 #else
 #endif
@@ -31,10 +33,10 @@
 #undef DEBUG
 #endif
 
-#include <optional>    // for std::optional
-#include <string_view> // for std::string_view
 #include <string>      // for std::string
 #include <cstdlib>     // IWYU pragma: keep
+#include <optional>    // for std::optional
+#include <string_view> // for std::string_view
 
 namespace lyra
 {

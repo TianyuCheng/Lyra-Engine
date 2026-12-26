@@ -3,9 +3,9 @@
 #ifndef LYRA_ENGINE_GRAPHICS_RHIDESCS_H
 #define LYRA_ENGINE_GRAPHICS_RHIDESCS_H
 
-#include <Lyra/Windowing/WSIUtils.h>
 #include <Lyra/Graphics/RHIEnums.h>
 #include <Lyra/Graphics/RHIUtils.h>
+#include <Lyra/Windowing/WSIUtils.h>
 
 namespace lyra
 {
@@ -18,21 +18,22 @@ namespace lyra
     {
         RHIFlags     flags = 0;
         RHIBackend   backend;
-        WindowHandle window = {};
+        StringView   custom_backend = {};
+        WindowHandle window         = {};
     };
 
     struct GPUAdapterDescriptor : public GPUObjectDescriptorBase
     {
-        // nothing here for now
+        GPUFeatureNames features = {};
     };
 
     struct GPUDeviceDescriptor : public GPUObjectDescriptorBase
     {
-        GPUFeatureNames required_features = {};
+        GPUFeatureNames features = {};
     };
 
     // NOTE: Non-WebGPU standard API
-    // WebGPU does not need to directly operating with GPU surface,
+    // WebGPU does not need to directly operate with GPU surface,
     // it should directly work with <canvas> element in web context.
     // This API is inspired by wgpu.
     struct GPUSurfaceDescriptor : public GPUObjectDescriptorBase
@@ -60,7 +61,7 @@ namespace lyra
         friend bool operator==(const GPUBufferDescriptor& lhs, const GPUBufferDescriptor& rhs)
         {
             return lhs.size == rhs.size &&
-                   lhs.usage.value == rhs.usage &&
+                   lhs.usage == rhs.usage &&
                    lhs.virtual_address == rhs.virtual_address;
         }
     };
@@ -100,7 +101,7 @@ namespace lyra
                    lhs.sample_count == rhs.sample_count &&
                    lhs.dimension == rhs.dimension &&
                    lhs.format == rhs.format &&
-                   lhs.usage.value == rhs.usage;
+                   lhs.usage == rhs.usage;
         }
     };
 
@@ -193,9 +194,37 @@ namespace lyra
         GPUFragmentState     fragment      = {};
     };
 
+    // NOTE: Non-WebGPU standard API (Experimental Mesh Shader Extension)
+    // Matches wgpu::MeshPipelineDescriptor (W3C WebGPU Issue #3015)
+    struct GPUMeshPipelineDescriptor : public GPUPipelineDescriptorBase
+    {
+        GPUTaskState         task          = {}; // Optional task (amplification) shader stage
+        GPUMeshState         mesh          = {}; // Required mesh shader stage
+        GPUPrimitiveState    primitive     = {};
+        GPUDepthStencilState depth_stencil = {};
+        GPUMultisampleState  multisample   = {};
+        GPUFragmentState     fragment      = {};
+    };
+
     struct GPURayTracingPipelineDescriptor : public GPUPipelineDescriptorBase
     {
-        uint max_recursion_depth = 5;
+        GPUProgrammableStage    raygen              = {};
+        GPURayTracingMissStages miss                = {};
+        GPURayTracingHitGroups  hit_groups          = {};
+        uint                    max_recursion_depth = 5;
+        uint                    max_payload_size    = 64;
+        uint                    max_attribute_size  = 8;
+    };
+
+    struct GPUTraceRaysDescriptor
+    {
+        GPUShaderBindingTableRegion raygen   = {};
+        GPUShaderBindingTableRegion miss     = {};
+        GPUShaderBindingTableRegion hit      = {};
+        GPUShaderBindingTableRegion callable = {};
+        GPUSize32                   width    = 1;
+        GPUSize32                   height   = 1;
+        GPUSize32                   depth    = 1;
     };
 
     struct GPURenderPassLayout : public GPUObjectDescriptorBase

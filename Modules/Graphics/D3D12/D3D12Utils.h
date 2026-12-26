@@ -1,3 +1,5 @@
+#pragma once
+
 #ifndef LYRA_MODULE_GRAPHICS_D3D12_UTILS_H
 #define LYRA_MODULE_GRAPHICS_D3D12_UTILS_H
 
@@ -11,22 +13,25 @@
 
 #include <D3D12MemAlloc.h>
 
+#include <limits>
 #include <d3d12.h>
 #include <dxgi1_6.h>
-#include <limits>
 #include <wrl/client.h>
 using Microsoft::WRL::ComPtr;
 
+#include <Lyra/Graphics/RHIAPI.h>
+#include <Lyra/Graphics/RHIDescs.h>
+#include <Lyra/Graphics/RHIError.h>
+
+#include <Lyra/Utilities/Sync.h>
 #include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Msgbox.h>
 #include <Lyra/Utilities/Memory.h>
+#include <Lyra/Utilities/Msgbox.h>
+#include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Conversion.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Utilities/Compatibility.h>
-#include <Lyra/Graphics/RHIDescs.h>
-#include <Lyra/Graphics/RHIAPI.h>
-#include <Lyra/Graphics/RHIError.h>
 
 #include "SimpleHeap.h"
 #include "BlockAllocator.h"
@@ -146,6 +151,7 @@ struct D3D12BindGroupHeapAllocator
     BlockAllocator<std::byte> allocator;
     uint                      capacity  = 0;
     uint                      increment = 0;
+    Mutex                     mutex;
 
     void init(uint capacity, D3D12_DESCRIPTOR_HEAP_TYPE type, D3D12_DESCRIPTOR_HEAP_FLAGS flags);
     void reset();
@@ -193,16 +199,16 @@ struct D3D12Buffer
     explicit D3D12Buffer();
     explicit D3D12Buffer(const GPUBufferDescriptor& desc, D3D12_RESOURCE_FLAGS additional_flags = D3D12_RESOURCE_FLAG_NONE);
 
-    void map(GPUSize64 offset = 0, GPUSize64 size = 0);
-    void unmap();
-    bool mapped() const { return mapped_data != nullptr; }
-    void destroy();
-    auto size() const -> size_t { return size_; }
+    void  map(GPUSize64 offset = 0, GPUSize64 size = 0);
+    void  unmap();
+    bool  mapped() const { return mapped_data != nullptr; }
+    void  destroy();
+    usize size() const { return size_; }
 
     bool valid() const { return buffer != nullptr; }
 
     template <typename T>
-    auto get_mapped_data_typed() -> T*
+    T* get_mapped_data_typed()
     {
         return reinterpret_cast<T*>(mapped_data);
     }
@@ -221,8 +227,11 @@ struct D3D12Texture
     ID3D12Resource*      texture    = nullptr;
     D3D12MA::Allocation* allocation = nullptr;
     DXGI_FORMAT          format     = DXGI_FORMAT_UNKNOWN;
+    GPUTextureFormat     rhi_format = GPUTextureFormat::RGBA8UNORM;
+    GPUTextureDimension  dimension  = GPUTextureDimension::x2D;
     GPUExtent2D          area       = {};
     GPUTextureUsageFlags usages     = 0;
+    uint                 mip_levels = 1;
     uint                 samples    = 1;
 
     // implementation in D3D12Texture.cpp
@@ -242,12 +251,16 @@ struct D3D12TextureView
     // differentiate between different usages, so the same image view can
     // be bound for different usages. For D3D12 we will have to create multiple
     // descriptors if there are multiple usages.
-    D3D12CPUDescriptor rtv_view = {};
-    D3D12CPUDescriptor dsv_view = {};
-    D3D12CPUDescriptor srv_view = {};
-    D3D12CPUDescriptor uav_view = {};
+    D3D12CPUDescriptor rtv_view              = {};
+    D3D12CPUDescriptor dsv_view              = {};
+    D3D12CPUDescriptor dsv_read_only_depth   = {};
+    D3D12CPUDescriptor dsv_read_only_stencil = {};
+    D3D12CPUDescriptor dsv_read_only_all     = {};
+    D3D12CPUDescriptor srv_view              = {};
+    D3D12CPUDescriptor uav_view              = {};
 
-    GPUExtent2D area; // used only for RenderArea
+    GPUTextureFormat format = GPUTextureFormat::RGBA8UNORM;
+    GPUExtent2D      area; // used only for RenderArea
 
     // implementation in D3D12Texture.cpp
     explicit D3D12TextureView();
@@ -260,9 +273,11 @@ struct D3D12TextureView
 
     void destroy();
 
+    auto get_dsv(bool depth_read_only, bool stencil_read_only) const -> D3D12_CPU_DESCRIPTOR_HANDLE;
+
     bool valid() const
     {
-        return rtv_view.valid() || dsv_view.valid() || srv_view.valid() || uav_view.valid();
+        return rtv_view.valid() || dsv_view.valid() || dsv_read_only_depth.valid() || srv_view.valid() || uav_view.valid();
     }
 };
 
@@ -416,8 +431,35 @@ struct D3D12BindGroupLayout
     void copy_texture_descriptor(D3D12BindGroupHeap& heap, const GPUBindGroupEntry& entry, const D3D12BindInfo& bind_info, D3D12BindGroup& bind_group);
     void create_buffer_descriptor(D3D12BindGroupHeap& heap, const GPUBindGroupEntry& entry, const D3D12BindInfo& bind_info, D3D12BindGroup& bind_group);
     void create_buffer_cbv_descriptor(D3D12BindGroupHeap& heap, const GPUBindGroupEntry& entry, const D3D12BindInfo& bind_info, D3D12BindGroup& bind_group);
+    void create_buffer_srv_descriptor(D3D12BindGroupHeap& heap, const GPUBindGroupEntry& entry, const D3D12BindInfo& bind_info, D3D12BindGroup& bind_group);
     void create_buffer_uav_descriptor(D3D12BindGroupHeap& heap, const GPUBindGroupEntry& entry, const D3D12BindInfo& bind_info, D3D12BindGroup& bind_group);
     void create_bvh_descriptor(D3D12BindGroupHeap& heap, const GPUBindGroupEntry& entry, const D3D12BindInfo& bind_info, D3D12BindGroup& bind_group);
+};
+
+struct D3D12ResourceTable
+{
+    struct HandleBuffer
+    {
+        ID3D12Resource* buffer = nullptr;
+        uint*           mapped = nullptr;
+    };
+
+    GPUResourceTableDescriptor            desc;
+    HashMap<ulong, GPUResourceTableEntry> entries;
+    AllocationHandle                      default_alloc    = {};
+    AllocationHandle                      sampler_alloc    = {};
+    uint                                  num_bgl_defaults = 0;
+    uint                                  num_bgl_samplers = 0;
+    uint                                  sampler_cap      = 0;
+    HashMap<GPUIndex32, HandleBuffer>     binding_buffers;
+    CString                               label = "";
+
+    explicit D3D12ResourceTable() = default;
+    explicit D3D12ResourceTable(const GPUResourceTableDescriptor& descriptor);
+
+    void update(uint count, const GPUResourceTableEntry* in_entries);
+    void destroy();
+    bool valid() const { return true; }
 };
 
 struct D3D12PipelineLayout
@@ -454,7 +496,8 @@ struct D3D12PipelineLayout
 
 struct D3D12Pipeline
 {
-    ID3D12PipelineState* pipeline = nullptr;
+    ID3D12PipelineState* pipeline     = nullptr;
+    ID3D12StateObject*   state_object = nullptr;
 
     GPUPipelineLayoutHandle layout; // D3D12Pipeline does NOT own this!
 
@@ -463,15 +506,19 @@ struct D3D12Pipeline
     // D3D12 does not record the vertex buffer strides during pipelien creation
     Vector<uint> vertex_buffer_strides;
 
+    // Ordered raytracing shader group export names: [raygen, miss..., hit_groups...]
+    Vector<std::wstring> rt_group_exports;
+
     // implementation in D3D12Pipeline.cpp
     explicit D3D12Pipeline();
     explicit D3D12Pipeline(const GPURenderPipelineDescriptor& desc);
+    explicit D3D12Pipeline(const GPUMeshPipelineDescriptor& desc);
     explicit D3D12Pipeline(const GPUComputePipelineDescriptor& desc);
     explicit D3D12Pipeline(const GPURayTracingPipelineDescriptor& desc);
 
     void destroy();
 
-    bool valid() const { return pipeline != nullptr; }
+    bool valid() const { return pipeline != nullptr || state_object != nullptr; }
 };
 
 struct D3D12Tlas
@@ -501,7 +548,7 @@ struct D3D12Tlas
 
 struct D3D12Blas
 {
-    uint64_t                                              reference  = 0ull;
+    ulong                                                 reference  = 0ull;
     ID3D12Resource*                                       blas       = nullptr;
     D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO sizes      = {};
     D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS  build      = {};
@@ -538,6 +585,8 @@ struct D3D12QuerySet
     bool valid() const { return pool != nullptr || buffer.valid(); }
 };
 
+struct D3D12CommandPool;
+
 struct D3D12CommandBuffer
 {
     ID3D12GraphicsCommandList* command_buffer    = nullptr;
@@ -565,6 +614,20 @@ struct D3D12CommandBuffer
     Vector<FenceOps> wait_fences;
     Vector<FenceOps> signal_fences;
 
+    D3D12CommandPool* pool       = nullptr;
+    GPUQueueType      queue_type = GPUQueueType::DEFAULT;
+    bool              is_bundle  = false;
+
+    struct VertexBufferBinding
+    {
+        D3D12_GPU_VIRTUAL_ADDRESS location = 0;
+        uint                      size     = 0;
+        bool                      bound    = false;
+    };
+
+    HashMap<GPUIndex32, GPUResourceTableHandle>                           bound_resource_tables = {};
+    Array<VertexBufferBinding, D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT> vertex_buffers        = {};
+
     // implementation in D3D12CommandBuffer.cpp
     void wait(const D3D12Fence& fence, GPUBarrierSyncFlags sync);
     void signal(const D3D12Fence& fence, GPUBarrierSyncFlags sync);
@@ -577,67 +640,57 @@ struct D3D12CommandBuffer
 
 struct D3D12CommandPool
 {
-    ID3D12CommandAllocator* command_allocator = nullptr;
-    D3D12_COMMAND_LIST_TYPE command_type;
+    ID3D12CommandAllocator*    command_allocator = nullptr;
+    ID3D12GraphicsCommandList* command_list      = nullptr;
+    D3D12_COMMAND_LIST_TYPE    command_type      = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    D3D12Fence                 fence;
 
     void init(D3D12_COMMAND_LIST_TYPE type);
     void reset();
     void destroy();
-    auto allocate() -> ID3D12GraphicsCommandList*;
+};
+
+struct D3D12CommandPoolManager
+{
+    D3D12_COMMAND_LIST_TYPE command_type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+
+    struct InflightEntry
+    {
+        D3D12CommandPool*       pool = nullptr;
+        GPUCommandEncoderHandle cmd_handle;
+        ID3D12Fence*            fence_to_wait = nullptr;
+        ulong                   fence_value   = 0;
+    };
+
+    Mutex                         mutex;
+    Vector<Own<D3D12CommandPool>> all_pools;
+    Vector<D3D12CommandPool*>     unused_pools;
+    Vector<InflightEntry>         inflight_pools;
+
+    void init(D3D12_COMMAND_LIST_TYPE type);
+    void destroy();
+    auto acquire_pool() -> D3D12CommandPool*;
+    void release_pool(D3D12CommandPool* pool, GPUCommandEncoderHandle cmd_handle, ID3D12Fence* fence_to_wait, ulong fence_value);
+    void process_completed_pools();
+    void wait_idle();
 };
 
 struct D3D12Frame
 {
-    struct CommandBuffer
-    {
-        GPUQueueType       type    = GPUQueueType::DEFAULT;
-        bool               primary = true;
-        bool               used    = false;
-        D3D12CommandBuffer cmd;
-
-        CommandBuffer()
-        {
-            // do nothing
-        }
-
-        void reset()
-        {
-            used = false;
-            cmd.reset();
-        }
-    };
-
-    // used to check command buffer usage,
-    // command buffers are short-lived, only usable within the frame.
-    // frame id must match D3D12Frame's id
     uint frame_id = 0u;
 
-    // D3D12Frame does NOT own this!!!
+    // D3D12Frame does NOT own this!
     GPUFenceHandle         image_available_fence;
     GPUFenceHandle         render_complete_fence;
     Vector<GPUFenceHandle> existing_fences;
 
-    D3D12CommandPool bundle_command_pool;
-    D3D12CommandPool compute_command_pool;
-    D3D12CommandPool graphics_command_pool;
-    D3D12CommandPool transfer_command_pool;
+    bool frame_has_work = false;
 
-    // allocate command buffers
-    Vector<CommandBuffer> allocated_command_buffers;
-
-    // shortcut for cmd buffer
-    auto& command(GPUCommandEncoderHandle handle)
-    {
-        return allocated_command_buffers.at(handle.value).cmd;
-    }
-
-    // impementation in D3D12Frame.cpp
+    // implementation in D3D12Frame.cpp
     void init();
     void wait();
     void reset();
     void free();
-    auto allocate(GPUQueueType type, bool primary) -> GPUCommandEncoderHandle;
-    auto create(const GPUBindGroupDescriptor& desc) -> GPUBindGroupHandle;
     void destroy();
 };
 
@@ -720,6 +773,31 @@ struct D3D12RHI
     // swapchain tracker
     GPUSurfaceHandle surface_tracker;
 
+    // command pool managers
+    D3D12CommandPoolManager                  compute_pool_mgr;
+    D3D12CommandPoolManager                  graphics_pool_mgr;
+    D3D12CommandPoolManager                  transfer_pool_mgr;
+    D3D12CommandPoolManager                  bundle_pool_mgr;
+    D3D12ResourceManager<D3D12CommandBuffer> command_buffers;
+    Mutex                                    command_buffers_mutex;
+    Mutex                                    queue_mutex;
+
+    D3D12CommandPoolManager& get_pool_mgr(GPUQueueType queue, bool primary = true)
+    {
+        if (!primary) return bundle_pool_mgr;
+        switch (queue) {
+            case GPUQueueType::DEFAULT:
+                return graphics_pool_mgr;
+            case GPUQueueType::COMPUTE:
+                return compute_pool_mgr;
+            case GPUQueueType::TRANSFER:
+                return transfer_pool_mgr;
+        }
+        return graphics_pool_mgr;
+    }
+
+    auto command(GPUCommandEncoderHandle handle) -> D3D12CommandBuffer&;
+
     // collection of objects
     D3D12ResourceManager<D3D12Fence>           fences;
     D3D12ResourceManager<D3D12Buffer>          buffers;
@@ -734,6 +812,7 @@ struct D3D12RHI
     D3D12ResourceManager<D3D12PipelineLayout>  pipeline_layouts;
     D3D12ResourceManager<D3D12BindGroupHeap>   bind_group_heaps;
     D3D12ResourceManager<D3D12BindGroupLayout> bind_group_layouts;
+    D3D12ResourceManager<D3D12ResourceTable>   resource_tables;
     D3D12ResourceManager<D3D12Swapchain>       swapchains;
 
     auto current_frame() -> D3D12Frame& { return frames.at(current_frame_index % frames.size()); }
@@ -753,6 +832,11 @@ struct D3D12RHI
         idle_fence.signal(transfer_queue, idle_fence.target);
         idle_fence.wait();
         idle_fence.reset();
+
+        compute_pool_mgr.wait_idle();
+        graphics_pool_mgr.wait_idle();
+        transfer_pool_mgr.wait_idle();
+        bundle_pool_mgr.wait_idle();
     }
 };
 
@@ -827,6 +911,11 @@ namespace api
     void delete_bind_group_heap(GPUBindGroupHeapHandle handle);
     void reset_bind_group_heap(GPUBindGroupHeapHandle handle);
 
+    // resource table apis
+    bool create_resource_table(GPUResourceTableHandle& handle, const GPUResourceTableDescriptor& desc);
+    void delete_resource_table(GPUResourceTableHandle handle);
+    void update_resource_table(GPUResourceTableHandle handle, uint count, const GPUResourceTableEntry* entries);
+
     // pipeline layout apis
     bool create_pipeline_layout(GPUPipelineLayoutHandle& layout, const GPUPipelineLayoutDescriptor& desc);
     void delete_pipeline_layout(GPUPipelineLayoutHandle layout);
@@ -834,10 +923,12 @@ namespace api
     // pipeline apis
     bool create_render_pipeline(GPURenderPipelineHandle& handle, const GPURenderPipelineDescriptor& desc);
     void delete_render_pipeline(GPURenderPipelineHandle pipeline);
+    bool create_mesh_pipeline(GPURenderPipelineHandle& handle, const GPUMeshPipelineDescriptor& desc);
     bool create_compute_pipeline(GPUComputePipelineHandle& handle, const GPUComputePipelineDescriptor& desc);
     void delete_compute_pipeline(GPUComputePipelineHandle pipeline);
     bool create_raytracing_pipeline(GPURayTracingPipelineHandle& handle, const GPURayTracingPipelineDescriptor& desc);
     void delete_raytracing_pipeline(GPURayTracingPipelineHandle pipeline);
+    bool get_raytracing_shader_group_handles(GPURayTracingPipelineHandle pipeline, uint first_group, uint group_count, GPUSize64 data_size, void* data);
 
     // d3d12 frame logic
     void new_frame();
@@ -858,6 +949,7 @@ namespace api
     // device/queue related
     void wait_idle();
     void wait_fence(GPUFenceHandle handle);
+    bool poll_fence(GPUFenceHandle handle);
 
 } // namespace api
 
@@ -875,6 +967,7 @@ namespace cmd
     void set_compute_pipeline(GPUCommandEncoderHandle cmdbuffer, GPUComputePipelineHandle pipeline);
     void set_raytracing_pipeline(GPUCommandEncoderHandle cmdbuffer, GPURayTracingPipelineHandle pipeline);
     void set_bind_group(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUBindGroupHandle bind_group, GPUBufferDynamicOffsets dynamic_offsets);
+    void set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUResourceTableHandle table);
     void set_immediates(GPUCommandEncoderHandle cmdbuffer, uint offset, uint size, const void* data);
     void set_index_buffer(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle buffer, GPUIndexFormat format, GPUSize64 offset, GPUSize64 size);
     void set_vertex_buffer(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 slot, GPUBufferHandle buffer, GPUSize64 offset, GPUSize64 size);
@@ -882,8 +975,11 @@ namespace cmd
     void draw_indexed(GPUCommandEncoderHandle cmdbuffer, GPUSize32 index_count, GPUSize32 instance_count, GPUSize32 first_index, GPUSignedOffset32 base_vertex, GPUSize32 first_instance);
     void draw_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count);
     void draw_indexed_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count);
+    void draw_mesh_tasks(GPUCommandEncoderHandle cmdbuffer, GPUSize32 group_count_x, GPUSize32 group_count_y, GPUSize32 group_count_z);
+    void draw_mesh_tasks_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset);
     void dispatch_workgroups(GPUCommandEncoderHandle cmdbuffer, GPUSize32 x, GPUSize32 y, GPUSize32 z);
     void dispatch_workgroups_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset);
+    void trace_rays(GPUCommandEncoderHandle cmdbuffer, const GPUTraceRaysDescriptor& descriptor);
     void copy_buffer_to_buffer(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle source, GPUSize64 source_offset, GPUBufferHandle destination, GPUSize64 destination_offset, GPUSize64 size);
     void copy_buffer_to_texture(GPUCommandEncoderHandle cmdbuffer, const GPUTexelCopyBufferInfo& source, const GPUTexelCopyTextureInfo& destination, GPUExtent3D copy_size);
     void copy_texture_to_buffer(GPUCommandEncoderHandle cmdbuffer, const GPUTexelCopyTextureInfo& source, const GPUTexelCopyBufferInfo& destination, const GPUExtent3D& copy_size);
@@ -917,6 +1013,8 @@ auto infer_heap_type(GPUBufferUsageFlags usages) -> D3D12_HEAP_TYPE;
 auto infer_buffer_flags(GPUBufferUsageFlags usages) -> D3D12_RESOURCE_FLAGS;
 auto infer_texture_flags(GPUTextureUsageFlags usages, GPUTextureFormat format) -> D3D12_RESOURCE_FLAGS;
 auto infer_texture_format(GPUTextureFormat format) -> DXGI_FORMAT;
+auto infer_typeless_depth_format(GPUTextureFormat format) -> DXGI_FORMAT;
+auto infer_srv_depth_format(GPUTextureFormat format) -> DXGI_FORMAT;
 auto infer_topology_type(GPUPrimitiveTopology topology) -> D3D12_PRIMITIVE_TOPOLOGY_TYPE;
 auto infer_topology(GPUPrimitiveTopology topology) -> D3D12_PRIMITIVE_TOPOLOGY;
 auto infer_row_pitch(DXGI_FORMAT format, uint width, uint bytes_per_row) -> uint;
@@ -965,20 +1063,43 @@ void print_refcnt(T* data)
 }
 
 // helper method for error checking
-inline std::string get_hresult_message(HRESULT hr)
+inline String get_hresult_message(HRESULT hr)
 {
     std::error_code ec(hr, std::system_category());
     return ec.message();
 }
 
+#include <source_location>
+
 // helper method for error checking
-inline void ThrowIfFailed(HRESULT hr)
+inline void ThrowIfFailed(HRESULT hr, const std::source_location loc = std::source_location::current())
 {
     if (FAILED(hr)) {
         // set a breakpoint on this line to catch DirectX API errors
         auto err = get_hresult_message(hr);
-        if (err.c_str())
-            get_logger()->error("error: {}\n", err.c_str());
+        get_logger()->error("D3D12 error at {}:{}: {}\n", loc.file_name(), loc.line(), err.c_str());
+
+        auto rhi = get_rhi();
+        if (rhi && rhi->device) {
+            if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
+                HRESULT reason = rhi->device->GetDeviceRemovedReason();
+                get_logger()->error("[D3D12] Device Removed Reason: 0x{:08X} ({})", (uint)reason, get_hresult_message(reason));
+            }
+            ComPtr<ID3D12InfoQueue> info_queue;
+            if (SUCCEEDED(rhi->device->QueryInterface(IID_PPV_ARGS(&info_queue)))) {
+                UINT64 num_msgs = info_queue->GetNumStoredMessages();
+                UINT64 start    = num_msgs > 20 ? num_msgs - 20 : 0;
+                for (UINT64 i = start; i < num_msgs; ++i) {
+                    SIZE_T msg_len = 0;
+                    info_queue->GetMessage(i, nullptr, &msg_len);
+                    Vector<uint8_t> bytes(msg_len);
+                    D3D12_MESSAGE*  msg = reinterpret_cast<D3D12_MESSAGE*>(bytes.data());
+                    if (SUCCEEDED(info_queue->GetMessage(i, msg, &msg_len))) {
+                        get_logger()->error("[D3D12 InfoQueue] {}", msg->pDescription);
+                    }
+                }
+            }
+        }
 
         switch (hr) {
             case E_OUTOFMEMORY:

@@ -3,13 +3,12 @@
 #ifndef LYRA_ENGINE_RUNTIME_SCRIPT_LAYER_H
 #define LYRA_ENGINE_RUNTIME_SCRIPT_LAYER_H
 
-#include <Lyra/Utilities/Memory.h>
-#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Runtime/AppEnums.h>
+#include <Lyra/Utilities/Memory.h>
 #include <Lyra/Runtime/Application.h>
 #include <Lyra/Scripting/ScriptTypes.h>
+#include <Lyra/Utilities/Collections.h>
 #include <Lyra/Scripting/ScriptCommandQueue.h>
-#include <Lyra/Scripting/ScriptContext.h>
 
 namespace lyra
 {
@@ -24,7 +23,7 @@ namespace lyra
         virtual ~ScriptLayer() = default;
 
         /**
-         * @brief Registers the layer with the Application toolboard and binds stage events.
+         * @brief Registers the layer with the Application services and binds stage events.
          */
         void bind(Application& app);
 
@@ -49,9 +48,20 @@ namespace lyra
         void register_api(const ScriptAPI& api);
 
         /**
+         * @brief Registers all statically registered ScriptAPI tables from ScriptRegistry.
+         */
+        void register_all_static();
+
+        /**
          * @brief Unregisters all registered APIs, scripts, and state.
          */
         void unregister_all();
+
+        /**
+         * @brief Resets runtime script state, pending commands, and scratch memory
+         * while keeping registered APIs, scripts, and components intact.
+         */
+        void reset();
 
         /**
          * @brief Controls the simulation state (Edit vs Play vs Paused).

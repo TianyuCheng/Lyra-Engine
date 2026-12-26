@@ -1,10 +1,12 @@
 #include <fstream>
 
-#include <Lyra/Utilities/Macros.h>
+#include <Lyra/FileSystem/VFSTypes.h>
+
 #include <Lyra/Utilities/Enums.h>
 #include <Lyra/Utilities/Assert.h>
 #include <Lyra/Utilities/Logger.h>
-#include <Lyra/FileSystem/VFSTypes.h>
+#include <Lyra/Utilities/Macros.h>
+#include <Lyra/Utilities/Plugin.h>
 
 using namespace lyra;
 
@@ -17,8 +19,8 @@ FORWARD_DECLARE_API(lyra::packer::zip, FilePackerAPI)
 using FileLoaderPlugin = BuiltinPlugin<FileLoaderAPI>;
 using FilePackerPlugin = BuiltinPlugin<FilePackerAPI>;
 
-static constexpr uint NUM_LOADER_BACKENDS = static_cast<uint>(magic_enum::enum_count<FSLoader>());
-static constexpr uint NUM_PACKER_BACKENDS = static_cast<uint>(magic_enum::enum_count<FSPacker>());
+static constexpr uint NUM_LOADER_BACKENDS = static_cast<uint>(enum_count_v<FSLoader>);
+static constexpr uint NUM_PACKER_BACKENDS = static_cast<uint>(enum_count_v<FSPacker>);
 
 static Own<FileLoaderPlugin> loader_plugins[NUM_LOADER_BACKENDS];
 static Own<FilePackerPlugin> packer_plugins[NUM_PACKER_BACKENDS];
@@ -72,7 +74,7 @@ static FilePackerAPI* create_file_packer_api(FSPacker packer)
 #pragma region FileLoader
 FileLoader::FileLoader(FSLoader loader)
 {
-    api_ = create_file_loader_api(loader);
+    api_                     = create_file_loader_api(loader);
     [[maybe_unused]] bool ok = api_->create_loader(this->loader);
     assert(ok);
 }
@@ -85,8 +87,10 @@ FileLoader::FileLoader(FileLoaderAPI* api, FileLoaderHandle loader)
 
 void FileLoader::destroy()
 {
+    if (api_ == nullptr) return;
     api_->delete_loader(loader);
-    api_ = nullptr;
+    api_   = nullptr;
+    loader = {};
 }
 
 bool FileLoader::exists(FSPath vpath) const
@@ -94,16 +98,17 @@ bool FileLoader::exists(FSPath vpath) const
     return api_->exists_file(loader, vpath);
 }
 
-size_t FileLoader::size(FSPath vpath) const
+usize FileLoader::size(FSPath vpath) const
 {
     return api_->sizeof_file(loader, vpath);
 }
 
-FileHandle FileLoader::open(FSPath vpath) const
+Result<FileHandle> FileLoader::open(FSPath vpath) const
 {
     FileHandle file;
-    [[maybe_unused]] bool ok = api_->open_file(loader, file, vpath);
-    assert(ok);
+    if (!api_->open_file(loader, file, vpath)) {
+        return make_unexpected("Failed to open file: " + String(vpath ? vpath : ""));
+    }
     return file;
 }
 
@@ -112,33 +117,34 @@ void FileLoader::close(FileHandle file) const
     api_->close_file(loader, file);
 }
 
-size_t FileLoader::read(FileHandle file, void* buffer, size_t size) const
+Result<usize> FileLoader::read(FileHandle file, void* buffer, usize size) const
 {
-    size_t read = 0;
-    [[maybe_unused]] bool ok = api_->read_file(loader, file, buffer, size, read);
-    assert(ok);
+    usize read = 0;
+    if (!api_->read_file(loader, file, buffer, size, read)) {
+        return make_unexpected("Failed to read file handle");
+    }
     return read;
 }
 
-void FileLoader::seek(FileHandle file, int64_t offset) const
+Result<void> FileLoader::seek(FileHandle file, int64_t offset) const
 {
-    [[maybe_unused]] bool ok = api_->seek_file(loader, file, offset);
-    assert(ok);
+    if (!api_->seek_file(loader, file, offset)) {
+        return make_unexpected("Failed to seek file handle");
+    }
+    return {};
 }
 
-MountHandle FileLoader::mount(FSPath vpath, const Path& path, uint priority) const
+Result<MountHandle> FileLoader::mount(FSPath vpath, const Path& path, uint priority) const
 {
-    MountHandle mount;
-    [[maybe_unused]] bool ok = api_->mount(loader, mount, vpath, path.c_str(), priority);
-    assert(ok);
-    return mount;
+    return mount(vpath, path.c_str(), priority);
 }
 
-MountHandle FileLoader::mount(FSPath vpath, OSPath path, uint priority) const
+Result<MountHandle> FileLoader::mount(FSPath vpath, OSPath path, uint priority) const
 {
     MountHandle mount;
-    [[maybe_unused]] bool ok = api_->mount(loader, mount, vpath, path, priority);
-    assert(ok);
+    if (!api_->mount(loader, mount, vpath, path, priority) || !mount.valid()) {
+        return make_unexpected("Failed to mount '{}' to '{}'", to_string(path), vpath ? vpath : "");
+    }
     return mount;
 }
 
@@ -151,7 +157,7 @@ void FileLoader::unmount(MountHandle mount) const
 #pragma region FilePacker
 FilePacker::FilePacker(FSPacker packer, OSPath path)
 {
-    api_ = create_file_packer_api(packer);
+    api_                     = create_file_packer_api(packer);
     [[maybe_unused]] bool ok = api_->create_packer(this->packer, path);
     assert(ok);
 }
@@ -164,16 +170,21 @@ FilePacker::FilePacker(FilePackerAPI* api, FilePackerHandle packer)
 
 void FilePacker::destroy()
 {
+    if (api_ == nullptr) return;
     api_->delete_packer(packer);
-    api_ = nullptr;
+    api_   = nullptr;
+    packer = {};
 }
 
-void FilePacker::write(FSPath vpath, void* buffer, size_t size) const
+Result<void> FilePacker::write(FSPath vpath, void* buffer, usize size) const
 {
-    api_->write(packer, vpath, buffer, size);
+    if (!api_->write(packer, vpath, buffer, size)) {
+        return make_unexpected("Failed to write to archive for path: " + String(vpath ? vpath : ""));
+    }
+    return {};
 }
 
-void FilePacker::write(FSPath vpath, const Path& path) const
+Result<void> FilePacker::write(FSPath vpath, const Path& path) const
 {
     // 1024B = 1kb
     // x1024 = 1Mb
@@ -184,20 +195,19 @@ void FilePacker::write(FSPath vpath, const Path& path) const
     std::ifstream ifs(path, std::ios::in | std::ios::binary);
     if (!ifs.good()) {
         spdlog::error("File {} does not exist!", path.string());
-        return;
+        return make_unexpected("File does not exist: " + path.string());
     }
 
     // get file size
     ifs.seekg(0, std::ios::end);
-    std::size_t file_size = static_cast<std::size_t>(ifs.tellg());
+    usize file_size = static_cast<usize>(ifs.tellg());
     ifs.seekg(0, std::ios::beg);
 
     // small file → one-shot read
     if (file_size < chunk) {
         Vector<char> buffer(file_size);
         ifs.read(buffer.data(), buffer.size());
-        write(vpath, buffer.data(), buffer.size());
-        return;
+        return write(vpath, buffer.data(), buffer.size());
     }
 
     // buffered writes
@@ -205,8 +215,13 @@ void FilePacker::write(FSPath vpath, const Path& path) const
     while (ifs) {
         ifs.read(buffer.data(), buffer.size());
         std::streamsize read_bytes = ifs.gcount();
-        if (read_bytes > 0)
-            write(vpath, buffer.data(), static_cast<std::size_t>(read_bytes));
+        if (read_bytes > 0) {
+            auto res = write(vpath, buffer.data(), static_cast<usize>(read_bytes));
+            if (!res) {
+                return res;
+            }
+        }
     }
+    return {};
 }
 #pragma endregion FilePacker

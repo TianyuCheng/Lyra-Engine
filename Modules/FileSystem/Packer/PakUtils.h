@@ -3,13 +3,7 @@
 #ifndef LYRA_MODULE_FILESYSTEM_PAK_BUILDER_UTILS_H
 #define LYRA_MODULE_FILESYSTEM_PAK_BUILDER_UTILS_H
 
-#include <Lyra/Utilities/Path.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Collections.h>
-
-using namespace lyra;
+#include <Lyra/Utilities.hpp>
 
 namespace lyra::packer::pak
 {

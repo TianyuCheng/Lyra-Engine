@@ -1,0 +1,5 @@
+{
+    "tier": "deferred",
+    "complexity": 0.8,
+    "category": "Deferred Renderer"
+}

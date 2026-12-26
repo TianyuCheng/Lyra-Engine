@@ -1,0 +1,7 @@
+{
+    "tier": "effects",
+    "complexity": 0.5,
+    "category": "Post-Processing",
+    "rmse_threshold": 2.0,
+    "mismatch_threshold": 1.0
+}

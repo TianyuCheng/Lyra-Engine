@@ -3,21 +3,22 @@
 #ifndef LYRA_ENGINE_RENDERING_FRAME_GRAPH_H
 #define LYRA_ENGINE_RENDERING_FRAME_GRAPH_H
 
-#include <cassert>
-#include <utility>
-#include <type_traits>
-
-#include <Lyra/Utilities/Hash.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Pointer.h>
-#include <Lyra/Utilities/Function.h>
-#include <Lyra/Utilities/Collections.h>
+#include <Lyra/Rendering/FrameArena.h>
+#include <Lyra/Rendering/GPUTimeline.h>
 
 #include <Lyra/Graphics/RHIHash.h>
 #include <Lyra/Graphics/RHIDescs.h>
 #include <Lyra/Graphics/RHIInits.h>
 #include <Lyra/Graphics/RHITypes.h>
+
+#include <Lyra/Utilities/Hash.h>
+#include <Lyra/Utilities/Assert.h>
+#include <Lyra/Utilities/Logger.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Utilities/String.h>
+#include <Lyra/Utilities/Pointer.h>
+#include <Lyra/Utilities/Function.h>
+#include <Lyra/Utilities/Collections.h>
 
 namespace lyra
 {
@@ -46,97 +47,41 @@ namespace lyra
         RENDER,
     };
 
-    using FGReadOp       = FrameGraphReadOp;
-    using FGWriteOp      = FrameGraphWriteOp;
-    using FGResourceType = FrameGraphResourceType;
-
     // -------------------------------------------------------------------------
     // type identification & traits
     // -------------------------------------------------------------------------
-
-    using ResourceTypeID = const void*;
-
-    template <typename T>
-    inline ResourceTypeID get_resource_type_id()
-    {
-        static const char id = 0;
-        return &id;
-    }
 
     struct FrameGraphPass;
     struct FrameGraphContext;
     struct FrameGraphAllocator;
     struct FrameGraphBarrierBatch;
-
-    template <typename T, typename = void>
-    struct has_pre_read : std::false_type
-    {
-    };
-
-    template <typename T>
-    struct has_pre_read<T, std::void_t<decltype(&T::pre_read)>> : std::true_type
-    {
-    };
-
-    template <typename T>
-    constexpr bool has_pre_read_v = has_pre_read<T>::value;
-
-    template <typename T, typename = void>
-    struct has_pre_write : std::false_type
-    {
-    };
-
-    template <typename T>
-    struct has_pre_write<T, std::void_t<decltype(&T::pre_write)>> : std::true_type
-    {
-    };
-
-    template <typename T>
-    constexpr bool has_pre_write_v = has_pre_write<T>::value;
-
-    template <typename T, typename = void>
-    struct has_batched_pre_read : std::false_type
-    {
-    };
-
-    template <typename T>
-    struct has_batched_pre_read<T, std::void_t<decltype(std::declval<T>().pre_read(
-                                       std::declval<FrameGraphContext*>(),
-                                       std::declval<FrameGraphPass*>(),
-                                       std::declval<FrameGraphReadOp>(),
-                                       std::declval<FrameGraphBarrierBatch*>()))>> : std::true_type
-    {
-    };
-
-    template <typename T>
-    constexpr bool has_batched_pre_read_v = has_batched_pre_read<T>::value;
-
-    template <typename T, typename = void>
-    struct has_batched_pre_write : std::false_type
-    {
-    };
-
-    template <typename T>
-    struct has_batched_pre_write<T, std::void_t<decltype(std::declval<T>().pre_write(
-                                        std::declval<FrameGraphContext*>(),
-                                        std::declval<FrameGraphPass*>(),
-                                        std::declval<FrameGraphWriteOp>(),
-                                        std::declval<FrameGraphBarrierBatch*>()))>> : std::true_type
-    {
-    };
-
-    template <typename T>
-    constexpr bool has_batched_pre_write_v = has_batched_pre_write<T>::value;
+    struct FrameGraphTexture;
+    struct FrameGraphBuffer;
+    struct FrameArena;
+    struct ViewUniforms;
+    struct FrameUniforms;
+    struct SceneLighting;
+    struct ResourceRetire;
 
     // -------------------------------------------------------------------------
     // strongly-typed resource handle (supports SSA versioning)
     // -------------------------------------------------------------------------
 
+    /**
+     * @brief Strongly-typed handle referencing a specific SSA version of a logical FrameGraph resource.
+     *
+     * @tparam T Resource payload type (or void for an untyped FrameGraphResource).
+     *
+     * A handle pairs a logical resource ID (`id` / `rsid()`) with an SSA `version`
+     * incremented on each `write()` or `duplicate()`. Compile-time dependency analysis
+     * uses `(id, version)` to order passes, and runtime `FrameGraphResources::get()`
+     * resolves `(id, version)` to the backing physical resource.
+     */
     template <typename T = void>
     struct FrameGraphHandle
     {
-        uint id      = ~0u;
-        uint version = 0;
+        uint id      = ~0u; ///< Logical resource ID (`rsid`) in FrameGraph::resources.
+        uint version = 0;   ///< SSA version of the logical resource.
 
         constexpr FrameGraphHandle() = default;
         constexpr explicit FrameGraphHandle(uint id, uint version = 0) : id(id), version(version) {}
@@ -147,14 +92,16 @@ namespace lyra
             : id(other.id), version(other.version) {}
 
         template <typename U>
-        [[nodiscard]] constexpr FrameGraphHandle<U> cast() const noexcept
+        constexpr FrameGraphHandle<U> cast() const noexcept
         {
             return FrameGraphHandle<U>{id, version};
         }
 
-        [[nodiscard]] constexpr uint rsid() const noexcept { return id; }
-        [[nodiscard]] constexpr bool valid() const noexcept { return id != ~0u; }
-        constexpr void               reset() noexcept
+        constexpr uint rsid() const noexcept { return id; }       ///< Logical resource ID.
+        constexpr uint logical_id() const noexcept { return id; } ///< Alias for rsid().
+        constexpr bool valid() const noexcept { return id != ~0u; }
+
+        constexpr void reset() noexcept
         {
             id      = ~0u;
             version = 0;
@@ -182,18 +129,23 @@ namespace lyra
         Vector<GPUTextureBarrier> texture_barriers;
         Vector<GPUBufferBarrier>  buffer_barriers;
 
-        void add_texture_barrier(GPUTextureBarrier barrier)
+        void add_barrier(const GPUTextureBarrier& barrier)
         {
             texture_barriers.push_back(barrier);
         }
 
-        void add_buffer_barrier(GPUBufferBarrier barrier)
+        void add_barrier(const GPUBufferBarrier& barrier)
         {
             buffer_barriers.push_back(barrier);
         }
 
         void submit(const GPUCommandBuffer& cmdlist)
         {
+            if (!cmdlist.handle.valid()) {
+                texture_barriers.clear();
+                buffer_barriers.clear();
+                return;
+            }
             if (!texture_barriers.empty()) {
                 cmdlist.resource_barrier(texture_barriers);
                 texture_barriers.clear();
@@ -209,136 +161,176 @@ namespace lyra
     // resource model & entries
     // -------------------------------------------------------------------------
 
-    struct FrameGraphResourceModel
-    {
-        FrameGraphResourceType type = FrameGraphResourceType::TRANSIENT;
+    struct FrameGraphResourceEntry;
 
-        virtual ~FrameGraphResourceModel()                                                                                                         = default;
-        virtual ResourceTypeID get_type_id() const                                                                                                 = 0;
-        virtual void           create(FrameGraphAllocator* allocator)                                                                              = 0;
-        virtual void           destroy(FrameGraphAllocator* allocator)                                                                             = 0;
-        virtual void           pre_read(FrameGraphContext* context, FrameGraphPass* pass, FrameGraphReadOp op, FrameGraphBarrierBatch* barriers)   = 0;
-        virtual void           pre_write(FrameGraphContext* context, FrameGraphPass* pass, FrameGraphWriteOp op, FrameGraphBarrierBatch* barriers) = 0;
-    };
-
-    template <typename T>
-    struct FrameGraphResourceEntry : public FrameGraphResourceModel
-    {
-        typename T::Descriptor desc;
-        T                      value;
-
-        ResourceTypeID get_type_id() const override
-        {
-            return get_resource_type_id<T>();
-        }
-
-        void create(FrameGraphAllocator* allocator) override
-        {
-            if (type == FrameGraphResourceType::TRANSIENT)
-                value.create(allocator, desc);
-        }
-
-        void destroy(FrameGraphAllocator* allocator) override
-        {
-            if (type == FrameGraphResourceType::TRANSIENT)
-                value.destroy(allocator, desc);
-        }
-
-        void pre_read(FrameGraphContext* context, FrameGraphPass* pass, FrameGraphReadOp op, FrameGraphBarrierBatch* barriers) override
-        {
-            if constexpr (has_batched_pre_read_v<T>)
-                value.pre_read(context, pass, op, barriers);
-            else if constexpr (has_pre_read_v<T>)
-                value.pre_read(context, pass, op);
-        }
-
-        void pre_write(FrameGraphContext* context, FrameGraphPass* pass, FrameGraphWriteOp op, FrameGraphBarrierBatch* barriers) override
-        {
-            if constexpr (has_batched_pre_write_v<T>)
-                value.pre_write(context, pass, op, barriers);
-            else if constexpr (has_pre_write_v<T>)
-                value.pre_write(context, pass, op);
-        }
-    };
-
+    /**
+     * @brief Graph node representing a logical resource timeline.
+     *
+     * Separates logical resource identity (`rsid`) and SSA version tracking
+     * (`version_producers` / `version_consumers`) from the backing physical
+     * allocation (`physical_id` / `entry` in `FrameGraph::physical_resources`).
+     * Multiple logical nodes (via `duplicate()`) and all versions of a logical
+     * resource currently share a single physical resource.
+     */
     struct FrameGraphResourceNode
     {
-        FrameGraphResourceModel* entry        = nullptr;
-        uint                     rsid         = 0;
-        uint                     physical_id  = 0;
+        static constexpr uint invalid_pass = ~0u;
+
+        FrameGraphResourceEntry* entry        = nullptr; ///< Cached pointer to physical_resources[physical_id].
+        uint                     rsid         = 0;       ///< Logical resource ID (index in FrameGraph::resources).
+        uint                     physical_id  = 0;       ///< Physical resource ID (index in FrameGraph::physical_resources).
         uint                     creator_pass = 0;
         uint                     refcnt       = 0;
         uint                     last_pass    = ~0u;
         bool                     duplicate    = false;
         Vector<uint>             consumers    = {};
         Vector<uint>             producers    = {};
+
+        Vector<uint>         version_producers = {}; ///< SSA version -> producer pass ID (invalid_pass if unproduced).
+        Vector<Vector<uint>> version_consumers = {}; ///< SSA version -> consumer pass IDs.
+
+        void set_version_producer(uint version, uint pass_id)
+        {
+            if (version >= version_producers.size())
+                version_producers.resize(version + 1, invalid_pass);
+            version_producers[version] = pass_id;
+        }
+
+        uint get_version_producer(uint version) const noexcept
+        {
+            return (version < version_producers.size()) ? version_producers[version] : invalid_pass;
+        }
+
+        void add_version_consumer(uint version, uint pass_id)
+        {
+            if (version >= version_consumers.size())
+                version_consumers.resize(version + 1);
+            version_consumers[version].push_back(pass_id);
+        }
     };
 
+    /**
+     * @brief Runtime resource registry passed to FrameGraph pass callbacks.
+     *
+     * Resolves a logical resource handle `(id, version)` to its backing physical
+     * resource (`FrameGraphResourceEntry`). Currently all versions of a logical
+     * resource resolve to the same physical allocation, while per-version flags
+     * ensure runtime lookups validate SSA version semantics consistently with
+     * compile-time dependency analysis.
+     */
     struct FrameGraphResources
     {
     public:
         friend struct FrameGraph;
 
-        void put(uint rsid, FrameGraphResourceModel* resource)
+        /**
+         * @brief Bind a physical resource to a logical resource ID.
+         */
+        void put(uint rsid, FrameGraphResourceEntry* resource)
         {
-            if (rsid >= data.size())
-                data.resize(rsid + 1, nullptr);
-            data[rsid] = resource;
+            if (rsid >= entries.size())
+                entries.resize(rsid + 1);
+            entries[rsid].physical = resource;
         }
 
+        /**
+         * @brief Bind a physical resource to a specific `(logical_id, version)` pair.
+         */
+        void put_version(uint rsid, uint version, FrameGraphResourceEntry* resource)
+        {
+            if (rsid >= entries.size())
+                entries.resize(rsid + 1);
+            auto& entry = entries[rsid];
+            if (resource != nullptr) {
+                entry.physical = resource;
+                if (version >= entry.produced_versions.size())
+                    entry.produced_versions.resize(version + 1, false);
+                entry.produced_versions[version] = true;
+            }
+        }
+
+        /**
+         * @brief Resolve a typed handle `(logical_id, version)` to its physical resource.
+         */
         template <typename T>
         const T* get(FrameGraphHandle<T> handle) const
         {
-            return get<T>(handle.id);
+            return get_typed<T>(resolve(handle.id, handle.version));
         }
 
         template <typename T>
         T* get_mut(FrameGraphHandle<T> handle)
         {
-            return get_mut<T>(handle.id);
+            return get_typed_mut<T>(resolve(handle.id, handle.version));
         }
 
+        /**
+         * @brief Resolve an untyped handle `(logical_id, version)` to a typed physical resource.
+         */
         template <typename T>
         const T* get(FrameGraphResource handle) const
         {
-            return get<T>(handle.id);
+            return get_typed<T>(resolve(handle.id, handle.version));
         }
 
         template <typename T>
         T* get_mut(FrameGraphResource handle)
         {
-            return get_mut<T>(handle.id);
+            return get_typed_mut<T>(resolve(handle.id, handle.version));
         }
 
+        /**
+         * @brief Raw logical-ID lookup (bypasses SSA version resolution).
+         */
         template <typename T>
         const T* get(uint rsid) const
         {
-            if (rsid >= data.size() || !data[rsid])
+            if (rsid >= entries.size())
                 return nullptr;
-
-            assert(data[rsid]->get_type_id() == get_resource_type_id<T>() && "FrameGraphResources::get<T>: resource type mismatch!");
-            auto* resource = static_cast<FrameGraphResourceEntry<T>*>(data[rsid]);
-            return resource ? &resource->value : nullptr;
+            return get_typed<T>(entries[rsid].physical);
         }
 
         template <typename T>
         T* get_mut(uint rsid)
         {
-            if (rsid >= data.size() || !data[rsid])
+            if (rsid >= entries.size())
                 return nullptr;
-
-            assert(data[rsid]->get_type_id() == get_resource_type_id<T>() && "FrameGraphResources::get_mut<T>: resource type mismatch!");
-            auto* resource = static_cast<FrameGraphResourceEntry<T>*>(data[rsid]);
-            return resource ? &resource->value : nullptr;
+            return get_typed_mut<T>(entries[rsid].physical);
         }
 
-        void reset(size_t size)
+        void reset(usize size)
         {
-            data.assign(size, nullptr);
+            entries.clear();
+            entries.resize(size);
         }
 
     private:
-        Vector<FrameGraphResourceModel*> data = {};
+        struct ResourceEntry
+        {
+            FrameGraphResourceEntry* physical          = nullptr;
+            Vector<bool>             produced_versions = {};
+        };
+
+        FrameGraphResourceEntry* resolve(uint rsid, uint version) const
+        {
+            if (rsid >= entries.size())
+                return nullptr;
+
+            const auto& entry = entries[rsid];
+            if (version < entry.produced_versions.size() && entry.produced_versions[version])
+                return entry.physical;
+
+            assert(false && "FrameGraphResources::get: requested resource version was never produced!");
+            return entry.physical;
+        }
+
+        template <typename T>
+        static const T* get_typed(const FrameGraphResourceEntry* entry);
+
+        template <typename T>
+        static T* get_typed_mut(FrameGraphResourceEntry* entry);
+
+        Vector<ResourceEntry> entries = {};
     };
 
     // -------------------------------------------------------------------------
@@ -372,7 +364,7 @@ namespace lyra
         FrameGraphPass& operator=(FrameGraphPass&&)      = delete;
 
         template <typename T = void, typename F>
-        auto compile(F&& f) -> T
+        T compile(F&& f)
         {
             if constexpr (std::is_void_v<T>) {
                 f(*this);
@@ -385,13 +377,18 @@ namespace lyra
         void execute(ExecuteCallback&& f) { this->callback = std::move(f); }
 
         // prevent from being culled
-        void                     preserve() { preserved = true; }
-        [[nodiscard]] bool       is_preserved() const { return preserved; }
-        [[nodiscard]] StringView get_name() const { return name; }
+        void preserve() { is_preserved = true; }
+        bool preserved() const { return is_preserved; }
+
+        void set_queue(GPUQueueType queue) { queue_type = queue; }
+        auto get_queue() const -> GPUQueueType { return queue_type; }
+
+        auto get_name() const -> StringView { return name; }
 
     private:
-        String          name      = "";
-        bool            preserved = false;
+        String          name         = "";
+        bool            is_preserved = false;
+        GPUQueueType    queue_type   = GPUQueueType::DEFAULT;
         ExecuteCallback callback;
     };
 
@@ -402,21 +399,72 @@ namespace lyra
         uint                            refcnt  = 0;
         Vector<FrameGraphReadResource>  reads   = {};
         Vector<FrameGraphWriteResource> writes  = {};
-        Vector<FrameGraphResource>      creates = {};
-        Vector<FrameGraphResource>      deletes = {};
+        Vector<uint>                    creates = {};
+        Vector<uint>                    deletes = {};
 
-        bool active() const { return refcnt != 0 || (entry && entry->is_preserved()); }
+        bool active() const { return refcnt != 0 || (entry && entry->preserved()); }
+        auto get_queue() const -> GPUQueueType { return entry ? entry->get_queue() : GPUQueueType::DEFAULT; }
     };
 
     // -------------------------------------------------------------------------
     // context
     // -------------------------------------------------------------------------
 
+    /**
+     * @brief External fence wait dependency attached to a FrameGraph execution.
+     *
+     * When `resource` is valid, the wait is emitted on the first batch/pass
+     * that accesses that resource's backing physical allocation; otherwise it
+     * is emitted on the first executed batch/pass.
+     */
+    struct FrameGraphExternalWait
+    {
+        GPUFence           fence{};
+        GPUBarrierSync     sync = GPUBarrierSync::ALL;
+        FrameGraphResource resource{};
+    };
+
+    /**
+     * @brief External fence signal dependency attached to a FrameGraph execution.
+     *
+     * When `resource` is valid, the signal is emitted after the last batch/pass
+     * that writes or presents that resource's backing physical allocation;
+     * otherwise it is emitted after the final executed batch/pass.
+     */
+    struct FrameGraphExternalSignal
+    {
+        GPUFence           fence{};
+        GPUBarrierSync     sync = GPUBarrierSync::ALL;
+        FrameGraphResource resource{};
+    };
+
     struct FrameGraphContext
     {
-        GPUDevice        device;
-        GPUSurface       surface;
-        GPUCommandBuffer cmdlist;
+        GPUDevice                        device;
+        GPUSurface                       surface;
+        GPUCommandBuffer                 cmdlist;
+        FrameArena*                      arena          = nullptr;
+        ViewUniforms*                    view_uniforms  = nullptr;
+        SceneLighting*                   scene_lighting = nullptr;
+        FrameUniforms*                   frame_uniforms = nullptr;
+        Vector<FrameGraphExternalWait>   external_waits;
+        Vector<FrameGraphExternalSignal> external_signals;
+
+        auto allocate(const GPUBindGroupDescriptor& descriptor) const -> GPUBindGroup;
+        auto allocate_uniform(usize size, usize alignment = 256) const -> GPUBufferSlice;
+
+        template <typename T>
+        GPUBufferSlice create_uniform(const T& data, usize alignment = 256) const
+        {
+            DEBUG_ASSERT(arena != nullptr, "FrameGraphContext::create_uniform requires a valid FrameArena");
+            if (!arena) {
+                spdlog::error("FrameGraphContext::create_uniform called without an active FrameArena");
+                return {};
+            }
+            return arena->create_uniform(data, alignment, device);
+        }
+
+        auto create_uniform(const void* data, usize size, usize alignment = 256) const -> GPUBufferSlice;
     };
 
     // -------------------------------------------------------------------------
@@ -426,12 +474,15 @@ namespace lyra
     template <typename T>
     struct FrameGraphAllocatorEntry
     {
-        T    data;
-        bool used = false;
+        T     data;
+        bool  used             = false;
+        uint  unused_frames    = 0;
+        ulong queue_targets[3] = {0, 0, 0};
     };
 
     using FGBufferObject = GPUBufferHandle;
-    using FGBufferVector = Vector<FrameGraphAllocatorEntry<FGBufferObject>>;
+    using FGBufferEntry  = FrameGraphAllocatorEntry<FGBufferObject>;
+    using FGBufferVector = Vector<FGBufferEntry>;
 
     struct FGTextureObject
     {
@@ -449,21 +500,80 @@ namespace lyra
         }
     };
 
-    using FGTextureVector = Vector<FrameGraphAllocatorEntry<FGTextureObject>>;
+    using FGTextureEntry  = FrameGraphAllocatorEntry<FGTextureObject>;
+    using FGTextureVector = Vector<FGTextureEntry>;
 
     struct FrameGraphAllocator
     {
     public:
-        auto allocate(const GPUBufferDescriptor& descriptor) -> FGBufferObject;
-        void recycle(const GPUBufferDescriptor& descriptor, FGBufferObject buffer);
+        explicit FrameGraphAllocator(ResourceRetire* retire = nullptr, GPUDevice device = {});
+        virtual ~FrameGraphAllocator();
 
-        auto allocate(const GPUTextureDescriptor& descriptor) -> FGTextureObject;
-        void recycle(const GPUTextureDescriptor& descriptor, FGTextureObject texture);
+        void set_device(GPUDevice in_device) { owner_device = in_device; }
+        auto get_device() const -> GPUDevice { return owner_device; }
+
+        void set_retire(ResourceRetire* in_retire) { retire = in_retire; }
+        auto get_retire() const -> ResourceRetire* { return retire; }
+
+        auto get_timeline() -> GPUTimeline& { return timeline; }
+        auto get_timeline() const -> const GPUTimeline& { return timeline; }
+
+        auto allocate(const GPUBufferDescriptor& descriptor, GPUQueueType queue = GPUQueueType::DEFAULT) -> FGBufferObject;
+        void recycle(const GPUBufferDescriptor& descriptor, FGBufferObject buffer, GPUQueueType queue = GPUQueueType::DEFAULT, ulong timeline_value = 0);
+
+        auto allocate(const GPUTextureDescriptor& descriptor, GPUQueueType queue = GPUQueueType::DEFAULT) -> FGTextureObject;
+        void recycle(const GPUTextureDescriptor& descriptor, FGTextureObject texture, GPUQueueType queue = GPUQueueType::DEFAULT, ulong timeline_value = 0);
+
+        void reclaim_unused();
+        void reclaim_unused_if(FunctionRef<bool(const GPUTextureDescriptor&)> texture_pred);
+        void reclaim_unused_if(FunctionRef<bool(const GPUBufferDescriptor&)> buffer_pred);
+        void reclaim_unused_if(FunctionRef<bool(const GPUTextureDescriptor&)> texture_pred, FunctionRef<bool(const GPUBufferDescriptor&)> buffer_pred);
+        void tick(uint max_unused_frames = 60);
+
+        void clear();
+
+        uint allocated_texture_count() const;
+        uint allocated_buffer_count() const;
 
     private:
+        bool is_entry_reusable(const ulong (&queue_targets)[3], GPUQueueType queue) const;
+        void release_texture_entry(FGTextureEntry& entry, bool immediate);
+        void release_buffer_entry(FGBufferEntry& entry, bool immediate);
+
+        GPUDevice                                      owner_device{};
+        ResourceRetire*                                retire = nullptr;
+        GPUTimeline                                    timeline;
         HashMap<GPUBufferDescriptor, FGBufferVector>   buffers;
         HashMap<GPUTextureDescriptor, FGTextureVector> textures;
     };
+
+    FORCE_INLINE GPUBindGroup FrameGraphContext::allocate(const GPUBindGroupDescriptor& descriptor) const
+    {
+        if (arena) {
+            return arena->allocate(descriptor, device);
+        }
+        return device.create_bind_group(descriptor);
+    }
+
+    FORCE_INLINE GPUBufferSlice FrameGraphContext::allocate_uniform(usize size, usize alignment) const
+    {
+        DEBUG_ASSERT(arena != nullptr, "FrameGraphContext::allocate_uniform requires a valid FrameArena");
+        if (!arena) {
+            spdlog::error("FrameGraphContext::allocate_uniform called without an active FrameArena");
+            return {};
+        }
+        return arena->allocate_uniform(size, alignment, device);
+    }
+
+    FORCE_INLINE GPUBufferSlice FrameGraphContext::create_uniform(const void* data, usize size, usize alignment) const
+    {
+        DEBUG_ASSERT(arena != nullptr, "FrameGraphContext::create_uniform requires a valid FrameArena");
+        if (!arena) {
+            spdlog::error("FrameGraphContext::create_uniform called without an active FrameArena");
+            return {};
+        }
+        return arena->create_uniform(data, size, alignment, device);
+    }
 
     // -------------------------------------------------------------------------
     // built-in resource types
@@ -474,34 +584,42 @@ namespace lyra
         using Self       = FrameGraphTexture;
         using Descriptor = GPUTextureDescriptor;
 
-        void create(FrameGraphAllocator* allocator, const Descriptor& descriptor)
+        void create(FrameGraphAllocator* allocator, const Descriptor& descriptor, GPUQueueType queue = GPUQueueType::DEFAULT)
         {
-            auto handle = allocator->allocate(descriptor);
+            assert(allocator && "FrameGraphTexture::create requires a valid allocator");
+            auto handle = allocator->allocate(descriptor, queue);
             texture     = handle.texture;
             view        = handle.view;
-            state       = undefined_state();
+            state       = undefined_texture_state();
+            written     = false;
+            this->queue = queue;
             format      = descriptor.format;
             layers      = descriptor.array_layers;
             levels      = descriptor.mip_level_count;
         }
 
-        void destroy(FrameGraphAllocator* allocator, const Descriptor& descriptor)
+        void destroy(FrameGraphAllocator* allocator, const Descriptor& descriptor, GPUQueueType queue = GPUQueueType::DEFAULT, ulong timeline_value = 0)
         {
+            assert(allocator && "FrameGraphTexture::destroy requires a valid allocator");
             auto handle = FGTextureObject{texture, view};
-            allocator->recycle(descriptor, handle);
+            allocator->recycle(descriptor, handle, queue, timeline_value);
             texture.reset();
             view.reset();
+            written     = false;
+            this->queue = GPUQueueType::DEFAULT;
         }
 
         void pre_read(FrameGraphContext* context, FrameGraphPass* pass, FrameGraphReadOp op, FrameGraphBarrierBatch* barriers = nullptr);
         void pre_write(FrameGraphContext* context, FrameGraphPass* pass, FrameGraphWriteOp op, FrameGraphBarrierBatch* barriers = nullptr);
 
-        GPUTextureHandle     texture;
-        GPUTextureViewHandle view;
-        GPUTextureFormat     format{};
-        uint                 layers = 1;
-        uint                 levels = 1;
-        TransitionState      state  = undefined_state();
+        GPUTextureHandle       texture;
+        GPUTextureViewHandle   view;
+        GPUTextureFormat       format{};
+        uint                   layers  = 1;
+        uint                   levels  = 1;
+        TextureTransitionState state   = undefined_texture_state();
+        bool                   written = false;
+        GPUQueueType           queue   = GPUQueueType::DEFAULT;
     };
 
     struct FrameGraphBuffer
@@ -509,22 +627,157 @@ namespace lyra
         using Self       = FrameGraphBuffer;
         using Descriptor = GPUBufferDescriptor;
 
-        void create(FrameGraphAllocator* allocator, const Descriptor& descriptor)
+        void create(FrameGraphAllocator* allocator, const Descriptor& descriptor, GPUQueueType queue = GPUQueueType::DEFAULT)
         {
-            buffer = allocator->allocate(descriptor);
+            assert(allocator && "FrameGraphBuffer::create requires a valid allocator");
+            buffer      = allocator->allocate(descriptor, queue);
+            size        = descriptor.size;
+            state       = undefined_buffer_state();
+            written     = false;
+            this->queue = queue;
         }
 
-        void destroy(FrameGraphAllocator* allocator, const Descriptor& descriptor)
+        void destroy(FrameGraphAllocator* allocator, const Descriptor& descriptor, GPUQueueType queue = GPUQueueType::DEFAULT, ulong timeline_value = 0)
         {
-            allocator->recycle(descriptor, buffer);
+            assert(allocator && "FrameGraphBuffer::destroy requires a valid allocator");
+            allocator->recycle(descriptor, buffer, queue, timeline_value);
             buffer.reset();
+            size        = 0;
+            state       = undefined_buffer_state();
+            written     = false;
+            this->queue = GPUQueueType::DEFAULT;
         }
 
         void pre_read(FrameGraphContext* context, FrameGraphPass* pass, FrameGraphReadOp op, FrameGraphBarrierBatch* barriers = nullptr);
         void pre_write(FrameGraphContext* context, FrameGraphPass* pass, FrameGraphWriteOp op, FrameGraphBarrierBatch* barriers = nullptr);
 
-        GPUBufferHandle buffer;
+        GPUBufferHandle       buffer;
+        GPUSize64             size    = 0;
+        BufferTransitionState state   = undefined_buffer_state();
+        bool                  written = false;
+        GPUQueueType          queue   = GPUQueueType::DEFAULT;
     };
+
+    // -------------------------------------------------------------------------
+    // variant resource entry
+    // -------------------------------------------------------------------------
+
+    struct FrameGraphTexturePayload
+    {
+        FrameGraphTexture::Descriptor desc{};
+        FrameGraphTexture             value{};
+    };
+
+    struct FrameGraphBufferPayload
+    {
+        FrameGraphBuffer::Descriptor desc{};
+        FrameGraphBuffer             value{};
+    };
+
+    struct FrameGraphResourceEntry
+    {
+        FrameGraphResourceType                                     type = FrameGraphResourceType::TRANSIENT;
+        Variant<FrameGraphTexturePayload, FrameGraphBufferPayload> payload;
+
+        void create(FrameGraphAllocator* allocator, GPUQueueType queue = GPUQueueType::DEFAULT)
+        {
+            assert(allocator && "FrameGraphResourceEntry::create requires a valid allocator");
+            if (type != FrameGraphResourceType::TRANSIENT) return;
+            std::visit([&](auto& p) {
+                p.value.create(allocator, p.desc, queue);
+            },
+                payload);
+        }
+
+        void destroy(FrameGraphAllocator* allocator, GPUQueueType queue = GPUQueueType::DEFAULT, ulong timeline_value = 0)
+        {
+            assert(allocator && "FrameGraphResourceEntry::destroy requires a valid allocator");
+            if (type != FrameGraphResourceType::TRANSIENT) return;
+            std::visit([&](auto& p) {
+                p.value.destroy(allocator, p.desc, queue, timeline_value);
+            },
+                payload);
+        }
+
+        void pre_read(FrameGraphContext* context, FrameGraphPass* pass, FrameGraphReadOp op, FrameGraphBarrierBatch* barriers)
+        {
+            std::visit([&](auto& p) {
+                p.value.pre_read(context, pass, op, barriers);
+            },
+                payload);
+        }
+
+        void pre_write(FrameGraphContext* context, FrameGraphPass* pass, FrameGraphWriteOp op, FrameGraphBarrierBatch* barriers)
+        {
+            std::visit([&](auto& p) {
+                p.value.pre_write(context, pass, op, barriers);
+            },
+                payload);
+        }
+
+        template <typename T>
+        const T* get_value() const noexcept
+        {
+            if constexpr (std::is_same_v<T, FrameGraphTexture>) {
+                auto p = std::get_if<FrameGraphTexturePayload>(&payload);
+                return p ? &p->value : nullptr;
+            } else if constexpr (std::is_same_v<T, FrameGraphBuffer>) {
+                auto p = std::get_if<FrameGraphBufferPayload>(&payload);
+                return p ? &p->value : nullptr;
+            } else {
+                static_assert(std::is_same_v<T, FrameGraphTexture> || std::is_same_v<T, FrameGraphBuffer>,
+                    "Unsupported FrameGraph resource type");
+                return nullptr;
+            }
+        }
+
+        template <typename T>
+        T* get_value_mut() noexcept
+        {
+            return const_cast<T*>(static_cast<const FrameGraphResourceEntry*>(this)->get_value<T>());
+        }
+    };
+
+    template <typename T>
+    inline Own<FrameGraphResourceEntry> make_resource_entry(
+        FrameGraphResourceType        type,
+        const typename T::Descriptor& desc,
+        const T&                      value = {})
+    {
+        auto entry  = std::make_unique<FrameGraphResourceEntry>();
+        entry->type = type;
+        if constexpr (std::is_same_v<T, FrameGraphTexture>) {
+            entry->payload = FrameGraphTexturePayload{desc, value};
+        } else if constexpr (std::is_same_v<T, FrameGraphBuffer>) {
+            entry->payload = FrameGraphBufferPayload{desc, value};
+        } else {
+            static_assert(std::is_same_v<T, FrameGraphTexture> || std::is_same_v<T, FrameGraphBuffer>,
+                "Unsupported FrameGraph resource type");
+        }
+        return entry;
+    }
+
+    template <typename T>
+    inline const T* FrameGraphResources::get_typed(const FrameGraphResourceEntry* entry)
+    {
+        if (!entry)
+            return nullptr;
+
+        auto value = entry->get_value<T>();
+        assert(value != nullptr && "FrameGraphResources::get<T>: resource type mismatch!");
+        return value;
+    }
+
+    template <typename T>
+    inline T* FrameGraphResources::get_typed_mut(FrameGraphResourceEntry* entry)
+    {
+        if (!entry)
+            return nullptr;
+
+        auto value = entry->get_value_mut<T>();
+        assert(value != nullptr && "FrameGraphResources::get_mut<T>: resource type mismatch!");
+        return value;
+    }
 
     // -------------------------------------------------------------------------
     // graph
@@ -532,6 +785,24 @@ namespace lyra
 
     struct FrameGraphBuilder;
     struct FrameGraphPassBuilder;
+
+    struct FrameGraphSyncPoint
+    {
+        uint         sync_id    = 0;
+        GPUQueueType from_queue = GPUQueueType::DEFAULT;
+        GPUQueueType to_queue   = GPUQueueType::DEFAULT;
+        uint         from_pass  = ~0u;
+        uint         to_pass    = ~0u;
+    };
+
+    struct FrameGraphQueueBatch
+    {
+        uint         batch_id     = 0;
+        GPUQueueType queue_type   = GPUQueueType::DEFAULT;
+        Vector<uint> passes       = {};
+        Vector<uint> wait_syncs   = {};
+        Vector<uint> signal_syncs = {};
+    };
 
     struct FrameGraph
     {
@@ -548,6 +819,7 @@ namespace lyra
         using Buffer      = FrameGraphBuffer;
         using Texture     = FrameGraphTexture;
         using Allocator   = FrameGraphAllocator;
+
         template <typename T>
         using Handle        = FrameGraphHandle<T>;
         using TextureHandle = FrameGraphHandle<FrameGraphTexture>;
@@ -560,11 +832,24 @@ namespace lyra
 
         void execute(FrameGraphContext* context, FrameGraphAllocator* allocator);
 
+        const FrameGraphResourceEntry* get_physical_resource(uint pid) const
+        {
+            return (pid < physical_resources.size()) ? physical_resources[pid].get() : nullptr;
+        }
+
+        usize physical_resource_count() const
+        {
+            return physical_resources.size();
+        }
+
+        auto get_queue_batches() const -> View<FrameGraphQueueBatch> { return batches; }
+        auto get_sync_points() const -> View<FrameGraphSyncPoint> { return sync_points; }
+        bool has_async_compute() const { return has_compute_queue; }
+
     private:
         void compile();
 
         bool has_cycles() const;
-        bool has_cycles(HashSet<uint>& visited_passes, HashSet<uint>& recursion_set, uint psid) const;
 
         template <typename T>
         void for_all_consumers(const FrameGraphResourceNode& resource, T&& callback)
@@ -597,8 +882,13 @@ namespace lyra
     private:
         Vector<FrameGraphPassNode>           passes;
         Vector<FrameGraphResourceNode>       resources;
-        Vector<Own<FrameGraphResourceModel>> physical_resources;
+        Vector<Own<FrameGraphResourceEntry>> physical_resources;
         Vector<uint>                         execution_order;
+        Vector<FrameGraphQueueBatch>         batches;
+        Vector<FrameGraphSyncPoint>          sync_points;
+        Vector<uint>                         deferred_deletes;
+        bool                                 has_compute_queue = false;
+        bool                                 has_multi_queue   = false;
         FrameGraphResources                  registry;
     };
 
@@ -613,12 +903,10 @@ namespace lyra
             : graph(graph), pass_id(pass_id) {}
 
         template <typename T>
-        [[nodiscard]] FrameGraphHandle<T> import(const T& entry)
+        FrameGraphHandle<T> import(const T& entry)
         {
-            uint index      = static_cast<uint>(graph.resources.size());
-            auto physical   = std::make_unique<FrameGraphResourceEntry<T>>();
-            physical->type  = FrameGraphResourceType::IMPORTED;
-            physical->value = entry;
+            uint index    = static_cast<uint>(graph.resources.size());
+            auto physical = make_resource_entry<T>(FrameGraphResourceType::IMPORTED, {}, entry);
 
             uint physical_id = static_cast<uint>(graph.physical_resources.size());
             graph.physical_resources.push_back(std::move(physical));
@@ -628,21 +916,17 @@ namespace lyra
             resource.physical_id  = physical_id;
             resource.creator_pass = pass_id;
             resource.entry        = graph.physical_resources.back().get();
+            resource.set_version_producer(0, pass_id);
 
-            graph.resources.push_back(resource);
-
-            auto& pass_node = graph.passes.at(pass_id);
-            pass_node.creates.push_back(FrameGraphResource{index});
+            graph.resources.push_back(std::move(resource));
             return FrameGraphHandle<T>{index};
         }
 
         template <typename T>
-        [[nodiscard]] FrameGraphHandle<T> create(const typename T::Descriptor& desc)
+        FrameGraphHandle<T> create(const typename T::Descriptor& desc)
         {
-            uint index     = static_cast<uint>(graph.resources.size());
-            auto physical  = std::make_unique<FrameGraphResourceEntry<T>>();
-            physical->type = FrameGraphResourceType::TRANSIENT;
-            physical->desc = desc;
+            uint index    = static_cast<uint>(graph.resources.size());
+            auto physical = make_resource_entry<T>(FrameGraphResourceType::TRANSIENT, desc);
 
             uint physical_id = static_cast<uint>(graph.physical_resources.size());
             graph.physical_resources.push_back(std::move(physical));
@@ -652,36 +936,33 @@ namespace lyra
             resource.physical_id  = physical_id;
             resource.creator_pass = pass_id;
             resource.entry        = graph.physical_resources.back().get();
+            resource.set_version_producer(0, pass_id);
 
-            graph.resources.push_back(resource);
-
-            auto& pass_node = graph.passes.at(pass_id);
-            pass_node.creates.push_back(FrameGraphResource{index});
+            graph.resources.push_back(std::move(resource));
             return FrameGraphHandle<T>{index};
         }
 
         template <typename T = void>
-        [[nodiscard]] FrameGraphHandle<T> duplicate(FrameGraphHandle<T> resource)
+        FrameGraphHandle<T> duplicate(FrameGraphHandle<T> resource)
         {
             auto& from_resource = graph.resources.at(resource.id);
 
-            uint index            = static_cast<uint>(graph.resources.size());
-            auto res_node         = FrameGraphResourceNode{};
-            res_node.rsid         = index;
-            res_node.physical_id  = from_resource.physical_id;
-            res_node.creator_pass = pass_id;
-            res_node.entry        = from_resource.entry;
-            res_node.duplicate    = true;
+            uint index                 = static_cast<uint>(graph.resources.size());
+            auto res_node              = FrameGraphResourceNode{};
+            res_node.rsid              = index;
+            res_node.physical_id       = from_resource.physical_id;
+            res_node.creator_pass      = pass_id;
+            res_node.entry             = from_resource.entry;
+            res_node.duplicate         = true;
+            res_node.version_producers = from_resource.version_producers;
+            res_node.set_version_producer(resource.version + 1, pass_id);
 
-            graph.resources.push_back(res_node);
-
-            auto& pass_node = graph.passes.at(pass_id);
-            pass_node.creates.push_back(FrameGraphResource{index});
+            graph.resources.push_back(std::move(res_node));
             return FrameGraphHandle<T>{index, resource.version + 1};
         }
 
         template <typename T = void>
-        [[nodiscard]] FrameGraphHandle<T> read(FrameGraphHandle<T> resource, FrameGraphReadOp op = FrameGraphReadOp::READ)
+        FrameGraphHandle<T> read(FrameGraphHandle<T> resource, FrameGraphReadOp op = FrameGraphReadOp::READ)
         {
             auto  read_resource = FrameGraphReadResource{FrameGraphResource{resource.id, resource.version}, op};
             auto& pass_node     = graph.passes.at(pass_id);
@@ -690,12 +971,13 @@ namespace lyra
             auto& resource_node = graph.resources.at(resource.id);
             resource_node.consumers.push_back(pass_id);
             resource_node.last_pass = pass_id;
+            resource_node.add_version_consumer(resource.version, pass_id);
 
             return resource;
         }
 
         template <typename T = void>
-        [[nodiscard]] FrameGraphHandle<T> write(FrameGraphHandle<T> resource, FrameGraphWriteOp op = FrameGraphWriteOp::WRITE)
+        FrameGraphHandle<T> write(FrameGraphHandle<T> resource, FrameGraphWriteOp op = FrameGraphWriteOp::WRITE)
         {
             auto  write_resource = FrameGraphWriteResource{FrameGraphResource{resource.id, resource.version}, op};
             auto& pass_node      = graph.passes.at(pass_id);
@@ -704,24 +986,25 @@ namespace lyra
             auto& resource_node = graph.resources.at(resource.id);
             resource_node.producers.push_back(pass_id);
             resource_node.last_pass = pass_id;
+            resource_node.set_version_producer(resource.version + 1, pass_id);
 
             return FrameGraphHandle<T>{resource.id, resource.version + 1};
         }
 
         template <typename T = void>
-        [[nodiscard]] FrameGraphHandle<T> render(FrameGraphHandle<T> resource)
+        FrameGraphHandle<T> render(FrameGraphHandle<T> resource)
         {
             return write(resource, FrameGraphWriteOp::RENDER);
         }
 
         template <typename T = void>
-        [[nodiscard]] FrameGraphHandle<T> sample(FrameGraphHandle<T> resource)
+        FrameGraphHandle<T> sample(FrameGraphHandle<T> resource)
         {
             return read(resource, FrameGraphReadOp::SAMPLE);
         }
 
         template <typename T = void>
-        [[nodiscard]] FrameGraphHandle<T> present(FrameGraphHandle<T> resource)
+        FrameGraphHandle<T> present(FrameGraphHandle<T> resource)
         {
             return read(resource, FrameGraphReadOp::PRESENT);
         }
@@ -731,6 +1014,19 @@ namespace lyra
             auto& pass_node = graph.passes.at(pass_id);
             if (pass_node.entry)
                 pass_node.entry->preserve();
+        }
+
+        void set_queue(GPUQueueType queue)
+        {
+            auto& pass_node = graph.passes.at(pass_id);
+            if (pass_node.entry)
+                pass_node.entry->set_queue(queue);
+        }
+
+        GPUQueueType get_queue() const
+        {
+            auto& pass_node = graph.passes.at(pass_id);
+            return pass_node.entry ? pass_node.entry->get_queue() : GPUQueueType::DEFAULT;
         }
 
     private:
@@ -756,8 +1052,9 @@ namespace lyra
         template <typename Data, typename Setup, typename Exec>
         Data add_pass(StringView name, Setup&& setup, Exec&& exec)
         {
-            auto&                 pass_entry = create_pass(name);
-            Data                  data{};
+            auto& pass_entry = create_pass(name);
+            Data  data{};
+
             FrameGraphPassBuilder pass_builder(*graph, this->pass);
             setup(data, pass_builder);
 
@@ -771,7 +1068,8 @@ namespace lyra
         template <typename Setup, typename Exec>
         void add_pass(StringView name, Setup&& setup, Exec&& exec)
         {
-            auto&                 pass_entry = create_pass(name);
+            auto& pass_entry = create_pass(name);
+
             FrameGraphPassBuilder pass_builder(*graph, this->pass);
             setup(pass_builder);
 
@@ -780,18 +1078,30 @@ namespace lyra
             });
         }
 
-        [[nodiscard]] FrameGraphPass& create_pass(StringView name);
+        auto create_pass(StringView name) -> FrameGraphPass&;
 
         template <typename T>
-        [[nodiscard]] FrameGraphHandle<T> import(const T& entry)
+        FrameGraphHandle<T> import(const T& entry)
         {
-            assert(is_pass_valid() && "must call FrameGraphBuilder::create_pass(...) prior to import(...)");
-            FrameGraphPassBuilder pb(*graph, pass);
-            return pb.import(entry);
+            uint index    = static_cast<uint>(graph->resources.size());
+            auto physical = make_resource_entry<T>(FrameGraphResourceType::IMPORTED, {}, entry);
+
+            uint physical_id = static_cast<uint>(graph->physical_resources.size());
+            graph->physical_resources.push_back(std::move(physical));
+
+            auto resource         = FrameGraphResourceNode{};
+            resource.rsid         = index;
+            resource.physical_id  = physical_id;
+            resource.creator_pass = is_pass_valid() ? pass : std::numeric_limits<uint>::max();
+            resource.entry        = graph->physical_resources.back().get();
+            resource.set_version_producer(0, resource.creator_pass);
+
+            graph->resources.push_back(std::move(resource));
+            return FrameGraphHandle<T>{index};
         }
 
         template <typename T>
-        [[nodiscard]] FrameGraphHandle<T> create(const typename T::Descriptor& desc)
+        FrameGraphHandle<T> create(const typename T::Descriptor& desc)
         {
             assert(is_pass_valid() && "must call FrameGraphBuilder::create_pass(...) prior to create(...)");
             FrameGraphPassBuilder pb(*graph, pass);
@@ -799,7 +1109,7 @@ namespace lyra
         }
 
         template <typename T = void>
-        [[nodiscard]] FrameGraphHandle<T> duplicate(FrameGraphHandle<T> resource)
+        FrameGraphHandle<T> duplicate(FrameGraphHandle<T> resource)
         {
             assert(is_pass_valid() && "must call FrameGraphBuilder::create_pass(...) prior to duplicate(...)");
             FrameGraphPassBuilder pb(*graph, pass);
@@ -807,7 +1117,7 @@ namespace lyra
         }
 
         template <typename T = void>
-        [[nodiscard]] FrameGraphHandle<T> read(FrameGraphHandle<T> resource, FrameGraphReadOp op = FrameGraphReadOp::READ)
+        FrameGraphHandle<T> read(FrameGraphHandle<T> resource, FrameGraphReadOp op = FrameGraphReadOp::READ)
         {
             assert(is_pass_valid() && "must call FrameGraphBuilder::create_pass(...) prior to read(...)");
             FrameGraphPassBuilder pb(*graph, pass);
@@ -815,7 +1125,7 @@ namespace lyra
         }
 
         template <typename T = void>
-        [[nodiscard]] FrameGraphHandle<T> write(FrameGraphHandle<T> resource, FrameGraphWriteOp op = FrameGraphWriteOp::WRITE)
+        FrameGraphHandle<T> write(FrameGraphHandle<T> resource, FrameGraphWriteOp op = FrameGraphWriteOp::WRITE)
         {
             assert(is_pass_valid() && "must call FrameGraphBuilder::create_pass(...) prior to write(...)");
             FrameGraphPassBuilder pb(*graph, pass);
@@ -823,7 +1133,7 @@ namespace lyra
         }
 
         template <typename T = void>
-        [[nodiscard]] FrameGraphHandle<T> render(FrameGraphHandle<T> resource)
+        FrameGraphHandle<T> render(FrameGraphHandle<T> resource)
         {
             assert(is_pass_valid() && "must call FrameGraphBuilder::create_pass(...) prior to render(...)");
             FrameGraphPassBuilder pb(*graph, pass);
@@ -831,7 +1141,7 @@ namespace lyra
         }
 
         template <typename T = void>
-        [[nodiscard]] FrameGraphHandle<T> sample(FrameGraphHandle<T> resource)
+        FrameGraphHandle<T> sample(FrameGraphHandle<T> resource)
         {
             assert(is_pass_valid() && "must call FrameGraphBuilder::create_pass(...) prior to sample(...)");
             FrameGraphPassBuilder pb(*graph, pass);
@@ -839,7 +1149,7 @@ namespace lyra
         }
 
         template <typename T = void>
-        [[nodiscard]] FrameGraphHandle<T> present(FrameGraphHandle<T> resource)
+        FrameGraphHandle<T> present(FrameGraphHandle<T> resource)
         {
             assert(is_pass_valid() && "must call FrameGraphBuilder::create_pass(...) prior to present(...)");
             FrameGraphPassBuilder pb(*graph, pass);
@@ -848,12 +1158,16 @@ namespace lyra
 
         [[nodiscard]] auto build() -> Own<FrameGraph>;
 
+        auto get_blackboard() -> Blackboard& { return blackboard; }
+        auto get_blackboard() const -> const Blackboard& { return blackboard; }
+
     private:
         bool is_pass_valid() const { return pass != 0xFFFFFFFFu; }
 
     private:
-        Own<FrameGraph> graph = nullptr;
-        uint            pass  = 0xFFFFFFFFu;
+        Own<FrameGraph> graph      = nullptr;
+        Blackboard      blackboard = {};
+        uint            pass       = 0xFFFFFFFFu;
     };
 
 } // namespace lyra

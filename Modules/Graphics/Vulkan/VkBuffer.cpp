@@ -14,13 +14,25 @@ VulkanBuffer::VulkanBuffer(const GPUBufferDescriptor& desc, VkBufferUsageFlags a
     VmaAllocationCreateInfo alloc_create_info  = {};
 
     // device buffer address
-    if (desc.virtual_address)
+    const bool has_as  = rhi->features.acceleration_structure;
+    const bool has_rtp = rhi->features.raytracing_pipeline;
+    const bool needs_device_address =
+        desc.virtual_address ||
+        (has_as && (desc.usage.contains(GPUBufferUsage::BLAS_INPUT) || desc.usage.contains(GPUBufferUsage::TLAS_INPUT))) ||
+        (has_rtp && desc.usage.contains(GPUBufferUsage::SHADER_BINDING_TABLE));
+    if (needs_device_address)
         additional_usages |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 
     // buffer create info
     buffer_create_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     buffer_create_info.size  = desc.size;
     buffer_create_info.usage = vkenum(desc.usage) | additional_usages;
+    if (!has_as) {
+        buffer_create_info.usage &= ~VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+    }
+    if (!has_rtp) {
+        buffer_create_info.usage &= ~VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR;
+    }
 
     // allocation create info
     alloc_create_info.usage = VMA_MEMORY_USAGE_AUTO;
@@ -34,7 +46,6 @@ VulkanBuffer::VulkanBuffer(const GPUBufferDescriptor& desc, VkBufferUsageFlags a
 
     if (desc.mapped_at_creation) {
         alloc_create_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
-        alloc_create_info.flags |= VMA_ALLOCATION_CREATE_MAPPED_BIT;
         alloc_create_info.flags |= VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
         dedicate_memory = false;
     }
@@ -69,16 +80,15 @@ VulkanBuffer::VulkanBuffer(const GPUBufferDescriptor& desc, VkBufferUsageFlags a
         &buffer, &allocation, &alloc_info));
 
     if (desc.mapped_at_creation) {
-        mapped_data = reinterpret_cast<uint8_t*>(alloc_info.pMappedData);
-        mapped_size = desc.size;
+        map();
     }
 
-    if (desc.virtual_address) {
+    if (needs_device_address) {
         device_address = get_buffer_device_address(buffer);
     }
 
     if (desc.label)
-        rhi->set_debug_label(VK_OBJECT_TYPE_BUFFER, (uint64_t)buffer, desc.label);
+        rhi->set_debug_label(VK_OBJECT_TYPE_BUFFER, (ulong)buffer, desc.label);
 }
 
 void VulkanBuffer::map(GPUSize64 offset, GPUSize64 size)
@@ -104,6 +114,8 @@ void VulkanBuffer::destroy()
 {
     if (buffer == VK_NULL_HANDLE) return;
 
+    if (mapped()) unmap();
+
     auto rhi = get_rhi();
     if (rhi && rhi->alloc)
         vmaDestroyBuffer(rhi->alloc, buffer, allocation);
@@ -114,6 +126,7 @@ void VulkanBuffer::destroy()
     mapped_data    = nullptr;
     mapped_size    = 0ull;
     device_address = 0ull;
+    flags          = VulkanBufferFlag::NONE;
 }
 
 VkDeviceAddress get_buffer_device_address(VkBuffer buffer)

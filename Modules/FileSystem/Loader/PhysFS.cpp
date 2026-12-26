@@ -1,19 +1,8 @@
 // system headers
-#include <mutex>
-#include <memory>
-#include <algorithm>
-#include <cstdint>
-#include <filesystem>
 
 // library headers
-#include <Lyra/Utilities/Macros.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Utilities/Collections.h>
-#include <Lyra/FileSystem/VFSAPI.h>
-#include <Lyra/FileSystem/VFSTypes.h>
+#include <Lyra/Utilities.hpp>
+#include <Lyra/FileSystem.hpp>
 
 // plugin headers
 #include "PhysFSUtils.h"
@@ -21,7 +10,7 @@
 using namespace lyra;
 using namespace lyra::loader::physfs;
 
-namespace fs = std::filesystem;
+namespace fs = fs;
 
 static Logger get_logger()
 {
@@ -35,26 +24,29 @@ static bool sort_mount_points(PhysMountPoint* a, PhysMountPoint* b)
 {
     if (a->priority != b->priority)
         return a->priority > b->priority;
-    return a->vpath.size() > b->vpath.size(); // longer vpath first as tiebreaker
+    return a->vprefix.path.size() > b->vprefix.path.size(); // longer subpath first as tiebreaker
 }
 
-static String normalize_vpath(FSPath vpath)
+static String to_physfs_path(FSPath vpath)
 {
-    if (!vpath) return String("/");
+    if (!vpath) return "";
+    VFSPath p = VFSPath::parse(vpath);
+    if (!p.is_valid()) {
+        get_logger()->error("to_physfs_path: invalid VFS path '{}'. Scheme is strictly required (e.g. 'sys://...' or 'app://...')", vpath);
+        return "";
+    }
+    if (p.path.empty()) {
+        return p.scheme;
+    }
+    return p.scheme + "/" + p.path;
+}
 
-    String s(vpath);
-    if (s.empty()) return String("/");
-
-    // replace backslashes with forward slashes to be consistent
-    std::replace(s.begin(), s.end(), '\\', '/');
-    if (s.front() != '/')
-        s.insert(s.begin(), '/');
-
-    // remove trailing '/'
-    while (s.size() > 1 && s.back() == '/')
-        s.pop_back();
-
-    return s;
+static String to_physfs_mount_point(const VFSPath& vprefix)
+{
+    if (vprefix.path.empty()) {
+        return vprefix.scheme;
+    }
+    return vprefix.scheme + "/" + vprefix.path;
 }
 
 // rebuild the PhysicsFS search path based on current mounts
@@ -68,7 +60,7 @@ static void rebuild_mounts(PhysFSLoader* loader)
         PHYSFS_freeList(search_path);
     }
 
-    std::lock_guard<std::mutex> lock(loader->mounts_mutex);
+    LockGuard lock(loader->mounts_mutex);
 
     // sort mounts by priority descending (higher priority first)
     Vector<PhysMountPoint*> sorted = loader->mounts;
@@ -76,10 +68,11 @@ static void rebuild_mounts(PhysFSLoader* loader)
 
     // mount each in order, appending to the end (higher prio earlier in search order)
     for (const auto& m : sorted) {
-        if (!PHYSFS_mount(m->root.string().c_str(), m->vpath.c_str(), 1)) {
-            get_logger()->error("rebuild_mounts: failed to mount {} -> {}: {}", m->vpath, m->root.string(), PHYSFS_getErrorByCode(PHYSFS_getLastErrorCode()));
+        String mount_point = to_physfs_mount_point(m->vprefix);
+        if (!PHYSFS_mount(m->root.string().c_str(), mount_point.c_str(), 1)) {
+            get_logger()->error("rebuild_mounts: failed to mount {} -> {}: {}", m->vprefix.to_string(), m->root.string(), PHYSFS_getErrorByCode(PHYSFS_getLastErrorCode()));
         } else {
-            get_logger()->trace("rebuild_mounts: mounted {} -> {}", m->vpath, m->root.string());
+            get_logger()->trace("rebuild_mounts: mounted {} -> {}", m->vprefix.to_string(), m->root.string());
         }
     }
 }
@@ -116,19 +109,19 @@ static bool delete_loader(FileLoaderHandle loader)
     return true;
 }
 
-static size_t sizeof_file(FileLoaderHandle loader, FSPath path)
+static usize sizeof_file(FileLoaderHandle loader, FSPath path)
 {
     if (!path) {
         get_logger()->error("sizeof_file: input path is null!");
         return 0;
     }
 
-    String v = normalize_vpath(path);
+    String v = to_physfs_path(path);
 
     PHYSFS_Stat stat;
     if (PHYSFS_stat(v.c_str(), &stat) && stat.filetype == PHYSFS_FILETYPE_REGULAR) {
         get_logger()->trace("sizeof_file: {} -> {} bytes", path, static_cast<unsigned long long>(stat.filesize));
-        return static_cast<size_t>(stat.filesize);
+        return static_cast<usize>(stat.filesize);
     }
     return 0;
 }
@@ -140,7 +133,7 @@ static bool exists_file(FileLoaderHandle loader, FSPath path)
         return false;
     }
 
-    String v = normalize_vpath(path);
+    String v = to_physfs_path(path);
 
     PHYSFS_Stat stat;
     return PHYSFS_stat(v.c_str(), &stat) && stat.filetype == PHYSFS_FILETYPE_REGULAR;
@@ -153,7 +146,7 @@ static bool open_file(FileLoaderHandle loader, FileHandle& out_handle, FSPath pa
         return false;
     }
 
-    String v = normalize_vpath(path);
+    String v = to_physfs_path(path);
 
     PHYSFS_File* pf = PHYSFS_openRead(v.c_str());
     if (!pf) {
@@ -177,7 +170,7 @@ static void close_file(FileLoaderHandle loader, FileHandle handle)
     PHYSFS_close(pf);
 }
 
-static bool read_file(FileLoaderHandle loader, FileHandle handle, void* buffer, size_t size, size_t& bytes_read)
+static bool read_file(FileLoaderHandle loader, FileHandle handle, void* buffer, usize size, usize& bytes_read)
 {
     bytes_read = 0;
 
@@ -193,7 +186,7 @@ static bool read_file(FileLoaderHandle loader, FileHandle handle, void* buffer, 
         get_logger()->error("read_file: PhysicsFS error: {}", PHYSFS_getErrorByCode(PHYSFS_getLastErrorCode()));
         return false;
     }
-    bytes_read = static_cast<size_t>(len);
+    bytes_read = static_cast<usize>(len);
     return true;
 }
 
@@ -216,16 +209,16 @@ static bool read_whole_file(FileLoaderHandle loader, FSPath path, void* data)
         return false;
     }
 
-    size_t sz = sizeof_file(loader, path);
+    usize sz = sizeof_file(loader, path);
     if (sz == 0) return false; // not found or empty
 
-    String       v  = normalize_vpath(path);
+    String       v  = to_physfs_path(path);
     PHYSFS_File* pf = PHYSFS_openRead(v.c_str());
     if (!pf) return false;
 
     PhysFSFilePtr guard(pf); // auto close
     PHYSFS_sint64 len = PHYSFS_readBytes(pf, data, static_cast<PHYSFS_uint64>(sz));
-    if (len < 0 || static_cast<size_t>(len) != sz) return false;
+    if (len < 0 || static_cast<usize>(len) != sz) return false;
     return true;
 }
 
@@ -240,11 +233,16 @@ static bool mount(FileLoaderHandle loader, MountHandle& out_handle, FSPath vpath
 
     std::error_code ec;
 
-    auto     vp = normalize_vpath(vpath);
+    auto vprefix = VFSPath::parse(vpath ? vpath : "");
+    if (!vprefix.is_valid()) {
+        get_logger()->error("mount: invalid VFS path '{}'. Scheme is strictly required (e.g. 'sys://' or 'app://')", vpath ? vpath : "");
+        return false;
+    }
+
     fs::path root(path);
     root = fs::absolute(root, ec);
     if (ec) {
-        get_logger()->error("mount {} -> {}: {}", vp, root.string(), ec.message());
+        get_logger()->error("mount {} -> {}: {}", vprefix.to_string(), root.string(), ec.message());
         return false;
     }
 
@@ -254,19 +252,19 @@ static bool mount(FileLoaderHandle loader, MountHandle& out_handle, FSPath vpath
     }
 
     auto m      = new PhysMountPoint{};
-    m->vpath    = vp;
+    m->vprefix  = vprefix;
     m->root     = root;
     m->priority = priority;
 
     // save to global mount points
     {
-        std::lock_guard<std::mutex> lk(pointer->mounts_mutex);
+        LockGuard lk(pointer->mounts_mutex);
         pointer->mounts.push_back(m);
     }
     rebuild_mounts(pointer);
 
     out_handle.pointer = m;
-    get_logger()->info("mount: {} -> {} (prio {})", vp, root.string(), priority);
+    get_logger()->info("mount: {} -> {} (prio {})", vprefix.to_string(), root.string(), priority);
     return true;
 }
 
@@ -274,15 +272,17 @@ static bool unmount(FileLoaderHandle loader, MountHandle handle)
 {
     auto pointer = loader.as_type<PhysFSLoader>();
     auto pmount  = handle.as_type<PhysMountPoint>();
-    get_logger()->info("unmount path={} from vpath={}", pmount->root.string(), pmount->vpath);
+    get_logger()->info("unmount path={} from vpath={}", pmount->root.string(), pmount->vprefix.to_string());
 
     // lock while unmount
-    std::lock_guard<std::mutex> lk(pointer->mounts_mutex);
+    LockGuard lk(pointer->mounts_mutex);
 
     auto before = pointer->mounts.size();
     pointer->mounts.erase(
         std::remove_if(pointer->mounts.begin(), pointer->mounts.end(),
-            [&](PhysMountPoint* m) { return m == handle.pointer; }),
+            [&](PhysMountPoint* m) {
+                return m == handle.pointer;
+            }),
         pointer->mounts.end());
     auto after = pointer->mounts.size();
 
@@ -314,7 +314,7 @@ namespace lyra::loader::physfs
         PHYSFS_deinit();
     }
 
-    auto create() -> FileLoaderAPI
+    FileLoaderAPI create()
     {
         auto api            = FileLoaderAPI{};
         api.get_api_name    = get_api_name;

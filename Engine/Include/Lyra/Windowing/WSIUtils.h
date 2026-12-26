@@ -3,10 +3,11 @@
 #ifndef LYRA_ENGINE_WINDOWING_WSIUTILS_H
 #define LYRA_ENGINE_WINDOWING_WSIUTILS_H
 
+#include <Lyra/Windowing/WSIEnums.h>
+
 #include <Lyra/Utilities/BitFlags.h>
 #include <Lyra/Utilities/Function.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/Windowing/WSIEnums.h>
 
 namespace lyra
 {
@@ -44,6 +45,8 @@ namespace lyra
     {
         void* window = nullptr;
         void* native = nullptr;
+
+        FORCE_INLINE bool valid() const { return window != nullptr; }
     };
 
 } // namespace lyra

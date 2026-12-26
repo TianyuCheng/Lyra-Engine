@@ -1,8 +1,5 @@
-#include <fstream>
-
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Plugin.h>
-#include <Lyra/FileSystem/VFSAPI.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
 
 using namespace lyra;

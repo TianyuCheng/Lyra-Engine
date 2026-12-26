@@ -12,10 +12,11 @@ namespace lyra
 {
     struct WindowDescriptor
     {
-        CString     title  = "Lyra Engine";
-        uint        width  = 1920;
-        uint        height = 1080;
-        WindowFlags flags  = WindowFlag::DECORATED;
+        CString       title   = "Lyra Engine";
+        uint          width   = 1920;
+        uint          height  = 1080;
+        WindowFlags   flags   = WindowFlag::DECORATED;
+        WindowBackend backend = WindowBackend::GLFW;
     };
 
 } // namespace lyra

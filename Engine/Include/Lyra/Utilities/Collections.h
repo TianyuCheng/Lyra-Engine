@@ -4,23 +4,26 @@
 #define LYRA_ENGINE_UTILITIES_COLLECTIONS_H
 
 #include <list>
+#include <span>
 #include <array>
 #include <deque>
+#include <queue>
 #include <stack>
 #include <vector>
 #include <variant>
 #include <optional>
+#include <stdexcept>
 #include <forward_list>
 #include <initializer_list>
-#include <absl/container/btree_map.h>
-#include <absl/container/flat_hash_map.h>
-#include <absl/container/flat_hash_set.h>
 #include <apus/slot_map.hpp>
 #include <apus/ring_buffer.hpp>
 #include <apus/small_vector.hpp>
-#include <Lyra/Utilities/Detail/View.h>
+#include <Lyra/Utilities/Stdint.h>
+#include <absl/container/btree_map.h>
+#include <absl/container/flat_hash_map.h>
+#include <absl/container/flat_hash_set.h>
+#include <Lyra/Utilities/Detail/Services.h>
 #include <Lyra/Utilities/Detail/Blackboard.h>
-#include <Lyra/Utilities/Detail/Toolboard.h>
 
 namespace lyra
 {
@@ -32,6 +35,12 @@ namespace lyra
 
     template <typename... T>
     using Deque = std::deque<T...>;
+
+    template <typename... T>
+    using Queue = std::queue<T...>;
+
+    template <typename... T>
+    using PriorityQueue = std::priority_queue<T...>;
 
     template <typename... T>
     using Stack = std::stack<T...>;
@@ -69,14 +78,48 @@ namespace lyra
     template <typename... T>
     using Slotmap = apus::slot_map<T...>;
 
-    template <typename T, std::size_t N>
+    template <typename T, usize N>
     using SmallVector = apus::small_vector<T, N>;
 
-    template <typename... T>
-    using TypedView = lyra::detail::typed_view<T...>;
+    template <typename T, usize Extent = std::dynamic_extent>
+    struct Span : public std::span<T, Extent>
+    {
+        using Base = std::span<T, Extent>;
+        using Base::Base;
+
+        constexpr Span() noexcept = default;
+        constexpr Span(const Base& other) noexcept : Base(other) {}
+        constexpr Span(const T* ptr, usize count) noexcept : Base(const_cast<T*>(ptr), count) {}
+
+        // allow construction from containers (vector, array, etc.)
+        template <typename Container, typename = std::enable_if_t<
+                                          !std::is_same_v<std::decay_t<Container>, Span> &&
+                                          !std::is_same_v<std::decay_t<Container>, Base> &&
+                                          requires(Container& c) { std::data(c); std::size(c); }>>
+        constexpr Span(Container&& cont) noexcept
+            : Base(const_cast<T*>(std::data(cont)), static_cast<usize>(std::size(cont))) {}
+
+        // allow construction from a single element
+        template <typename U, typename = std::enable_if_t<
+                                  !std::is_array_v<U> &&
+                                  !requires(U& u) { std::data(u); } &&
+                                  std::is_convertible_v<U*, const T*>>>
+        constexpr Span(U& single) noexcept : Base(const_cast<T*>(std::addressof(single)), 1) {}
+
+        constexpr typename Base::reference at(usize i) const
+        {
+            if (i >= this->size()) {
+                throw std::out_of_range("Span::at: index out of range"); // NOLINT(no-throw-in-engine)
+            }
+            return (*this)[i];
+        }
+    };
+
+    template <typename T, usize Extent = std::dynamic_extent>
+    using View = std::span<const T, Extent>;
 
     using Blackboard = lyra::detail::Blackboard;
-    using Toolboard  = lyra::detail::Toolboard;
+    using Services   = lyra::detail::Services;
 
 } // end of namespace lyra
 

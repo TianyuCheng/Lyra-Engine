@@ -3,17 +3,17 @@
 #ifndef LYRA_ENGINE_WINDOWING_WSIAPI_H
 #define LYRA_ENGINE_WINDOWING_WSIAPI_H
 
-#include <Lyra/Windowing/WSIEnums.h>
-#include <Lyra/Windowing/WSIUtils.h>
 #include <Lyra/Windowing/WSIDescs.h>
-#include <Lyra/Windowing/WSIState.h>
+#include <Lyra/Windowing/WSIEnums.h>
+#include <Lyra/Windowing/WSIEvent.h>
+#include <Lyra/Windowing/WSIUtils.h>
 
 namespace lyra
 {
     struct WindowAPI
     {
         // api name
-        CString (*get_api_name)();
+        auto (*get_api_name)() -> CString;
 
         void (*list_monitors)(uint& count, MonitorInfo* monitors);
 
@@ -30,13 +30,18 @@ namespace lyra
         bool (*get_window_focus)(WindowHandle window);
 
         void (*set_window_alpha)(WindowHandle window, float alpha);
-        float (*get_window_alpha)(WindowHandle window);
+        auto (*get_window_alpha)(WindowHandle window) -> float;
 
         void (*set_window_title)(WindowHandle window, CString title);
-        CString (*get_window_title)(WindowHandle window);
+        auto (*get_window_title)(WindowHandle window) -> CString;
 
         void (*set_clipboard_text)(WindowHandle window, CString text);
-        CString (*get_clipboard_text)(WindowHandle window);
+        auto (*get_clipboard_text)(WindowHandle window) -> CString;
+
+        void (*set_cursor_mode)(WindowHandle window, CursorMode mode);
+        auto (*get_cursor_mode)(WindowHandle window) -> CursorMode;
+        void (*set_cursor_pos)(WindowHandle window, float xpos, float ypos);
+        void (*get_cursor_pos)(WindowHandle window, float& xpos, float& ypos);
 
         void (*get_content_scale)(WindowHandle window, float& xscale, float& yscale);
         void (*get_framebuffer_scale)(WindowHandle window, float& xscale, float& yscale);

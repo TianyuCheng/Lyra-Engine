@@ -11,7 +11,7 @@
 namespace lyra
 {
 
-    using SceneInstanceID = uint32_t;
+    using SceneInstanceID = uint;
 
     constexpr SceneInstanceID INVALID_SCENE_INSTANCE = 0;
 
@@ -30,7 +30,6 @@ namespace lyra
         FORCE_INLINE SceneNode()              : entity(entt::null) {}
         FORCE_INLINE SceneNode(Entity entity) : entity(entity) {}
 
-        FORCE_INLINE operator Entity()          { return entity; }
         FORCE_INLINE operator Entity() const    { return entity; }
         // clang-format on
     };

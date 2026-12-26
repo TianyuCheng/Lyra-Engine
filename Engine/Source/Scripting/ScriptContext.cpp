@@ -1,31 +1,30 @@
+#include <Lyra/Windowing.hpp>
+#include <Lyra/Utilities/Time.h>
 #include <Lyra/Runtime/AppTypes.h>
 #include <Lyra/Runtime/InputLayer.h>
 #include <Lyra/Runtime/ScriptLayer.h>
-#include <Lyra/Runtime/TimingLayer.h>
-#include <Lyra/Windowing/WSIState.h>
-#include <Lyra/Windowing/WSITypes.h>
 #include <Lyra/Scripting/ScriptContext.h>
 
 using namespace lyra;
 
 ScriptContext::ScriptContext(AppContext& context, ScriptLayer& layer)
 {
-    world         = context.try_tool<World>();
+    world         = context.try_service<World>();
     cmd_queue     = &layer.get_command_queue();
     scratch_arena = &layer.get_scratch_arena();
 
-    if (Clock* clock = context.try_tool<Clock>()) {
-        delta_time = clock->delta_time;
-        total_time = clock->total_time;
+    if (FrameTimeContext* time = context.try_service<FrameTimeContext>()) {
+        delta_time = time->delta_time;
+        total_time = time->total_time;
     }
 
-    if (Window* window = context.try_tool<Window>()) {
+    if (Window* window = context.try_service<Window>()) {
         input_state = &window->get_input_state();
     } else {
-        input_state = context.try_tool<WindowInput>();
+        input_state = context.try_service<WindowInput>();
     }
 
-    input_manager = context.try_tool<InputManager>();
+    input_manager = context.try_service<InputManager>();
 
     assert(cmd_queue != nullptr && "ScriptContext requires non-null ScriptCommandQueue");
     assert(scratch_arena != nullptr && "ScriptContext requires non-null MemoryArena");
@@ -102,17 +101,17 @@ bool ScriptContext::is_action_released(InputAction action) const
     return input_manager ? input_manager->is_action_released(action) : false;
 }
 
-bool ScriptContext::is_custom_action_down(size_t index) const
+bool ScriptContext::is_custom_action_down(usize index) const
 {
     return input_manager ? input_manager->is_custom_action_down(index) : false;
 }
 
-bool ScriptContext::is_custom_action_pressed(size_t index) const
+bool ScriptContext::is_custom_action_pressed(usize index) const
 {
     return input_manager ? input_manager->is_custom_action_pressed(index) : false;
 }
 
-bool ScriptContext::is_custom_action_released(size_t index) const
+bool ScriptContext::is_custom_action_released(usize index) const
 {
     return input_manager ? input_manager->is_custom_action_released(index) : false;
 }
@@ -142,12 +141,12 @@ Vector2 ScriptContext::get_axis_2d(InputAxis2D axis) const
     return input_manager ? input_manager->get_axis_2d(axis) : Vector2(0.0f);
 }
 
-float ScriptContext::get_custom_axis(size_t index) const
+float ScriptContext::get_custom_axis(usize index) const
 {
     return input_manager ? input_manager->get_custom_axis(index) : 0.0f;
 }
 
-Vector2 ScriptContext::get_custom_axis_2d(size_t index) const
+Vector2 ScriptContext::get_custom_axis_2d(usize index) const
 {
     return input_manager ? input_manager->get_custom_axis_2d(index) : Vector2(0.0f);
 }

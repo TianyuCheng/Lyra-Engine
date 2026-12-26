@@ -3,18 +3,15 @@
 #ifndef LYRA_ENGINE_SCRIPTING_SCRIPT_CONTEXT_H
 #define LYRA_ENGINE_SCRIPTING_SCRIPT_CONTEXT_H
 
-#include <tuple>
-#include <type_traits>
+#include <Lyra/Scene/World.h>
+#include <Lyra/Scene/SceneNode.h>
 #include <Lyra/Utilities/Macros.h>
 #include <Lyra/Utilities/Memory.h>
-#include <Lyra/Scene/SceneNode.h>
-#include <Lyra/Scene/Transform.h>
-#include <Lyra/Scene/World.h>
 #include <Lyra/Scripting/Disabled.h>
-#include <Lyra/Scripting/ScriptCommandQueue.h>
-
 #include <Lyra/Windowing/WSIEnums.h>
+#include <Lyra/Components/Transform.h>
 #include <Lyra/InputSystem/InputEnums.h>
+#include <Lyra/Scripting/ScriptCommandQueue.h>
 
 namespace lyra
 {
@@ -91,7 +88,11 @@ namespace lyra
         FORCE_INLINE float time() const { return total_time; }
 
         // Per-frame temporary scratch memory
-        FORCE_INLINE auto scratch() -> MemoryArena& { return *scratch_arena; }
+        FORCE_INLINE MemoryArena& scratch()
+        {
+            assert(scratch_arena != nullptr && "ScriptContext scratch_arena must not be null");
+            return *scratch_arena;
+        }
 
         // Frame input facade
         FORCE_INLINE auto raw_input() const -> const WindowInput* { return input_state; }
@@ -113,9 +114,9 @@ namespace lyra
         bool is_action_pressed(InputAction action) const;
         bool is_action_released(InputAction action) const;
 
-        bool is_custom_action_down(size_t index) const;
-        bool is_custom_action_pressed(size_t index) const;
-        bool is_custom_action_released(size_t index) const;
+        bool is_custom_action_down(usize index) const;
+        bool is_custom_action_pressed(usize index) const;
+        bool is_custom_action_released(usize index) const;
 
         bool is_action_down(StringView name) const;
         bool is_action_pressed(StringView name) const;
@@ -124,8 +125,8 @@ namespace lyra
         float   get_axis(InputAxis axis) const;
         Vector2 get_axis_2d(InputAxis2D axis) const;
 
-        float   get_custom_axis(size_t index) const;
-        Vector2 get_custom_axis_2d(size_t index) const;
+        float   get_custom_axis(usize index) const;
+        Vector2 get_custom_axis_2d(usize index) const;
 
         // Deferred entity commands
         FORCE_INLINE void destroy(SceneNode node)
@@ -152,25 +153,25 @@ namespace lyra
 
         // Component access
         template <typename T>
-        FORCE_INLINE auto get(SceneNode node) -> T&
+        FORCE_INLINE T& get(SceneNode node)
         {
             return world->registry.get<T>(node.entity);
         }
 
         template <typename T>
-        FORCE_INLINE auto get(SceneNode node) const -> const T&
+        FORCE_INLINE const T& get(SceneNode node) const
         {
             return world->registry.get<T>(node.entity);
         }
 
         template <typename T>
-        FORCE_INLINE auto try_get(SceneNode node) -> T*
+        FORCE_INLINE T* try_get(SceneNode node)
         {
             return world->registry.try_get<T>(node.entity);
         }
 
         template <typename T>
-        FORCE_INLINE auto try_get(SceneNode node) const -> const T*
+        FORCE_INLINE const T* try_get(SceneNode node) const
         {
             return world->registry.try_get<T>(node.entity);
         }
@@ -194,7 +195,7 @@ namespace lyra
 
         // General query factory
         template <typename... Cs>
-        FORCE_INLINE auto query() -> Query<Cs...>
+        FORCE_INLINE Query<Cs...> query()
         {
             return Query<Cs...>(world);
         }
@@ -208,7 +209,7 @@ namespace lyra
             // check if any Disabled<C> component is currently active in the registry
             bool has_disabled   = false;
             auto check_disabled = [&]<typename C>() {
-                const auto* storage = std::as_const(world->registry).template storage<Disabled<std::decay_t<C>>>();
+                auto storage = std::as_const(world->registry).template storage<Disabled<std::decay_t<C>>>();
                 if (storage && !storage->empty()) {
                     has_disabled = true;
                 }

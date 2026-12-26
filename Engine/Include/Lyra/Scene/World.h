@@ -4,10 +4,11 @@
 #define LYRA_ENGINE_SCENE_WORLD_H
 
 #include <Lyra/Utilities/ECS.h>
+#include <Lyra/Utilities/Pointer.h>
 
 // local imports
 #include <Lyra/Scene/SceneNode.h>
-#include <Lyra/Scene/Transform.h>
+#include <Lyra/Components/Transform.h>
 
 namespace lyra
 {
@@ -19,6 +20,9 @@ namespace lyra
     {
         // underlying ECS registry.
         Registry registry;
+
+        // lifetime token for safe observer invalidation when World is destroyed
+        Ref<ubyte> lifetime_token = std::make_shared<ubyte>(1);
 
         /**
          * @brief Access the underlying registry.
@@ -119,7 +123,7 @@ namespace lyra
          * @brief Create a new entity with default TransformLocal and TransformWorld components.
          * @return The created Entity.
          */
-        FORCE_INLINE auto create() -> Entity
+        FORCE_INLINE Entity create()
         {
             // every entity in the scene must have transforms attached
             auto node = registry.create();
@@ -128,7 +132,7 @@ namespace lyra
             return node;
         }
 
-        FORCE_INLINE auto create(const String& name) -> Entity
+        FORCE_INLINE Entity create(const String& name)
         {
             // every entity in the scene must have transforms attached
             auto node = create();
@@ -205,9 +209,13 @@ namespace lyra
          */
         FORCE_INLINE void scale(const SceneNode node, const Vector3& scale)
         {
-            auto& transform = registry.get_or_emplace<TransformLocal>(node);
-            transform.scale *= scale;
-            transform.flags |= TransformFlag::LOCAL_DIRTY;
+            if (!registry.all_of<TransformLocal>(node)) {
+                registry.emplace<TransformLocal>(node);
+            }
+            registry.patch<TransformLocal>(node, [&](TransformLocal& transform) {
+                transform.scale *= scale;
+                transform.flags |= TransformFlag::LOCAL_DIRTY;
+            });
         }
 
         /**
@@ -217,9 +225,13 @@ namespace lyra
          */
         FORCE_INLINE void translate(const SceneNode node, const Vector3& translation)
         {
-            auto& transform = registry.get_or_emplace<TransformLocal>(node);
-            transform.position += translation;
-            transform.flags |= TransformFlag::LOCAL_DIRTY;
+            if (!registry.all_of<TransformLocal>(node)) {
+                registry.emplace<TransformLocal>(node);
+            }
+            registry.patch<TransformLocal>(node, [&](TransformLocal& transform) {
+                transform.position += translation;
+                transform.flags |= TransformFlag::LOCAL_DIRTY;
+            });
         }
 
         /**
@@ -229,9 +241,13 @@ namespace lyra
          */
         FORCE_INLINE void rotate(const SceneNode node, const Quaternion& rotation)
         {
-            auto& transform = registry.get_or_emplace<TransformLocal>(node);
-            transform.rotation *= rotation;
-            transform.flags |= TransformFlag::LOCAL_DIRTY;
+            if (!registry.all_of<TransformLocal>(node)) {
+                registry.emplace<TransformLocal>(node);
+            }
+            registry.patch<TransformLocal>(node, [&](TransformLocal& transform) {
+                transform.rotation *= rotation;
+                transform.flags |= TransformFlag::LOCAL_DIRTY;
+            });
         }
 
         /**
@@ -253,7 +269,7 @@ namespace lyra
         {
             if (!registry.valid(node.entity)) return;
 
-            if (auto* children = registry.try_get<Children>(node.entity)) {
+            if (auto children = registry.try_get<Children>(node.entity)) {
                 auto nodes = children->nodes;
                 for (auto child : nodes) {
                     destroy_tree(child);

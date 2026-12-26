@@ -10,11 +10,18 @@ TimingLayer::TimingLayer()
 
 void TimingLayer::bind(Application& app)
 {
-    // add clock to toolboard
-    app.get_toolboard().add<Clock*>(&clock);
+    // add frame time context to services
+    app.get_services().add<FrameTimeContext*>(&clock);
 
     // update timing before everything else
     app.bind<AppEvent::UPDATE_PRE, &TimingLayer::update>(*this);
+}
+
+void TimingLayer::step(float fixed_dt)
+{
+    if (clock.paused && fixed_dt > 0.0f) {
+        pending_step = fixed_dt;
+    }
 }
 
 void TimingLayer::update(AppContext&)
@@ -25,9 +32,16 @@ void TimingLayer::update(AppContext&)
     std::chrono::duration<float> delta = now - last_frame_time;
 
     last_frame_time = now;
+    clock.frame_index += 1;
 
     if (clock.paused) {
-        clock.delta_time = 0.0f;
+        if (pending_step > 0.0f) {
+            clock.delta_time = pending_step * clock.time_scale;
+            clock.total_time += clock.delta_time;
+            pending_step = 0.0f;
+        } else {
+            clock.delta_time = 0.0f;
+        }
     } else {
         clock.delta_time = delta.count() * clock.time_scale;
         clock.total_time += clock.delta_time;

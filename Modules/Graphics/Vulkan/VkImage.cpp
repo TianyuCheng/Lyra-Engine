@@ -15,12 +15,19 @@ VulkanTexture::VulkanTexture(const GPUTextureDescriptor& desc) : aspects(0)
 
     // determine image type
     VkImageType image_type;
-    if (desc.size.depth > 1) {
-        image_type = VK_IMAGE_TYPE_3D;
-    } else if (desc.size.height > 1) {
-        image_type = VK_IMAGE_TYPE_2D;
-    } else {
-        image_type = VK_IMAGE_TYPE_1D;
+    switch (desc.dimension) {
+        case GPUTextureDimension::x1D:
+            image_type = VK_IMAGE_TYPE_1D;
+            break;
+        case GPUTextureDimension::x2D:
+            image_type = VK_IMAGE_TYPE_2D;
+            break;
+        case GPUTextureDimension::x3D:
+            image_type = VK_IMAGE_TYPE_3D;
+            break;
+        default:
+            image_type = (desc.size.depth > 1) ? VK_IMAGE_TYPE_3D : ((desc.size.height > 1) ? VK_IMAGE_TYPE_2D : VK_IMAGE_TYPE_1D);
+            break;
     }
 
     // buffer create info
@@ -35,6 +42,13 @@ VulkanTexture::VulkanTexture(const GPUTextureDescriptor& desc) : aspects(0)
     tex_create_info.usage         = vkenum(desc.usage, desc.format);
     tex_create_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
+    if (desc.array_layers >= 6 && desc.size.width == desc.size.height) {
+        tex_create_info.flags |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
+    }
+
+    this->image_type   = image_type;
+    this->array_layers = desc.array_layers;
+
     // allocation create info
     alloc_create_info.usage         = VMA_MEMORY_USAGE_AUTO;
     alloc_create_info.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
@@ -45,6 +59,8 @@ VulkanTexture::VulkanTexture(const GPUTextureDescriptor& desc) : aspects(0)
         &tex_create_info, &alloc_create_info,
         &image, &allocation, &alloc_info));
 
+    flags.set(VulkanTextureFlag::OWNED_ALLOCATION);
+
     // initialize aspects
     if (is_depth_format(desc.format))
         aspects |= VK_IMAGE_ASPECT_DEPTH_BIT;
@@ -54,7 +70,7 @@ VulkanTexture::VulkanTexture(const GPUTextureDescriptor& desc) : aspects(0)
         aspects |= VK_IMAGE_ASPECT_COLOR_BIT;
 
     if (desc.label)
-        rhi->set_debug_label(VK_OBJECT_TYPE_IMAGE, (uint64_t)image, desc.label);
+        rhi->set_debug_label(VK_OBJECT_TYPE_IMAGE, (ulong)image, desc.label);
 
     // record the format
     format = tex_create_info.format;
@@ -68,12 +84,16 @@ void VulkanTexture::destroy()
 {
     if (image == VK_NULL_HANDLE) return;
 
-    // only delete the image and its memory when it is NOT externally managed.
+    // only delete the image and its memory when it is an owned allocation.
     auto rhi = get_rhi();
-    if (alloc_info.size != 0 && rhi && rhi->alloc) {
+    if (is_owned() && rhi && rhi->alloc) {
         vmaDestroyImage(rhi->alloc, image, allocation);
     }
-    image = VK_NULL_HANDLE;
+
+    image      = VK_NULL_HANDLE;
+    allocation = {};
+    alloc_info = {};
+    flags      = VulkanTextureFlag::NONE;
 }
 
 VulkanTextureView::VulkanTextureView()
@@ -96,7 +116,9 @@ VulkanTextureView::VulkanTextureView(const VulkanTexture& texture, const GPUText
     create_info.components.g                    = VK_COMPONENT_SWIZZLE_IDENTITY;
     create_info.components.b                    = VK_COMPONENT_SWIZZLE_IDENTITY;
     create_info.components.a                    = VK_COMPONENT_SWIZZLE_IDENTITY;
-    create_info.subresourceRange.aspectMask     = vkenum(desc.aspect);
+    VkImageAspectFlags req_aspect               = vkenum(desc.aspect);
+    VkImageAspectFlags valid_mask               = req_aspect & texture.aspects;
+    create_info.subresourceRange.aspectMask     = valid_mask ? valid_mask : texture.aspects;
     create_info.subresourceRange.baseMipLevel   = desc.base_mip_level;
     create_info.subresourceRange.levelCount     = desc.mip_level_count;
     create_info.subresourceRange.baseArrayLayer = desc.base_array_layer;

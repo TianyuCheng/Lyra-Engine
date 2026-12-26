@@ -18,15 +18,35 @@ build target="all":
 run target="all" *args="":
     @{{PYTHON}} Tools/Scripts/build.py run --target {{target}} -- {{args}}
 
-test target="all":
-    @{{PYTHON}} Tools/Scripts/build.py build --target testkit
-    @{{PYTHON}} Tools/Scripts/build.py test --target {{target}}
+[unix]
+[positional-arguments]
+test *args:
+    @{{PYTHON}} Tools/Scripts/build.py test "$@"
+
+[windows]
+test *args:
+    @{{PYTHON}} Tools/Scripts/build.py test {{args}}
 
 format:
     @{{PYTHON}} Tools/Scripts/build.py format
 
 format-check:
     @{{PYTHON}} Tools/Scripts/build.py format --check
+
+headers *args="":
+    @{{PYTHON}} Tools/Scripts/headers.py {{args}}
+
+headers-check:
+    @{{PYTHON}} Tools/Scripts/headers.py --check
+
+lint *args="":
+    @{{PYTHON}} Tools/Scripts/lint.py {{args}}
+
+install prefix="":
+    @{{PYTHON}} Tools/Scripts/build.py install --prefix "{{prefix}}"
+
+uninstall prefix="":
+    @{{PYTHON}} Tools/Scripts/build.py uninstall --prefix "{{prefix}}"
 
 [confirm("This will clean all build products! (y/n)")]
 clean:

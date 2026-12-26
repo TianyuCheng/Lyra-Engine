@@ -1,21 +1,20 @@
+// third-party
 #include <ktx.h>
 #include <vulkan/vulkan.h>
 
-#include <Lyra/Utilities/Macros.h>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Stdint.h>
-#include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Assets/AMSAPI.h>
-#include <Lyra/Graphics/RHIAPI.h>
-#include <Lyra/FileSystem/VFSAPI.h>
+// library headers
+#include <Lyra/Assets.hpp>
+#include <Lyra/Graphics.hpp>
+#include <Lyra/Utilities.hpp>
+#include <Lyra/FileSystem.hpp>
 
-#include <Lyra/Assets/Format/TextureAsset.h>
+// local headers
 #include "TextureUtils.h"
 
 using namespace lyra;
 using namespace lyra::texture;
 
-namespace fs = std::filesystem;
+namespace fs = fs;
 
 using TextureCookerPlugin = BuiltinPlugin<AssetCookerAPI>;
 
@@ -51,13 +50,13 @@ static void* load_texture_asset(FileLoader* loader, FSPath path)
 {
     auto content = loader->read<uint8_t>(path);
 
-    if (content.empty()) {
+    if (!content || content->empty()) {
         get_logger()->error("failed to read texture file: {}", path);
         return nullptr;
     }
 
     ktxTexture2*   ktx_texture;
-    KTX_error_code result = ktxTexture2_CreateFromMemory(content.data(), content.size(), KTX_TEXTURE_CREATE_LOAD_IMAGE_DATA_BIT, &ktx_texture);
+    KTX_error_code result = ktxTexture2_CreateFromMemory(content->data(), content->size(), KTX_TEXTURE_CREATE_LOAD_IMAGE_DATA_BIT, &ktx_texture);
     if (result != KTX_SUCCESS) {
         get_logger()->error("failed to create KTX texture from memory ({}): {}", path, ktxErrorString(result));
         return nullptr;
@@ -68,10 +67,10 @@ static void* load_texture_asset(FileLoader* loader, FSPath path)
     texture_asset->binary.resize(ktx_texture->dataSize);
     memcpy(texture_asset->binary.data(), ktx_texture->pData, ktx_texture->dataSize);
 
-    for (uint32_t i = 0; i < ktx_texture->numLevels; ++i) {
+    for (uint i = 0; i < ktx_texture->numLevels; ++i) {
         ktx_size_t offset;
         ktxTexture_GetImageOffset(ktxTexture(ktx_texture), i, 0, 0, &offset);
-        texture_asset->subresources.push_back({static_cast<uint32_t>(offset), ktxTexture_GetRowPitch(reinterpret_cast<ktxTexture*>(ktx_texture), i), ktx_texture->baseWidth >> i, ktx_texture->baseHeight >> i});
+        texture_asset->subresources.push_back({static_cast<uint>(offset), ktxTexture_GetRowPitch(reinterpret_cast<ktxTexture*>(ktx_texture), i), ktx_texture->baseWidth >> i, ktx_texture->baseHeight >> i});
     }
 
     ktxTexture_Destroy(ktxTexture(ktx_texture));
@@ -120,9 +119,11 @@ namespace lyra::texture::loader
         get_logger()->set_level(parse_log_level_from_env("LYRA_TEXTURE_VERBOSITY"));
     }
 
-    void cleanup() {}
+    void cleanup()
+    {
+    }
 
-    auto create() -> AssetLoaderAPI
+    AssetLoaderAPI create()
     {
         auto api                     = AssetLoaderAPI{};
         api.configure                = nullptr;

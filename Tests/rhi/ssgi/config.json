@@ -1,0 +1,7 @@
+{
+    "tier": "gi",
+    "complexity": 0.75,
+    "category": "Global Illumination",
+    "rmse_threshold": 2.5,
+    "mismatch_threshold": 5.0
+}

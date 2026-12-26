@@ -1,13 +1,16 @@
 #include <tinyexr.h>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Plugin.h>
+#include <Lyra/Utilities.hpp>
+
+#include "IBLCooker.h"
 #include "TextureUtils.h"
 #include "ThumbnailUtils.h"
 
 using namespace lyra;
 using namespace lyra::texture;
 
-static void configure_cooker(AssetServer* manager, const JSON& options) {}
+static void configure_cooker(const AssetConfigContext&)
+{
+}
 
 static bool process_exr(JSON& metadata, OSPath source_path, OSPath target_path)
 {
@@ -26,7 +29,16 @@ static bool process_exr(JSON& metadata, OSPath source_path, OSPath target_path)
 
         generate_thumbnail_from_pixels(metadata, pixels, width, height, sizeof(float), VK_FORMAT_R32G32B32A32_SFLOAT, target_path);
 
-        bool success = encode_and_save_simple(metadata, pixels, width, height, sizeof(float), VK_FORMAT_R32G32B32A32_SFLOAT, target_path, get_logger());
+        bool is_env  = metadata.value("is_environment", false) ||
+                       source_path_str.find("env") != String::npos ||
+                       source_path_str.find("sky") != String::npos;
+        bool success = false;
+        if (is_env) {
+            auto res = process_environment_map(metadata, pixels, width, height, target_path, get_logger());
+            success  = res.success;
+        } else {
+            success = encode_and_save_simple(metadata, pixels, width, height, sizeof(float), VK_FORMAT_R32G32B32A32_SFLOAT, target_path, get_logger());
+        }
         free(pixels);
         return success;
     } catch (const std::exception& e) {
@@ -46,9 +58,15 @@ static uint get_exr_extensions(CString* extensions)
 
 namespace lyra::texture::cooker::exr
 {
-    void prepare() {}
-    void cleanup() {}
-    auto create() -> AssetCookerAPI
+    void prepare()
+    {
+    }
+
+    void cleanup()
+    {
+    }
+
+    AssetCookerAPI create()
     {
         auto api                     = AssetCookerAPI{};
         api.configure                = configure_cooker;

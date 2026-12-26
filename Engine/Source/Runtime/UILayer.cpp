@@ -1,32 +1,31 @@
 #include <imgui.h>
 #include <Lyra/Runtime/UILayer.h>
+#include <Lyra/Runtime/InputLayer.h>
+#include <Lyra/UISystem/Widgets/UI.h>
 
 using namespace lyra;
-
-auto UILayer::context() const -> void*
-{
-    return gui->context<void>();
-}
-
-void UILayer::apply_context() const
-{
-    ImGui::SetCurrentContext(reinterpret_cast<ImGuiContext*>(gui->context<void>()));
-}
 
 UILayer::UILayer(const GUIDescriptor& descriptor) : descriptor(descriptor)
 {
     gui = GUIRenderer::init(descriptor);
-
-    // NOTE: this call will properly setup ImGuiContext* in the lyra-engine shared library.
-    // users should still call it again in the user application as well for the same reason
-    // if they intend to directly call ImGui functions in their executable.
-    apply_context();
 }
 
 void UILayer::bind(Application& app)
 {
-    // save imgui manager into toolboard
-    app.get_toolboard().add<GUIRenderer*>(gui.get());
+    // save imgui manager into services
+    app.get_services().add<GUIRenderer*>(gui.get());
+
+    // layer 1: application chrome & global modals/text inputs
+    if (auto input = app.get_services().try_get<InputLayer*>()) {
+        input->set_filter(InputPriority::EDITOR, []() -> InputFilter {
+            InputFilter filter{};
+            if (ui::is_modal_active() || ui::is_text_input_active()) {
+                filter.block_mouse    = true;
+                filter.block_keyboard = true;
+            }
+            return filter;
+        });
+    }
 
     // bind imgui manager events
     app.bind<AppEvent::INIT, &UILayer::theme>(*this);
@@ -78,7 +77,7 @@ void UILayer::theme(AppContext&)
     style.ItemInnerSpacing.x   = 6.0f;
     style.ItemInnerSpacing.y   = 6.0f;
     style.GrabMinSize          = 10.0f;
-    style.DockingSeparatorSize = 8.0f;
+    style.DockingSeparatorSize = 6.0f;
     style.IndentSpacing        = 20.0f;
 
     // corners

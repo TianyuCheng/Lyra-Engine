@@ -3,12 +3,10 @@
 #define LYRA_MODULE_FILESYSTEM_ZIP_BUILDER_UTILS_H
 
 #include <Lyra/Utilities/Path.h>
+#include <Lyra/Utilities/Logger.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
-#include <Lyra/Utilities/Logger.h>
 #include <Lyra/Utilities/Collections.h>
-
-using namespace lyra;
 
 namespace lyra::packer::zip
 {

@@ -19,7 +19,7 @@ static String clean_filter_spec(const String& spec)
 {
     String result;
     result.reserve(spec.size());
-    for (size_t i = 0; i < spec.size();) {
+    for (usize i = 0; i < spec.size();) {
         while (i < spec.size() && (spec[i] == ' ' || spec[i] == '\t' || spec[i] == ';' || spec[i] == ',')) {
             ++i;
         }
@@ -34,7 +34,7 @@ static String clean_filter_spec(const String& spec)
             result.push_back('*');
             continue;
         }
-        size_t start = 0;
+        usize start = 0;
         while (start < token.size() && (token[start] == '*' || token[start] == '.')) {
             ++start;
         }
@@ -59,7 +59,7 @@ static FilterStorage prepare_filters(const lyra::Vector<lyra::ui::dialog::Filter
         storage.specs.push_back(clean_filter_spec(f.spec));
     }
 
-    for (size_t i = 0; i < filters.size(); ++i) {
+    for (usize i = 0; i < filters.size(); ++i) {
         storage.items.push_back({storage.names[i].c_str(), storage.specs[i].c_str()});
     }
 
@@ -76,10 +76,10 @@ static String path_to_utf8(const lyra::Path& path)
 static lyra::Path utf8_to_path(const char* utf8_str)
 {
     if (!utf8_str || *utf8_str == '\0') return {};
-    return std::filesystem::u8path(utf8_str);
+    return Path(reinterpret_cast<const char8_t*>(utf8_str));
 }
 
-auto lyra::ui::dialog::open_file(const Options& options) -> std::optional<Path>
+std::optional<Path> lyra::ui::dialog::open_file(const Options& options)
 {
     NFD::Guard nfd_guard;
 
@@ -101,7 +101,7 @@ auto lyra::ui::dialog::open_file(const Options& options) -> std::optional<Path>
     return std::nullopt;
 }
 
-auto lyra::ui::dialog::open_files(const Options& options) -> Vector<Path>
+Vector<Path> lyra::ui::dialog::open_files(const Options& options)
 {
     Vector<Path> paths;
     NFD::Guard   nfd_guard;
@@ -133,7 +133,7 @@ auto lyra::ui::dialog::open_files(const Options& options) -> Vector<Path>
     return paths;
 }
 
-auto lyra::ui::dialog::save_file(const Options& options) -> std::optional<Path>
+std::optional<Path> lyra::ui::dialog::save_file(const Options& options)
 {
     NFD::Guard nfd_guard;
 
@@ -156,7 +156,7 @@ auto lyra::ui::dialog::save_file(const Options& options) -> std::optional<Path>
     return std::nullopt;
 }
 
-auto lyra::ui::dialog::select_folder(const Options& options) -> std::optional<Path>
+std::optional<Path> lyra::ui::dialog::select_folder(const Options& options)
 {
     NFD::Guard nfd_guard;
 

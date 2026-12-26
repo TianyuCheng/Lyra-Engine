@@ -3,12 +3,10 @@
 #ifndef LYRA_ENGINE_SCRIPTING_SCRIPT_COMMAND_QUEUE_H
 #define LYRA_ENGINE_SCRIPTING_SCRIPT_COMMAND_QUEUE_H
 
-#include <tuple>
-#include <utility>
+#include <Lyra/Scene/World.h>
+#include <Lyra/Scene/SceneNode.h>
 #include <Lyra/Utilities/Function.h>
 #include <Lyra/Utilities/Collections.h>
-#include <Lyra/Scene/SceneNode.h>
-#include <Lyra/Scene/World.h>
 
 namespace lyra
 {
@@ -42,7 +40,8 @@ namespace lyra
             commands.emplace_back([node, tuple = std::move(args_tuple)](World& world) mutable {
                 std::apply([&](auto&&... unpacked) {
                     world.registry.emplace_or_replace<T>(node.entity, std::forward<decltype(unpacked)>(unpacked)...);
-                }, std::move(tuple));
+                },
+                    std::move(tuple));
             });
         }
 
@@ -70,7 +69,7 @@ namespace lyra
         /**
          * @brief Returns the count of pending commands.
          */
-        auto size() const -> size_t;
+        usize size() const;
 
         /**
          * @brief Returns true if there are no pending commands.

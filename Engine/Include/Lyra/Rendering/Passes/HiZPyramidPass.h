@@ -1,0 +1,69 @@
+#pragma once
+
+#ifndef LYRA_ENGINE_RENDERING_PASSES_HIZ_PYRAMID_PASS_H
+#define LYRA_ENGINE_RENDERING_PASSES_HIZ_PYRAMID_PASS_H
+
+#include <Lyra/Compiler/SLCTypes.h>
+#include <Lyra/Graphics/RHITypes.h>
+
+#include <Lyra/Rendering/Pipeline.h>
+#include <Lyra/Rendering/FrameGraph.h>
+#include <Lyra/Rendering/RendererAPI.h>
+
+namespace lyra
+{
+    /**
+     * @brief outputs of the hierarchical Z depth pyramid pass.
+     */
+    struct HiZPyramidData
+    {
+        FrameGraphHandle<FrameGraphTexture> depth_input;
+        FrameGraphHandle<FrameGraphTexture> hiz_texture;
+    };
+
+    /**
+     * @brief Hi-Z Pyramid pass generates a hierarchical depth buffer pyramid via compute downsampling,
+     * used for fast GPU-driven occlusion culling and screen-space ray marching.
+     */
+    struct HiZPyramidPass
+    {
+    public:
+        HiZPyramidPass()          = default;
+        virtual ~HiZPyramidPass() = default;
+
+        HiZPyramidPass(const HiZPyramidPass&)            = delete;
+        HiZPyramidPass& operator=(const HiZPyramidPass&) = delete;
+
+        HiZPyramidPass(HiZPyramidPass&&) noexcept            = default;
+        HiZPyramidPass& operator=(HiZPyramidPass&&) noexcept = default;
+
+        bool init(const RenderInitContext& ctx);
+        void destroy();
+
+        bool valid() const { return pipeline.valid(); }
+
+        auto add(
+            FrameGraphBuilder&                  builder,
+            FrameGraphHandle<FrameGraphTexture> depth_texture,
+            GPUExtent2D                         depth_extent) -> HiZPyramidData;
+
+    private:
+        struct HiZPushConstants
+        {
+            uint src_width;
+            uint src_height;
+            uint dst_width;
+            uint dst_height;
+            uint is_reverse_z;
+            uint padding[3];
+        };
+
+        GPUDevice              device;
+        ComputePipelineBundle  pipeline;
+        GPUTextureHandle       cached_hiz_texture;
+        Vector<GPUTextureView> cached_mip_views;
+    };
+
+} // namespace lyra
+
+#endif // LYRA_ENGINE_RENDERING_PASSES_HIZ_PYRAMID_PASS_H

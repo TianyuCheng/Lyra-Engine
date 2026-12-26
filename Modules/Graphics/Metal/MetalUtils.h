@@ -1,3 +1,5 @@
+#pragma once
+
 #ifndef LYRA_MODULE_GRAPHICS_METAL_UTILS_H
 #define LYRA_MODULE_GRAPHICS_METAL_UTILS_H
 
@@ -12,19 +14,17 @@
 #import <AppKit/AppKit.h>
 #endif
 
+#include <Lyra/Windowing.hpp>
+#include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Utilities/Memory.h>
 #include <Lyra/Utilities/Stdint.h>
+#include <Lyra/Graphics/RHIDescs.h>
+#include <Lyra/Graphics/RHIError.h>
 #include <Lyra/Utilities/Function.h>
 #include <Lyra/Utilities/Conversion.h>
 #include <Lyra/Utilities/Collections.h>
 #include <Lyra/Utilities/Compatibility.h>
-#include <Lyra/Graphics/RHIAPI.h>
-#include <Lyra/Graphics/RHIDescs.h>
-#include <Lyra/Graphics/RHIError.h>
-#include <Lyra/Windowing/WSIAPI.h>
-#include <Lyra/Windowing/WSIUtils.h>
-#include <Lyra/Windowing/WSITypes.h>
 
 using namespace lyra;
 
@@ -57,6 +57,7 @@ struct MetalTlas;
 struct MetalBlas;
 struct MetalBindGroup;
 struct MetalBindGroupHeap;
+struct MetalResourceTable;
 struct MetalCommandBuffer;
 struct MetalCommandPool;
 struct MetalFrame;
@@ -82,7 +83,7 @@ struct MetalBuffer
     bool valid() const { return buffer != nil; }
 
     template <typename T>
-    auto get_mapped_data_typed() -> T*
+    T* get_mapped_data_typed()
     {
         return reinterpret_cast<T*>(mapped_data);
     }
@@ -142,6 +143,7 @@ struct MetalFence
     explicit MetalFence(bool signaled);
 
     void wait(ulong timeout = UINT64_MAX);
+    bool ready() const;
     void signal(ulong value);
     void signal(id<MTLCommandBuffer> cmdbuf, ulong value);
     void destroy();
@@ -167,7 +169,8 @@ struct MetalQuerySet
 // shader module
 struct MetalShader
 {
-    id<MTLLibrary> library = nil;
+    id<MTLLibrary> library                  = nil;
+    MTLSize        compute_threadgroup_size = MTLSizeMake(0, 0, 0);
 
     // implementation in MetalShader.mm
     explicit MetalShader();
@@ -183,8 +186,10 @@ struct MetalBindGroup
     struct Entry
     {
         uint             binding;
+        uint             index;
         GPUResourceType  type;
         MTLResourceUsage usage;
+        GPUTlasHandle    tlas_handle;
 
         union
         {
@@ -218,34 +223,15 @@ struct MetalBindGroup
     void bind_direct(MetalCommandBuffer& cmd, const MetalPipelineLayout& pipeline_layout, GPUIndex32 index, GPUBufferDynamicOffsets dynamic_offsets);
 
     template <typename TEncoder>
-    void declare_resource_usages(TEncoder encoder)
-    {
-        for (uint i = 0; i < this->entry_count; ++i) {
-            const auto& entry = this->entries[i];
-            switch (entry.type) {
-                case GPUResourceType::BUFFER:
-                    [encoder useResource:entry.buffer.buffer usage:entry.usage];
-                    break;
-                case GPUResourceType::TEXTURE:
-                case GPUResourceType::STORAGE_TEXTURE:
-                    [encoder useResource:entry.texture usage:entry.usage];
-                    break;
-                case GPUResourceType::ACCELERATION_STRUCTURE:
-                    [encoder useResource:entry.tlas usage:entry.usage];
-                    break;
-                default:
-                    // samplers are not MTLResource and don't need useResource
-                    break;
-            }
-        }
-    }
+    void declare_resource_usages(TEncoder encoder);
 };
 
 // bind group layout
 struct MetalBindGroupLayout
 {
     Vector<GPUBindGroupLayoutEntry> entries;
-    id<MTLArgumentEncoder>          encoder = nil;
+    id<MTLArgumentEncoder>          encoder      = nil;
+    bool                            is_unbounded = false;
 
     // implementation in MetalLayout.mm
     explicit MetalBindGroupLayout();
@@ -265,11 +251,27 @@ struct MetalBindGroupHeap
     explicit MetalBindGroupHeap();
     explicit MetalBindGroupHeap(const GPUBindGroupHeapDescriptor& desc);
 
-    void* allocate(size_t size, size_t alignment);
+    void* allocate(usize size, usize alignment);
     auto  allocate(const GPUBindGroupDescriptor& desc) -> GPUBindGroupHandle;
     void  reset();
     void  destroy();
     bool  valid() const { return true; }
+};
+
+// resource table (Bindless Resource Table: W3C #380 / Dawn ResourceTable)
+struct MetalResourceTable
+{
+    GPUResourceTableDescriptor            desc;
+    HashMap<ulong, GPUResourceTableEntry> entries;
+    id<MTLBuffer>                         argument_buffer = nil;
+    HashMap<GPUIndex32, id<MTLBuffer>>    binding_buffers;
+    CString                               label = "";
+
+    explicit MetalResourceTable() = default;
+    explicit MetalResourceTable(const GPUResourceTableDescriptor& descriptor);
+    void update(uint count, const GPUResourceTableEntry* in_entries);
+    void destroy();
+    bool valid() const { return true; }
 };
 
 // pipeline layout
@@ -311,9 +313,10 @@ struct MetalPipeline
     uint                             max_recursion_depth         = 1;
 
     GPUPipelineLayoutHandle layout;
-    MTLPrimitiveType        primitive_type = MTLPrimitiveTypeTriangle;
-    MTLCullMode             cull_mode      = MTLCullModeNone;
-    MTLWinding              front_face     = MTLWindingCounterClockwise;
+    MTLPrimitiveType        primitive_type           = MTLPrimitiveTypeTriangle;
+    MTLCullMode             cull_mode                = MTLCullModeNone;
+    MTLWinding              front_face               = MTLWindingCounterClockwise;
+    MTLSize                 compute_threadgroup_size = MTLSizeMake(0, 0, 0);
 
     // Depth bias (not stored in PSO - must be set dynamically)
     float depth_bias       = 0.0f;
@@ -323,6 +326,7 @@ struct MetalPipeline
     // implementation in MetalPipeline.mm
     explicit MetalPipeline();
     explicit MetalPipeline(const GPURenderPipelineDescriptor& desc);
+    explicit MetalPipeline(const GPUMeshPipelineDescriptor& desc);
     explicit MetalPipeline(const GPUComputePipelineDescriptor& desc);
     explicit MetalPipeline(const GPURayTracingPipelineDescriptor& desc);
 
@@ -386,9 +390,10 @@ struct MetalCommandBuffer
     EncoderType active_encoder = NONE;
 
     // cached pipeline state
-    id<MTLRenderPipelineState>  bound_render_pso          = nil;
-    id<MTLComputePipelineState> bound_compute_pso         = nil;
-    id<MTLDepthStencilState>    bound_depth_stencil_state = nil;
+    id<MTLRenderPipelineState>  bound_render_pso               = nil;
+    id<MTLComputePipelineState> bound_compute_pso              = nil;
+    MTLSize                     bound_compute_threadgroup_size = MTLSizeMake(0, 0, 0);
+    id<MTLDepthStencilState>    bound_depth_stencil_state      = nil;
     GPUPipelineLayoutHandle     bound_layout;
 
     // cached buffer state
@@ -450,7 +455,7 @@ struct MetalFrame
     // shortcut for cmd buffer access
     auto& command(GPUCommandEncoderHandle handle)
     {
-        return allocated_command_buffers.at(handle.value);
+        return allocated_command_buffers.at(handle.raw().value);
     }
 
     // implementation in MetalFrame.mm
@@ -541,8 +546,9 @@ struct MetalRHI
     MetalResourceManager<MetalPipelineLayout>  pipeline_layouts;
     MetalResourceManager<MetalBindGroupHeap>   bind_group_heaps;
     MetalResourceManager<MetalBindGroupLayout> bind_group_layouts;
+    MetalResourceManager<MetalResourceTable>   resource_tables;
 
-    auto current_frame() -> MetalFrame&
+    MetalFrame& current_frame()
     {
         return frames.at(current_frame_index % frames.size());
     }
@@ -637,10 +643,12 @@ namespace api
     // pipeline APIs
     bool create_render_pipeline(GPURenderPipelineHandle& handle, const GPURenderPipelineDescriptor& desc);
     void delete_render_pipeline(GPURenderPipelineHandle pipeline);
+    bool create_mesh_pipeline(GPURenderPipelineHandle& handle, const GPUMeshPipelineDescriptor& desc);
     bool create_compute_pipeline(GPUComputePipelineHandle& handle, const GPUComputePipelineDescriptor& desc);
     void delete_compute_pipeline(GPUComputePipelineHandle pipeline);
     bool create_raytracing_pipeline(GPURayTracingPipelineHandle& handle, const GPURayTracingPipelineDescriptor& desc);
     void delete_raytracing_pipeline(GPURayTracingPipelineHandle pipeline);
+    bool get_raytracing_shader_group_handles(GPURayTracingPipelineHandle pipeline, uint first_group, uint group_count, GPUSize64 data_size, void* data);
 
     // frame management
     void new_frame();
@@ -657,6 +665,11 @@ namespace api
     void delete_bind_group_heap(GPUBindGroupHeapHandle heap);
     void reset_bind_group_heap(GPUBindGroupHeapHandle heap);
 
+    // resource table APIs
+    bool create_resource_table(GPUResourceTableHandle& table, const GPUResourceTableDescriptor& desc);
+    void delete_resource_table(GPUResourceTableHandle table);
+    void update_resource_table(GPUResourceTableHandle table, uint count, const GPUResourceTableEntry* entries);
+
     // command buffer APIS
     bool create_command_buffer(GPUCommandEncoderHandle& cmdbuffer, const GPUCommandBufferDescriptor& descriptor);
     bool create_command_bundle(GPUCommandEncoderHandle& cmdbuffer, const GPUCommandBundleDescriptor& descriptor);
@@ -665,6 +678,7 @@ namespace api
     // device/queue related APIs
     void wait_idle();
     void wait_fence(GPUFenceHandle handle);
+    bool poll_fence(GPUFenceHandle handle);
 
 } // namespace api
 
@@ -682,6 +696,7 @@ namespace cmd
     void set_compute_pipeline(GPUCommandEncoderHandle cmdbuffer, GPUComputePipelineHandle pipeline);
     void set_raytracing_pipeline(GPUCommandEncoderHandle cmdbuffer, GPURayTracingPipelineHandle pipeline);
     void set_bind_group(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUBindGroupHandle bind_group, GPUBufferDynamicOffsets dynamic_offsets);
+    void set_resource_table(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 index, GPUResourceTableHandle table);
     void set_immediates(GPUCommandEncoderHandle cmdbuffer, uint offset, uint size, const void* data);
     void set_index_buffer(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle buffer, GPUIndexFormat format, GPUSize64 offset, GPUSize64 size);
     void set_vertex_buffer(GPUCommandEncoderHandle cmdbuffer, GPUIndex32 slot, GPUBufferHandle buffer, GPUSize64 offset, GPUSize64 size);
@@ -689,8 +704,11 @@ namespace cmd
     void draw_indexed(GPUCommandEncoderHandle cmdbuffer, GPUSize32 index_count, GPUSize32 instance_count, GPUSize32 first_index, GPUSignedOffset32 base_vertex, GPUSize32 first_instance);
     void draw_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count);
     void draw_indexed_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset, GPUSize32 draw_count);
+    void draw_mesh_tasks(GPUCommandEncoderHandle cmdbuffer, GPUSize32 group_count_x, GPUSize32 group_count_y, GPUSize32 group_count_z);
+    void draw_mesh_tasks_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset);
     void dispatch_workgroups(GPUCommandEncoderHandle cmdbuffer, GPUSize32 x, GPUSize32 y, GPUSize32 z);
     void dispatch_workgroups_indirect(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle indirect_buffer, GPUSize64 indirect_offset);
+    void trace_rays(GPUCommandEncoderHandle cmdbuffer, const GPUTraceRaysDescriptor& descriptor);
     void copy_buffer_to_buffer(GPUCommandEncoderHandle cmdbuffer, GPUBufferHandle source, GPUSize64 source_offset, GPUBufferHandle destination, GPUSize64 destination_offset, GPUSize64 size);
     void copy_buffer_to_texture(GPUCommandEncoderHandle cmdbuffer, const GPUTexelCopyBufferInfo& source, const GPUTexelCopyTextureInfo& destination, GPUExtent3D copy_size);
     void copy_texture_to_buffer(GPUCommandEncoderHandle cmdbuffer, const GPUTexelCopyTextureInfo& source, const GPUTexelCopyBufferInfo& destination, const GPUExtent3D& copy_size);
@@ -782,6 +800,40 @@ T& fetch_resource(MetalResourceManager<T>& manager, Handle handle)
         throw std::runtime_error("Resource handle references cannot be found!");
     }
     return *resource;
+}
+
+template <typename TEncoder>
+void MetalBindGroup::declare_resource_usages(TEncoder encoder)
+{
+    for (uint i = 0; i < this->entry_count; ++i) {
+        const auto& entry = this->entries[i];
+        switch (entry.type) {
+            case GPUResourceType::BUFFER:
+                [encoder useResource:entry.buffer.buffer usage:entry.usage];
+                break;
+            case GPUResourceType::TEXTURE:
+            case GPUResourceType::STORAGE_TEXTURE:
+                [encoder useResource:entry.texture usage:entry.usage];
+                break;
+            case GPUResourceType::ACCELERATION_STRUCTURE:
+                [encoder useResource:entry.tlas usage:entry.usage];
+                if (entry.tlas_handle.valid()) {
+                    auto  rhi      = get_rhi();
+                    auto& tlas_res = fetch_resource(rhi->tlases, entry.tlas_handle);
+                    if (tlas_res.descriptor) {
+                        auto instance_desc = (MTLInstanceAccelerationStructureDescriptor*)tlas_res.descriptor;
+                        for (NSUInteger b = 0; b < instance_desc.instancedAccelerationStructures.count; ++b) {
+                            id<MTLAccelerationStructure> blas = instance_desc.instancedAccelerationStructures[b];
+                            [encoder useResource:blas usage:MTLResourceUsageRead];
+                        }
+                    }
+                }
+                break;
+            default:
+                // samplers are not MTLResource and don't need useResource
+                break;
+        }
+    }
 }
 
 #endif // LYRA_MODULE_GRAPHICS_METAL_UTILS_H

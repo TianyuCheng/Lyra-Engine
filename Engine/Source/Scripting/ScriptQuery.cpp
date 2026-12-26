@@ -1,7 +1,7 @@
-#include <Lyra/Scripting/ScriptQuery.h>
-#include <Lyra/Runtime/ScriptLayer.h>
 #include <Lyra/Scene/World.h>
 #include <Lyra/Scene/SceneNode.h>
+#include <Lyra/Runtime/ScriptLayer.h>
+#include <Lyra/Scripting/ScriptQuery.h>
 
 using namespace lyra;
 

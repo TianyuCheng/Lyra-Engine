@@ -1,11 +1,7 @@
-#include <cmath>
-#include <algorithm>
-#include <Lyra/Utilities/Math.h>
-#include <Lyra/Scene/Camera.h>
-#include <Lyra/Scene/Transform.h>
-#include <Lyra/Scripting/ScriptContext.h>
 
-#include "CameraControl.h"
+#include <Lyra/Scripting.hpp>
+#include <Lyra/Utilities.hpp>
+#include <Lyra/Components.hpp>
 
 using namespace lyra;
 
@@ -15,12 +11,17 @@ using namespace lyra;
 [[lyra::system(UPDATE, group = "CameraControl", run_in_editor)]]
 void update_fly_camera(ScriptContext& ctx, FlyCamera& camera, TransformLocal& transform)
 {
-    // mouse look while look action is active
+    // mouse look and movement while look action is active
+    Vector2 move_2d(0.0f);
+    float   elevation = 0.0f;
     if (ctx.is_action_down(InputAction::LOOK_ACTIVATE)) {
         Vector2 delta = ctx.get_axis_2d(InputAxis2D::LOOK);
         camera.target_yaw -= delta.x * camera.look_sensitivity;
         camera.target_pitch -= delta.y * camera.look_sensitivity;
         camera.target_pitch = std::clamp(camera.target_pitch, -89.0f, 89.0f);
+
+        move_2d   = ctx.get_axis_2d(InputAxis2D::MOVE);
+        elevation = ctx.get_axis(InputAxis::ELEVATION);
     }
 
     // smooth rotation damping
@@ -43,8 +44,7 @@ void update_fly_camera(ScriptContext& ctx, FlyCamera& camera, TransformLocal& tr
     Vector3 right   = transform.rotation * glm::vec3(1.0f, 0.0f, 0.0f);
     Vector3 up      = Vector3(0.0f, 1.0f, 0.0f);
 
-    Vector2 move_2d  = ctx.get_axis_2d(InputAxis2D::MOVE);
-    Vector3 move_dir = forward * move_2d.y + right * move_2d.x + up * ctx.get_axis(InputAxis::ELEVATION);
+    Vector3 move_dir = forward * move_2d.y + right * move_2d.x + up * elevation;
 
     Vector3 target_vel(0.0f);
     if (glm::dot(move_dir, move_dir) > 0.0001f) {
@@ -117,21 +117,4 @@ void update_orbit_camera(ScriptContext& ctx, OrbitCamera& camera, TransformLocal
     transform.rotation = rot;
     transform.position = camera.target + Vector3(rot * glm::vec3(0.0f, 0.0f, camera.current_distance));
     transform.flags |= TransformFlag::LOCAL_DIRTY;
-}
-
-/**
- * @brief Camera projection calculation system updating perspective and orthographic matrices.
- */
-[[lyra::system(UPDATE_PRE, group = "CameraControl", run_in_editor)]]
-void update_camera_projection(ScriptContext& ctx, Camera& camera)
-{
-    if (camera.type == ProjectionType::PERSPECTIVE) {
-        camera.projection = glm::perspective(
-            glm::radians(camera.fov), camera.aspect, camera.near_plane, camera.far_plane);
-    } else {
-        float half_size   = camera.size * 0.5f;
-        camera.projection = glm::ortho(
-            -half_size * camera.aspect, half_size * camera.aspect,
-            -half_size, half_size, camera.near_plane, camera.far_plane);
-    }
 }

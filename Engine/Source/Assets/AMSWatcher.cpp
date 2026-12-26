@@ -1,5 +1,5 @@
-#include <Lyra/Assets/AMSWatcher.h>
 #include <Lyra/Utilities/Logger.h>
+#include <Lyra/Assets/AMSWatcher.h>
 
 using namespace lyra;
 
@@ -28,8 +28,8 @@ struct AssetWatcherListener : efsw::FileWatchListener
 
     explicit AssetWatcherListener(AssetWatcher* owner) : owner(owner) {}
 
-    void handleFileAction(efsw::WatchID, const std::string& dir, const std::string& filename,
-        efsw::Action action, const std::string& old_filename) override
+    void handleFileAction(efsw::WatchID, const String& dir, const String& filename,
+        efsw::Action action, const String& old_filename) override
     {
         if (owner) {
             owner->on_file_action(dir, filename, action, old_filename);
@@ -92,12 +92,13 @@ AssetWatcher& AssetWatcher::operator=(AssetWatcher&& other) noexcept
 
 bool AssetWatcher::start(WatchCallback cb)
 {
-    if (running.load()) return true;
+    if (running.exchange(true)) return true;
 
     callback = std::move(cb);
 
     if (!fs::exists(watch_root)) {
         spdlog::warn("AssetWatcher: root directory does not exist: {}", watch_root.string());
+        running.store(false);
         return false;
     }
 
@@ -110,13 +111,14 @@ bool AssetWatcher::start(WatchCallback cb)
         spdlog::error("AssetWatcher: efsw failed to add watch on {}", watch_root.string());
         file_watcher.reset();
         listener.reset();
+        watch_id = 0;
+        running.store(false);
         return false;
     }
 
     file_watcher->watch();
 
     stop_requested.store(false);
-    running.store(true);
     debounce_thread = std::thread(&AssetWatcher::run_debounce_worker, this);
 
     spdlog::info("AssetWatcher: watching started via efsw on {}", watch_root.string());
@@ -174,8 +176,8 @@ const Path& AssetWatcher::get_watch_root() const
     return watch_root;
 }
 
-void AssetWatcher::on_file_action(const std::string& dir, const std::string& filename,
-    efsw::Action action, const std::string& old_filename)
+void AssetWatcher::on_file_action(const String& dir, const String& filename,
+    efsw::Action action, const String& old_filename)
 {
     Path            full_path = Path(dir) / filename;
     std::error_code ec;
@@ -240,7 +242,7 @@ void AssetWatcher::on_file_action(const std::string& dir, const std::string& fil
 void AssetWatcher::run_debounce_worker()
 {
     while (!stop_requested.load()) {
-        std::unique_lock lock(pending_mutex);
+        UniqueLock lock(pending_mutex);
         pending_cv.wait_for(lock, std::chrono::milliseconds(50), [&]() {
             return stop_requested.load();
         });

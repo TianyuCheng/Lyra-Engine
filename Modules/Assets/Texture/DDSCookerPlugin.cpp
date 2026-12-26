@@ -1,15 +1,17 @@
-#include <stb_image.h>
 #include <gli/gli.hpp>
+#include <stb_image.h>
 #include <gli/load.hpp>
-#include <Lyra/Utilities/Logger.h>
-#include <Lyra/Utilities/Plugin.h>
+#include <Lyra/Utilities.hpp>
+
 #include "TextureUtils.h"
 #include "ThumbnailUtils.h"
 
 using namespace lyra;
 using namespace lyra::texture;
 
-static void configure_cooker(AssetServer* manager, const JSON& options) {}
+static void configure_cooker(const AssetConfigContext&)
+{
+}
 
 static bool process_dds(JSON& metadata, OSPath source_path, OSPath target_path)
 {
@@ -40,13 +42,13 @@ static bool process_dds(JSON& metadata, OSPath source_path, OSPath target_path)
         ktxTextureCreateInfo create_info;
         create_info.glInternalformat = 0;
         create_info.vkFormat         = vk_format;
-        create_info.baseWidth        = static_cast<uint32_t>(tex.extent().x);
-        create_info.baseHeight       = static_cast<uint32_t>(tex.extent().y);
-        create_info.baseDepth        = static_cast<uint32_t>(std::max(1, tex.extent().z));
+        create_info.baseWidth        = static_cast<uint>(tex.extent().x);
+        create_info.baseHeight       = static_cast<uint>(tex.extent().y);
+        create_info.baseDepth        = static_cast<uint>(std::max(1, tex.extent().z));
         create_info.numDimensions    = tex.target() == gli::TARGET_1D ? 1 : (tex.target() == gli::TARGET_3D ? 3 : 2);
-        create_info.numLevels        = static_cast<uint32_t>(tex.levels());
-        create_info.numLayers        = static_cast<uint32_t>(tex.layers());
-        create_info.numFaces         = static_cast<uint32_t>(tex.faces());
+        create_info.numLevels        = static_cast<uint>(tex.levels());
+        create_info.numLayers        = static_cast<uint>(tex.layers());
+        create_info.numFaces         = static_cast<uint>(tex.faces());
         create_info.isArray          = tex.layers() > 1 ? KTX_TRUE : KTX_FALSE;
         create_info.generateMipmaps  = KTX_FALSE;
 
@@ -56,10 +58,10 @@ static bool process_dds(JSON& metadata, OSPath source_path, OSPath target_path)
             return false;
         }
 
-        for (size_t layer = 0; layer < tex.layers(); ++layer) {
-            for (size_t face = 0; face < tex.faces(); ++face) {
-                for (size_t level = 0; level < tex.levels(); ++level) {
-                    ktxTexture_SetImageFromMemory(ktxTexture(ktx_tex), static_cast<uint32_t>(level), static_cast<uint32_t>(layer), static_cast<uint32_t>(face),
+        for (usize layer = 0; layer < tex.layers(); ++layer) {
+            for (usize face = 0; face < tex.faces(); ++face) {
+                for (usize level = 0; level < tex.levels(); ++level) {
+                    ktxTexture_SetImageFromMemory(ktxTexture(ktx_tex), static_cast<uint>(level), static_cast<uint>(layer), static_cast<uint>(face),
                         static_cast<const ktx_uint8_t*>(tex.data(layer, face, level)), tex.size(level));
                 }
             }
@@ -89,9 +91,15 @@ static uint get_dds_extensions(CString* extensions)
 
 namespace lyra::texture::cooker::dds
 {
-    void prepare() {}
-    void cleanup() {}
-    auto create() -> AssetCookerAPI
+    void prepare()
+    {
+    }
+
+    void cleanup()
+    {
+    }
+
+    AssetCookerAPI create()
     {
         auto api                     = AssetCookerAPI{};
         api.configure                = configure_cooker;

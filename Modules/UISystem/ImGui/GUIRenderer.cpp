@@ -1,17 +1,15 @@
 // library headers
 #include <chrono>
-#include <Lyra/Utilities/Plugin.h>
-#include <Lyra/Utilities/Assert.h>
-#include <Lyra/Utilities/Pointer.h>
-#include <Lyra/Utilities/Function.h>
-#include <Lyra/Graphics/RHIInits.h>
-#include <Lyra/Graphics/RHITypes.h>
+
+#include <Lyra/Graphics.hpp>
+#include <Lyra/Utilities.hpp>
+
+// resources
+#include <cmrc/cmrc.hpp>
 
 // local headers
 #include "GUIRenderer.h"
 
-// resources
-#include <cmrc/cmrc.hpp>
 CMRC_DECLARE(imgui);
 
 using namespace lyra;
@@ -19,19 +17,14 @@ using namespace lyra::imgui;
 
 static Logger logger = create_logger("ImGui", LogLevel::trace);
 
-Logger lyra::imgui::get_logger()
-{
-    return logger;
-}
-
 namespace ImGui
 {
     extern ImGuiIO& GetIO(ImGuiContext*);
 }
 
-static GUIRendererData* imgui_make_renderer(uint frame_count)
+static ImGuiRendererData* imgui_make_renderer(uint frame_count)
 {
-    auto renderer = new GUIRendererData();
+    auto renderer = new ImGuiRendererData();
     renderer->ibuffers.resize(frame_count);
     renderer->vbuffers.resize(frame_count);
     return renderer;
@@ -49,7 +42,7 @@ static GPUBuffer imgui_create_buffer(uint size, GPUBufferUsageFlags usages)
     });
 }
 
-static GPUBuffer imgui_prepare_buffer(GPUBuffer buffer, GUIRendererData* renderer_data, uint size, GPUBufferUsageFlags usages)
+static GPUBuffer imgui_prepare_buffer(GPUBuffer buffer, ImGuiRendererData* renderer_data, uint size, GPUBufferUsageFlags usages)
 {
     // check if buffer is valid
     if (!buffer.handle.valid())
@@ -57,7 +50,7 @@ static GPUBuffer imgui_prepare_buffer(GPUBuffer buffer, GUIRendererData* rendere
 
     // check if buffer is big enough
     if (buffer.size < size) {
-        renderer_data->garbage_buffers.push_back(GUIGarbageBuffer{buffer, 0});
+        renderer_data->garbage_buffers.push_back(ImGuiGarbageBuffer{buffer, 0});
         return imgui_create_buffer(size, usages);
     }
 
@@ -65,7 +58,7 @@ static GPUBuffer imgui_prepare_buffer(GPUBuffer buffer, GUIRendererData* rendere
     return buffer;
 }
 
-static void imgui_create_vertex_buffers(GUIPipelineData* pipeline_data, GUIRendererData* renderer_data, ImDrawData* draw_data)
+static void imgui_create_vertex_buffers(ImGuiPipelineData* pipeline_data, ImGuiRendererData* renderer_data, ImDrawData* draw_data)
 {
     // no vertex/index data
     if (draw_data->TotalVtxCount == 0) return;
@@ -104,7 +97,7 @@ static void imgui_create_vertex_buffers(GUIPipelineData* pipeline_data, GUIRende
     vbuffer.unmap();
 }
 
-static GPUBindGroup imgui_create_texture_descriptor(GUIPipelineData* pipeline_data, GUIRendererData* renderer_data, GUITextureManager::handle texid)
+static GPUBindGroup imgui_create_texture_descriptor(ImGuiPipelineData* pipeline_data, ImGuiRendererData* renderer_data, ImGuiTextureManager::handle texid)
 {
     auto& device = RHI::get_current_device();
 
@@ -137,7 +130,7 @@ static GPUBindGroup imgui_create_texture_descriptor(GUIPipelineData* pipeline_da
     return texinfo->bindgroup;
 }
 
-static void imgui_create_texture(GUIPipelineData* pipeline_data, GUIRendererData* renderer_data, ImTextureData* tex)
+static void imgui_create_texture(ImGuiPipelineData* pipeline_data, ImGuiRendererData* renderer_data, ImTextureData* tex)
 {
     auto& device = RHI::get_current_device();
 
@@ -157,7 +150,7 @@ static void imgui_create_texture(GUIPipelineData* pipeline_data, GUIRendererData
         return device.create_texture(desc);
     });
 
-    GUITexture texinfo{};
+    ImGuiTexture texinfo{};
     texinfo.texture = texture;
     texinfo.view    = texture.create_view();
 
@@ -165,7 +158,7 @@ static void imgui_create_texture(GUIPipelineData* pipeline_data, GUIRendererData
     tex->SetTexID(as_type<ImTextureID>(texid));
 }
 
-static void imgui_update_texture(GPUCommandBuffer cmdbuffer, GUIRendererData* renderer_data, ImTextureData* tex)
+static void imgui_update_texture(GPUCommandBuffer cmdbuffer, ImGuiRendererData* renderer_data, ImTextureData* tex)
 {
     uint alignment = RHI::get_current_adapter().properties.texture_row_pitch_alignment;
     uint row_pitch = (tex->GetPitch() + alignment - 1) & ~(alignment - 1);
@@ -182,12 +175,12 @@ static void imgui_update_texture(GPUCommandBuffer cmdbuffer, GUIRendererData* re
     }
     staging.unmap();
 
-    auto  texid   = as_type<GUITextureManager::handle>(tex->GetTexID());
+    auto  texid   = as_type<ImGuiTextureManager::handle>(tex->GetTexID());
     auto& texture = renderer_data->textures.at(texid);
 
     GPUTexelCopyBufferInfo source{};
     source.buffer         = staging;
-    source.bytes_per_row  = tex->GetPitch();
+    source.bytes_per_row  = row_pitch;
     source.offset         = 0;
     source.rows_per_image = tex->Height;
 
@@ -203,20 +196,20 @@ static void imgui_update_texture(GPUCommandBuffer cmdbuffer, GUIRendererData* re
     copy_size.depth  = 1;
 
     // copy from staging buffer to texture
-    cmdbuffer.resource_barrier(state_transition(texture.texture, undefined_state(), copy_dst_state()));
+    cmdbuffer.resource_barrier(state_transition(texture.texture, undefined_texture_state(), copy_dst_texture_state()));
     cmdbuffer.copy_buffer_to_texture(source, dest, copy_size);
-    cmdbuffer.resource_barrier(state_transition(texture.texture, copy_dst_state(), shader_resource_state(GPUBarrierSync::PIXEL_SHADING)));
+    cmdbuffer.resource_barrier(state_transition(texture.texture, copy_dst_texture_state(), shader_resource_texture_state(GPUBarrierSync::PIXEL_SHADING)));
 
     // deferred deletion of the staging buffer, because this buffer is still used before the command buffer completes.
-    renderer_data->garbage_buffers.push_back(GUIGarbageBuffer{staging, 0});
+    renderer_data->garbage_buffers.push_back(ImGuiGarbageBuffer{staging, 0});
 
     // update the texture status back to OK (required by ImGui)
     tex->SetStatus(ImTextureStatus_OK);
 }
 
-static void imgui_delete_texture(GUIPipelineData* pipeline_data, GUIRendererData* renderer_data, GUITextureManager::handle texid)
+static void imgui_delete_texture(ImGuiPipelineData* pipeline_data, ImGuiRendererData* renderer_data, ImGuiTextureManager::handle texid)
 {
-    auto* texinfo = renderer_data->textures.find(texid);
+    auto texinfo = renderer_data->textures.find(texid);
     if (!texinfo) return;
 
     // avoid duplicate queueing
@@ -227,12 +220,12 @@ static void imgui_delete_texture(GUIPipelineData* pipeline_data, GUIRendererData
     // defer deletion: keep texture in textures slotmap so current and in-flight frames
     // can continue to render it. The GPU resources and slotmap entry will be reclaimed
     // when garbage_textures frame delay expires.
-    renderer_data->garbage_textures.push_back(GUIGarbageTexture{texid, *texinfo, 0});
+    renderer_data->garbage_textures.push_back(ImGuiGarbageTexture{texid, *texinfo, 0});
 }
 
-static void imgui_delete_texture(GUIPipelineData* pipeline_data, GUIRendererData* renderer_data, ImTextureData* tex)
+static void imgui_delete_texture(ImGuiPipelineData* pipeline_data, ImGuiRendererData* renderer_data, ImTextureData* tex)
 {
-    auto texid = as_type<GUITextureManager::handle>(tex->GetTexID());
+    auto texid = as_type<ImGuiTextureManager::handle>(tex->GetTexID());
     imgui_delete_texture(pipeline_data, renderer_data, texid);
 
     // reset texture id
@@ -240,7 +233,7 @@ static void imgui_delete_texture(GUIPipelineData* pipeline_data, GUIRendererData
     tex->SetStatus(ImTextureStatus_Destroyed);
 }
 
-static void imgui_process_texture(GPUCommandBuffer cmdbuffer, GUIPipelineData* pipeline_data, GUIRendererData* renderer_data, ImTextureData* tex)
+static void imgui_process_texture(GPUCommandBuffer cmdbuffer, ImGuiPipelineData* pipeline_data, ImGuiRendererData* renderer_data, ImTextureData* tex)
 {
     // nothing to do
     if (tex->Status == ImTextureStatus_OK) return;
@@ -258,7 +251,7 @@ static void imgui_process_texture(GPUCommandBuffer cmdbuffer, GUIPipelineData* p
         imgui_delete_texture(pipeline_data, renderer_data, tex);
 }
 
-static void imgui_prepare(GPUCommandBuffer cmdbuffer, GUIPipelineData* pipeline_data, GUIRendererData* renderer_data, ImDrawData* draw_data)
+static void imgui_prepare(GPUCommandBuffer cmdbuffer, ImGuiPipelineData* pipeline_data, ImGuiRendererData* renderer_data, ImDrawData* draw_data)
 {
     // catch up with texture updates. Most of the times, the list will have 1 element with an OK status, aka nothing to do.
     // (This almost always points to ImGui::GetPlatformIO().Textures[] but is part of ImDrawData to allow overriding or disabling texture updates).
@@ -268,7 +261,7 @@ static void imgui_prepare(GPUCommandBuffer cmdbuffer, GUIPipelineData* pipeline_
                 imgui_process_texture(cmdbuffer, pipeline_data, renderer_data, tex);
 }
 
-static void imgui_setup_render_state(GPUCommandBuffer cmdbuffer, GUIPipelineData* pipeline_data, GUIRendererData* renderer_data, ImDrawData* draw_data, int width, int height)
+static void imgui_setup_render_state(GPUCommandBuffer cmdbuffer, ImGuiPipelineData* pipeline_data, ImGuiRendererData* renderer_data, ImDrawData* draw_data, int width, int height)
 {
     // bind pipeline
     cmdbuffer.set_pipeline(pipeline_data->pipeline);
@@ -299,12 +292,12 @@ static void imgui_setup_render_state(GPUCommandBuffer cmdbuffer, GUIPipelineData
     }
 }
 
-static void imgui_begin_render_pass(GPUCommandBuffer cmdbuffer, GPUTextureViewHandle backbuffer)
+static void imgui_begin_render_pass(GPUCommandBuffer cmdbuffer, GPUTextureViewHandle backbuffer, GPULoadOp load_op = GPULoadOp::CLEAR)
 {
     // color attachments
     auto color_attachment        = GPURenderPassColorAttachment{};
     color_attachment.clear_value = GPUColor{0.0f, 0.0f, 0.0f, 0.0f};
-    color_attachment.load_op     = GPULoadOp::CLEAR;
+    color_attachment.load_op     = load_op;
     color_attachment.store_op    = GPUStoreOp::STORE;
     color_attachment.view        = backbuffer;
 
@@ -321,7 +314,7 @@ static void imgui_end_render_pass(GPUCommandBuffer cmdbuffer)
     cmdbuffer.end_render_pass();
 }
 
-static void imgui_render(GPUCommandBuffer cmdbuffer, GPUTextureViewHandle backbuffer, GUIPipelineData* pipeline_data, GUIRendererData* renderer_data, ImDrawData* draw_data)
+static void imgui_render(GPUCommandBuffer cmdbuffer, GPUTextureViewHandle backbuffer, ImGuiPipelineData* pipeline_data, ImGuiRendererData* renderer_data, ImDrawData* draw_data)
 {
     // avoid rendering when minimized, scale coordinates for retina displays (screen coordinates != framebuffer coordinates)
     int fb_width  = static_cast<int>(draw_data->DisplaySize.x * draw_data->FramebufferScale.x);
@@ -366,7 +359,7 @@ static void imgui_render(GPUCommandBuffer cmdbuffer, GPUTextureViewHandle backbu
                 static_cast<GPUIntegerCoordinate>(clip_max.y - clip_min.y));
 
             // bind texture
-            auto texid   = as_type<GUITextureManager::handle>(draw_cmd.GetTexID());
+            auto texid   = as_type<ImGuiTextureManager::handle>(draw_cmd.GetTexID());
             auto texinfo = imgui_create_texture_descriptor(pipeline_data, renderer_data, texid);
             if (!texinfo.valid())
                 continue;
@@ -389,13 +382,13 @@ static void imgui_render(GPUCommandBuffer cmdbuffer, GPUTextureViewHandle backbu
     cmdbuffer.pop_debug_group();
 }
 
-static void imgui_create_window_context(GUIPlatformData* platform_data, WindowHandle window, ImGuiContext* context)
+static void imgui_create_window_context(ImGuiPlatformData* platform_data, WindowHandle window, ImGuiContext* context)
 {
     auto& window_contexts = platform_data->window_contexts;
-    window_contexts.emplace_back<GUIWindowContext>({window, context});
+    window_contexts.emplace_back<ImGuiWindowContext>({window, context});
 }
 
-static void imgui_delete_window_context(GUIPlatformData* platform_data, WindowHandle window)
+static void imgui_delete_window_context(ImGuiPlatformData* platform_data, WindowHandle window)
 {
     auto& window_contexts = platform_data->window_contexts;
     for (auto it = window_contexts.begin(); it != window_contexts.end();) {
@@ -409,7 +402,7 @@ static void imgui_delete_window_context(GUIPlatformData* platform_data, WindowHa
 
 static WindowHandle& platform_get_window_handle(ImGuiViewport* viewport)
 {
-    return (reinterpret_cast<GUIViewportData*>(viewport->RendererUserData))->window;
+    return (reinterpret_cast<ImGuiViewportData*>(viewport->RendererUserData))->window;
 }
 
 static void platform_create_window(ImGuiViewport* viewport)
@@ -425,8 +418,8 @@ static void platform_create_window(ImGuiViewport* viewport)
 
     // used to propagate the shared renderer data
     auto main_viewport = ImGui::GetMainViewport();
-    auto pipeline_data = reinterpret_cast<GUIViewportData*>(main_viewport->RendererUserData)->pipeline;
-    auto platform_data = reinterpret_cast<GUIPlatformData*>(main_viewport->PlatformUserData);
+    auto pipeline_data = reinterpret_cast<ImGuiViewportData*>(main_viewport->RendererUserData)->pipeline;
+    auto platform_data = reinterpret_cast<ImGuiPlatformData*>(main_viewport->PlatformUserData);
 
     // surface / swapchain
     auto surface = execute([&]() {
@@ -444,12 +437,12 @@ static void platform_create_window(ImGuiViewport* viewport)
     });
 
     // viewport data
-    GUIViewportData* vd = new GUIViewportData{};
-    vd->pipeline        = pipeline_data;
-    vd->renderer        = imgui_make_renderer(vd->pipeline->frame_count);
-    vd->surface         = surface;
-    vd->window          = window;
-    vd->owned           = true;
+    ImGuiViewportData* vd = new ImGuiViewportData{};
+    vd->pipeline          = pipeline_data;
+    vd->renderer          = imgui_make_renderer(vd->pipeline->frame_count);
+    vd->surface           = surface;
+    vd->window            = window;
+    vd->owned             = true;
 
     viewport->RendererUserData      = vd;
     viewport->PlatformUserData      = main_viewport->PlatformUserData;
@@ -463,8 +456,8 @@ static void platform_create_window(ImGuiViewport* viewport)
 
 static void platform_delete_window(ImGuiViewport* viewport)
 {
-    auto pd = reinterpret_cast<GUIPlatformData*>(viewport->PlatformUserData);
-    auto vd = reinterpret_cast<GUIViewportData*>(viewport->RendererUserData);
+    auto pd = reinterpret_cast<ImGuiPlatformData*>(viewport->PlatformUserData);
+    auto vd = reinterpret_cast<ImGuiViewportData*>(viewport->RendererUserData);
     if (vd == nullptr) return;
     pd->garbage_viewports.push_back(vd);
 
@@ -484,7 +477,7 @@ static void platform_show_window(ImGuiViewport* viewport)
 
 static void platform_render_window(ImGuiViewport* viewport, void*)
 {
-    GUIViewportData* vd = reinterpret_cast<GUIViewportData*>(viewport->RendererUserData);
+    ImGuiViewportData* vd = reinterpret_cast<ImGuiViewportData*>(viewport->RendererUserData);
 
     // command buffer
     auto cmdbuffer = execute([&]() {
@@ -502,12 +495,12 @@ static void platform_render_window(ImGuiViewport* viewport, void*)
     cmdbuffer.signal(backbuffer.complete, GPUBarrierSync::RENDER_TARGET);
 
     // command recording
-    cmdbuffer.resource_barrier(state_transition(backbuffer.texture, undefined_state(), color_attachment_state()));
+    cmdbuffer.resource_barrier(state_transition(backbuffer.texture, undefined_texture_state(), color_attachment_texture_state()));
     imgui_prepare(cmdbuffer, vd->pipeline, vd->renderer, viewport->DrawData);
     imgui_begin_render_pass(cmdbuffer, backbuffer);
     imgui_render(cmdbuffer, backbuffer, vd->pipeline, vd->renderer, viewport->DrawData);
     imgui_end_render_pass(cmdbuffer);
-    cmdbuffer.resource_barrier(state_transition(backbuffer.texture, color_attachment_state(), present_src_state()));
+    cmdbuffer.resource_barrier(state_transition(backbuffer.texture, color_attachment_texture_state(), present_src_texture_state()));
     cmdbuffer.submit();
 
     // swapchain presentation
@@ -700,13 +693,18 @@ static ImGuiMouseButton to_imgui_mouse_button(MouseButton button)
     // clang-format on
 }
 
-#pragma region GUIRenderer
-GUIRenderer::GUIRenderer(const GUIDescriptor& descriptor) : descriptor(descriptor)
+#pragma region ImGuiRenderer
+Logger lyra::imgui::get_logger()
+{
+    return logger;
+}
+
+ImGuiRenderer::ImGuiRenderer(const GUIDescriptor& descriptor) : descriptor(descriptor)
 {
     init(descriptor);
 }
 
-void GUIRenderer::init(const GUIDescriptor& descriptor)
+void ImGuiRenderer::init(const GUIDescriptor& descriptor)
 {
     init_imgui_setup(descriptor);
     init_config_flags(descriptor);
@@ -719,7 +717,7 @@ void GUIRenderer::init(const GUIDescriptor& descriptor)
     init_imgui_font(descriptor.font_size);
 }
 
-void GUIRenderer::reset()
+void ImGuiRenderer::reset()
 {
     assert(platform_data && "ImGui platform data has not been initialized!");
     assert(renderer_data && "ImGui renderer data has not been initialized!");
@@ -759,22 +757,24 @@ void GUIRenderer::reset()
     pipeline_data->frame_index = (pipeline_data->frame_index + 1) % pipeline_data->frame_count;
 
     // update monitor state
-    update_monitor_state();
+    if (platform_data->primary_window.valid()) {
+        update_monitor_state();
+    }
 }
 
-void GUIRenderer::prepare(GPUCommandBuffer cmdbuffer)
+void ImGuiRenderer::prepare(GPUCommandBuffer cmdbuffer)
 {
     auto draw_data = ImGui::GetDrawData();
     imgui_prepare(cmdbuffer, pipeline_data.get(), renderer_data.get(), draw_data);
 }
 
-void GUIRenderer::render(GPUCommandBuffer cmdbuffer, GPUTextureViewHandle backbuffer)
+void ImGuiRenderer::render(GPUCommandBuffer cmdbuffer, GPUTextureViewHandle backbuffer)
 {
     auto draw_data = ImGui::GetDrawData();
     imgui_render(cmdbuffer, backbuffer, pipeline_data.get(), renderer_data.get(), draw_data);
 }
 
-void GUIRenderer::update()
+void ImGuiRenderer::update()
 {
     // clean-up garbage viewports
     if (!platform_data->garbage_viewports.empty()) {
@@ -805,6 +805,12 @@ void GUIRenderer::update()
         delta_time = 1.0f / 60.0f;
     }
 
+    if (!platform_data->primary_window.valid()) {
+        auto& io     = ImGui::GetIO();
+        io.DeltaTime = delta_time;
+        return;
+    }
+
     // update window inputs
     for (auto& window : platform_data->window_contexts) {
         WSI::api()->query_input_events(window.window, window.events);
@@ -817,29 +823,38 @@ void GUIRenderer::update()
     }
 }
 
-void GUIRenderer::resize()
+void ImGuiRenderer::resize()
 {
-    uint width, height;
-    WSI::api()->get_window_size(descriptor.window, width, height);
+    auto& io = ImGui::GetIO();
+    if (descriptor.window.valid()) {
+        uint width, height;
+        WSI::api()->get_window_size(descriptor.window, width, height);
 
-    float fb_xscale, fb_yscale;
-    WSI::api()->get_framebuffer_scale(descriptor.window, fb_xscale, fb_yscale);
+        float fb_xscale, fb_yscale;
+        WSI::api()->get_framebuffer_scale(descriptor.window, fb_xscale, fb_yscale);
 
-    float dpi_xscale, dpi_yscale;
-    WSI::api()->get_content_scale(descriptor.window, dpi_xscale, dpi_yscale);
+        float dpi_xscale, dpi_yscale;
+        WSI::api()->get_content_scale(descriptor.window, dpi_xscale, dpi_yscale);
 
-    auto& io                   = ImGui::GetIO();
-    io.DisplaySize             = ImVec2(static_cast<float>(width), static_cast<float>(height));
-    io.DisplayFramebufferScale = ImVec2(fb_xscale, fb_yscale);
-    io.ConfigDpiScaleFonts     = true; // [Experimental] Automatically overwrite style.FontScaleDpi in Begin() when Monitor DPI changes. This will scale fonts but _NOT_ scale sizes/padding for now.
-    io.ConfigDpiScaleViewports = true; // [Experimental] Scale Dear ImGui and Platform Windows when Monitor DPI changes.
+        io.DisplaySize             = ImVec2(static_cast<float>(width), static_cast<float>(height));
+        io.DisplayFramebufferScale = ImVec2(fb_xscale, fb_yscale);
+        io.ConfigDpiScaleFonts     = true; // [Experimental] Automatically overwrite style.FontScaleDpi in Begin() when Monitor DPI changes. This will scale fonts but _NOT_ scale sizes/padding for now.
+        io.ConfigDpiScaleViewports = true; // [Experimental] Scale Dear ImGui and Platform Windows when Monitor DPI changes.
 
-    ImGuiStyle& style   = ImGui::GetStyle();
-    style.FontScaleDpi  = std::max(dpi_xscale, dpi_yscale);
-    style.FontScaleMain = std::max(dpi_xscale, dpi_yscale);
+        ImGuiStyle& style   = ImGui::GetStyle();
+        style.FontScaleDpi  = std::max(dpi_xscale, dpi_yscale);
+        style.FontScaleMain = std::max(dpi_xscale, dpi_yscale);
+    } else {
+        io.DisplaySize             = ImVec2(static_cast<float>(descriptor.width > 0 ? descriptor.width : 960),
+            static_cast<float>(descriptor.height > 0 ? descriptor.height : 540));
+        io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
+        ImGuiStyle& style          = ImGui::GetStyle();
+        style.FontScaleDpi         = 1.0f;
+        style.FontScaleMain        = 1.0f;
+    }
 }
 
-void GUIRenderer::destroy()
+void ImGuiRenderer::destroy()
 {
     RHI::api()->wait_idle();
 
@@ -864,48 +879,53 @@ void GUIRenderer::destroy()
     io.BackendFlags            = 0;
     io.BackendPlatformUserData = nullptr;
     io.BackendRendererUserData = nullptr;
-    imgui_delete_window_context(platform_data.get(), platform_data->primary_window);
+    if (platform_data->primary_window.valid()) {
+        imgui_delete_window_context(platform_data.get(), platform_data->primary_window);
+    }
 
     // unset primary viewport data
     auto viewport = ImGui::GetMainViewport();
-    delete (GUIViewportData*)(viewport->RendererUserData);
+    delete (ImGuiViewportData*)(viewport->RendererUserData);
     viewport->RendererUserData = nullptr;
     viewport->PlatformUserData = nullptr;
 
     // manually clean up rest of the viewports
     auto& window_contexts = platform_data->window_contexts;
-    for (auto& window_context : window_contexts)
-        WSI::api()->delete_window(window_context.window);
+    for (auto& window_context : window_contexts) {
+        if (window_context.window.valid()) {
+            WSI::api()->delete_window(window_context.window);
+        }
+    }
 
     // clean up Dear ImGui context
     ImGui::DestroyPlatformWindows();
     ImGui::DestroyContext();
 }
 
-void GUIRenderer::new_frame()
+void ImGuiRenderer::new_frame()
 {
     ImGui::NewFrame();
 }
 
-void GUIRenderer::end_frame()
+void ImGuiRenderer::end_frame()
 {
     // imgui render will automatically call ImGui::EndFrame
     ImGui::Render();
 }
 
-void GUIRenderer::begin_render_pass(GPUCommandBuffer cmdbuffer, GPUTextureViewHandle backbuffer) const
+void ImGuiRenderer::begin_render_pass(GPUCommandBuffer cmdbuffer, GPUTextureViewHandle backbuffer, GPULoadOp load_op) const
 {
-    imgui_begin_render_pass(cmdbuffer, backbuffer);
+    imgui_begin_render_pass(cmdbuffer, backbuffer, load_op);
 }
 
-void GUIRenderer::end_render_pass(GPUCommandBuffer cmdbuffer) const
+void ImGuiRenderer::end_render_pass(GPUCommandBuffer cmdbuffer) const
 {
     imgui_end_render_pass(cmdbuffer);
 }
 
-GUITextureHandle GUIRenderer::create_texture(GPUTextureHandle texture, GPUTextureViewHandle view)
+GUITextureHandle ImGuiRenderer::create_texture(GPUTextureHandle texture, GPUTextureViewHandle view)
 {
-    GUITexture texinfo{};
+    ImGuiTexture texinfo{};
     texinfo.view.handle    = view;
     texinfo.texture.handle = texture;
 
@@ -913,28 +933,25 @@ GUITextureHandle GUIRenderer::create_texture(GPUTextureHandle texture, GPUTextur
     return GUITextureHandle::create(handle);
 }
 
-void GUIRenderer::delete_texture(GUITextureHandle texid)
+void ImGuiRenderer::delete_texture(GUITextureHandle texid)
 {
-    auto handle = as_type<GUITextureManager::handle>(texid);
+    auto handle = as_type<ImGuiTextureManager::handle>(texid);
     imgui_delete_texture(pipeline_data.get(), renderer_data.get(), handle);
 }
 
-ImGuiContext* GUIRenderer::context() const
-{
-    return imgui_context;
-}
-
-void GUIRenderer::init_imgui_setup(const GUIDescriptor& descriptor)
+void ImGuiRenderer::init_imgui_setup(const GUIDescriptor& descriptor)
 {
     // setup Dear ImGui context
     IMGUI_CHECKVERSION();
-    imgui_context = ImGui::CreateContext();
+    ImGui::CreateContext();
+    layout_path                = descriptor.layout_path.string();
+    ImGui::GetIO().IniFilename = layout_path.empty() ? nullptr : layout_path.c_str();
 
     // setup display size, framebuffer scale, font scale, etc
     resize();
 }
 
-void GUIRenderer::init_config_flags(const GUIDescriptor& descriptor)
+void ImGuiRenderer::init_config_flags(const GUIDescriptor& descriptor)
 {
     ImGuiIO& io = ImGui::GetIO();
 
@@ -955,7 +972,7 @@ void GUIRenderer::init_config_flags(const GUIDescriptor& descriptor)
     io.ConfigFlags |= ImGuiConfigFlags_DpiEnableScaleFonts;
 }
 
-void GUIRenderer::init_backend_flags(const GUIDescriptor& descriptor)
+void ImGuiRenderer::init_backend_flags(const GUIDescriptor& descriptor)
 {
     ImGuiIO& io = ImGui::GetIO();
 
@@ -969,33 +986,34 @@ void GUIRenderer::init_backend_flags(const GUIDescriptor& descriptor)
     io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;  // we can honor ImGuiPlatformIO::Textures[] requests during render
 
     // viewport backend flags
-    if (descriptor.viewports) {
+    if (descriptor.viewports && descriptor.window.valid()) {
         io.BackendFlags |= ImGuiBackendFlags_RendererHasViewports;
         io.BackendFlags |= ImGuiBackendFlags_PlatformHasViewports;    // we can create multi-viewports on the Platform side (optional)
         io.BackendFlags |= ImGuiBackendFlags_HasMouseHoveredViewport; // we can call io.AddMouseViewportEvent() with correct data (optional)
     }
 }
 
-void GUIRenderer::init_platform_data(const GUIDescriptor& descriptor)
+void ImGuiRenderer::init_platform_data(const GUIDescriptor& descriptor)
 {
     ImGuiIO& io = ImGui::GetIO();
     assert(io.BackendPlatformUserData == nullptr && "Already initialized a platform backend!");
 
-    platform_data                 = std::make_unique<GUIPlatformData>();
+    platform_data                 = std::make_unique<ImGuiPlatformData>();
     platform_data->primary_window = descriptor.window;
     platform_data->context        = ImGui::GetCurrentContext();
     platform_data->elapsed        = 0.0f;
-    assert(platform_data->primary_window.window != nullptr && "Expect a valid handle for primary window!");
 
     // initialize platform backend data
     io.BackendPlatformUserData = platform_data.get();
-    io.BackendPlatformName     = "lyra-window";
+    io.BackendPlatformName     = descriptor.window.valid() ? "lyra-window" : "lyra-headless";
 
-    ImGuiContext* context = ImGui::GetCurrentContext();
-    imgui_create_window_context(platform_data.get(), descriptor.window, context);
+    if (descriptor.window.valid()) {
+        ImGuiContext* context = ImGui::GetCurrentContext();
+        imgui_create_window_context(platform_data.get(), descriptor.window, context);
+    }
 }
 
-void GUIRenderer::init_pipeline_data(const GUIDescriptor& descriptor)
+void ImGuiRenderer::init_pipeline_data(const GUIDescriptor& descriptor)
 {
     ImGuiIO& io = ImGui::GetIO();
     assert(io.BackendRendererUserData == nullptr && "Already initialized a renderer backend!");
@@ -1004,8 +1022,8 @@ void GUIRenderer::init_pipeline_data(const GUIDescriptor& descriptor)
     auto  surface  = GPUSurface(descriptor.surface);
     auto  compiler = Compiler(descriptor.compiler);
 
-    pipeline_data              = std::make_unique<GUIPipelineData>();
-    pipeline_data->frame_count = surface.get_image_count();
+    pipeline_data              = std::make_unique<ImGuiPipelineData>();
+    pipeline_data->frame_count = surface.valid() ? surface.get_image_count() : 3;
     pipeline_data->frame_index = 0;
 
     // shader source
@@ -1030,7 +1048,8 @@ void GUIRenderer::init_pipeline_data(const GUIDescriptor& descriptor)
 
     // vertex shader
     pipeline_data->vshader = execute([&]() {
-        auto code  = module->get_shader_blob("vsmain");
+        auto code = (*module)->get_shader_blob("vsmain");
+        if (!code) return GPUShaderModule{};
         auto desc  = GPUShaderModuleDescriptor{};
         desc.label = "imgui_vertex_shader";
         desc.data  = code->data;
@@ -1040,7 +1059,8 @@ void GUIRenderer::init_pipeline_data(const GUIDescriptor& descriptor)
 
     // fragment shader
     pipeline_data->fshader = execute([&]() {
-        auto code  = module->get_shader_blob("fsmain");
+        auto code = (*module)->get_shader_blob("fsmain");
+        if (!code) return GPUShaderModule{};
         auto desc  = GPUShaderModuleDescriptor{};
         desc.label = "imgui_fragment_shader";
         desc.data  = code->data;
@@ -1049,9 +1069,11 @@ void GUIRenderer::init_pipeline_data(const GUIDescriptor& descriptor)
     });
 
     // bind group layouts
-    for (auto& layout : refl->get_bind_group_layouts()) {
-        auto blayout = device.create_bind_group_layout(layout);
-        pipeline_data->blayouts.push_back(blayout.handle);
+    if (auto bg_layouts = (*refl)->get_bind_group_layouts()) {
+        for (auto& layout : *bg_layouts) {
+            auto blayout = device.create_bind_group_layout(layout);
+            pipeline_data->blayouts.push_back(blayout.handle);
+        }
     }
 
     // pipeline layout
@@ -1059,30 +1081,31 @@ void GUIRenderer::init_pipeline_data(const GUIDescriptor& descriptor)
         auto desc               = GPUPipelineLayoutDescriptor{};
         desc.label              = "imgui_pipeline_layout";
         desc.bind_group_layouts = pipeline_data->blayouts;
-        desc.immediate_size     = refl->get_immediate_size();
+        desc.immediate_size     = (*refl)->get_immediate_size().value_or(0);
         return device.create_pipeline_layout(desc);
     });
 
     // pipeline state
     pipeline_data->pipeline = execute([&]() {
-        auto attributes = refl->get_vertex_attributes({
+        auto attributes = (*refl)->get_vertex_attributes({
             {"pos", offsetof(ImDrawVert, pos)},
             {"uv", offsetof(ImDrawVert, uv)},
             {"color", offsetof(ImDrawVert, col)},
         });
+        if (!attributes) return GPURenderPipeline{};
 
         // slight modification to color vertex attribute (use unorm8x4 instead of f32x4)
-        attributes.at(2).format = GPUVertexFormat::UNORM8x4;
+        attributes->at(2).format = GPUVertexFormat::UNORM8x4;
 
         // vertex buffer layout
         GPUVertexBufferLayout buffer{};
-        buffer.attributes   = attributes;
+        buffer.attributes   = *attributes;
         buffer.array_stride = sizeof(ImDrawVert);
         buffer.step_mode    = GPUVertexStepMode::VERTEX;
 
         // color target
         GPUColorTargetState color_state{};
-        color_state.format                 = surface.get_current_format();
+        color_state.format                 = surface.valid() ? surface.get_current_format() : descriptor.format;
         color_state.blend_enable           = true;
         color_state.blend.color.operation  = GPUBlendOperation::ADD;
         color_state.blend.color.src_factor = GPUBlendFactor::SRC_ALPHA;
@@ -1115,7 +1138,7 @@ void GUIRenderer::init_pipeline_data(const GUIDescriptor& descriptor)
     io.BackendRendererName     = "lyra-renderer";
 }
 
-void GUIRenderer::init_renderer_data(const GUIDescriptor& descriptor)
+void ImGuiRenderer::init_renderer_data(const GUIDescriptor& descriptor)
 {
     auto& device = RHI::get_current_device();
 
@@ -1146,67 +1169,71 @@ void GUIRenderer::init_renderer_data(const GUIDescriptor& descriptor)
     });
 }
 
-void GUIRenderer::init_viewport_data(const GUIDescriptor& descriptor)
+void ImGuiRenderer::init_viewport_data(const GUIDescriptor& descriptor)
 {
     ImGuiPlatformIO& platform_io = ImGui::GetPlatformIO();
 
-    // query window properties
-    uint  width, height;
-    float xscale, yscale;
-    WSI::api()->get_window_size(descriptor.window, width, height);
-    WSI::api()->get_content_scale(descriptor.window, xscale, yscale);
+    if (descriptor.window.valid()) {
+        // query window properties
+        uint  width, height;
+        float xscale, yscale;
+        WSI::api()->get_window_size(descriptor.window, width, height);
+        WSI::api()->get_content_scale(descriptor.window, xscale, yscale);
 
-    // setup platform monitors
-    update_monitor_state();
+        // setup platform monitors
+        update_monitor_state();
 
-    // multi-viewport specific methods
-    if (descriptor.viewports) {
-        platform_io.Platform_CreateWindow              = platform_create_window;
-        platform_io.Platform_DestroyWindow             = platform_delete_window;
-        platform_io.Platform_ShowWindow                = platform_show_window;
-        platform_io.Platform_SetWindowPos              = platform_set_window_pos;
-        platform_io.Platform_GetWindowPos              = platform_get_window_pos;
-        platform_io.Platform_SetWindowSize             = platform_set_window_size;
-        platform_io.Platform_GetWindowSize             = platform_get_window_size;
-        platform_io.Platform_GetWindowFramebufferScale = platform_get_framebuffer_scale;
-        platform_io.Platform_SetWindowFocus            = platform_set_window_focus;
-        platform_io.Platform_GetWindowFocus            = platform_get_window_focus;
-        platform_io.Platform_GetWindowMinimized        = platform_get_window_minimized;
-        platform_io.Platform_SetWindowTitle            = platform_set_window_title;
-        platform_io.Platform_RenderWindow              = platform_render_window;
-        platform_io.Platform_SwapBuffers               = platform_swap_buffers;
-        platform_io.Platform_SetWindowAlpha            = platform_set_window_alpha;
+        // multi-viewport specific methods
+        if (descriptor.viewports) {
+            platform_io.Platform_CreateWindow              = platform_create_window;
+            platform_io.Platform_DestroyWindow             = platform_delete_window;
+            platform_io.Platform_ShowWindow                = platform_show_window;
+            platform_io.Platform_SetWindowPos              = platform_set_window_pos;
+            platform_io.Platform_GetWindowPos              = platform_get_window_pos;
+            platform_io.Platform_SetWindowSize             = platform_set_window_size;
+            platform_io.Platform_GetWindowSize             = platform_get_window_size;
+            platform_io.Platform_GetWindowFramebufferScale = platform_get_framebuffer_scale;
+            platform_io.Platform_SetWindowFocus            = platform_set_window_focus;
+            platform_io.Platform_GetWindowFocus            = platform_get_window_focus;
+            platform_io.Platform_GetWindowMinimized        = platform_get_window_minimized;
+            platform_io.Platform_SetWindowTitle            = platform_set_window_title;
+            platform_io.Platform_RenderWindow              = platform_render_window;
+            platform_io.Platform_SwapBuffers               = platform_swap_buffers;
+            platform_io.Platform_SetWindowAlpha            = platform_set_window_alpha;
+        }
+    } else {
+        update_monitor_state();
     }
 
     // register main window handle (which is owned by the main application, not by us)
-    GUIViewportData* vd = new GUIViewportData{};
-    vd->pipeline        = pipeline_data.get();
-    vd->renderer        = renderer_data.get();
-    vd->surface         = descriptor.surface;
-    vd->window          = platform_data->primary_window;
-    vd->owned           = false;
+    ImGuiViewportData* vd = new ImGuiViewportData{};
+    vd->pipeline          = pipeline_data.get();
+    vd->renderer          = renderer_data.get();
+    vd->surface           = descriptor.surface;
+    vd->window            = platform_data->primary_window;
+    vd->owned             = false;
 
     ImGuiViewport* viewport         = ImGui::GetMainViewport();
     viewport->RendererUserData      = vd;
     viewport->PlatformUserData      = platform_data.get();
     viewport->PlatformHandle        = vd->window.window;
     viewport->PlatformHandleRaw     = vd->window.window;
-    viewport->PlatformWindowCreated = true;
+    viewport->PlatformWindowCreated = descriptor.window.valid();
 }
 
-void GUIRenderer::init_dummy_texture()
+void ImGuiRenderer::init_dummy_texture()
 {
     // NOTE: ImTetxureID(0) is treated as invalid texture,
     // therefore we simply occupy slotmap at index 0, so that
     // we will never receive an invalid texID.
 
-    GUITexture texinfo{};
+    ImGuiTexture texinfo{};
     texinfo.texture.handle.reset();
     texinfo.view.handle.reset();
     renderer_data->textures.add(texinfo);
 }
 
-void GUIRenderer::init_imgui_font(float font_size)
+void ImGuiRenderer::init_imgui_font(float font_size)
 {
     ImGuiIO&    io    = ImGui::GetIO();
     ImGuiStyle& style = ImGui::GetStyle();
@@ -1252,7 +1279,7 @@ void GUIRenderer::init_imgui_font(float font_size)
     io.Fonts->Build();
 }
 
-void GUIRenderer::update_key_state(ImGuiIO& io, const GUIWindowContext& ctx)
+void ImGuiRenderer::update_key_state(ImGuiIO& io, const ImGuiWindowContext& ctx)
 {
     const auto& query = ctx.events;
 
@@ -1266,7 +1293,7 @@ void GUIRenderer::update_key_state(ImGuiIO& io, const GUIWindowContext& ctx)
     }
 }
 
-void GUIRenderer::update_mouse_state(ImGuiIO& io, const GUIWindowContext& ctx)
+void ImGuiRenderer::update_mouse_state(ImGuiIO& io, const ImGuiWindowContext& ctx)
 {
     const auto& query = ctx.events;
 
@@ -1300,7 +1327,7 @@ void GUIRenderer::update_mouse_state(ImGuiIO& io, const GUIWindowContext& ctx)
     }
 }
 
-void GUIRenderer::update_viewport_state(ImGuiIO& io, const GUIWindowContext& ctx)
+void ImGuiRenderer::update_viewport_state(ImGuiIO& io, const ImGuiWindowContext& ctx)
 {
     ImGuiViewport* viewport = ImGui::FindViewportByPlatformHandle(ctx.window.window);
     assert(viewport && "Failed to find viewport by window handle!");
@@ -1334,9 +1361,22 @@ void GUIRenderer::update_viewport_state(ImGuiIO& io, const GUIWindowContext& ctx
     }
 }
 
-void GUIRenderer::update_monitor_state()
+void ImGuiRenderer::update_monitor_state()
 {
     auto& platform_io = ImGui::GetPlatformIO();
+
+    if (!platform_data->primary_window.valid()) {
+        platform_io.Monitors.clear();
+        ImGuiIO&             io = ImGui::GetIO();
+        ImGuiPlatformMonitor monitor;
+        monitor.MainPos  = ImVec2(0.0f, 0.0f);
+        monitor.MainSize = io.DisplaySize;
+        monitor.WorkPos  = ImVec2(0.0f, 0.0f);
+        monitor.WorkSize = io.DisplaySize;
+        monitor.DpiScale = 1.0f;
+        platform_io.Monitors.push_back(monitor);
+        return;
+    }
 
     // query monitors
     uint monitor_count = 0;
@@ -1356,4 +1396,4 @@ void GUIRenderer::update_monitor_state()
         platform_io.Monitors.push_back(monitor);
     }
 }
-#pragma endregion GUIRenderer
+#pragma endregion ImGuiRenderer

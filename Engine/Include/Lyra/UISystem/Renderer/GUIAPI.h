@@ -7,6 +7,10 @@
 #include <Lyra/Graphics/RHITypes.h>
 #include <Lyra/UISystem/Renderer/GUIEnums.h>
 
+#include <Lyra/Utilities/Path.h>
+#include <Lyra/Utilities/Handle.h>
+#include <Lyra/Utilities/Stdint.h>
+
 namespace lyra
 {
     struct GUI;
@@ -18,14 +22,18 @@ namespace lyra
         CompilerHandle   compiler;
 
         // options
-        bool  docking   = false;
-        bool  viewports = false;
-        float font_size = 16.0f;
+        bool             docking   = false;
+        bool             viewports = false;
+        float            font_size = 16.0f;
+        uint             width     = 960;
+        uint             height    = 540;
+        GPUTextureFormat format    = GPUTextureFormat::RGBA8UNORM;
+        Path             layout_path; ///< Empty disables layout persistence.
     };
 
     using GUIHandle = TypedPointerHandle<GUI>;
 
-    using GUITextureHandle = TypedEnumHandle<GUIObject, GUIObject::TEXTURE, uint64_t>;
+    using GUITextureHandle = TypedEnumHandle<GUIObject, GUIObject::TEXTURE, ulong>;
 
     struct GUIAPI
     {
@@ -40,12 +48,12 @@ namespace lyra
         void (*new_frame)(GUIHandle gui);
         void (*end_frame)(GUIHandle gui);
 
-        void* (*get_context)(GUIHandle gui);
+        bool (*has_draw_data)(GUIHandle gui);
 
         auto (*create_texture)(GUIHandle gui, GPUTextureHandle texture, GPUTextureViewHandle view) -> GUITextureHandle;
         void (*delete_texture)(GUIHandle gui, GUITextureHandle texid);
 
-        void (*render_main_viewport)(GUIHandle gui, GPUCommandEncoderHandle cmdbuffer, GPUTextureViewHandle backbuffer);
+        void (*render_main_viewport)(GUIHandle gui, GPUCommandEncoderHandle cmdbuffer, GPUTextureViewHandle backbuffer, GPULoadOp load_op);
         void (*render_side_viewports)(GUIHandle gui);
     };
 

@@ -3,13 +3,14 @@
 #ifndef LYRA_ENGINE_UISYSTEM_WIDGETS_UI_H
 #define LYRA_ENGINE_UISYSTEM_WIDGETS_UI_H
 
+#include <Lyra/Windowing/WSIEnums.h>
+#include <Lyra/UISystem/Renderer/GUIAPI.h>
+#include <Lyra/UISystem/Widgets/UIEnums.h>
+
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Bounds.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Function.h>
-#include <Lyra/Windowing/WSIEnums.h>
-#include <Lyra/UISystem/Renderer/GUIAPI.h>
-#include <Lyra/UISystem/Widgets/UIEnums.h>
 
 namespace lyra::ui
 {
@@ -19,12 +20,19 @@ namespace lyra::ui
     template <typename T>
     using ChangeRef = FunctionRef<void(const T&)>;
 
+    /// @brief Apply the compact dark widget style.
+    void apply_compact_theme();
+    /// @brief Set the position and size of the next panel.
+    void set_next_panel_bounds(Vector2 position, Vector2 size);
+
     // =========================================================================
     // 1. Panels (Top-level workspace panels)
     // =========================================================================
 
     void panel(CString title, ActionRef content);
+    void panel(CString title, PanelFlags flags, ActionRef content);
     void panel(CString title, bool* p_open, ActionRef content);
+    void panel(CString title, bool* p_open, PanelFlags flags, ActionRef content);
 
     // panel context & state
     auto get_available_space() -> Vector2;
@@ -89,13 +97,17 @@ namespace lyra::ui
     // 7. Geometry & Item Metrics
     // =========================================================================
 
-    using lyra::Rect;
-
     // cursor and layout positioning
     auto get_cursor_screen_pos() -> Vector2;
     void set_cursor_screen_pos(Vector2 pos);
     auto get_cursor_pos() -> Vector2;
     void set_cursor_pos(Vector2 pos);
+
+    // font & character metrics
+    auto get_font_size() -> float;
+    auto get_char_width() -> float;
+    auto calc_text_size(CString text) -> Vector2;
+    auto calc_text_width(usize num_chars) -> float;
 
     // item bounds and interaction state (queries the most recent UI item)
     auto get_item_rect() -> Rect;
@@ -111,9 +123,9 @@ namespace lyra::ui
     // 8. Drag and Drop
     // =========================================================================
 
-    bool drag_drop_source(CString type, const void* data, size_t size);
-    bool drag_drop_source(CString type, const void* data, size_t size, ActionRef preview);
-    bool drag_drop_target(CString type, FunctionRef<void(const void* data, size_t size)> on_drop);
+    bool drag_drop_source(CString type, const void* data, usize size);
+    bool drag_drop_source(CString type, const void* data, usize size, ActionRef preview);
+    bool drag_drop_target(CString type, FunctionRef<void(const void* data, usize size)> on_drop);
 
     // =========================================================================
     // 9. Canvas & 2D Custom Drawing
