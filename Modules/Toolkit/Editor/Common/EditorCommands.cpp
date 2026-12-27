@@ -60,7 +60,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         .category = "Scene",
         .title    = "New Scene",
         .icon     = LYRA_ICON_SCENE,
-        .shortcut = "Ctrl+N",
+        .shortcut = LYRA_EDITOR_MOD_LABEL "+N",
         .chord    = ButtonChord::key(KeyButton::N, ModifierKey::CTRL),
         .action   = [&context, reset_input_states]() {
             auto scene_mgr = context.services.try_get<SceneManager>();
@@ -84,7 +84,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         .category = "Scene",
         .title    = "Open Scene...",
         .icon     = LYRA_ICON_FOLDER,
-        .shortcut = "Ctrl+O",
+        .shortcut = LYRA_EDITOR_MOD_LABEL "+O",
         .chord    = ButtonChord::key(KeyButton::O, ModifierKey::CTRL),
         .action   = [&context, reset_input_states, to_app_vpath]() {
             auto scene_mgr = context.services.try_get<SceneManager>();
@@ -121,7 +121,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         .category = "Scene",
         .title    = "Save Scene",
         .icon     = LYRA_ICON_SAVE,
-        .shortcut = "Ctrl+S",
+        .shortcut = LYRA_EDITOR_MOD_LABEL "+S",
         .chord    = ButtonChord::key(KeyButton::S, ModifierKey::CTRL),
         .action   = [&context, reset_input_states, to_app_vpath]() {
             auto scene_mgr = context.services.try_get<SceneManager>();
@@ -145,7 +145,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         .category = "Scene",
         .title    = "Save Scene As...",
         .icon     = LYRA_ICON_SAVE,
-        .shortcut = "Ctrl+Shift+S",
+        .shortcut = LYRA_EDITOR_MOD_LABEL "+Shift+S",
         .chord    = ButtonChord::key(KeyButton::S, ModifierKey::CTRL | ModifierKey::SHIFT),
         .action   = [&context, reset_input_states, to_app_vpath]() {
             auto scene_mgr = context.services.try_get<SceneManager>();
@@ -272,7 +272,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         .category = "Window",
         .title    = "Command Palette",
         .icon     = LYRA_ICON_SEARCH,
-        .shortcut = "Ctrl+P",
+        .shortcut = LYRA_EDITOR_MOD_LABEL "+P",
         .chord    = ButtonChord::key(KeyButton::P, ModifierKey::CTRL),
         .action   = []() {
             ui::command::toggle_palette();

@@ -1,5 +1,6 @@
 #include "EditorMenuBar.h"
 #include <Lyra/Assets.hpp>
+#include "EditorCommands.h"
 #include <Lyra/Runtime.hpp>
 #include <Lyra/UISystem.hpp>
 
@@ -9,19 +10,19 @@ void lyra::render_editor_menubar(AppContext& context)
 {
     ui::menubar([&]() {
         ui::menu("Scene", [&]() {
-            ui::menu_item("New Scene", "Ctrl+N", [&]() {
+            ui::menu_item("New Scene", LYRA_EDITOR_MOD_LABEL "+N", [&]() {
                 ui::command::execute("scene.new");
             });
 
-            ui::menu_item("Open Scene...", "Ctrl+O", [&]() {
+            ui::menu_item("Open Scene...", LYRA_EDITOR_MOD_LABEL "+O", [&]() {
                 ui::command::execute("scene.open");
             });
 
-            ui::menu_item("Save Scene", "Ctrl+S", [&]() {
+            ui::menu_item("Save Scene", LYRA_EDITOR_MOD_LABEL "+S", [&]() {
                 ui::command::execute("scene.save");
             });
 
-            ui::menu_item("Save Scene As...", "Ctrl+Shift+S", [&]() {
+            ui::menu_item("Save Scene As...", LYRA_EDITOR_MOD_LABEL "+Shift+S", [&]() {
                 ui::command::execute("scene.save_as");
             });
 
@@ -51,7 +52,7 @@ void lyra::render_editor_menubar(AppContext& context)
         }
 
         ui::menu("Window", [&]() {
-            ui::menu_item("Command Palette", "Ctrl+P", [&]() {
+            ui::menu_item("Command Palette", LYRA_EDITOR_MOD_LABEL "+P", [&]() {
                 ui::command::toggle_palette();
             });
             ui::separator();

@@ -4,6 +4,7 @@
 #include <Lyra/Utilities/Logger.h>
 
 #include "EditorTestHarness.h"
+#include "Common/EditorCommands.h"
 
 using namespace lyra;
 using namespace lyra::testing;
@@ -32,6 +33,10 @@ TEST_CASE("editor::headless::command_palette_and_shortcuts")
     REQUIRE(harness.step(3));
 
     CHECK_FALSE(ui::command::is_palette_open());
+
+    auto palette_cmd = ui::command::get_command("window.command_palette");
+    REQUIRE(palette_cmd != nullptr);
+    CHECK_EQ(palette_cmd->shortcut, LYRA_EDITOR_MOD_LABEL "+P");
 
     // Ctrl+P opens command palette immediately on the pressed frame (no 1-frame input lag)
     mockwindow::push_key(harness.window_handle(), KeyButton::CTRL, ButtonState::ON);

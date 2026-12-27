@@ -6,6 +6,7 @@
 
 // local imports
 #include "HierarchyView.h"
+#include "Common/EditorCommands.h"
 
 #define LYRA_TREE_VIEW_WINDOW_NAME (LYRA_ICON_TREE " Hierarchy")
 
@@ -246,7 +247,7 @@ static void render_node(
 
             ui::separator();
 
-            ui::menu_item(LYRA_ICON_NEW_FILE " Duplicate", "Ctrl+D", [&]() {
+            ui::menu_item(LYRA_ICON_NEW_FILE " Duplicate", LYRA_EDITOR_MOD_LABEL "+D", [&]() {
                 ctx.entity_to_duplicate = entity;
             });
 

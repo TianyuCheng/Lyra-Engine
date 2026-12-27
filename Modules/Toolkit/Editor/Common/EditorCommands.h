@@ -6,6 +6,12 @@
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Collections.h>
 
+#ifdef __APPLE__
+#define LYRA_EDITOR_MOD_LABEL "Cmd"
+#else
+#define LYRA_EDITOR_MOD_LABEL "Ctrl"
+#endif
+
 namespace lyra
 {
     struct AppContext;

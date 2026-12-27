@@ -129,9 +129,9 @@ TEST_CASE("editor::commands::entity_creation_and_parenting")
     harness.selection().node = SceneNode{};
     harness.scene_manager().set_dirty(false);
 
-    usize cams_before        = world.registry.view<Camera>().size();
-    usize dir_lights_before  = world.registry.view<DirectionalLight>().size();
-    usize suns_before        = world.registry.view<Sun>().size();
+    usize cams_before         = world.registry.view<Camera>().size();
+    usize dir_lights_before   = world.registry.view<DirectionalLight>().size();
+    usize suns_before         = world.registry.view<Sun>().size();
     usize point_lights_before = world.registry.view<PointLight>().size();
 
     CHECK(ui::command::execute("entity.create_empty"));

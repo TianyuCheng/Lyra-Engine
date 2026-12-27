@@ -13,7 +13,7 @@ static Path create_temp_project_root()
     static Atomic<ulong> counter{0};
     auto                 stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     Path                 root  = fs::temp_directory_path() /
-                ("lyra_editor_test_" + std::to_string(stamp) + "_" + std::to_string(counter.fetch_add(1)));
+                                 ("lyra_editor_test_" + std::to_string(stamp) + "_" + std::to_string(counter.fetch_add(1)));
 
     fs::create_directories(root / "Assets");
     fs::create_directories(root / "Caches");
