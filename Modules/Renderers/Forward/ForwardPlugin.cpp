@@ -68,6 +68,14 @@ static void resize(RendererHandle handle, uint width, uint height)
     }
 }
 
+static void invalidate_shaders(RendererHandle handle, GUID model_id, ResourceRetire* retire)
+{
+    if (auto renderer = handle.as_type<ForwardRenderer>()) {
+        Optional<ShadingModelID> target = (model_id != 0) ? Optional<ShadingModelID>(model_id) : std::nullopt;
+        renderer->invalidate_shaders(target, retire);
+    }
+}
+
 static bool configure(RendererHandle handle, const TOML& config)
 {
     if (auto renderer = handle.as_type<ForwardRenderer>()) {
@@ -119,17 +127,18 @@ namespace lyra::forward
     RendererAPI create()
     {
         RendererAPI api{};
-        api.get_name         = get_name;
-        api.get_requirements = get_requirements;
-        api.get_capabilities = get_capabilities;
-        api.create_renderer  = create_renderer;
-        api.delete_renderer  = delete_renderer;
-        api.resize           = resize;
-        api.configure        = configure;
-        api.serialize        = serialize;
-        api.inspect          = inspect;
-        api.get_statistics   = get_statistics;
-        api.build_frame      = build_frame;
+        api.get_name           = get_name;
+        api.get_requirements   = get_requirements;
+        api.get_capabilities   = get_capabilities;
+        api.create_renderer    = create_renderer;
+        api.delete_renderer    = delete_renderer;
+        api.resize             = resize;
+        api.invalidate_shaders = invalidate_shaders;
+        api.configure          = configure;
+        api.serialize          = serialize;
+        api.inspect            = inspect;
+        api.get_statistics     = get_statistics;
+        api.build_frame        = build_frame;
         return api;
     }
 } // namespace lyra::forward

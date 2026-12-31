@@ -32,6 +32,10 @@ namespace lyra
 
         void set_geometry_cache(Ref<GeometryBindGroupCache> cache) { geometry_bind_group_cache = std::move(cache); }
         void set_depth_format(GPUTextureFormat depth_fmt) { cached_depth_format = depth_fmt; }
+        void invalidate_pipelines(Optional<ShadingModelID> model_id = std::nullopt, ResourceRetire* retire = nullptr)
+        {
+            forward_pass.invalidate_pipelines(model_id, retire);
+        }
 
         bool valid() const { return forward_pass.valid(); }
 

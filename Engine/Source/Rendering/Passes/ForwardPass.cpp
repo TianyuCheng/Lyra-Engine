@@ -2,6 +2,7 @@
 
 #include <Lyra/Rendering/FrameUniforms.h>
 #include <Lyra/Rendering/SceneLighting.h>
+#include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/SystemSamplers.h>
 #include <Lyra/Rendering/SystemTextures.h>
 #include <Lyra/Rendering/Passes/ForwardPass.h>
@@ -10,6 +11,38 @@
 #include <Lyra/Rendering/MaterialShaderCompiler.h>
 
 using namespace lyra;
+
+static void retire_pipeline_bundle(RenderPipelineBundle& bundle, ResourceRetire* retire)
+{
+    if (!retire) {
+        bundle.destroy();
+        return;
+    }
+
+    if (bundle.pipeline.valid()) {
+        retire->retire(bundle.pipeline);
+        bundle.pipeline = {};
+    }
+    for (auto& sm : bundle.shaders) {
+        if (sm.valid()) {
+            retire->retire(sm);
+        }
+    }
+    bundle.shaders.clear();
+    if (bundle.layout.layout.valid()) {
+        retire->retire(bundle.layout.layout);
+        bundle.layout.layout = {};
+    }
+    for (auto& bgl : bundle.layout.bind_group_layouts) {
+        if (bgl.valid()) {
+            retire->retire(bgl);
+        }
+    }
+    bundle.layout.bind_group_layouts.clear();
+    bundle.layout.bind_group_descriptors.clear();
+    bundle.layout.bind_group_locations.clear();
+    bundle.layout.immediate_size = 0;
+}
 
 bool ForwardPass::init(const RenderInitContext& ctx, const ForwardPassDesc& desc)
 {
@@ -250,6 +283,22 @@ void ForwardPass::destroy()
 
     pipeline_layout.destroy();
     device = {};
+}
+
+void ForwardPass::invalidate_pipelines(Optional<ShadingModelID> model_id, ResourceRetire* retire)
+{
+    if (model_id.has_value()) {
+        if (auto it = variant_pipelines.find(*model_id); it != variant_pipelines.end()) {
+            retire_pipeline_bundle(it->second, retire);
+            variant_pipelines.erase(it);
+        }
+        return;
+    }
+
+    for (auto& [_, bundle] : variant_pipelines) {
+        retire_pipeline_bundle(bundle, retire);
+    }
+    variant_pipelines.clear();
 }
 
 ForwardPass::ForwardPassUniforms ForwardPass::make_uniforms(

@@ -30,6 +30,26 @@
 
 using namespace lyra;
 
+static bool material_references_texture(const MaterialAsset& mat, AssetID texture_guid)
+{
+    if (texture_guid == 0) {
+        return true;
+    }
+    if (mat.albedo_map.guid == texture_guid ||
+        mat.normal_map.guid == texture_guid ||
+        mat.metallic_roughness_map.guid == texture_guid ||
+        mat.emissive_map.guid == texture_guid ||
+        mat.occlusion_map.guid == texture_guid) {
+        return true;
+    }
+    for (const auto& [_, handle] : mat.textures) {
+        if (handle.guid == texture_guid) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static Matrix4x4 get_entity_world_transform(const World& ecs_world, Entity entity)
 {
     if (auto tw = ecs_world.registry.try_get<TransformWorld>(entity)) {
@@ -106,6 +126,127 @@ void RenderWorld::Impl::invalidate_cache()
     scene.bvh_instances.clear();
     needs_full_rebuild  = true;
     has_prev_lod_camera = false;
+}
+
+void RenderWorld::Impl::invalidate_mesh(AssetID mesh_guid)
+{
+    if (mesh_guid == 0) {
+        invalidate_cache();
+        return;
+    }
+
+    for (auto& rec : retained_meshes) {
+        if (!rec.alive) {
+            continue;
+        }
+        if (rec.requested_mesh_guid == mesh_guid) {
+            rec.dirty_assets   = true;
+            rec.geometry_entry = nullptr;
+            dirty_asset_entities.insert(rec.entity);
+            rt_dirty = true;
+        }
+    }
+}
+
+void RenderWorld::Impl::invalidate_material(AssetID material_guid)
+{
+    if (material_guid == 0) {
+        return;
+    }
+
+    if (asset_server) {
+        if (auto loaded = asset_server->get_asset(MaterialAssetHandle(material_guid))) {
+            registered_materials[material_guid] = *loaded;
+        } else {
+            registered_materials.erase(material_guid);
+        }
+    }
+
+    dirty_material_guids.insert(material_guid);
+    rt_dirty = true;
+}
+
+void RenderWorld::Impl::invalidate_texture(AssetID texture_guid)
+{
+    for (const auto& [mat_guid, mat] : registered_materials) {
+        if (material_references_texture(mat, texture_guid)) {
+            dirty_material_guids.insert(mat_guid);
+        }
+    }
+
+    for (uint i = 0; i < static_cast<uint>(retained_meshes.size()); ++i) {
+        auto& rec = retained_meshes[i];
+        if (!rec.alive) {
+            continue;
+        }
+
+        bool affected  = (texture_guid == 0);
+        auto check_mat = [&](AssetID mat_guid) -> bool {
+            if (mat_guid == 0) {
+                return false;
+            }
+            if (dirty_material_guids.contains(mat_guid)) {
+                return true;
+            }
+            if (asset_server) {
+                if (auto loaded = asset_server->get_asset(MaterialAssetHandle(mat_guid))) {
+                    if (material_references_texture(*loaded, texture_guid)) {
+                        dirty_material_guids.insert(mat_guid);
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+
+        if (!affected) {
+            affected = check_mat(rec.default_material.guid);
+        }
+        if (!affected) {
+            for (uint s = 0; s < rec.mesh_count; ++s) {
+                if (check_mat(scene.meshes[rec.mesh_first + s].material.guid)) {
+                    affected = true;
+                    break;
+                }
+            }
+        }
+
+        if (affected && !rec.dirty_material_queued) {
+            rec.dirty_material_queued = true;
+            dirty_material_indices.push_back(i);
+        }
+    }
+}
+
+void RenderWorld::Impl::invalidate_material_shader(StringView shader_id)
+{
+    ShadingModelID target_model = shader_id.empty() ? 0 : ShadingModelRegistry::id_from_shader_id(shader_id);
+
+    for (const auto& [mat_guid, mat] : registered_materials) {
+        if (shader_id.empty() || mat.shader_id == shader_id) {
+            dirty_material_guids.insert(mat_guid);
+        }
+    }
+
+    for (uint i = 0; i < static_cast<uint>(retained_meshes.size()); ++i) {
+        auto& rec = retained_meshes[i];
+        if (!rec.alive) {
+            continue;
+        }
+        bool affected = shader_id.empty() || (rec.default_model_id == target_model);
+        if (!affected) {
+            for (uint s = 0; s < rec.mesh_count; ++s) {
+                if (scene.meshes[rec.mesh_first + s].shading_model_id == target_model) {
+                    affected = true;
+                    break;
+                }
+            }
+        }
+        if (affected && !rec.dirty_material_queued) {
+            rec.dirty_material_queued = true;
+            dirty_material_indices.push_back(i);
+        }
+    }
 }
 
 void RenderWorld::Impl::sync_octree_entity(Entity entity, const Bounds3D& world_bounds)

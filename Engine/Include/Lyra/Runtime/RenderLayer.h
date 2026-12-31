@@ -23,6 +23,8 @@
 namespace lyra
 {
     struct Camera;
+    struct AssetServer;
+    struct ShaderCache;
     /**
      * @brief The RenderLayer manages GPU rendering infrastructure and camera ECS systems.
      *
@@ -84,6 +86,17 @@ namespace lyra
          * @brief Immediately drain all pending retirements.
          */
         void drain();
+
+        /**
+         * @brief Handle a hot-reloaded asset by invalidating or refreshing affected GPU resources
+         *        (GeometryCache, MaterialTextureTable, RenderWorld, ShaderCache, and active renderer pipelines).
+         */
+        void on_asset_reloaded(AssetID guid, AssetTypeID type_id);
+
+        /**
+         * @brief Total number of asset hot-reload notifications handled by this layer.
+         */
+        ulong get_hot_reload_count() const { return hot_reload_count; }
 
         /**
          * @brief Access the swappable renderer manager.
@@ -183,6 +196,11 @@ namespace lyra
 
         // -- GPU render world & extracted per-frame scene --
         RenderWorld render_world;
+
+        // -- asset hot-reload bindings --
+        AssetServer* bound_assets       = nullptr;
+        ShaderCache* bound_shader_cache = nullptr;
+        ulong        hot_reload_count   = 0;
     };
 
 } // namespace lyra

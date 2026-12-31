@@ -38,6 +38,10 @@ struct ForwardRenderer
 
     auto render(const RenderFrameContext& ctx) -> RenderFrameOutputs;
     void resize(uint width, uint height);
+    void invalidate_shaders(Optional<ShadingModelID> model_id = std::nullopt, ResourceRetire* retire = nullptr)
+    {
+        forward_feature.invalidate_pipelines(model_id, retire);
+    }
 
     auto get_settings() -> ForwardSettings& { return settings; }
     auto get_settings() const -> const ForwardSettings& { return settings; }

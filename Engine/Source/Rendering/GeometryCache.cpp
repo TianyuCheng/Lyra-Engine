@@ -49,6 +49,16 @@ const GaussianSplatEntry* GeometryCache::get_gaussian_splat(const GaussianSplatA
     return impl->get_gaussian_splat(handle);
 }
 
+bool GeometryCache::invalidate(const MeshAssetHandle& handle)
+{
+    return impl->invalidate(handle);
+}
+
+bool GeometryCache::invalidate(const GaussianSplatAssetHandle& handle)
+{
+    return impl->invalidate(handle);
+}
+
 bool GeometryCache::contains(const MeshAssetHandle& handle) const
 {
     return impl->contains(handle);

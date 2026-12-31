@@ -40,6 +40,8 @@ namespace lyra
         auto  get(const MeshAssetHandle& handle) const -> const MeshGeometryEntry*;
         auto  acquire_gaussian_splat(const GaussianSplatAssetHandle& handle, const GaussianSplatAsset& asset) -> const GaussianSplatEntry*;
         auto  get_gaussian_splat(const GaussianSplatAssetHandle& handle) const -> const GaussianSplatEntry*;
+        bool  invalidate(const MeshAssetHandle& handle);
+        bool  invalidate(const GaussianSplatAssetHandle& handle);
         bool  contains(const MeshAssetHandle& handle) const;
         void  tick(uint current_frame_idx);
         void  clear();

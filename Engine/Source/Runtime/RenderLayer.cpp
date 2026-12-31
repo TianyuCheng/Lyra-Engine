@@ -1,9 +1,19 @@
 #include <Lyra/Scene/World.h>
-#include <Lyra/Assets/AMSServer.h>
 #include <Lyra/Components/Camera.h>
 #include <Lyra/Runtime/RenderLayer.h>
+#include <Lyra/Compiler/ShaderCache.h>
 #include <Lyra/Scene/AnimationSystem.h>
 #include <Lyra/Rendering/ProceduralMesh.h>
+#include <Lyra/Rendering/ShadingModelRegistry.h>
+
+#include <Lyra/Assets/AMSServer.h>
+#include <Lyra/Assets/Format/MeshAsset.h>
+#include <Lyra/Assets/Format/ShaderAsset.h>
+#include <Lyra/Assets/Format/TextureAsset.h>
+#include <Lyra/Assets/Format/MaterialAsset.h>
+#include <Lyra/Assets/Format/PipelineAsset.h>
+#include <Lyra/Assets/Format/GaussianSplatAsset.h>
+#include <Lyra/Assets/Format/MaterialShaderAsset.h>
 
 #include <Lyra/Utilities/Math.h>
 #include <Lyra/Utilities/Time.h>
@@ -40,6 +50,7 @@ void RenderLayer::bind(Application& app)
     auto p_compiler = app.get_services().try_get<Compiler*>();
 
     if (p_assets) {
+        bound_assets = p_assets;
         render_world.set_asset_server(p_assets);
     }
 
@@ -47,12 +58,13 @@ void RenderLayer::bind(Application& app)
     scheduler.init(*device, app.get_graphics_descriptor().frames);
     auto& resource_retire = scheduler.get_resource_retire();
 
-    Compiler compiler = p_compiler ? *p_compiler : Compiler{};
-    auto     desc     = RendererDescriptor{};
-    desc.device       = *device;
-    desc.compiler     = compiler;
-    desc.shader_cache = app.get_services().try_get<ShaderCache*>();
-    desc.file_loader  = app.get_services().try_get<FileLoader*>();
+    Compiler compiler  = p_compiler ? *p_compiler : Compiler{};
+    auto     desc      = RendererDescriptor{};
+    desc.device        = *device;
+    desc.compiler      = compiler;
+    desc.shader_cache  = app.get_services().try_get<ShaderCache*>();
+    desc.file_loader   = app.get_services().try_get<FileLoader*>();
+    bound_shader_cache = desc.shader_cache;
 
     system_textures.init(*device, compiler, p_assets, desc.shader_cache, desc.file_loader);
     system_samplers.init(*device);
@@ -74,6 +86,13 @@ void RenderLayer::bind(Application& app)
     skinning_pass.init({.device = *device, .compiler = compiler, .shader_cache = desc.shader_cache, .file_loader = desc.file_loader}, {.retire = &resource_retire});
     render_world.set_skinning_pass(&skinning_pass);
     init_procedural_meshes(geometry_cache);
+
+    // subscribe to live asset hot-reload events for GPU resource invalidation
+    if (bound_assets) {
+        bound_assets->set_on_asset_reloaded([this](AssetID guid, AssetTypeID type_id) {
+            on_asset_reloaded(guid, type_id);
+        });
+    }
 
     // register on services so passes, renderers, and systems can resolve them
     app.get_services().add<RenderLayer*>(this);
@@ -156,8 +175,98 @@ void RenderLayer::drain()
     get_resource_retire().drain();
 }
 
+void RenderLayer::on_asset_reloaded(AssetID guid, AssetTypeID type_id)
+{
+    ++hot_reload_count;
+
+    if (type_id == MeshAsset::type) {
+        (void)geometry_cache.invalidate(MeshAssetHandle(guid));
+        render_world.invalidate_mesh(guid);
+        return;
+    }
+
+    if (type_id == GaussianSplatAsset::type) {
+        (void)geometry_cache.invalidate(GaussianSplatAssetHandle(guid));
+        render_world.invalidate_cache();
+        return;
+    }
+
+    if (type_id == TextureAsset::type) {
+        bool reloaded = false;
+        if (bound_assets) {
+            if (auto tex = bound_assets->get_asset(TextureAssetHandle(guid))) {
+                reloaded = material_texture_table.reload_texture(guid, *tex);
+            }
+        }
+        if (!reloaded) {
+            (void)material_texture_table.invalidate_texture(guid);
+        }
+        render_world.invalidate_texture(guid);
+        return;
+    }
+
+    if (type_id == MaterialAsset::type) {
+        if (bound_assets) {
+            if (auto mat = bound_assets->get_asset(MaterialAssetHandle(guid))) {
+                auto ensure_tex = [&](TextureAssetHandle h) {
+                    if (!h.valid() || material_texture_table.lookup(h.guid) != MaterialTextureTable::INVALID_TEXTURE_INDEX) {
+                        return;
+                    }
+                    if (auto tex = bound_assets->get_asset(h)) {
+                        (void)material_texture_table.upload_texture(h.guid, *tex);
+                    }
+                };
+                ensure_tex(mat->albedo_map);
+                ensure_tex(mat->normal_map);
+                ensure_tex(mat->metallic_roughness_map);
+                ensure_tex(mat->emissive_map);
+                ensure_tex(mat->occlusion_map);
+                for (const auto& [_, h] : mat->textures) {
+                    ensure_tex(h);
+                }
+            }
+        }
+        render_world.invalidate_material(guid);
+        return;
+    }
+
+    if (type_id == MaterialShaderAsset::type) {
+        String         shader_id;
+        ShadingModelID model_id = 0;
+        if (bound_assets) {
+            if (auto ms = bound_assets->get_asset(MaterialShaderAssetHandle(guid))) {
+                shader_id = ms->shader_id;
+                model_id  = ShadingModelRegistry::id_from_shader_id(shader_id);
+                (void)ShadingModelRegistry::register_matshader(model_id, *ms);
+            }
+        }
+        if (bound_shader_cache) {
+            (void)bound_shader_cache->clear();
+        }
+        render_world.invalidate_material_shader(shader_id);
+        renderer_manager.invalidate_shaders(
+            model_id != 0 ? Optional<GUID>(model_id) : std::nullopt,
+            &get_resource_retire());
+        return;
+    }
+
+    if (type_id == ShaderAsset::type || type_id == PipelineAsset::type) {
+        if (bound_shader_cache) {
+            (void)bound_shader_cache->clear();
+        }
+        render_world.invalidate_material_shader("");
+        renderer_manager.invalidate_shaders(std::nullopt, &get_resource_retire());
+    }
+}
+
 void RenderLayer::destroy(AppContext& context)
 {
+    if (bound_assets) {
+        bound_assets->set_on_asset_reloaded({});
+        bound_assets = nullptr;
+    }
+    bound_shader_cache = nullptr;
+
     renderer_manager.shutdown(context);
     skinning_pass.destroy();
     material_texture_table.destroy();

@@ -72,6 +72,13 @@ namespace lyra
         void resize(uint width, uint height);
 
         /**
+         * @brief invalidate cached shader pipelines in the active renderer for live hot-reload.
+         * @param model_id optional specific shading model ID (0 / std::nullopt invalidates all variants).
+         * @param retire optional ResourceRetire queue for deferred GPU-safe pipeline retirement.
+         */
+        void invalidate_shaders(Optional<GUID> model_id = std::nullopt, ResourceRetire* retire = nullptr);
+
+        /**
          * @brief record rendering passes into a provided FrameGraphBuilder with logical targets.
          */
         auto render(const RenderFrameContext& ctx) -> RenderFrameOutputs;

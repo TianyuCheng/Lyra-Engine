@@ -28,6 +28,7 @@ namespace lyra
 {
     struct FileLoader;
     struct ShaderCache;
+    struct ResourceRetire;
     struct SystemResources;
 
     /**
@@ -204,6 +205,9 @@ namespace lyra
 
         // frame dimension
         void (*resize)(RendererHandle handle, uint width, uint height);
+
+        // hot-reload pipeline invalidation (optional; model_id == 0 invalidates all shader pipelines)
+        void (*invalidate_shaders)(RendererHandle handle, GUID model_id, ResourceRetire* retire);
 
         // frame construction
         auto (*build_frame)(RendererHandle handle, const RenderFrameContext& ctx) -> RenderFrameOutputs;

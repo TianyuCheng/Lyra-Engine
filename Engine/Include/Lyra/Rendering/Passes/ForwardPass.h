@@ -23,6 +23,7 @@
 namespace lyra
 {
     struct ShadowMapPass;
+    struct ResourceRetire;
 
     /**
      * @brief outputs of the forward rasterization pass.
@@ -113,6 +114,18 @@ namespace lyra
          * @brief safely destroys GPU pipeline, layouts, and buffers.
          */
         void destroy();
+
+        /**
+         * @brief invalidate cached shading-model variant pipelines and retire their GPU handles safely.
+         * @param model_id optional specific ShadingModelID to invalidate, or std::nullopt for all variants.
+         * @param retire optional ResourceRetire queue for deferred GPU-safe destruction.
+         */
+        void invalidate_pipelines(Optional<ShadingModelID> model_id = std::nullopt, ResourceRetire* retire = nullptr);
+
+        /**
+         * @brief number of compiled shading-model variant pipelines currently cached.
+         */
+        usize cached_pipeline_count() const { return variant_pipelines.size(); }
 
         /**
          * @brief records forward rasterization into the frame graph.

@@ -119,6 +119,18 @@ namespace lyra
         auto get_gaussian_splat(const GaussianSplatAssetHandle& handle) const -> const GaussianSplatEntry*;
 
         /**
+         * @brief Evict and safely retire cached GPU resources for a reloaded MeshAsset.
+         * @return true if an entry was resident and invalidated.
+         */
+        bool invalidate(const MeshAssetHandle& handle);
+
+        /**
+         * @brief Evict and safely retire cached GPU buffers for a reloaded GaussianSplatAsset.
+         * @return true if an entry was resident and invalidated.
+         */
+        bool invalidate(const GaussianSplatAssetHandle& handle);
+
+        /**
          * @brief Check if a mesh is currently GPU resident (active or standby).
          */
         bool contains(const MeshAssetHandle& handle) const;

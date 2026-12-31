@@ -88,6 +88,10 @@ namespace lyra
         void reset_temporal_history();
         void reset_temporal_history(RenderViewID id);
         void invalidate_cache();
+        void invalidate_mesh(AssetID mesh_guid);
+        void invalidate_material(AssetID material_guid);
+        void invalidate_texture(AssetID texture_guid);
+        void invalidate_material_shader(StringView shader_id);
         auto execute_cull_query(const CullQueryDesc& desc, MemoryArena* arena) const -> CullResult;
 
         RenderScene&                    scene;

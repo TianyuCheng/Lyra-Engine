@@ -11,6 +11,7 @@
 
 namespace lyra
 {
+    struct TextureAsset;
     struct ResourceRetire;
 
     /**
@@ -91,6 +92,26 @@ namespace lyra
         uint register_texture(AssetID texture_guid, GPUTextureViewHandle view);
 
         /**
+         * @brief Upload a TextureAsset into an owned GPU texture and register it under its AssetID.
+         *
+         * If already uploaded, retires the previous GPU texture and view via ResourceRetire and
+         * updates the existing bindless slot in place.
+         */
+        uint upload_texture(AssetID texture_guid, const TextureAsset& asset);
+
+        /**
+         * @brief Re-upload a reloaded TextureAsset into its bindless slot, retiring previous GPU objects.
+         * @return true if upload succeeded and slot was updated.
+         */
+        bool reload_texture(AssetID texture_guid, const TextureAsset& asset);
+
+        /**
+         * @brief Invalidate and retire any owned GPU texture for an AssetID, resetting its slot to fallback.
+         * @return true if a resident texture was invalidated.
+         */
+        bool invalidate_texture(AssetID texture_guid);
+
+        /**
          * @brief Unregister a texture by AssetID, returning its slot to the free list.
          */
         void unregister_texture(AssetID texture_guid);
@@ -136,6 +157,14 @@ namespace lyra
         bool valid() const { return device.valid() && bind_group_layout.valid() && resource_table.valid(); }
 
     private:
+        struct OwnedTexture
+        {
+            GPUTexture     texture;
+            GPUTextureView view;
+        };
+
+        void retire_owned_texture(OwnedTexture& owned);
+
         GPUDevice                      device;
         GPUBindGroupLayout             bind_group_layout;
         GPUResourceTable               resource_table;
@@ -144,6 +173,7 @@ namespace lyra
         Vector<GPUSamplerDescriptor>   sampler_descs;
         Vector<GPUTextureViewHandle>   slots;
         HashMap<AssetID, uint>         guid_to_slot;
+        HashMap<AssetID, OwnedTexture> owned_textures;
         Vector<uint>                   free_slots;
         SmallVector<Vector<uint>, 4>   pending_free_slots;
         ResourceRetire*                retire           = nullptr;

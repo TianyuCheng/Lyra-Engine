@@ -127,6 +127,55 @@ bool GeometryCache::Impl::contains(const MeshAssetHandle& handle) const
            standby_cache.find(handle) != standby_cache.end();
 }
 
+bool GeometryCache::Impl::invalidate(const MeshAssetHandle& handle)
+{
+    if (!handle.valid()) {
+        return false;
+    }
+
+    // flush staged uploads first so no pending_entries pointer can dangle
+    if (!pending_entries.empty() || !pending_copy_ops.empty()) {
+        (void)flush_uploads();
+    }
+
+    if (auto it = active_cache.find(handle); it != active_cache.end()) {
+        free_entry_geometry(*it->second);
+        active_cache.erase(it);
+        return true;
+    }
+
+    if (auto it = standby_cache.find(handle); it != standby_cache.end()) {
+        free_entry_geometry(*it->second);
+        standby_cache.erase(it);
+        return true;
+    }
+
+    return false;
+}
+
+bool GeometryCache::Impl::invalidate(const GaussianSplatAssetHandle& handle)
+{
+    if (!handle.valid()) {
+        return false;
+    }
+
+    auto it = gaussian_splat_cache.find(handle);
+    if (it == gaussian_splat_cache.end()) {
+        return false;
+    }
+
+    if (it->second.splat_buffer.valid()) {
+        retire.retire(it->second.splat_buffer);
+        it->second.splat_buffer = {};
+    }
+    if (it->second.sh_rest_buffer.valid()) {
+        retire.retire(it->second.sh_rest_buffer);
+        it->second.sh_rest_buffer = {};
+    }
+    gaussian_splat_cache.erase(it);
+    return true;
+}
+
 void GeometryCache::Impl::tick(uint current_frame_idx)
 {
     current_frame = current_frame_idx;

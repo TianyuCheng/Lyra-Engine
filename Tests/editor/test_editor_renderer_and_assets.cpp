@@ -1,6 +1,8 @@
 #include <fstream>
 #include <doctest/doctest.h>
 
+#include <Lyra/Assets.hpp>
+#include <Lyra/Rendering.hpp>
 #include <Lyra/Components.hpp>
 
 #include "EditorTestHarness.h"
@@ -155,4 +157,121 @@ TEST_CASE("editor::asset_browser::os_file_drop_app_and_sys_domains")
     std::error_code ec;
     fs::remove(dropped_src, ec);
     fs::remove(dropped_sys_src, ec);
+}
+
+TEST_CASE("editor::hot_reload::mesh_texture_material_and_shader_invalidation")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx          = harness.context();
+    auto& world        = harness.world();
+    auto& ams          = harness.asset_server();
+    auto  render_layer = ctx.services.try_get<RenderLayer*>();
+    auto  geom_cache   = ctx.services.try_get<GeometryCache*>();
+    auto  tex_table    = ctx.services.try_get<MaterialTextureTable*>();
+    auto  render_world = ctx.services.try_get<RenderWorld*>();
+    REQUIRE(render_layer != nullptr);
+    REQUIRE(geom_cache != nullptr);
+    REQUIRE(tex_table != nullptr);
+    REQUIRE(render_world != nullptr);
+
+    // 1. GeometryCache overloaded invalidate(MeshAssetHandle) via RenderLayer::on_asset_reloaded
+    constexpr AssetID mesh_guid  = 0xDEADBEEF00000001ULL;
+    const MeshAsset*  cube_proto = find_procedural_mesh(PROCEDURAL_CUBE_GUID);
+    REQUIRE(cube_proto != nullptr);
+
+    MeshAssetHandle mesh_handle(mesh_guid);
+    REQUIRE(geom_cache->acquire(mesh_handle, *cube_proto, GeometryForm::INDEXED) != nullptr);
+    CHECK(geom_cache->contains(mesh_handle));
+
+    render_layer->on_asset_reloaded(mesh_guid, MeshAsset::type);
+    CHECK_FALSE(geom_cache->contains(mesh_handle));
+    REQUIRE(harness.step(2));
+
+    // 2. MaterialTextureTable upload, live reload (preserving slot + ResourceRetire), and invalidation
+    constexpr AssetID tex_guid = 0xDEADBEEF00000002ULL;
+    TextureAsset      tex_v1{};
+    tex_v1.format = GPUTextureFormat::RGBA8UNORM;
+    tex_v1.binary.assign(2 * 2 * 4, 0x80u);
+    tex_v1.subresources.push_back(TextureAsset::Subresource{.offset = 0, .pitch = 2 * 4, .width = 2, .height = 2});
+
+    uint slot_v1 = tex_table->upload_texture(tex_guid, tex_v1);
+    CHECK_NE(slot_v1, MaterialTextureTable::INVALID_TEXTURE_INDEX);
+    CHECK_EQ(tex_table->lookup(tex_guid), slot_v1);
+
+    TextureAsset tex_v2 = tex_v1;
+    tex_v2.binary.assign(2 * 2 * 4, 0xFFu);
+    CHECK(tex_table->reload_texture(tex_guid, tex_v2));
+    CHECK_EQ(tex_table->lookup(tex_guid), slot_v1); // in-place slot update
+    REQUIRE(harness.step(2));
+
+    CHECK(tex_table->invalidate_texture(tex_guid));
+    CHECK_EQ(tex_table->lookup(tex_guid), MaterialTextureTable::INVALID_TEXTURE_INDEX);
+
+    // 3. End-to-end AssetServer::reload_asset -> RenderLayer::on_asset_reloaded -> RenderWorld re-pack
+    Path          mat_path = harness.project().get_assets_root() / "hot_reload_live.material";
+    MaterialAsset mat_v1{};
+    mat_v1.shader_id        = "lyra:Standard";
+    mat_v1.roughness_factor = 0.9f;
+    mat_v1.metallic_factor  = 0.1f;
+    REQUIRE(ams.save_asset(mat_v1, mat_path.string().c_str()).has_value());
+    constexpr AssetID mat_guid = 0xDEADBEEF00000003ULL;
+    ams.register_asset_entry(mat_guid, Path("app://hot_reload_live.material"), MaterialAsset::type);
+
+    auto mat_handle_res = ams.load_asset<MaterialAsset>("app://hot_reload_live.material");
+    REQUIRE(mat_handle_res.has_value());
+    CHECK_EQ(mat_handle_res->guid, mat_guid);
+
+    SpawnParams cube_params{};
+    cube_params.name = "HotReloadCube";
+    auto cube        = harness.scene_manager().spawn_cube(cube_params);
+    REQUIRE((cube.entity != entt::null));
+    world.get_component<Mesh>(cube).material = *mat_handle_res;
+    REQUIRE(harness.step(3));
+
+    auto find_cube_roughness = [&]() -> Optional<float> {
+        for (const auto& m : render_world->get_scene().meshes) {
+            if (m.material.guid == mat_guid) {
+                return m.material_params.roughness;
+            }
+        }
+        return std::nullopt;
+    };
+
+    auto r1 = find_cube_roughness();
+    REQUIRE(r1.has_value());
+    CHECK_EQ(*r1, doctest::Approx(0.9f));
+
+    // overwrite .material on disk and trigger AssetServer hot-reload
+    MaterialAsset mat_v2    = mat_v1;
+    mat_v2.roughness_factor = 0.15f;
+    REQUIRE(ams.save_asset(mat_v2, mat_path.string().c_str()).has_value());
+
+    ulong prev_reloads = render_layer->get_hot_reload_count();
+    ams.reload_asset(mat_guid);
+
+    // poll frames until async AssetServer reload dispatches to RenderLayer on the main thread
+    bool received_reload = false;
+    for (int i = 0; i < 60; ++i) {
+        REQUIRE(harness.step(1));
+        if (render_layer->get_hot_reload_count() > prev_reloads) {
+            received_reload = true;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    REQUIRE(received_reload);
+    REQUIRE(harness.step(2));
+
+    auto r2 = find_cube_roughness();
+    REQUIRE(r2.has_value());
+    CHECK_EQ(*r2, doctest::Approx(0.15f));
+
+    // 4. MaterialShader & Pipeline hot-reload invalidates pipelines via ResourceRetire and rebuilds cleanly
+    render_layer->on_asset_reloaded(0, MaterialShaderAsset::type);
+    REQUIRE(harness.step(3));
+    render_layer->on_asset_reloaded(0, PipelineAsset::type);
+    REQUIRE(harness.step(3));
+    CHECK(harness.gui().has_draw_data());
 }

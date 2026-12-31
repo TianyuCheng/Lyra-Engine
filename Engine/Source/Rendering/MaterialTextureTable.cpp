@@ -1,13 +1,166 @@
 #include <limits>
-#include <Lyra/Graphics/RHIAPI.h>
+
 #include <Lyra/Utilities/Macros.h>
+#include <Lyra/Assets/Format/TextureAsset.h>
+
+#include <Lyra/Graphics/RHIAPI.h>
 #include <Lyra/Graphics/RHIInits.h>
+#include <Lyra/Graphics/RHIUtils.h>
+
 #include <Lyra/Rendering/ResourceRetire.h>
 #include <Lyra/Rendering/SystemSamplers.h>
 #include <Lyra/Rendering/SystemTextures.h>
 #include <Lyra/Rendering/MaterialTextureTable.h>
 
 using namespace lyra;
+
+static bool upload_texture_asset_gpu(
+    GPUDevice           device,
+    ResourceRetire*     retire,
+    const TextureAsset& asset,
+    GPUTexture&         out_texture,
+    GPUTextureView&     out_view)
+{
+    if (!device.valid() || asset.subresources.empty() || asset.binary.empty()) {
+        return false;
+    }
+
+    const auto& mip0 = asset.subresources[0];
+    if (mip0.width == 0 || mip0.height == 0) {
+        return false;
+    }
+
+    GPUTextureDescriptor tex_desc{};
+    tex_desc.label           = "material_texture_asset";
+    tex_desc.dimension       = GPUTextureDimension::x2D;
+    tex_desc.size            = {mip0.width, mip0.height, 1};
+    tex_desc.format          = asset.format;
+    tex_desc.mip_level_count = static_cast<uint>(asset.subresources.size());
+    tex_desc.sample_count    = 1;
+    tex_desc.usage           = GPUTextureUsage::TEXTURE_BINDING | GPUTextureUsage::COPY_DST;
+
+    GPUTexture texture = device.create_texture(tex_desc);
+    if (!texture.valid()) {
+        return false;
+    }
+
+    GPUTextureView view = texture.create_view();
+    if (!view.valid()) {
+        texture.destroy();
+        return false;
+    }
+
+    constexpr uint row_align = 256u;
+    struct MipUpload
+    {
+        uint      mip_level     = 0;
+        uint      width         = 0;
+        uint      height        = 0;
+        uint      src_offset    = 0;
+        uint      src_pitch     = 0;
+        uint      aligned_pitch = 0;
+        GPUSize64 staging_off   = 0;
+    };
+
+    Vector<MipUpload> uploads;
+    uploads.reserve(asset.subresources.size());
+    GPUSize64 total_bytes = 0;
+    for (uint i = 0; i < static_cast<uint>(asset.subresources.size()); ++i) {
+        const auto& sub = asset.subresources[i];
+        if (sub.width == 0 || sub.height == 0 || sub.pitch == 0) {
+            continue;
+        }
+        GPUSize64 src_bytes = static_cast<GPUSize64>(sub.pitch) * static_cast<GPUSize64>(sub.height);
+        if (static_cast<GPUSize64>(sub.offset) + src_bytes > asset.binary.size()) {
+            continue;
+        }
+        uint aligned_pitch = (sub.pitch + (row_align - 1u)) & ~(row_align - 1u);
+        uploads.push_back(MipUpload{
+            .mip_level     = i,
+            .width         = sub.width,
+            .height        = sub.height,
+            .src_offset    = sub.offset,
+            .src_pitch     = sub.pitch,
+            .aligned_pitch = aligned_pitch,
+            .staging_off   = total_bytes,
+        });
+        total_bytes += static_cast<GPUSize64>(aligned_pitch) * static_cast<GPUSize64>(sub.height);
+    }
+
+    if (uploads.empty() || total_bytes == 0) {
+        view.destroy();
+        texture.destroy();
+        return false;
+    }
+
+    GPUBufferDescriptor staging_desc{};
+    staging_desc.label              = "material_texture_upload_staging";
+    staging_desc.size               = total_bytes;
+    staging_desc.usage              = GPUBufferUsage::MAP_WRITE | GPUBufferUsage::COPY_SRC;
+    staging_desc.mapped_at_creation = true;
+
+    GPUBuffer staging = device.create_buffer(staging_desc);
+    if (!staging.valid()) {
+        view.destroy();
+        texture.destroy();
+        return false;
+    }
+
+    auto mapped = staging.get_mapped_range();
+    if (!mapped.data) {
+        staging.destroy();
+        view.destroy();
+        texture.destroy();
+        return false;
+    }
+
+    auto dst_base = static_cast<uint8_t*>(mapped.data);
+    for (const auto& up : uploads) {
+        const uint8_t* src_row = asset.binary.data() + up.src_offset;
+        uint8_t*       dst_row = dst_base + up.staging_off;
+        for (uint row = 0; row < up.height; ++row) {
+            std::memcpy(dst_row + static_cast<usize>(row) * up.aligned_pitch,
+                src_row + static_cast<usize>(row) * up.src_pitch,
+                up.src_pitch);
+        }
+    }
+    staging.unmap();
+
+    GPUCommandBufferDescriptor cmd_desc{};
+    cmd_desc.label = "material_texture_upload_cmd";
+    cmd_desc.queue = GPUQueueType::DEFAULT;
+    auto cmdbuf    = device.create_command_buffer(cmd_desc);
+
+    cmdbuf.resource_barrier(state_transition(texture, undefined_texture_state(), copy_dst_texture_state()));
+    for (const auto& up : uploads) {
+        GPUTexelCopyBufferInfo src{};
+        src.buffer         = staging;
+        src.offset         = up.staging_off;
+        src.bytes_per_row  = up.aligned_pitch;
+        src.rows_per_image = up.height;
+
+        GPUTexelCopyTextureInfo dst{};
+        dst.texture   = texture;
+        dst.aspect    = GPUTextureAspect::COLOR;
+        dst.mip_level = up.mip_level;
+        dst.origin    = {0, 0, 0};
+
+        cmdbuf.copy_buffer_to_texture(src, dst, {up.width, up.height, 1});
+    }
+    cmdbuf.resource_barrier(state_transition(texture, copy_dst_texture_state(), shader_resource_texture_state(GPUBarrierSync::ALL_SHADING)));
+    cmdbuf.submit();
+
+    if (retire) {
+        retire->retire(staging);
+    } else {
+        device.wait();
+        staging.destroy();
+    }
+
+    out_texture = texture;
+    out_view    = view;
+    return true;
+}
 
 MaterialTextureTable::~MaterialTextureTable()
 {
@@ -172,6 +325,17 @@ void MaterialTextureTable::destroy()
             samplers[i] = {};
         }
     }
+    for (auto& [_, owned] : owned_textures) {
+        if (owned.view.valid()) {
+            owned.view.destroy();
+            owned.view = {};
+        }
+        if (owned.texture.valid()) {
+            owned.texture.destroy();
+            owned.texture = {};
+        }
+    }
+    owned_textures.clear();
     samplers.clear();
     sampler_descs.clear();
     fallback_view_handles.fill({});
@@ -242,6 +406,73 @@ uint MaterialTextureTable::register_texture(AssetID texture_guid, GPUTextureView
     entry.texture = view;
     resource_table.update(entry);
     return slot;
+}
+
+void MaterialTextureTable::retire_owned_texture(OwnedTexture& owned)
+{
+    if (owned.view.valid()) {
+        if (retire) {
+            retire->retire(owned.view);
+        } else {
+            owned.view.destroy();
+        }
+        owned.view = {};
+    }
+    if (owned.texture.valid()) {
+        if (retire) {
+            retire->retire(owned.texture);
+        } else {
+            owned.texture.destroy();
+        }
+        owned.texture = {};
+    }
+}
+
+uint MaterialTextureTable::upload_texture(AssetID texture_guid, const TextureAsset& asset)
+{
+    if (!valid() || texture_guid == 0) {
+        return INVALID_TEXTURE_INDEX;
+    }
+
+    GPUTexture     new_tex{};
+    GPUTextureView new_view{};
+    if (!upload_texture_asset_gpu(device, retire, asset, new_tex, new_view)) {
+        return INVALID_TEXTURE_INDEX;
+    }
+
+    uint slot = register_texture(texture_guid, new_view.handle);
+    if (slot == INVALID_TEXTURE_INDEX) {
+        new_view.destroy();
+        new_tex.destroy();
+        return INVALID_TEXTURE_INDEX;
+    }
+
+    if (auto it = owned_textures.find(texture_guid); it != owned_textures.end()) {
+        retire_owned_texture(it->second);
+    }
+    owned_textures[texture_guid] = OwnedTexture{new_tex, new_view};
+    return slot;
+}
+
+bool MaterialTextureTable::reload_texture(AssetID texture_guid, const TextureAsset& asset)
+{
+    return upload_texture(texture_guid, asset) != INVALID_TEXTURE_INDEX;
+}
+
+bool MaterialTextureTable::invalidate_texture(AssetID texture_guid)
+{
+    bool had_owned = false;
+    if (auto it = owned_textures.find(texture_guid); it != owned_textures.end()) {
+        retire_owned_texture(it->second);
+        owned_textures.erase(it);
+        had_owned = true;
+    }
+
+    bool had_slot = (guid_to_slot.find(texture_guid) != guid_to_slot.end());
+    if (had_slot) {
+        unregister_texture(texture_guid);
+    }
+    return had_owned || had_slot;
 }
 
 void MaterialTextureTable::unregister_texture(AssetID texture_guid)

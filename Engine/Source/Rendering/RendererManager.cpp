@@ -160,6 +160,13 @@ void RendererManager::resize(uint width, uint height)
     }
 }
 
+void RendererManager::invalidate_shaders(Optional<GUID> model_id, ResourceRetire* retire)
+{
+    if (has_active_renderer() && current_plugin.get_api()->invalidate_shaders) {
+        current_plugin.get_api()->invalidate_shaders(active_handle, model_id.value_or(0), retire);
+    }
+}
+
 RenderFrameOutputs RendererManager::render(const RenderFrameContext& ctx)
 {
     if (!has_active_renderer()) {

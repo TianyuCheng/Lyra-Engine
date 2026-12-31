@@ -186,6 +186,26 @@ void RenderWorld::invalidate_cache()
     impl->invalidate_cache();
 }
 
+void RenderWorld::invalidate_mesh(AssetID mesh_guid)
+{
+    impl->invalidate_mesh(mesh_guid);
+}
+
+void RenderWorld::invalidate_material(AssetID material_guid)
+{
+    impl->invalidate_material(material_guid);
+}
+
+void RenderWorld::invalidate_texture(AssetID texture_guid)
+{
+    impl->invalidate_texture(texture_guid);
+}
+
+void RenderWorld::invalidate_material_shader(StringView shader_id)
+{
+    impl->invalidate_material_shader(shader_id);
+}
+
 void RenderWorld::set_validate_transform_sync(bool enabled)
 {
     impl->validate_transform_sync = enabled;
