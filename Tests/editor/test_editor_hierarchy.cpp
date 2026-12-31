@@ -615,8 +615,8 @@ TEST_CASE("editor::hierarchy::detach_visibility_bulk_rebuild_and_cached_search")
     scene_v.set_preview_camera(entt::null);
     scene_v.get_editor_camera().set_pose(Vector3(0.0f, 0.0f, 6.0f), 0.0f, 0.0f);
 
-    Entity hidden_parent = create_empty_entity(ctx, root);
-    Entity detached_cube = create_primitive_entity(ctx, PrimitiveMeshKind::CUBE, SceneNode(hidden_parent));
+    Entity hidden_parent                                        = create_empty_entity(ctx, root);
+    Entity detached_cube                                        = create_primitive_entity(ctx, PrimitiveMeshKind::CUBE, SceneNode(hidden_parent));
     world.get_component<TransformLocal>(detached_cube).position = Vector3(0.0f, 0.0f, 0.0f);
     world.get_component<TransformLocal>(detached_cube).flags.set(TransformFlag::LOCAL_DIRTY);
     REQUIRE(harness.step(3));
@@ -704,6 +704,29 @@ TEST_CASE("editor::hierarchy::detach_visibility_bulk_rebuild_and_cached_search")
     REQUIRE(harness.step(1));
     CHECK_GT(hierarchy.get_last_search_visit_count(), 0u);
     CHECK_LT(hierarchy.get_last_search_visit_count(), 250u);
+
+    hierarchy.set_search_filter("t:camera");
+    REQUIRE(harness.step(1));
+    auto verify_refresh = [&] {
+        auto before = hierarchy.get_total_search_visit_count();
+        REQUIRE(harness.step(1));
+        CHECK_EQ(hierarchy.get_total_search_visit_count() - before, first_frame_visits);
+        REQUIRE(harness.step(2));
+        CHECK_EQ(hierarchy.get_total_search_visit_count() - before, first_frame_visits);
+    };
+    auto& truth = harness.editor().truth;
+    truth.begin_modify_component(world, cursor, "Camera", nullptr, "Add camera");
+    world.registry.emplace<Camera>(cursor);
+    truth.end_modify(world, cursor);
+    verify_refresh();
+    REQUIRE(truth.undo(ctx));
+    CHECK_FALSE(world.any_of<Camera>(cursor));
+    verify_refresh();
+    REQUIRE(truth.redo(ctx));
+    CHECK(world.any_of<Camera>(cursor));
+    verify_refresh();
+    world.registry.remove<Camera>(cursor);
+    verify_refresh();
 
     hierarchy.set_search_filter("");
     REQUIRE(harness.step(1));

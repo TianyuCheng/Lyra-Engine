@@ -815,28 +815,38 @@ bool HierarchyView::entity_matches_filter(const World& world, Entity entity, Str
     return entity_matches_parsed_query(world, entity, query, scripting, this);
 }
 
-void HierarchyView::refresh_search_cache(const World& world, const SceneTree& hierarchy, StringView filter_text, const ScriptLayer* scripting)
+void HierarchyView::refresh_search_cache(World& world, const SceneTree& hierarchy, StringView filter_text, const ScriptLayer* scripting)
 {
     if (filter_text.empty()) {
         search_cache.query_text.clear();
         search_cache.visible_nodes.clear();
-        search_cache.tree_revision  = hierarchy.get_revision();
-        search_cache.state_revision = filter_state_revision;
+        search_cache.tree_revision    = hierarchy.get_revision();
+        search_cache.state_revision   = filter_state_revision;
         search_cache.last_visit_count = 0;
         return;
     }
 
-    const uint64_t tree_rev = hierarchy.get_revision();
+    if (scripting && tracked_descriptors != scripting->get_components().size()) {
+        for (const auto& desc : scripting->get_components()) {
+            if (desc.track_composition) desc.track_composition(world);
+        }
+        tracked_descriptors = scripting->get_components().size();
+        ++filter_state_revision;
+    }
+    const auto composition = world.registry.ctx().get<World::CompositionRevision>().value;
+    const auto tree_rev    = hierarchy.get_revision();
     if (search_cache.query_text == filter_text &&
+        search_cache.composition_revision == composition &&
         search_cache.tree_revision == tree_rev &&
         search_cache.state_revision == filter_state_revision) {
         search_cache.last_visit_count = 0;
         return;
     }
 
-    search_cache.query_text       = String(filter_text);
-    search_cache.tree_revision    = tree_rev;
-    search_cache.state_revision   = filter_state_revision;
+    search_cache.composition_revision = composition;
+    search_cache.query_text           = String(filter_text);
+    search_cache.tree_revision        = tree_rev;
+    search_cache.state_revision       = filter_state_revision;
     search_cache.visible_nodes.clear();
     search_cache.last_visit_count = 0;
 
@@ -887,8 +897,15 @@ void HierarchyView::bind_world_observers(World& world)
     }
 
     unbind_world_observers();
-    bound_world       = &world;
-    bound_world_token = world.lifetime_token;
+    bound_world         = &world;
+    bound_world_token   = world.lifetime_token;
+    tracked_descriptors = 0;
+    ++filter_state_revision;
+    // Built-in filters also work when the scripting layer is absent.
+    world.track_composition<Camera, DirectionalLight, PointLight, SpotLight, Sun, SkyLight,
+        Mesh, SkinnedMesh, GaussianSplatComponent, SDFVolume, VolumeMedium,
+        Cloudscape, OceanSurface, AudioSourceComponent, AudioListenerComponent,
+        RigidBodyComponent, ColliderComponent>();
 
     world_connections.push_back(world.registry.on_construct<Parent>().connect<&HierarchyView::on_hierarchy_parent_changed>(this));
     world_connections.push_back(world.registry.on_update<Parent>().connect<&HierarchyView::on_hierarchy_parent_changed>(this));

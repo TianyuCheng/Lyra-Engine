@@ -101,24 +101,26 @@ namespace lyra
 
         struct SearchCache
         {
-            String                       query_text;
-            uint64_t                     tree_revision     = 0;
-            uint64_t                     state_revision    = 0;
+            String                        query_text;
+            ulong                         tree_revision        = 0;
+            ulong                         composition_revision = 0;
+            ulong                         state_revision       = 0;
             HashSet<SceneTree::NodeIndex> visible_nodes;
-            usize                        last_visit_count  = 0;
-            usize                        total_visit_count = 0;
+            usize                         last_visit_count  = 0;
+            usize                         total_visit_count = 0;
         };
 
-        void reconcile_subtree_visibility(World& world, Entity root, bool root_detached = false);
-        void reconcile_subtree_visibility_recursive(World& world, Entity entity, bool ancestor_hidden);
-        void prune_invalid_states(const World& world);
-        void bind_world_observers(World& world);
-        void unbind_world_observers();
-        void on_hierarchy_parent_changed(Registry& registry, Entity entity);
-        void on_hierarchy_parent_destroyed(Registry& registry, Entity entity);
-        void on_entity_destroyed(Registry& registry, Entity entity);
-        void on_node_name_changed(Registry& registry, Entity entity);
-        void refresh_search_cache(const World& world, const SceneTree& hierarchy, StringView filter_text, const ScriptLayer* scripting);
+        void  reconcile_subtree_visibility(World& world, Entity root, bool root_detached = false);
+        void  reconcile_subtree_visibility_recursive(World& world, Entity entity, bool ancestor_hidden);
+        void  prune_invalid_states(const World& world);
+        void  bind_world_observers(World& world);
+        void  unbind_world_observers();
+        void  on_hierarchy_parent_changed(Registry& registry, Entity entity);
+        void  on_hierarchy_parent_destroyed(Registry& registry, Entity entity);
+        void  on_entity_destroyed(Registry& registry, Entity entity);
+        void  on_node_name_changed(Registry& registry, Entity entity);
+        usize tracked_descriptors = 0;
+        void  refresh_search_cache(World& world, const SceneTree& hierarchy, StringView filter_text, const ScriptLayer* scripting);
 
         SceneTree::NodeIndex     selected_node             = SceneTree::INVALID_NODE;
         char                     search_filter[256]        = "";
@@ -132,7 +134,7 @@ namespace lyra
         World*                   bound_world               = nullptr;
         std::weak_ptr<ubyte>     bound_world_token         = {};
         Vector<entt::connection> world_connections         = {};
-        uint64_t                 filter_state_revision     = 1;
+        ulong                    filter_state_revision     = 1;
         SearchCache              search_cache              = {};
     };
 } // namespace lyra
