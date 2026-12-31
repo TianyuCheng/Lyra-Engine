@@ -65,6 +65,7 @@ namespace lyra
         auto get_sys_root() const -> const Path& { return sys_root; }
         auto get_current_dir() const -> const Path& { return curr; }
         auto get_selection() const -> const SelectionModel& { return selection; }
+        auto get_selection() -> SelectionModel& { return selection; }
 
         // view mode, sorting & type filtering
         void set_type_filter(AssetTypeFilter filter) { type_filter = filter; }
@@ -94,7 +95,8 @@ namespace lyra
         bool  locate_asset(StringView vpath_or_rel);
         auto  get_asset_thumbnail(StringView vpath) const -> std::pair<GUITextureHandle, Vector2>;
 
-        bool did_consume_delete_key() const { return consumed_delete_key; }
+        bool did_consume_delete_key() const { return did_consume_command("edit.delete"); }
+        bool did_consume_command(StringView command_id) const { return consumed_commands.contains(String(command_id)); }
 
         void bind(Application& app);
 
@@ -251,10 +253,10 @@ namespace lyra
         Vector<HistoryEntry>   history        = {};
         usize                  history_cursor = 0;
 
-        Path next_path;
-        bool needs_refresh       = false;
-        bool force_refresh       = false;
-        bool consumed_delete_key = false;
+        Path            next_path;
+        bool            needs_refresh     = false;
+        bool            force_refresh     = false;
+        HashSet<String> consumed_commands = {};
     };
 } // namespace lyra
 

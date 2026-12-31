@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <Lyra/Scripting.hpp>
 #include <Lyra/Components.hpp>
 
 #include "EditorTestHarness.h"
@@ -427,4 +428,282 @@ TEST_CASE("editor::commands::asset_server_commands")
     CHECK(ui::command::execute("assets.purge"));
     CHECK(ui::command::execute("assets.reimport_all"));
     REQUIRE(harness.step(2));
+}
+
+TEST_CASE("editor::persistence::authorable_components_roundtrip_and_unpersisted_guard")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx   = harness.context();
+    auto& world = harness.world();
+    auto& sm    = harness.scene_manager();
+    auto& truth = harness.editor().truth;
+    auto  root  = sm.get_active()->root;
+    REQUIRE((root.entity != entt::null));
+
+    // 1. Author every SceneAsset v3 component (PointLight, SpotLight, SkyLight, VolumeMedium, Cloudscape, full Camera, Disabled<T>)
+    Entity pl = create_point_light_entity(ctx, root);
+    world.set_name(SceneNode(pl), "RoundtripPoint");
+    world.get_component<PointLight>(pl).color     = Vector3(0.2f, 0.6f, 0.9f);
+    world.get_component<PointLight>(pl).intensity = 420.0f;
+    world.get_component<PointLight>(pl).falloff   = 25.0f;
+    world.registry.emplace_or_replace<Disabled<PointLight>>(pl);
+
+    Entity sl = create_spot_light_entity(ctx, root);
+    world.set_name(SceneNode(sl), "RoundtripSpot");
+    world.get_component<SpotLight>(sl).intensity = 777.0f;
+    world.get_component<SpotLight>(sl).angle     = Vector2(0.3f, 0.7f);
+
+    Entity sky = create_empty_entity(ctx, root);
+    world.set_name(SceneNode(sky), "RoundtripSky");
+    world.add_component<SkyLight>(SceneNode(sky), SkyLight{.intensity = 2.5f, .color = Vector3(0.4f, 0.5f, 0.8f)});
+
+    Entity fog = create_empty_entity(ctx, root);
+    world.set_name(SceneNode(fog), "RoundtripFog");
+    world.add_component<VolumeMedium>(SceneNode(fog), VolumeMedium{.shape = VolumeShape::BOX, .extents = Vector3(8.0f, 3.0f, 6.0f), .density = 0.15f});
+
+    Entity clouds = create_empty_entity(ctx, root);
+    world.set_name(SceneNode(clouds), "RoundtripClouds");
+    world.add_component<Cloudscape>(SceneNode(clouds), Cloudscape{.coverage = 0.65f, .density_scale = 0.9f, .max_steps = 48u});
+
+    Entity cam = create_camera_entity(ctx, root);
+    world.set_name(SceneNode(cam), "RoundtripCam");
+    auto& cam_c      = world.get_component<Camera>(cam);
+    cam_c.type       = ProjectionType::ORTHOGRAPHIC;
+    cam_c.fov        = 45.0f;
+    cam_c.size       = 18.0f;
+    cam_c.near_plane = 0.25f;
+    cam_c.far_plane  = 2500.0f;
+    cam_c.priority   = 7;
+    cam_c.active     = false;
+
+    CHECK(sm.find_unpersisted_components().empty());
+
+    Path save_path = harness.project().get_assets_root() / "AuthorableRoundtrip.scene";
+    harness.dialogs().push_save_file(save_path);
+    CHECK(ui::command::execute("scene.save_as"));
+    REQUIRE(harness.step(2));
+    CHECK_FALSE(sm.is_dirty());
+    CHECK(truth.is_at_saved_state());
+
+    // Reload from disk and verify every single authored component survived
+    REQUIRE(sm.load(Path("app://AuthorableRoundtrip.scene"), LoadMode::SINGLE).has_value());
+    REQUIRE(harness.step(2));
+
+    Entity r_pl = find_entity_by_name(world, "RoundtripPoint");
+    REQUIRE((r_pl != entt::null));
+    REQUIRE(world.any_of<PointLight>(r_pl));
+    CHECK_EQ(world.get_component<PointLight>(r_pl).intensity, doctest::Approx(420.0f));
+    CHECK_EQ(world.get_component<PointLight>(r_pl).falloff, doctest::Approx(25.0f));
+    CHECK_EQ(world.get_component<PointLight>(r_pl).color.b, doctest::Approx(0.9f));
+    CHECK(world.any_of<Disabled<PointLight>>(r_pl));
+
+    Entity r_sl = find_entity_by_name(world, "RoundtripSpot");
+    REQUIRE((r_sl != entt::null));
+    REQUIRE(world.any_of<SpotLight>(r_sl));
+    CHECK_EQ(world.get_component<SpotLight>(r_sl).intensity, doctest::Approx(777.0f));
+    CHECK_EQ(world.get_component<SpotLight>(r_sl).angle.y, doctest::Approx(0.7f));
+
+    Entity r_sky = find_entity_by_name(world, "RoundtripSky");
+    REQUIRE((r_sky != entt::null));
+    REQUIRE(world.any_of<SkyLight>(r_sky));
+    CHECK_EQ(world.get_component<SkyLight>(r_sky).intensity, doctest::Approx(2.5f));
+
+    Entity r_fog = find_entity_by_name(world, "RoundtripFog");
+    REQUIRE((r_fog != entt::null));
+    REQUIRE(world.any_of<VolumeMedium>(r_fog));
+    CHECK_EQ(world.get_component<VolumeMedium>(r_fog).shape, VolumeShape::BOX);
+    CHECK_EQ(world.get_component<VolumeMedium>(r_fog).density, doctest::Approx(0.15f));
+
+    Entity r_clouds = find_entity_by_name(world, "RoundtripClouds");
+    REQUIRE((r_clouds != entt::null));
+    REQUIRE(world.any_of<Cloudscape>(r_clouds));
+    CHECK_EQ(world.get_component<Cloudscape>(r_clouds).coverage, doctest::Approx(0.65f));
+    CHECK_EQ(world.get_component<Cloudscape>(r_clouds).max_steps, 48u);
+
+    Entity r_cam = find_entity_by_name(world, "RoundtripCam");
+    REQUIRE((r_cam != entt::null));
+    REQUIRE(world.any_of<Camera>(r_cam));
+    CHECK_EQ(world.get_component<Camera>(r_cam).type, ProjectionType::ORTHOGRAPHIC);
+    CHECK_EQ(world.get_component<Camera>(r_cam).size, doctest::Approx(18.0f));
+    CHECK_EQ(world.get_component<Camera>(r_cam).far_plane, doctest::Approx(2500.0f));
+    CHECK_EQ(world.get_component<Camera>(r_cam).priority, 7);
+    CHECK_FALSE(world.get_component<Camera>(r_cam).active);
+
+    // 2. C2 guard: attaching an unpersisted reflected component must prompt on Save and never silently mark saved
+    CHECK(harness.editor().inspector.add_component(ctx, SceneNode(r_pl), "RigidBodyComponent"));
+    CHECK_FALSE(sm.find_unpersisted_components().empty());
+
+    // Cancelling confirm aborts save and leaves scene dirty
+    harness.dialogs().clear_recorded();
+    harness.dialogs().push_confirm(false);
+    CHECK(ui::command::execute("scene.save"));
+    REQUIRE_EQ(harness.dialogs().recorded.size(), 1);
+    CHECK_EQ(harness.dialogs().recorded[0].kind, "confirm");
+    CHECK(sm.is_dirty());
+
+    // Confirming save writes supported data but STILL keeps scene dirty (no silent mark_saved)
+    harness.dialogs().clear_recorded();
+    harness.dialogs().push_confirm(true);
+    CHECK(ui::command::execute("scene.save"));
+    REQUIRE_EQ(harness.dialogs().recorded.size(), 1);
+    CHECK(sm.is_dirty());
+}
+
+TEST_CASE("editor::persistence::partial_save_invalidates_checkpoint_and_empty_mesh_roundtrip")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx   = harness.context();
+    auto& world = harness.world();
+    auto& sm    = harness.scene_manager();
+    auto& truth = harness.editor().truth;
+    auto  root  = sm.get_active()->root;
+    REQUIRE((root.entity != entt::null));
+
+    // 1. R6 regression: empty Mesh component (no geometry GUID, only material GUID) survives Save/Load
+    constexpr AssetID mat_guid   = 0x1122334455667788ULL;
+    Entity            empty_mesh = create_empty_entity(ctx, root);
+    world.set_name(SceneNode(empty_mesh), "EmptyMeshWithMat");
+    world.add_component<Mesh>(SceneNode(empty_mesh), Mesh{
+                                                         .mesh     = MeshAssetHandle{},
+                                                         .material = MaterialAssetHandle(mat_guid),
+                                                     });
+    CHECK(sm.find_unpersisted_components().empty());
+
+    Path save_path = harness.project().get_assets_root() / "PartialSaveCheckpoint.scene";
+    harness.dialogs().push_save_file(save_path);
+    REQUIRE(ui::command::execute("scene.save_as"));
+    REQUIRE(harness.step(2));
+    CHECK_FALSE(sm.is_dirty());
+    CHECK(truth.is_at_saved_state());
+
+    REQUIRE(sm.load(Path("app://PartialSaveCheckpoint.scene"), LoadMode::SINGLE).has_value());
+    REQUIRE(harness.step(2));
+
+    Entity reloaded_mesh = find_entity_by_name(world, "EmptyMeshWithMat");
+    REQUIRE((reloaded_mesh != entt::null));
+    REQUIRE(world.any_of<Mesh>(reloaded_mesh));
+    CHECK_FALSE(world.get_component<Mesh>(reloaded_mesh).mesh.valid());
+    CHECK_EQ(world.get_component<Mesh>(reloaded_mesh).material.guid, mat_guid);
+
+    // 2. R6 regression: partial save followed by Undo back to the previous saved cursor MUST remain dirty
+    CHECK_FALSE(sm.is_dirty());
+    CHECK(truth.is_at_saved_state());
+
+    // Edit 1: attach unsupported component (RigidBodyComponent)
+    REQUIRE(harness.editor().inspector.add_component(ctx, SceneNode(reloaded_mesh), "RigidBodyComponent"));
+    // Edit 2: modify supported TransformLocal position
+    truth.begin_modify(world, reloaded_mesh, "Move Mesh");
+    world.get_component<TransformLocal>(reloaded_mesh).position = Vector3(11.0f, 22.0f, 33.0f);
+    truth.end_modify(world, reloaded_mesh);
+    CHECK(sm.is_dirty());
+
+    // Accept partial save (writes the modified transform to disk, omits RigidBodyComponent)
+    harness.dialogs().clear_recorded();
+    harness.dialogs().push_confirm(true);
+    REQUIRE(ui::command::execute("scene.save"));
+    CHECK(sm.is_dirty());
+    CHECK_FALSE(truth.is_at_saved_state());
+
+    // Undo BOTH edits back to original pre-edit cursor: disk has moved transform while memory reverted -> MUST stay dirty!
+    REQUIRE(ui::command::execute("edit.undo"));
+    REQUIRE(ui::command::execute("edit.undo"));
+    CHECK(sm.is_dirty());
+    CHECK_FALSE(truth.is_at_saved_state());
+}
+
+TEST_CASE("editor::persistence::central_registry_all_supported_components_and_disabled_roundtrip")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx   = harness.context();
+    auto& world = harness.world();
+    auto& sm    = harness.scene_manager();
+    auto  root  = sm.get_active()->root;
+    REQUIRE((root.entity != entt::null));
+
+    const auto& reg = ComponentPersistenceRegistry::instance();
+    CHECK(reg.is_name_persisted("Mesh"));
+    CHECK(reg.is_name_persisted("Camera"));
+    CHECK(reg.is_name_persisted("FlyCamera"));
+    CHECK(reg.is_name_persisted("CameraExposure"));
+    CHECK(reg.is_name_persisted("DirectionalLight"));
+    CHECK(reg.is_name_persisted("PointLight"));
+    CHECK(reg.is_name_persisted("SpotLight"));
+    CHECK(reg.is_name_persisted("SkyLight"));
+    CHECK(reg.is_name_persisted("Sun"));
+    CHECK(reg.is_name_persisted("VolumeMedium"));
+    CHECK(reg.is_name_persisted("Cloudscape"));
+
+    // Author EVERY persisted component WITH its Disabled<T> tag on one entity
+    Entity all_e = create_empty_entity(ctx, root);
+    world.set_name(SceneNode(all_e), "AllPersistedDisabled");
+
+    world.add_component<Mesh>(SceneNode(all_e), Mesh{.material = MaterialAssetHandle(0x123456ULL)});
+    world.registry.emplace<Disabled<Mesh>>(all_e);
+
+    world.add_component<Camera>(SceneNode(all_e), Camera{.fov = 52.0f});
+    world.registry.emplace<Disabled<Camera>>(all_e);
+
+    world.add_component<FlyCamera>(SceneNode(all_e), FlyCamera{.move_speed = 22.0f});
+    world.registry.emplace<Disabled<FlyCamera>>(all_e);
+
+    world.add_component<CameraExposure>(SceneNode(all_e), CameraExposure{.iso = 400.0f});
+    world.registry.emplace<Disabled<CameraExposure>>(all_e);
+
+    world.add_component<DirectionalLight>(SceneNode(all_e), DirectionalLight{.intensity = 50000.0f});
+    world.registry.emplace<Disabled<DirectionalLight>>(all_e);
+
+    world.add_component<PointLight>(SceneNode(all_e), PointLight{.intensity = 333.0f});
+    world.registry.emplace<Disabled<PointLight>>(all_e);
+
+    world.add_component<SpotLight>(SceneNode(all_e), SpotLight{.intensity = 444.0f});
+    world.registry.emplace<Disabled<SpotLight>>(all_e);
+
+    world.add_component<SkyLight>(SceneNode(all_e), SkyLight{.intensity = 1.75f});
+    world.registry.emplace<Disabled<SkyLight>>(all_e);
+
+    world.add_component<Sun>(SceneNode(all_e), Sun{.halo_size = 15.0f});
+    world.registry.emplace<Disabled<Sun>>(all_e);
+
+    world.add_component<VolumeMedium>(SceneNode(all_e), VolumeMedium{.density = 0.25f});
+    world.registry.emplace<Disabled<VolumeMedium>>(all_e);
+
+    world.add_component<Cloudscape>(SceneNode(all_e), Cloudscape{.coverage = 0.42f});
+    world.registry.emplace<Disabled<Cloudscape>>(all_e);
+
+    CHECK(sm.find_unpersisted_components().empty());
+
+    REQUIRE(sm.save(Path("app://AllComponentsDisabled.scene")).has_value());
+    REQUIRE(sm.load(Path("app://AllComponentsDisabled.scene"), LoadMode::SINGLE).has_value());
+    REQUIRE(harness.step(2));
+
+    Entity r = find_entity_by_name(world, "AllPersistedDisabled");
+    REQUIRE((r != entt::null));
+    CHECK(world.any_of<Mesh>(r));
+    CHECK(world.any_of<Disabled<Mesh>>(r));
+    CHECK(world.any_of<Camera>(r));
+    CHECK(world.any_of<Disabled<Camera>>(r));
+    CHECK(world.any_of<FlyCamera>(r));
+    CHECK(world.any_of<Disabled<FlyCamera>>(r));
+    CHECK(world.any_of<CameraExposure>(r));
+    CHECK(world.any_of<Disabled<CameraExposure>>(r));
+    CHECK(world.any_of<DirectionalLight>(r));
+    CHECK(world.any_of<Disabled<DirectionalLight>>(r));
+    CHECK(world.any_of<PointLight>(r));
+    CHECK(world.any_of<Disabled<PointLight>>(r));
+    CHECK(world.any_of<SpotLight>(r));
+    CHECK(world.any_of<Disabled<SpotLight>>(r));
+    CHECK(world.any_of<SkyLight>(r));
+    CHECK(world.any_of<Disabled<SkyLight>>(r));
+    CHECK(world.any_of<Sun>(r));
+    CHECK(world.any_of<Disabled<Sun>>(r));
+    CHECK(world.any_of<VolumeMedium>(r));
+    CHECK(world.any_of<Disabled<VolumeMedium>>(r));
+    CHECK(world.any_of<Cloudscape>(r));
+    CHECK(world.any_of<Disabled<Cloudscape>>(r));
 }

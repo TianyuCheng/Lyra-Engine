@@ -40,6 +40,32 @@ static bool is_camera_capturing(AppContext& context)
     return false;
 }
 
+static bool is_panel_consuming_command(AppContext& context, StringView command_id)
+{
+    if (auto browser = context.services.try_get<AssetBrowserView*>()) {
+        if (browser->did_consume_command(command_id)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool confirm_save_unpersisted_components(SceneManager& scene_mgr, bool& out_has_unpersisted)
+{
+    auto unpersisted    = scene_mgr.find_unpersisted_components();
+    out_has_unpersisted = !unpersisted.empty();
+    if (!out_has_unpersisted) {
+        return true;
+    }
+
+    String msg = "The following component type(s) are not yet persisted by SceneAsset and would be omitted from the saved file:\n\n";
+    for (const auto& name : unpersisted) {
+        msg += "  - " + name + "\n";
+    }
+    msg += "\nSave the supported scene data anyway? (The scene will remain marked unsaved.)";
+    return ui::dialog::confirm("Unpersisted Scene Components", msg);
+}
+
 void lyra::reset_editor_modals()
 {
     s_show_new_scene_modal = false;
@@ -194,14 +220,25 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         .shortcut = LYRA_EDITOR_MOD_LABEL "+S",
         .chord    = ButtonChord::key(KeyButton::S, ModifierKey::CTRL),
         .action   = [&context, reset_input_states]() {
+            if (!is_edit_mode_available(context)) return;
             auto scene_mgr = context.services.try_get<SceneManager>();
             if (!scene_mgr) return;
             Path active_path = scene_mgr->get_active_path();
             if (!active_path.empty()) {
+                bool has_unpersisted = false;
+                if (!confirm_save_unpersisted_components(*scene_mgr, has_unpersisted)) {
+                    reset_input_states();
+                    return;
+                }
                 if (auto res = scene_mgr->save_active(); !res) {
                     ui::dialog::alert("Save Failed", "Failed to save active scene:\n" + active_path.string() + "\n\n" + res.error(), ui::StatusRole::Error);
                 } else {
-                    if (auto truth = context.services.try_get<EditorTruth*>()) {
+                    if (has_unpersisted) {
+                        if (auto truth = context.services.try_get<EditorTruth*>()) {
+                            truth->invalidate_saved_state();
+                        }
+                        scene_mgr->set_dirty(true);
+                    } else if (auto truth = context.services.try_get<EditorTruth*>()) {
                         truth->mark_saved();
                     }
                     if (auto recent = context.services.try_get<EditorRecentScenes*>()) {
@@ -214,7 +251,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
             }
         },
         .is_enabled = [&context]() {
-            return context.services.try_get<SceneManager>() != nullptr;
+            return is_edit_mode_available(context) && context.services.try_get<SceneManager>() != nullptr;
         },
     });
 
@@ -226,6 +263,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         .shortcut = LYRA_EDITOR_MOD_LABEL "+Shift+S",
         .chord    = ButtonChord::key(KeyButton::S, ModifierKey::CTRL | ModifierKey::SHIFT),
         .action   = [&context, reset_input_states, to_app_vpath]() {
+            if (!is_edit_mode_available(context)) return;
             auto scene_mgr = context.services.try_get<SceneManager>();
             if (!scene_mgr) return;
             ui::dialog::Options opts;
@@ -243,10 +281,19 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
                     ui::dialog::alert("Save Failed", "Scenes must be saved inside the project assets folder:\n" + p.string(), ui::StatusRole::Error);
                     return;
                 }
+                bool has_unpersisted = false;
+                if (!confirm_save_unpersisted_components(*scene_mgr, has_unpersisted)) {
+                    return;
+                }
                 if (auto res = scene_mgr->save(Path(*vpath)); !res) {
                     ui::dialog::alert("Save Failed", "Failed to save scene to:\n" + *vpath + "\n\n" + res.error(), ui::StatusRole::Error);
                 } else {
-                    if (auto truth = context.services.try_get<EditorTruth*>()) {
+                    if (has_unpersisted) {
+                        if (auto truth = context.services.try_get<EditorTruth*>()) {
+                            truth->invalidate_saved_state();
+                        }
+                        scene_mgr->set_dirty(true);
+                    } else if (auto truth = context.services.try_get<EditorTruth*>()) {
                         truth->mark_saved();
                     }
                     if (auto recent = context.services.try_get<EditorRecentScenes*>()) {
@@ -256,7 +303,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
             }
         },
         .is_enabled = [&context]() {
-            return context.services.try_get<SceneManager>() != nullptr;
+            return is_edit_mode_available(context) && context.services.try_get<SceneManager>() != nullptr;
         },
     });
 
@@ -266,6 +313,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         .title    = "Load Scene Additive...",
         .icon     = LYRA_ICON_IMPORT,
         .action   = [&context, reset_input_states, to_app_vpath]() {
+            if (!is_edit_mode_available(context)) return;
             auto scene_mgr = context.services.try_get<SceneManager>();
             if (!scene_mgr) return;
             ui::dialog::Options opts;
@@ -286,7 +334,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
             }
         },
         .is_enabled = [&context]() {
-            return context.services.try_get<SceneManager>() != nullptr;
+            return is_edit_mode_available(context) && context.services.try_get<SceneManager>() != nullptr;
         },
     });
 
@@ -354,7 +402,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
             (void)cut_entity_action(context);
         },
         .is_enabled = [&context]() {
-            return is_edit_mode_available(context) && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
+            return !is_panel_consuming_command(context, "edit.cut") && is_edit_mode_available(context) && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
         },
     });
 
@@ -369,7 +417,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
             (void)copy_entity_action(context);
         },
         .is_enabled = [&context]() {
-            return !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
+            return !is_panel_consuming_command(context, "edit.copy") && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
         },
     });
 
@@ -385,7 +433,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         },
         .is_enabled = [&context]() {
             auto clipboard = context.services.try_get<EditorClipboard*>();
-            return is_edit_mode_available(context) && !is_camera_capturing(context) && clipboard && clipboard->has_data();
+            return !is_panel_consuming_command(context, "edit.paste") && is_edit_mode_available(context) && !is_camera_capturing(context) && clipboard && clipboard->has_data();
         },
     });
 
@@ -400,7 +448,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
             (void)duplicate_entity_action(context);
         },
         .is_enabled = [&context]() {
-            return is_edit_mode_available(context) && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
+            return !is_panel_consuming_command(context, "edit.duplicate") && is_edit_mode_available(context) && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
         },
     });
 
@@ -415,7 +463,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
             (void)request_rename_entity(context);
         },
         .is_enabled = [&context]() {
-            return is_edit_mode_available(context) && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
+            return !is_panel_consuming_command(context, "edit.rename") && is_edit_mode_available(context) && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
         },
     });
 
@@ -430,12 +478,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
             (void)delete_entity_action(context);
         },
         .is_enabled = [&context]() {
-            if (auto browser = context.services.try_get<AssetBrowserView*>()) {
-                if (browser->did_consume_delete_key()) {
-                    return false;
-                }
-            }
-            return is_edit_mode_available(context) && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
+            return !is_panel_consuming_command(context, "edit.delete") && is_edit_mode_available(context) && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
         },
     });
 
@@ -450,7 +493,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
             select_all_entities(context);
         },
         .is_enabled = [&context]() {
-            return !is_camera_capturing(context) && context.services.try_get<World*>() != nullptr;
+            return !is_panel_consuming_command(context, "edit.select_all") && !is_camera_capturing(context) && context.services.try_get<World*>() != nullptr;
         },
     });
 

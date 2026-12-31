@@ -6,6 +6,7 @@
 #include <Lyra/Components.hpp>
 
 #include "EditorTestHarness.h"
+#include "Common/EditorCommands.h"
 
 using namespace lyra;
 using namespace lyra::testing;
@@ -13,6 +14,11 @@ using namespace lyra::testing;
 static void set_browser_panel_bounds(AppContext&)
 {
     ui::set_next_panel_bounds(Vector2(0.0f, 0.0f), Vector2(800.0f, 600.0f));
+}
+
+static void dispatch_shortcuts_cb(AppContext&)
+{
+    ui::command::dispatch_shortcuts();
 }
 
 TEST_CASE("editor::renderer::no_camera_fallback_and_recovery")
@@ -445,6 +451,236 @@ TEST_CASE("editor::asset_browser::import_move_duplicate_copy_paste_and_create")
     std::error_code ec;
     fs::remove(external_src, ec);
 }
+
+TEST_CASE("editor::asset_browser::managed_directory_duplicate_move_and_shortcut_isolation")
+{
+    {
+        EditorTestHarness harness;
+        REQUIRE(harness.step(3));
+
+        auto& ams     = harness.asset_server();
+        auto& browser = harness.editor().files;
+        Path  assets  = harness.project().get_assets_root();
+
+        // 1. H6 regression: duplicating a directory with nested imported assets allocates fresh GUIDs
+        Path src_dir    = assets / "PropsPack";
+        Path nested_dir = src_dir / "Materials";
+        REQUIRE(fs::create_directories(nested_dir));
+
+        Path          mat_file = nested_dir / "Hero.material";
+        MaterialAsset mat{};
+        mat.shader_id = "lyra:Standard";
+        REQUIRE(ams.save_asset(mat, mat_file.string().c_str()).has_value());
+
+        constexpr AssetID orig_guid = 0xCAFE000012345678ULL;
+        {
+            std::ofstream imp(mat_file.string() + ".import");
+            imp << "{\"guid\": " << orig_guid << ", \"type\": \"MaterialAsset\"}\n";
+        }
+        ams.register_asset_entry(orig_guid, Path("app://PropsPack/Materials/Hero.material"), MaterialAsset::type);
+        REQUIRE_EQ(ams.get_guid("app://PropsPack/Materials/Hero.material"), orig_guid);
+
+        browser.navigate_to(assets, AssetBrowserDomain::App, true);
+        REQUIRE(harness.step(1));
+        browser.get_selection().select_only("PropsPack");
+        REQUIRE(browser.action_duplicate_selected());
+
+        Path copied_mat = assets / "PropsPack_Copy" / "Materials" / "Hero.material";
+        Path copied_imp = Path(copied_mat.string() + ".import");
+        REQUIRE(fs::exists(copied_mat));
+        REQUIRE(fs::exists(copied_imp));
+
+        AssetID copy_guid = ams.get_guid("app://PropsPack_Copy/Materials/Hero.material");
+        CHECK_NE(copy_guid, 0ull);
+        CHECK_NE(copy_guid, orig_guid);
+        CHECK_EQ(ams.get_guid("app://PropsPack/Materials/Hero.material"), orig_guid);
+
+        // 2. H7 regression: moving a directory updates descendant registry paths via AssetServer::move_directory_assets
+        Path archive_dir = assets / "Archive";
+        REQUIRE(fs::create_directories(archive_dir));
+        REQUIRE(browser.move_asset_to_directory("app://PropsPack_Copy", archive_dir));
+
+        CHECK_FALSE(fs::exists(assets / "PropsPack_Copy"));
+        CHECK(fs::exists(archive_dir / "PropsPack_Copy" / "Materials" / "Hero.material"));
+        CHECK_EQ(ams.get_guid("app://Archive/PropsPack_Copy/Materials/Hero.material"), copy_guid);
+        CHECK_EQ(ams.get_path(copy_guid), "app://Archive/PropsPack_Copy/Materials/Hero.material");
+    }
+
+    // 3. H8 regression: hovered AssetBrowser Ctrl+D duplicates ONLY the asset, NOT the selected scene entity
+    {
+        EditorTestHarness isolated(EditorTestConfig{.width = 800, .height = 600, .docking = false, .mount_editor = false});
+        GUIDescriptor     gui_desc{};
+        gui_desc.window    = isolated.window_handle();
+        gui_desc.surface   = *isolated.context().services.get<GPUSurface*>();
+        gui_desc.compiler  = *isolated.context().services.get<Compiler*>();
+        gui_desc.docking   = false;
+        gui_desc.viewports = false;
+        gui_desc.width     = 800;
+        gui_desc.height    = 600;
+        gui_desc.layout_path.clear();
+
+        UILayer                  ui_layer(gui_desc);
+        EditorTruth              iso_truth;
+        EditorClipboard          iso_clip;
+        HierarchyView::Selection iso_sel;
+        AssetBrowserView         iso_browser(isolated.project().get_assets_root(), isolated.project().get_engine_assets_root());
+        Vector<String>           iso_cmds;
+
+        isolated.app().get_services().add<EditorTruth*>(&iso_truth);
+        isolated.app().get_services().add<EditorClipboard*>(&iso_clip);
+        isolated.app().get_services().add<HierarchyView::Selection*>(&iso_sel);
+        iso_truth.bind(isolated.context());
+        isolated.app().bind(ui_layer);
+        isolated.app().bind<AppEvent::UPDATE, &set_browser_panel_bounds>();
+        isolated.app().bind(iso_browser);
+        setup_editor_commands(isolated.context(), iso_cmds);
+        isolated.app().bind<AppEvent::UPDATE, &dispatch_shortcuts_cb>();
+
+        REQUIRE(isolated.step(2));
+        REQUIRE(iso_browser.action_create_material("ShortcutTarget"));
+        REQUIRE(iso_browser.select_asset_file(isolated.project().get_assets_root() / "ShortcutTarget.material"));
+
+        Entity iso_ent = create_empty_entity(isolated.context());
+        isolated.world().set_name(SceneNode(iso_ent), "IsoEntity");
+        iso_sel.select_only(iso_ent);
+        usize before_entity_count = isolated.world().registry.view<NodeName>().size();
+
+        isolated.move_mouse(Vector2(400.0f, 300.0f));
+        REQUIRE(isolated.step(2));
+        isolated.press_chord(KeyButton::D, ModifierKey::CTRL);
+        REQUIRE(isolated.step(2));
+
+        // Asset was duplicated, scene entity was NOT duplicated
+        CHECK(fs::exists(isolated.project().get_assets_root() / "ShortcutTarget_Copy.material"));
+        CHECK_EQ(isolated.world().registry.view<NodeName>().size(), before_entity_count);
+
+        // 4. 4.4 regression: Ctrl+X over hovered AssetBrowser does NOT cut the selected scene entity
+        isolated.press_chord(KeyButton::X, ModifierKey::CTRL);
+        REQUIRE(isolated.step(2));
+        CHECK_FALSE(iso_clip.has_data());
+        CHECK(isolated.world().registry.valid(iso_ent));
+
+        // 5. 4.4 regression: shortcuts over read-only Sys domain still do NOT leak into scene entity commands
+        iso_browser.navigate_to(isolated.project().get_engine_assets_root(), AssetBrowserDomain::Sys, true);
+        REQUIRE(isolated.step(2));
+        isolated.press_chord(KeyButton::D, ModifierKey::CTRL);
+        REQUIRE(isolated.step(2));
+        CHECK_EQ(isolated.world().registry.view<NodeName>().size(), before_entity_count);
+        isolated.press_chord(KeyButton::X, ModifierKey::CTRL);
+        REQUIRE(isolated.step(2));
+        CHECK_FALSE(iso_clip.has_data());
+        isolated.press_key(KeyButton::DEL);
+        REQUIRE(isolated.step(2));
+        CHECK(isolated.world().registry.valid(iso_ent));
+
+        for (const auto& id : iso_cmds) {
+            ui::command::unregister_command(id);
+        }
+        isolated.app().shutdown();
+    }
+}
+
+TEST_CASE("editor::asset_server::directory_duplicate_preserves_import_settings_and_remaps_internal_refs")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ams    = harness.asset_server();
+    Path  assets = harness.project().get_assets_root();
+
+    // Build a folder containing two assets where Main.material references Base.material by GUID
+    Path src_dir = assets / "AssetBundle";
+    REQUIRE(fs::create_directories(src_dir));
+
+    constexpr AssetID base_guid = 0x7777000011110001ULL;
+    constexpr AssetID main_guid = 0x7777000011110002ULL;
+
+    Path          base_file = src_dir / "Base.material";
+    MaterialAsset base_mat{};
+    base_mat.shader_id = "lyra:Standard";
+    REQUIRE(ams.save_asset(base_mat, base_file.string().c_str()).has_value());
+    {
+        std::ofstream imp(base_file.string() + ".import");
+        imp << "{\n"
+            << "  \"guid\": " << base_guid << ",\n"
+            << "  \"type\": \"MaterialAsset\",\n"
+            << "  \"custom_quality\": \"ultra\",\n"
+            << "  \"srgb\": false\n"
+            << "}\n";
+    }
+    ams.register_asset_entry(base_guid, Path("app://AssetBundle/Base.material"), MaterialAsset::type);
+
+    Path main_file = src_dir / "Main.material";
+    {
+        std::ofstream mf(main_file);
+        mf << "#usda 1.0\n"
+           << "# Unrelated comment with " << base_guid << " must remain unchanged\n"
+           << "def Material \"Material\"\n"
+           << "{\n"
+           << "    def Shader \"SurfaceShader\"\n"
+           << "    {\n"
+           << "        uniform token info:id = \"lyra:Standard\"\n"
+           << "        custom string lyra:albedoMap = \"" << base_guid << "\"\n"
+           << "    }\n"
+           << "}\n";
+    }
+    {
+        std::ofstream imp(main_file.string() + ".import");
+        imp << "{\n"
+            << "  \"guid\": " << main_guid << ",\n"
+            << "  \"type\": \"MaterialAsset\",\n"
+            << "  \"custom_preset\": \"hero_skin\",\n"
+            << "  \"dependencies\": [" << base_guid << "]\n"
+            << "}\n";
+    }
+    ams.register_asset_entry(main_guid, Path("app://AssetBundle/Main.material"), MaterialAsset::type);
+
+    // Duplicate the whole bundle directory via AssetServer::duplicate_asset (R8, B3)
+    Path dst_dir = assets / "AssetBundle_Copy";
+    auto dup_res = ams.duplicate_asset(src_dir, dst_dir);
+    REQUIRE(dup_res.has_value());
+
+    AssetID base_copy_guid = ams.get_guid("app://AssetBundle_Copy/Base.material");
+    AssetID main_copy_guid = ams.get_guid("app://AssetBundle_Copy/Main.material");
+    CHECK_NE(base_copy_guid, 0ull);
+    CHECK_NE(main_copy_guid, 0ull);
+    CHECK_NE(base_copy_guid, base_guid);
+    CHECK_NE(main_copy_guid, main_guid);
+
+    // 1. Custom .import settings are preserved on copied assets
+    {
+        std::ifstream f((dst_dir / "Base.material.import"));
+        REQUIRE(f.is_open());
+        JSON j = JSON::parse(f);
+        CHECK_EQ(j["guid"].get<AssetID>(), base_copy_guid);
+        CHECK_EQ(j["custom_quality"].get<String>(), "ultra");
+        CHECK_EQ(j["srgb"].get<bool>(), false);
+    }
+    {
+        std::ifstream f((dst_dir / "Main.material.import"));
+        REQUIRE(f.is_open());
+        JSON j = JSON::parse(f);
+        CHECK_EQ(j["guid"].get<AssetID>(), main_copy_guid);
+        CHECK_EQ(j["custom_preset"].get<String>(), "hero_skin");
+        REQUIRE(j.contains("dependencies"));
+        REQUIRE_EQ(j["dependencies"].size(), 1u);
+        CHECK_EQ(j["dependencies"][0].get<AssetID>(), base_copy_guid);
+    }
+
+    // 2. Typed GUID reference inside copied Main.material was rewritten, while comment stayed untouched (B3)
+    {
+        std::ifstream f(dst_dir / "Main.material");
+        REQUIRE(f.is_open());
+        String content((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        CHECK_NE(content.find("custom string lyra:albedoMap = \"" + std::to_string(base_copy_guid) + "\""), String::npos);
+        CHECK_NE(content.find("# Unrelated comment with " + std::to_string(base_guid)), String::npos);
+    }
+
+    // 3. Originals remain completely untouched
+    CHECK_EQ(ams.get_guid("app://AssetBundle/Base.material"), base_guid);
+    CHECK_EQ(ams.get_guid("app://AssetBundle/Main.material"), main_guid);
+}
+
 TEST_CASE("editor::renderer::targeted_texture_and_shader_invalidation_reverse_index")
 {
     EditorTestHarness harness;

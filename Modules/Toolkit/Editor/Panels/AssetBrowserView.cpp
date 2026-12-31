@@ -372,7 +372,7 @@ void AssetBrowserView::bind(Application& app)
 
 void AssetBrowserView::update(AppContext& context)
 {
-    consumed_delete_key = false;
+    consumed_commands.clear();
 
     auto  vis    = context.services.try_get<EditorPanelVisibility*>();
     bool* p_open = vis ? &vis->show_assets : nullptr;
@@ -453,16 +453,6 @@ void AssetBrowserView::update(AppContext& context)
         ui::separator();
 
         auto render_file_browser = [&]() {
-            bool any_modal = show_rename_modal || show_new_scene_modal || show_new_material_modal ||
-                             show_new_pipeline_modal || show_new_file_modal || show_new_folder_modal || show_delete_modal;
-            if (!selection.empty() && !any_modal) {
-                if (ui::is_panel_hovered() && !ui::is_any_item_active() && (ui::is_key_pressed(KeyButton::DEL) || ui::is_key_pressed(KeyButton::BACKSPACE))) {
-                    show_delete_modal   = true;
-                    open_delete_modal   = true;
-                    consumed_delete_key = true;
-                }
-            }
-
             show_dir_files(context);
             show_context_menu(context);
             show_modals(context);
@@ -1065,15 +1055,19 @@ void AssetBrowserView::show_item(AppContext& context, StringView name, bool is_f
 
         if (selection.size() == 1 && !is_folder) {
             if (ext == ".scene" && scene_mgr) {
+                auto scripting = context.services.try_get<ScriptLayer*>();
+                bool in_edit   = !scripting || scripting->get_simulation_state() == SimulationState::EDIT;
                 ui::menu_item(LYRA_ICON_SCENE " Open Scene", [&]() {
                     (void)open_scene_with_confirm(context, Path(vpath));
                 });
-                ui::menu_item(LYRA_ICON_SCENE " Load Additive", [&]() {
+                ui::menu_item(LYRA_ICON_SCENE " Load Additive", "", [&]() {
+                    if (!in_edit) return;
                     auto res = scene_mgr->load(Path(vpath), LoadMode::ADDITIVE);
                     if (!res) {
                         ui::dialog::alert("Load Failed", "Failed to load scene additively:\n" + vpath + "\n\n" + res.error(), ui::StatusRole::Error);
                     }
-                });
+                },
+                    in_edit);
                 ui::separator();
             } else if ((ext == ".model" || ext == ".gltf" || ext == ".glb" || ext == ".obj" || ext == ".stl") && scene_mgr) {
                 ui::menu_item(LYRA_ICON_NODE " Spawn in Scene", [&]() {
@@ -1465,26 +1459,53 @@ void AssetBrowserView::handle_panel_shortcuts()
     if (ui::is_key_down(KeyButton::CTRL)) {
         if (ui::is_key_pressed(KeyButton::A)) {
             action_select_all();
+            consumed_commands.insert("edit.select_all");
+            return;
+        }
+        if (ui::is_key_pressed(KeyButton::X)) {
+            // Consume Ctrl/Cmd+X while browser is hovered so it cannot cut a scene entity behind the panel (4.4).
+            consumed_commands.insert("edit.cut");
             return;
         }
         if (ui::is_key_pressed(KeyButton::C)) {
             (void)action_copy_selected();
+            consumed_commands.insert("edit.copy");
             return;
         }
-        if (!is_read_only() && ui::is_key_pressed(KeyButton::V)) {
-            (void)action_paste_into_current();
+        if (ui::is_key_pressed(KeyButton::V)) {
+            if (!is_read_only()) {
+                (void)action_paste_into_current();
+            }
+            consumed_commands.insert("edit.paste");
             return;
         }
-        if (!is_read_only() && ui::is_key_pressed(KeyButton::D)) {
-            (void)action_duplicate_selected();
+        if (ui::is_key_pressed(KeyButton::D)) {
+            if (!is_read_only()) {
+                (void)action_duplicate_selected();
+            }
+            consumed_commands.insert("edit.duplicate");
             return;
         }
     }
 
-    if (!is_read_only() && selection.size() == 1 && ui::is_key_pressed(KeyButton::F2)) {
-        show_rename_modal = true;
-        open_rename_modal = true;
-        strncpy_s(rename_buffer, sizeof(rename_buffer), selection.items[0].c_str(), sizeof(rename_buffer) - 1);
+    if (ui::is_key_pressed(KeyButton::F2)) {
+        if (!is_read_only() && selection.size() == 1) {
+            show_rename_modal = true;
+            open_rename_modal = true;
+            strncpy_s(rename_buffer, sizeof(rename_buffer), selection.items[0].c_str(), sizeof(rename_buffer) - 1);
+        }
+        consumed_commands.insert("edit.rename");
+        return;
+    }
+
+    if (ui::is_key_pressed(KeyButton::DEL) || ui::is_key_pressed(KeyButton::BACKSPACE)) {
+        bool any_modal = show_rename_modal || show_new_scene_modal || show_new_material_modal ||
+                         show_new_pipeline_modal || show_new_file_modal || show_new_folder_modal || show_delete_modal;
+        if (!is_read_only() && !selection.empty() && !any_modal) {
+            show_delete_modal = true;
+            open_delete_modal = true;
+        }
+        consumed_commands.insert("edit.delete");
     }
 }
 
@@ -1551,6 +1572,23 @@ bool AssetBrowserView::action_duplicate_selected()
             continue;
         }
         Path dst = resolve_unique_copy_path(curr, src, "_Copy");
+        if (server) {
+            Path rel_src = fs::relative(src, app_root, ec);
+            Path rel_dst = fs::relative(dst, app_root, ec);
+            if (!ec) {
+                String vfs_src = VFSPath(vfs::SchemeApp, rel_src.generic_string()).to_string();
+                String vfs_dst = VFSPath(vfs::SchemeApp, rel_dst.generic_string()).to_string();
+                auto   res     = server->duplicate_asset(vfs_src, vfs_dst);
+                if (!res) {
+                    spdlog::error("AssetBrowserView: duplicate failed: {}", res.error());
+                    ui::dialog::alert("Duplicate Failed", res.error(), ui::StatusRole::Error);
+                    continue;
+                }
+                created_names.push_back(dst.filename().string());
+                continue;
+            }
+            ec.clear();
+        }
         if (fs::is_directory(src, ec)) {
             fs::copy(src, dst, fs::copy_options::recursive, ec);
         } else {
@@ -1559,12 +1597,6 @@ bool AssetBrowserView::action_duplicate_selected()
         if (ec) {
             ec.clear();
             continue;
-        }
-        if (server && fs::is_regular_file(dst, ec) && server->has_cooker_for(dst)) {
-            Path rel = fs::relative(dst, root, ec);
-            if (!ec && !rel.empty()) {
-                (void)server->import_asset(rel, false);
-            }
         }
         created_names.push_back(dst.filename().string());
     }
@@ -1614,10 +1646,27 @@ bool AssetBrowserView::action_paste_into_current()
         if (fs::exists(dst, ec)) {
             dst = resolve_unique_copy_path(curr, src, "_Copy");
         }
-        if (fs::is_directory(src, ec)) {
-            if (is_same_or_descendant(src, dst)) {
+        if (fs::is_directory(src, ec) && is_same_or_descendant(src, dst)) {
+            continue;
+        }
+        if (server) {
+            Path rel_src = fs::relative(src, app_root, ec);
+            Path rel_dst = fs::relative(dst, app_root, ec);
+            if (!ec) {
+                String vfs_src = VFSPath(vfs::SchemeApp, rel_src.generic_string()).to_string();
+                String vfs_dst = VFSPath(vfs::SchemeApp, rel_dst.generic_string()).to_string();
+                auto   res     = server->duplicate_asset(vfs_src, vfs_dst);
+                if (!res) {
+                    spdlog::error("AssetBrowserView: paste failed: {}", res.error());
+                    ui::dialog::alert("Paste Failed", res.error(), ui::StatusRole::Error);
+                    continue;
+                }
+                pasted_names.push_back(dst.filename().string());
                 continue;
             }
+            ec.clear();
+        }
+        if (fs::is_directory(src, ec)) {
             fs::copy(src, dst, fs::copy_options::recursive, ec);
         } else {
             fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
@@ -1625,12 +1674,6 @@ bool AssetBrowserView::action_paste_into_current()
         if (ec) {
             ec.clear();
             continue;
-        }
-        if (server && fs::is_regular_file(dst, ec) && server->has_cooker_for(dst)) {
-            Path rel = fs::relative(dst, root, ec);
-            if (!ec && !rel.empty()) {
-                (void)server->import_asset(rel, false);
-            }
         }
         pasted_names.push_back(dst.filename().string());
     }
@@ -1707,17 +1750,24 @@ bool AssetBrowserView::move_asset_to_directory(StringView src_vpath_or_path, con
 
     bool moved  = false;
     auto server = get_asset_server();
-    if (server && fs::is_regular_file(src_path, ec)) {
+    if (server) {
+        // AssetServer is authoritative for both regular files and managed directories (H7).
         Path rel_src = fs::relative(src_path, app_root, ec);
         Path rel_dst = fs::relative(dst_path, app_root, ec);
-        if (!ec) {
-            String vfs_src = VFSPath(vfs::SchemeApp, rel_src.generic_string()).to_string();
-            String vfs_dst = VFSPath(vfs::SchemeApp, rel_dst.generic_string()).to_string();
-            moved          = server->move_asset(vfs_src, vfs_dst).has_value();
+        if (ec) {
+            ui::dialog::alert("Move Failed", "Unable to resolve asset paths for move.", ui::StatusRole::Error);
+            return false;
         }
-    }
-
-    if (!moved && fs::exists(src_path, ec)) {
+        String vfs_src = VFSPath(vfs::SchemeApp, rel_src.generic_string()).to_string();
+        String vfs_dst = VFSPath(vfs::SchemeApp, rel_dst.generic_string()).to_string();
+        auto   res     = server->move_asset(vfs_src, vfs_dst);
+        if (!res) {
+            spdlog::error("AssetBrowserView: move_asset failed: {}", res.error());
+            ui::dialog::alert("Move Failed", res.error(), ui::StatusRole::Error);
+            return false;
+        }
+        moved = true;
+    } else if (fs::exists(src_path, ec)) {
         fs::rename(src_path, dst_path, ec);
         if (ec) {
             return false;
