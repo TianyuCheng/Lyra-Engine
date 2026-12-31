@@ -74,6 +74,251 @@ namespace lyra
     using GPUBVHGeometryFlags      = BitFlags<GPUBVHGeometryFlag>;
     using GPUTextureAspectFlags    = BitFlags<GPUTextureAspect>;
 
+    inline uint texture_block_width(GPUTextureFormat format)
+    {
+        switch (format) {
+            case GPUTextureFormat::BC1_RGBA_UNORM:
+            case GPUTextureFormat::BC1_RGBA_UNORM_SRGB:
+            case GPUTextureFormat::BC2_RGBA_UNORM:
+            case GPUTextureFormat::BC2_RGBA_UNORM_SRGB:
+            case GPUTextureFormat::BC3_RGBA_UNORM:
+            case GPUTextureFormat::BC3_RGBA_UNORM_SRGB:
+            case GPUTextureFormat::BC4_R_UNORM:
+            case GPUTextureFormat::BC4_R_SNORM:
+            case GPUTextureFormat::BC5_RG_UNORM:
+            case GPUTextureFormat::BC5_RG_SNORM:
+            case GPUTextureFormat::BC6H_RGB_UFLOAT:
+            case GPUTextureFormat::BC6H_RGB_FLOAT:
+            case GPUTextureFormat::BC7_RGBA_UNORM:
+            case GPUTextureFormat::BC7_RGBA_UNORM_SRGB:
+            case GPUTextureFormat::ETC2_RGB8UNORM:
+            case GPUTextureFormat::ETC2_RGB8UNORM_SRGB:
+            case GPUTextureFormat::ETC2_RGB8A1UNORM:
+            case GPUTextureFormat::ETC2_RGB8A1UNORM_SRGB:
+            case GPUTextureFormat::ETC2_RGBA8UNORM:
+            case GPUTextureFormat::ETC2_RGBA8UNORM_SRGB:
+            case GPUTextureFormat::EAC_R11UNORM:
+            case GPUTextureFormat::EAC_R11SNORM:
+            case GPUTextureFormat::EAC_RG11UNORM:
+            case GPUTextureFormat::EAC_RG11SNORM:
+            case GPUTextureFormat::ASTC_4X4_UNORM:
+            case GPUTextureFormat::ASTC_4X4_UNORM_SRGB:
+                return 4;
+            case GPUTextureFormat::ASTC_5X4_UNORM:
+            case GPUTextureFormat::ASTC_5X4_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_5X5_UNORM:
+            case GPUTextureFormat::ASTC_5X5_UNORM_SRGB:
+                return 5;
+            case GPUTextureFormat::ASTC_6X5_UNORM:
+            case GPUTextureFormat::ASTC_6X5_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_6X6_UNORM:
+            case GPUTextureFormat::ASTC_6X6_UNORM_SRGB:
+                return 6;
+            case GPUTextureFormat::ASTC_8X5_UNORM:
+            case GPUTextureFormat::ASTC_8X5_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_8X6_UNORM:
+            case GPUTextureFormat::ASTC_8X6_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_8X8_UNORM:
+            case GPUTextureFormat::ASTC_8X8_UNORM_SRGB:
+                return 8;
+            case GPUTextureFormat::ASTC_10X5_UNORM:
+            case GPUTextureFormat::ASTC_10X5_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_10X6_UNORM:
+            case GPUTextureFormat::ASTC_10X6_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_10X8_UNORM:
+            case GPUTextureFormat::ASTC_10X8_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_10X10_UNORM:
+            case GPUTextureFormat::ASTC_10X10_UNORM_SRGB:
+                return 10;
+            case GPUTextureFormat::ASTC_12X10_UNORM:
+            case GPUTextureFormat::ASTC_12X10_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_12X12_UNORM:
+            case GPUTextureFormat::ASTC_12X12_UNORM_SRGB:
+                return 12;
+            default:
+                return 1;
+        }
+    }
+
+    inline uint texture_block_height(GPUTextureFormat format)
+    {
+        switch (format) {
+            case GPUTextureFormat::BC1_RGBA_UNORM:
+            case GPUTextureFormat::BC1_RGBA_UNORM_SRGB:
+            case GPUTextureFormat::BC2_RGBA_UNORM:
+            case GPUTextureFormat::BC2_RGBA_UNORM_SRGB:
+            case GPUTextureFormat::BC3_RGBA_UNORM:
+            case GPUTextureFormat::BC3_RGBA_UNORM_SRGB:
+            case GPUTextureFormat::BC4_R_UNORM:
+            case GPUTextureFormat::BC4_R_SNORM:
+            case GPUTextureFormat::BC5_RG_UNORM:
+            case GPUTextureFormat::BC5_RG_SNORM:
+            case GPUTextureFormat::BC6H_RGB_UFLOAT:
+            case GPUTextureFormat::BC6H_RGB_FLOAT:
+            case GPUTextureFormat::BC7_RGBA_UNORM:
+            case GPUTextureFormat::BC7_RGBA_UNORM_SRGB:
+            case GPUTextureFormat::ETC2_RGB8UNORM:
+            case GPUTextureFormat::ETC2_RGB8UNORM_SRGB:
+            case GPUTextureFormat::ETC2_RGB8A1UNORM:
+            case GPUTextureFormat::ETC2_RGB8A1UNORM_SRGB:
+            case GPUTextureFormat::ETC2_RGBA8UNORM:
+            case GPUTextureFormat::ETC2_RGBA8UNORM_SRGB:
+            case GPUTextureFormat::EAC_R11UNORM:
+            case GPUTextureFormat::EAC_R11SNORM:
+            case GPUTextureFormat::EAC_RG11UNORM:
+            case GPUTextureFormat::EAC_RG11SNORM:
+            case GPUTextureFormat::ASTC_4X4_UNORM:
+            case GPUTextureFormat::ASTC_4X4_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_5X4_UNORM:
+            case GPUTextureFormat::ASTC_5X4_UNORM_SRGB:
+                return 4;
+            case GPUTextureFormat::ASTC_5X5_UNORM:
+            case GPUTextureFormat::ASTC_5X5_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_6X5_UNORM:
+            case GPUTextureFormat::ASTC_6X5_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_8X5_UNORM:
+            case GPUTextureFormat::ASTC_8X5_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_10X5_UNORM:
+            case GPUTextureFormat::ASTC_10X5_UNORM_SRGB:
+                return 5;
+            case GPUTextureFormat::ASTC_6X6_UNORM:
+            case GPUTextureFormat::ASTC_6X6_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_8X6_UNORM:
+            case GPUTextureFormat::ASTC_8X6_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_10X6_UNORM:
+            case GPUTextureFormat::ASTC_10X6_UNORM_SRGB:
+                return 6;
+            case GPUTextureFormat::ASTC_8X8_UNORM:
+            case GPUTextureFormat::ASTC_8X8_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_10X8_UNORM:
+            case GPUTextureFormat::ASTC_10X8_UNORM_SRGB:
+                return 8;
+            case GPUTextureFormat::ASTC_10X10_UNORM:
+            case GPUTextureFormat::ASTC_10X10_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_12X10_UNORM:
+            case GPUTextureFormat::ASTC_12X10_UNORM_SRGB:
+                return 10;
+            case GPUTextureFormat::ASTC_12X12_UNORM:
+            case GPUTextureFormat::ASTC_12X12_UNORM_SRGB:
+                return 12;
+            default:
+                return 1;
+        }
+    }
+
+    inline uint texture_block_bytes(GPUTextureFormat format)
+    {
+        switch (format) {
+            case GPUTextureFormat::R8UNORM:
+            case GPUTextureFormat::R8SNORM:
+            case GPUTextureFormat::R8UINT:
+            case GPUTextureFormat::R8SINT:
+            case GPUTextureFormat::STENCIL8:
+                return 1;
+            case GPUTextureFormat::R16UNORM:
+            case GPUTextureFormat::R16SNORM:
+            case GPUTextureFormat::R16UINT:
+            case GPUTextureFormat::R16SINT:
+            case GPUTextureFormat::RG8UNORM:
+            case GPUTextureFormat::RG8SNORM:
+            case GPUTextureFormat::RG8UINT:
+            case GPUTextureFormat::RG8SINT:
+            case GPUTextureFormat::DEPTH16UNORM:
+                return 2;
+            case GPUTextureFormat::R32UINT:
+            case GPUTextureFormat::R32SINT:
+            case GPUTextureFormat::R32FLOAT:
+            case GPUTextureFormat::RG16UNORM:
+            case GPUTextureFormat::RG16SNORM:
+            case GPUTextureFormat::RG16UINT:
+            case GPUTextureFormat::RG16SINT:
+            case GPUTextureFormat::RG16FLOAT:
+            case GPUTextureFormat::RGBA8UNORM:
+            case GPUTextureFormat::RGBA8UNORM_SRGB:
+            case GPUTextureFormat::RGBA8SNORM:
+            case GPUTextureFormat::RGBA8UINT:
+            case GPUTextureFormat::RGBA8SINT:
+            case GPUTextureFormat::BGRA8UNORM:
+            case GPUTextureFormat::BGRA8UNORM_SRGB:
+            case GPUTextureFormat::RGB9E5UFLOAT:
+            case GPUTextureFormat::RGB10A2UINT:
+            case GPUTextureFormat::RGB10A2UNORM:
+            case GPUTextureFormat::RG11B10UFLOAT:
+            case GPUTextureFormat::DEPTH24PLUS:
+            case GPUTextureFormat::DEPTH24PLUS_STENCIL8:
+            case GPUTextureFormat::DEPTH32FLOAT:
+                return 4;
+            case GPUTextureFormat::RG32UINT:
+            case GPUTextureFormat::RG32SINT:
+            case GPUTextureFormat::RG32FLOAT:
+            case GPUTextureFormat::RGBA16UNORM:
+            case GPUTextureFormat::RGBA16SNORM:
+            case GPUTextureFormat::RGBA16UINT:
+            case GPUTextureFormat::RGBA16SINT:
+            case GPUTextureFormat::RGBA16FLOAT:
+            case GPUTextureFormat::DEPTH32FLOAT_STENCIL8:
+            case GPUTextureFormat::BC1_RGBA_UNORM:
+            case GPUTextureFormat::BC1_RGBA_UNORM_SRGB:
+            case GPUTextureFormat::BC4_R_UNORM:
+            case GPUTextureFormat::BC4_R_SNORM:
+            case GPUTextureFormat::ETC2_RGB8UNORM:
+            case GPUTextureFormat::ETC2_RGB8UNORM_SRGB:
+            case GPUTextureFormat::ETC2_RGB8A1UNORM:
+            case GPUTextureFormat::ETC2_RGB8A1UNORM_SRGB:
+            case GPUTextureFormat::EAC_R11UNORM:
+            case GPUTextureFormat::EAC_R11SNORM:
+                return 8;
+            case GPUTextureFormat::RGBA32UINT:
+            case GPUTextureFormat::RGBA32SINT:
+            case GPUTextureFormat::RGBA32FLOAT:
+            case GPUTextureFormat::BC2_RGBA_UNORM:
+            case GPUTextureFormat::BC2_RGBA_UNORM_SRGB:
+            case GPUTextureFormat::BC3_RGBA_UNORM:
+            case GPUTextureFormat::BC3_RGBA_UNORM_SRGB:
+            case GPUTextureFormat::BC5_RG_UNORM:
+            case GPUTextureFormat::BC5_RG_SNORM:
+            case GPUTextureFormat::BC6H_RGB_UFLOAT:
+            case GPUTextureFormat::BC6H_RGB_FLOAT:
+            case GPUTextureFormat::BC7_RGBA_UNORM:
+            case GPUTextureFormat::BC7_RGBA_UNORM_SRGB:
+            case GPUTextureFormat::ETC2_RGBA8UNORM:
+            case GPUTextureFormat::ETC2_RGBA8UNORM_SRGB:
+            case GPUTextureFormat::EAC_RG11UNORM:
+            case GPUTextureFormat::EAC_RG11SNORM:
+            case GPUTextureFormat::ASTC_4X4_UNORM:
+            case GPUTextureFormat::ASTC_4X4_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_5X4_UNORM:
+            case GPUTextureFormat::ASTC_5X4_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_5X5_UNORM:
+            case GPUTextureFormat::ASTC_5X5_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_6X5_UNORM:
+            case GPUTextureFormat::ASTC_6X5_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_6X6_UNORM:
+            case GPUTextureFormat::ASTC_6X6_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_8X5_UNORM:
+            case GPUTextureFormat::ASTC_8X5_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_8X6_UNORM:
+            case GPUTextureFormat::ASTC_8X6_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_8X8_UNORM:
+            case GPUTextureFormat::ASTC_8X8_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_10X5_UNORM:
+            case GPUTextureFormat::ASTC_10X5_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_10X6_UNORM:
+            case GPUTextureFormat::ASTC_10X6_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_10X8_UNORM:
+            case GPUTextureFormat::ASTC_10X8_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_10X10_UNORM:
+            case GPUTextureFormat::ASTC_10X10_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_12X10_UNORM:
+            case GPUTextureFormat::ASTC_12X10_UNORM_SRGB:
+            case GPUTextureFormat::ASTC_12X12_UNORM:
+            case GPUTextureFormat::ASTC_12X12_UNORM_SRGB:
+                return 16;
+            default:
+                return 0;
+        }
+    }
+
     inline String to_string(GPUColorWriteFlags mask)
     {
         if (mask == GPUColorWrite::ALL) return "all";

@@ -30,6 +30,59 @@ static bool upload_texture_asset_gpu(
         return false;
     }
 
+    constexpr uint row_align = 256u;
+    const uint     bw        = texture_block_width(asset.format);
+    const uint     bh        = texture_block_height(asset.format);
+    const uint     bsize     = texture_block_bytes(asset.format);
+
+    struct MipUpload
+    {
+        uint      mip_level     = 0;
+        uint      width         = 0;
+        uint      height        = 0;
+        uint      block_rows    = 0;
+        uint      src_offset    = 0;
+        uint      src_pitch     = 0;
+        uint      aligned_pitch = 0;
+        GPUSize64 staging_off   = 0;
+    };
+
+    // Validate the complete mip chain before creating or replacing any GPU resource.
+    Vector<MipUpload> uploads;
+    uploads.reserve(asset.subresources.size());
+    GPUSize64 total_bytes = 0;
+    for (uint i = 0; i < static_cast<uint>(asset.subresources.size()); ++i) {
+        const auto& sub = asset.subresources[i];
+        if (sub.width == 0 || sub.height == 0 || sub.pitch == 0) {
+            return false;
+        }
+        const uint blocks_x   = (sub.width + bw - 1u) / bw;
+        const uint block_rows = (sub.height + bh - 1u) / bh;
+        if (bsize > 0u && sub.pitch < blocks_x * bsize) {
+            return false;
+        }
+        const GPUSize64 src_bytes = static_cast<GPUSize64>(sub.pitch) * static_cast<GPUSize64>(block_rows);
+        if (static_cast<GPUSize64>(sub.offset) + src_bytes > asset.binary.size()) {
+            return false;
+        }
+        const uint aligned_pitch = (sub.pitch + (row_align - 1u)) & ~(row_align - 1u);
+        uploads.push_back(MipUpload{
+            .mip_level     = i,
+            .width         = sub.width,
+            .height        = sub.height,
+            .block_rows    = block_rows,
+            .src_offset    = sub.offset,
+            .src_pitch     = sub.pitch,
+            .aligned_pitch = aligned_pitch,
+            .staging_off   = total_bytes,
+        });
+        total_bytes += static_cast<GPUSize64>(aligned_pitch) * static_cast<GPUSize64>(block_rows);
+    }
+
+    if (uploads.empty() || total_bytes == 0) {
+        return false;
+    }
+
     GPUTextureDescriptor tex_desc{};
     tex_desc.label           = "material_texture_asset";
     tex_desc.dimension       = GPUTextureDimension::x2D;
@@ -46,49 +99,6 @@ static bool upload_texture_asset_gpu(
 
     GPUTextureView view = texture.create_view();
     if (!view.valid()) {
-        texture.destroy();
-        return false;
-    }
-
-    constexpr uint row_align = 256u;
-    struct MipUpload
-    {
-        uint      mip_level     = 0;
-        uint      width         = 0;
-        uint      height        = 0;
-        uint      src_offset    = 0;
-        uint      src_pitch     = 0;
-        uint      aligned_pitch = 0;
-        GPUSize64 staging_off   = 0;
-    };
-
-    Vector<MipUpload> uploads;
-    uploads.reserve(asset.subresources.size());
-    GPUSize64 total_bytes = 0;
-    for (uint i = 0; i < static_cast<uint>(asset.subresources.size()); ++i) {
-        const auto& sub = asset.subresources[i];
-        if (sub.width == 0 || sub.height == 0 || sub.pitch == 0) {
-            continue;
-        }
-        GPUSize64 src_bytes = static_cast<GPUSize64>(sub.pitch) * static_cast<GPUSize64>(sub.height);
-        if (static_cast<GPUSize64>(sub.offset) + src_bytes > asset.binary.size()) {
-            continue;
-        }
-        uint aligned_pitch = (sub.pitch + (row_align - 1u)) & ~(row_align - 1u);
-        uploads.push_back(MipUpload{
-            .mip_level     = i,
-            .width         = sub.width,
-            .height        = sub.height,
-            .src_offset    = sub.offset,
-            .src_pitch     = sub.pitch,
-            .aligned_pitch = aligned_pitch,
-            .staging_off   = total_bytes,
-        });
-        total_bytes += static_cast<GPUSize64>(aligned_pitch) * static_cast<GPUSize64>(sub.height);
-    }
-
-    if (uploads.empty() || total_bytes == 0) {
-        view.destroy();
         texture.destroy();
         return false;
     }
@@ -118,7 +128,7 @@ static bool upload_texture_asset_gpu(
     for (const auto& up : uploads) {
         const uint8_t* src_row = asset.binary.data() + up.src_offset;
         uint8_t*       dst_row = dst_base + up.staging_off;
-        for (uint row = 0; row < up.height; ++row) {
+        for (uint row = 0; row < up.block_rows; ++row) {
             std::memcpy(dst_row + static_cast<usize>(row) * up.aligned_pitch,
                 src_row + static_cast<usize>(row) * up.src_pitch,
                 up.src_pitch);
@@ -137,7 +147,7 @@ static bool upload_texture_asset_gpu(
         src.buffer         = staging;
         src.offset         = up.staging_off;
         src.bytes_per_row  = up.aligned_pitch;
-        src.rows_per_image = up.height;
+        src.rows_per_image = up.block_rows;
 
         GPUTexelCopyTextureInfo dst{};
         dst.texture   = texture;

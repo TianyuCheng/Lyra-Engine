@@ -70,7 +70,9 @@ static void* load_texture_asset(FileLoader* loader, FSPath path)
     for (uint i = 0; i < ktx_texture->numLevels; ++i) {
         ktx_size_t offset;
         ktxTexture_GetImageOffset(ktxTexture(ktx_texture), i, 0, 0, &offset);
-        texture_asset->subresources.push_back({static_cast<uint>(offset), ktxTexture_GetRowPitch(reinterpret_cast<ktxTexture*>(ktx_texture), i), ktx_texture->baseWidth >> i, ktx_texture->baseHeight >> i});
+        uint mip_w = std::max(1u, ktx_texture->baseWidth >> i);
+        uint mip_h = std::max(1u, ktx_texture->baseHeight >> i);
+        texture_asset->subresources.push_back({static_cast<uint>(offset), ktxTexture_GetRowPitch(reinterpret_cast<ktxTexture*>(ktx_texture), i), mip_w, mip_h});
     }
 
     ktxTexture_Destroy(ktxTexture(ktx_texture));
