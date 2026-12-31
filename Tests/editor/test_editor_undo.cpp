@@ -202,3 +202,186 @@ TEST_CASE("editor::undo::disabled_during_play_mode")
     CHECK(ui::command::execute("edit.undo"));
     CHECK_EQ(truth.undo_count(), 0);
 }
+
+TEST_CASE("editor::undo::multi_sibling_and_nested_subtree_order_preservation")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx   = harness.context();
+    auto& world = harness.world();
+    auto& truth = harness.editor().truth;
+    auto& tree  = *ctx.services.get<SceneTree*>();
+    auto  root  = harness.scene_manager().get_active()->root;
+    REQUIRE((root.entity != entt::null));
+
+    // Create parent with 4 ordered children [A, B, C, D] and nested children under B: [B0, B1, B2]
+    Entity parent = world.create("GroupParent");
+    world.add_child(root, SceneNode(parent));
+    Entity a = world.create("ChildA");
+    Entity b = world.create("ChildB");
+    Entity c = world.create("ChildC");
+    Entity d = world.create("ChildD");
+    world.add_child(SceneNode(parent), SceneNode(a));
+    world.add_child(SceneNode(parent), SceneNode(b));
+    world.add_child(SceneNode(parent), SceneNode(c));
+    world.add_child(SceneNode(parent), SceneNode(d));
+
+    Entity b0 = world.create("NestedB0");
+    Entity b1 = world.create("NestedB1");
+    Entity b2 = world.create("NestedB2");
+    world.add_child(SceneNode(b), SceneNode(b0));
+    world.add_child(SceneNode(b), SceneNode(b1));
+    world.add_child(SceneNode(b), SceneNode(b2));
+    REQUIRE(harness.step(2));
+
+    auto collect_child_names = [&](Entity p) -> Vector<String> {
+        Vector<String> names;
+        if (auto ch = world.registry.try_get<Children>(p)) {
+            for (auto n : ch->nodes) {
+                names.push_back(world.get_component<NodeName>(n.entity).name);
+            }
+        }
+        return names;
+    };
+    auto collect_tree_names = [&](Entity p) -> Vector<String> {
+        Vector<String> names;
+        auto           idx = tree.find_node(p);
+        REQUIRE_NE(idx, SceneTree::INVALID_NODE);
+        for (auto ci = tree.at(idx).first_child; ci != SceneTree::INVALID_NODE; ci = tree.at(ci).next_sibling) {
+            names.push_back(world.get_component<NodeName>(tree.at(ci).entity).name);
+        }
+        return names;
+    };
+
+    // 1. Destroy entire parent subtree (4 siblings + 3 nested siblings) and Undo -> exact order restored (H2)
+    truth.destroy_subtree_recorded(world, parent, "Delete GroupParent");
+    CHECK((find_entity_by_name(world, "GroupParent") == entt::null));
+
+    REQUIRE(ui::command::execute("edit.undo"));
+    Entity restored_parent = find_entity_by_name(world, "GroupParent");
+    REQUIRE((restored_parent != entt::null));
+
+    Vector<String> expected_top    = {"ChildA", "ChildB", "ChildC", "ChildD"};
+    Vector<String> expected_nested = {"NestedB0", "NestedB1", "NestedB2"};
+    CHECK_EQ(collect_child_names(restored_parent), expected_top);
+    CHECK_EQ(collect_tree_names(restored_parent), expected_top);
+
+    Entity restored_b = find_entity_by_name(world, "ChildB");
+    REQUIRE((restored_b != entt::null));
+    CHECK_EQ(collect_child_names(restored_b), expected_nested);
+    CHECK_EQ(collect_tree_names(restored_b), expected_nested);
+
+    // 2. Delete noncontiguous siblings (ChildA @ 0 and ChildC @ 2) in one transaction and Undo
+    Entity cur_a = find_entity_by_name(world, "ChildA");
+    Entity cur_c = find_entity_by_name(world, "ChildC");
+    REQUIRE((cur_a != entt::null));
+    REQUIRE((cur_c != entt::null));
+    {
+        ScopedTransaction tx(truth, "Delete Noncontiguous");
+        truth.destroy_subtree_recorded(world, cur_a, "Delete A");
+        truth.destroy_subtree_recorded(world, cur_c, "Delete C");
+    }
+    CHECK_EQ(collect_child_names(restored_parent), Vector<String>{"ChildB", "ChildD"});
+
+    REQUIRE(ui::command::execute("edit.undo"));
+    CHECK_EQ(collect_child_names(restored_parent), expected_top);
+    CHECK_EQ(collect_tree_names(restored_parent), expected_top);
+}
+
+TEST_CASE("editor::undo::component_deltas_and_memory_bounded_history")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx   = harness.context();
+    auto& world = harness.world();
+    auto& truth = harness.editor().truth;
+    auto& sm    = harness.scene_manager();
+    auto  root  = sm.get_active()->root;
+    REQUIRE((root.entity != entt::null));
+
+    // 1. S3 regression: begin_modify_component records a component delta without scanning or copying unrelated components
+    Entity e = world.create("DeltaTarget");
+    world.add_child(root, SceneNode(e));
+    world.add_component<PointLight>(SceneNode(e), PointLight{.intensity = 100.0f});
+    world.add_component<SpotLight>(SceneNode(e), SpotLight{.intensity = 200.0f});
+    world.add_component<Cloudscape>(SceneNode(e), Cloudscape{.coverage = 0.5f});
+
+    truth.reset_metrics();
+    truth.begin_modify_component(world, e, "PointLight", make_ref<PointLight>(world.get_component<PointLight>(e)), "Edit PointLight");
+    world.get_component<PointLight>(e).intensity = 555.0f;
+    truth.end_modify(world, e);
+
+    // Zero full-entity captures; copied payload bytes strictly equal before + after PointLight (independent of SpotLight/Cloudscape!)
+    CHECK_EQ(truth.capture_entity_count(), 0u);
+    CHECK_EQ(truth.copied_payload_bytes(), 2u * sizeof(PointLight));
+
+    // Mutate unrelated component outside history, then Undo/Redo PointLight -> unrelated SpotLight MUST be preserved!
+    world.get_component<SpotLight>(e).intensity = 999.0f;
+    REQUIRE(truth.undo(ctx));
+    CHECK_EQ(world.get_component<PointLight>(e).intensity, doctest::Approx(100.0f));
+    CHECK_EQ(world.get_component<SpotLight>(e).intensity, doctest::Approx(999.0f));
+
+    REQUIRE(truth.redo(ctx));
+    CHECK_EQ(world.get_component<PointLight>(e).intensity, doctest::Approx(555.0f));
+    CHECK_EQ(world.get_component<SpotLight>(e).intensity, doctest::Approx(999.0f));
+
+    // 2. S4 regression: memory-bounded history eviction, redo branching, saved checkpoint invalidation, and oversized tx
+    truth.reset();
+    truth.mark_saved();
+    CHECK(truth.is_at_saved_state());
+
+    // Measure size of one single PointLight delta transaction
+    truth.begin_modify_component(world, e, "PointLight", make_ref<PointLight>(world.get_component<PointLight>(e)), "Edit 1");
+    world.get_component<PointLight>(e).intensity = 10.0f;
+    truth.end_modify(world, e);
+    const usize single_tx_bytes = truth.retained_memory_bytes();
+    REQUIRE_GT(single_tx_bytes, 0u);
+
+    // Set budget to hold at most 2 delta transactions
+    truth.set_max_history_bytes(single_tx_bytes * 2u + 32u);
+    truth.mark_saved(); // saved at cursor == 1
+    CHECK(truth.is_at_saved_state());
+
+    // Commit Edit 2 -> fits (2 txs, saved_cursor still valid at 1)
+    truth.begin_modify_component(world, e, "PointLight", make_ref<PointLight>(world.get_component<PointLight>(e)), "Edit 2");
+    world.get_component<PointLight>(e).intensity = 20.0f;
+    truth.end_modify(world, e);
+    CHECK_EQ(truth.history_size(), 2u);
+    CHECK_LE(truth.retained_memory_bytes(), truth.max_history_bytes());
+
+    // Undo Edit 2 (back to saved state), then branch with Edit 2b -> redo bytes reclaimed cleanly
+    REQUIRE(truth.undo(ctx));
+    CHECK(truth.is_at_saved_state());
+    truth.begin_modify_component(world, e, "PointLight", make_ref<PointLight>(world.get_component<PointLight>(e)), "Edit 2b");
+    world.get_component<PointLight>(e).intensity = 25.0f;
+    truth.end_modify(world, e);
+    CHECK_EQ(truth.history_size(), 2u);
+    CHECK_LE(truth.retained_memory_bytes(), truth.max_history_bytes());
+
+    // Commit Edit 3 & Edit 4 -> evicts Edit 1 & Edit 2b past saved_cursor (invalidating saved checkpoint!)
+    truth.begin_modify_component(world, e, "PointLight", make_ref<PointLight>(world.get_component<PointLight>(e)), "Edit 3");
+    world.get_component<PointLight>(e).intensity = 30.0f;
+    truth.end_modify(world, e);
+    truth.begin_modify_component(world, e, "PointLight", make_ref<PointLight>(world.get_component<PointLight>(e)), "Edit 4");
+    world.get_component<PointLight>(e).intensity = 40.0f;
+    truth.end_modify(world, e);
+    CHECK_LE(truth.retained_memory_bytes(), truth.max_history_bytes());
+    CHECK_LE(truth.history_size(), 2u);
+    CHECK_FALSE(truth.is_at_saved_state());
+    CHECK(sm.is_dirty());
+
+    // Oversized transaction exceeds entire budget -> prior history evicted, saved checkpoint invalidated, memory stays <= budget
+    truth.set_max_history_bytes(single_tx_bytes / 2u);
+    CHECK_EQ(truth.history_size(), 0u);
+    CHECK_EQ(truth.retained_memory_bytes(), 0u);
+
+    truth.begin_modify_component(world, e, "PointLight", make_ref<PointLight>(world.get_component<PointLight>(e)), "Oversized Edit");
+    world.get_component<PointLight>(e).intensity = 50.0f;
+    truth.end_modify(world, e);
+    CHECK_EQ(truth.history_size(), 0u);
+    CHECK_LE(truth.retained_memory_bytes(), truth.max_history_bytes());
+    CHECK_FALSE(truth.is_at_saved_state());
+    CHECK(sm.is_dirty());
+}

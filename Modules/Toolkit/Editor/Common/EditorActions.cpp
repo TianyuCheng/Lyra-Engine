@@ -1199,17 +1199,10 @@ bool lyra::reparent_entities_action(AppContext& context, View<Entity> entities, 
         return false;
     }
 
-    // record pre-edit snapshots for undo
-    Vector<std::pair<Entity, EntitySnapshot>> before_snaps;
-    if (truth) {
-        before_snaps.reserve(movable.size());
-        for (Entity e : movable) {
-            before_snaps.emplace_back(e, truth->capture_entity(*world, e));
-        }
-    }
-
-    bool  changed   = false;
-    usize cur_index = insert_index.value_or(SIZE_MAX);
+    // Capture each entity's before/after snapshot sequentially around its move so every op is strictly invertible (R1).
+    TruthTransaction tx;
+    bool             changed   = false;
+    usize            cur_index = insert_index.value_or(SIZE_MAX);
 
     for (Entity e : movable) {
         Entity old_parent = entt::null;
@@ -1218,31 +1211,44 @@ bool lyra::reparent_entities_action(AppContext& context, View<Entity> entities, 
         }
         usize old_index = (old_parent == target_parent.entity) ? find_child_index(*world, target_parent.entity, e) : SIZE_MAX;
 
+        Optional<EntitySnapshot> before_snap;
+        if (truth) {
+            before_snap = truth->capture_entity(*world, e);
+        }
+
+        bool entity_changed = false;
         if (old_parent != target_parent.entity) {
-            world->reparent(SceneNode(e), target_parent);
-            changed = true;
             if (insert_index.has_value()) {
-                auto& nodes = world->registry.get_or_emplace<Children>(target_parent.entity).nodes;
-                nodes.remove(SceneNode(e));
-                usize clamped = std::min(cur_index, nodes.size());
-                nodes.insert(nodes.begin() + static_cast<std::ptrdiff_t>(clamped), SceneNode(e));
-                cur_index = clamped + 1;
+                world->reparent_at(SceneNode(e), target_parent, cur_index);
+                usize clamped = find_child_index(*world, target_parent.entity, e);
+                cur_index     = clamped + 1;
+            } else {
+                world->reparent(SceneNode(e), target_parent);
             }
+            entity_changed = true;
         } else if (insert_index.has_value()) {
-            auto& nodes       = world->registry.get_or_emplace<Children>(target_parent.entity).nodes;
-            usize desired     = std::min(cur_index, nodes.size());
-            usize target_slot = (old_index < desired) ? (desired - 1) : desired;
-            if (target_slot != old_index) {
-                nodes.remove(SceneNode(e));
-                target_slot = std::min(target_slot, nodes.size());
-                nodes.insert(nodes.begin() + static_cast<std::ptrdiff_t>(target_slot), SceneNode(e));
-                changed = true;
+            const auto* children    = world->registry.try_get<Children>(target_parent.entity);
+            usize       count       = children ? children->nodes.size() : 0;
+            usize       desired     = std::min(cur_index, count);
+            usize       target_slot = (old_index < desired) ? (desired - 1) : desired;
+            if (world->reorder_child(target_parent, SceneNode(e), target_slot)) {
+                entity_changed = true;
             }
             cur_index = target_slot + 1;
         }
 
-        if (auto xform = world->registry.try_get<TransformLocal>(e)) {
-            xform->flags.set(TransformFlag::LOCAL_DIRTY);
+        if (entity_changed) {
+            changed = true;
+            if (auto xform = world->registry.try_get<TransformLocal>(e)) {
+                xform->flags.set(TransformFlag::LOCAL_DIRTY);
+            }
+            if (truth && before_snap.has_value()) {
+                tx.ops.push_back(TruthOp{
+                    .kind   = TruthOpKind::MODIFY_ENTITY,
+                    .before = std::move(*before_snap),
+                    .after  = truth->capture_entity(*world, e),
+                });
+            }
         }
     }
 
@@ -1250,18 +1256,10 @@ bool lyra::reparent_entities_action(AppContext& context, View<Entity> entities, 
         return false;
     }
 
-    if (truth) {
-        TruthTransaction tx;
+    if (truth && !tx.ops.empty()) {
         tx.label = (movable.size() == 1)
                        ? ("Reparent " + get_entity_display_name(*world, movable[0]))
                        : ("Reparent " + std::to_string(movable.size()) + " Entities");
-        for (auto& [e, before] : before_snaps) {
-            tx.ops.push_back(TruthOp{
-                .kind   = TruthOpKind::MODIFY_ENTITY,
-                .before = std::move(before),
-                .after  = truth->capture_entity(*world, e),
-            });
-        }
         truth->commit(std::move(tx));
     } else if (scene_mgr) {
         scene_mgr->set_dirty(true);

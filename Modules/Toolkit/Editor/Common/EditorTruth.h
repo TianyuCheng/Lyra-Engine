@@ -23,6 +23,7 @@ namespace lyra
     using TruthID                            = GUID;
     constexpr TruthID INVALID_TRUTH_ID       = 0;
     constexpr usize   DEFAULT_MAX_UNDO_STEPS = 128;
+    constexpr usize   DEFAULT_MAX_UNDO_BYTES = 64u * 1024u * 1024u;
 
     /**
      * @brief Immutable type-erased copy of a single reflected component.
@@ -31,7 +32,8 @@ namespace lyra
     {
         String        type_name;
         ComponentData data;
-        bool          disabled = false;
+        bool          disabled      = false;
+        usize         payload_bytes = 0;
     };
 
     /**
@@ -47,6 +49,19 @@ namespace lyra
     };
 
     /**
+     * @brief Lightweight single-component delta payload for ordinary property edits (S3).
+     */
+    struct ComponentDelta
+    {
+        TruthID           entity_id      = INVALID_TRUTH_ID;
+        String            component_name;
+        bool              had_before     = false;
+        bool              has_after      = false;
+        ComponentSnapshot before;
+        ComponentSnapshot after;
+    };
+
+    /**
      * @brief Atomic entity-level truth mutation kind.
      */
     enum struct TruthOpKind : ubyte
@@ -54,16 +69,18 @@ namespace lyra
         CREATE_ENTITY,
         DESTROY_ENTITY,
         MODIFY_ENTITY,
+        MODIFY_COMPONENT,
     };
 
     /**
-     * @brief Single reversible entity operation carrying immutable before/after snapshots.
+     * @brief Single reversible entity or component operation.
      */
     struct TruthOp
     {
         TruthOpKind    kind = TruthOpKind::MODIFY_ENTITY;
         EntitySnapshot before;
         EntitySnapshot after;
+        ComponentDelta delta;
     };
 
     /**
@@ -73,6 +90,7 @@ namespace lyra
     {
         String          label;
         Vector<TruthOp> ops;
+        usize           retained_bytes = 0;
     };
 
     /**
@@ -102,6 +120,11 @@ namespace lyra
          * @brief Mark the current history cursor as matching the saved scene on disk.
          */
         void mark_saved();
+
+        /**
+         * @brief Invalidate the saved history checkpoint (e.g. after a partial save that omitted unpersisted components).
+         */
+        void invalidate_saved_state();
 
         // --- Identity mapping ---
 
@@ -199,29 +222,62 @@ namespace lyra
 
         bool is_at_saved_state() const { return saved_cursor.has_value() && *saved_cursor == cursor; }
 
-        void set_max_history(usize limit);
+        void  set_max_history(usize limit);
+        void  set_max_history_bytes(usize byte_budget);
+        usize max_history_bytes() const { return max_bytes; }
+        usize retained_memory_bytes() const { return total_retained_bytes; }
+
+        // --- Instrumentation metrics (M5, S3) ---
+
+        uint64_t capture_entity_count() const { return metric_entity_captures; }
+        uint64_t copied_payload_bytes() const { return metric_copied_bytes; }
+        void     reset_metrics()
+        {
+            metric_entity_captures = 0;
+            metric_copied_bytes    = 0;
+        }
+
+        static auto estimate_transaction_bytes(const TruthTransaction& tx) -> usize;
 
     private:
         struct PendingModify
         {
+            bool           is_component_delta = false;
             String         label;
             EntitySnapshot before;
+            ComponentDelta delta;
         };
 
         auto resolve_scripting(const ScriptLayer* override_layer) const -> const ScriptLayer*;
         auto find_descriptor(StringView type_name, const ScriptLayer* scripting) const -> const ComponentDescriptor*;
+        auto capture_single_component(const World& world, Entity entity, StringView type_name, const ScriptLayer* scripting, bool& out_present) -> ComponentSnapshot;
+        void apply_component_delta(World& world, const ComponentDelta& delta, bool apply_after, const ScriptLayer* scripting);
+        void enforce_history_limits();
+        void recompute_retained_bytes();
         void sync_dirty_flag() const;
+
+        struct PendingAttachment
+        {
+            Entity  entity        = entt::null;
+            TruthID parent_id     = INVALID_TRUTH_ID;
+            usize   sibling_index = 0;
+        };
 
         void collect_create_ops(const World& world, Entity entity, const ScriptLayer* scripting, Vector<TruthOp>& ops);
         void collect_destroy_ops(const World& world, Entity entity, const ScriptLayer* scripting, Vector<TruthOp>& ops);
 
-        Entity recreate_entity(World& world, const EntitySnapshot& snap, const ScriptLayer* scripting);
+        Entity recreate_entity(World& world, const EntitySnapshot& snap, const ScriptLayer* scripting, Vector<PendingAttachment>* deferred_attachments = nullptr);
         void   destroy_entity_by_id(World& world, TruthID id);
-        void   apply_entity_snapshot(World& world, const EntitySnapshot& snap, const ScriptLayer* scripting);
+        void   apply_entity_snapshot(World& world, const EntitySnapshot& snap, const ScriptLayer* scripting, Vector<PendingAttachment>* deferred_attachments = nullptr);
+        void   apply_pending_attachments(World& world, Vector<PendingAttachment>& pending);
 
     private:
-        usize                      max_history = DEFAULT_MAX_UNDO_STEPS;
-        TruthID                    next_id     = 1;
+        usize                      max_history            = DEFAULT_MAX_UNDO_STEPS;
+        usize                      max_bytes              = DEFAULT_MAX_UNDO_BYTES;
+        usize                      total_retained_bytes   = 0;
+        uint64_t                   metric_entity_captures = 0;
+        uint64_t                   metric_copied_bytes    = 0;
+        TruthID                    next_id                = 1;
         HashMap<TruthID, Entity>   truth_to_entity;
         HashMap<Entity, TruthID>   entity_to_truth;
         Vector<TruthTransaction>   history;
