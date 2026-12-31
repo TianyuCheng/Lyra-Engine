@@ -22,13 +22,24 @@ using namespace lyra;
 
 struct ComponentSlotHookContext
 {
-    AppContext*         context = nullptr;
-    InspectorView*      view    = nullptr;
-    Entity              entity  = entt::null;
-    StringView          comp_name;
-    const Vector<bool>* mixed_fields   = nullptr;
-    Vector<uint>*       changed_fields = nullptr;
+    AppContext*                context = nullptr;
+    InspectorView*             view    = nullptr;
+    Entity                     entity  = entt::null;
+    StringView                 comp_name;
+    const Vector<bool>*        mixed_fields   = nullptr;
+    Vector<uint>*              changed_fields = nullptr;
+    const ComponentDescriptor* descriptor     = nullptr;
+    ComponentData*             before         = nullptr;
 };
+
+static void capture_before_change(void* user)
+{
+    auto& hook = *static_cast<ComponentSlotHookContext*>(user);
+    if (hook.before && !*hook.before && hook.descriptor->snapshot) {
+        auto world   = hook.context->services.try_get<World*>();
+        *hook.before = hook.descriptor->snapshot(*world, SceneNode(hook.entity));
+    }
+}
 
 static bool is_field_mixed_hook(void* user, uint field_index)
 {
@@ -531,7 +542,7 @@ bool InspectorView::reset_component(AppContext& context, SceneNode node, StringV
         }
         flush_pending_edit(context, *world);
         if (truth) {
-            truth->begin_modify(*world, node.entity, "Reset Transform");
+            truth->begin_modify_component(*world, node.entity, type_name, nullptr, "Reset Transform");
         }
         TransformLocal reset_xform{};
         reset_xform.flags.set(TransformFlag::LOCAL_DIRTY);
@@ -552,7 +563,7 @@ bool InspectorView::reset_component(AppContext& context, SceneNode node, StringV
 
     flush_pending_edit(context, *world);
     if (truth) {
-        truth->begin_modify(*world, node.entity, "Reset " + String(component_title(*desc)));
+        truth->begin_modify_component(*world, node.entity, type_name, nullptr, "Reset " + String(component_title(*desc)));
     }
     bool did_reset = desc->reset_component(*world, node);
     if (did_reset) {
@@ -594,7 +605,7 @@ bool InspectorView::set_component_disabled(AppContext& context, SceneNode node, 
     flush_pending_edit(context, *world);
     if (truth) {
         String action = disabled ? "Disable " : "Enable ";
-        truth->begin_modify(*world, node.entity, action + String(component_title(*desc)));
+        truth->begin_modify_component(*world, node.entity, type_name, nullptr, action + String(component_title(*desc)));
     }
     desc->set_disabled(*world, node, disabled);
     if (truth) {
@@ -658,7 +669,7 @@ bool InspectorView::paste_component(AppContext& context, SceneNode node, StringV
         }
         flush_pending_edit(context, *world);
         if (truth) {
-            truth->begin_modify(*world, node.entity, "Paste Transform");
+            truth->begin_modify_component(*world, node.entity, type_name, nullptr, "Paste Transform");
         }
         TransformLocal pasted = *static_cast<const TransformLocal*>(component_clipboard.data.get());
         pasted.flags.set(TransformFlag::LOCAL_DIRTY);
@@ -679,7 +690,7 @@ bool InspectorView::paste_component(AppContext& context, SceneNode node, StringV
 
     flush_pending_edit(context, *world);
     if (truth) {
-        truth->begin_modify(*world, node.entity, "Paste " + String(component_title(*desc)));
+        truth->begin_modify_component(*world, node.entity, type_name, nullptr, "Paste " + String(component_title(*desc)));
     }
     desc->restore(*world, node, component_clipboard.data);
     if (desc->set_disabled) {
@@ -730,7 +741,7 @@ Vector<const ComponentDescriptor*> InspectorView::collect_common_components(
     return common;
 }
 
-bool InspectorView::batch_set_position(AppContext& context, View<Entity> targets, const Vector3& position, uint8_t axis_mask)
+bool InspectorView::batch_set_position(AppContext& context, View<Entity> targets, const Vector3& position, uint8_t axis_mask, bool continuous)
 {
     auto world     = context.services.try_get<World*>();
     auto truth     = context.services.try_get<EditorTruth*>();
@@ -739,8 +750,7 @@ bool InspectorView::batch_set_position(AppContext& context, View<Entity> targets
         return false;
     }
 
-    flush_pending_edit(context, *world);
-    ScopedTransaction tx(truth, "Batch Position (" + std::to_string(targets.size()) + " Entities)");
+    if (truth) edit_session.begin_transforms(context, *world, targets, "Batch Position (" + std::to_string(targets.size()) + " Entities)");
 
     bool any_changed = false;
     for (Entity e : targets) {
@@ -748,26 +758,21 @@ bool InspectorView::batch_set_position(AppContext& context, View<Entity> targets
             continue;
         }
         auto& xform = world->get_component<TransformLocal>(e);
-        if (truth) {
-            truth->begin_modify(*world, e, "Batch Position");
-        }
         if (axis_mask & (1u << 0)) xform.position.x = position.x;
         if (axis_mask & (1u << 1)) xform.position.y = position.y;
         if (axis_mask & (1u << 2)) xform.position.z = position.z;
         xform.flags.set(TransformFlag::LOCAL_DIRTY);
-        if (truth) {
-            truth->end_modify(*world, e);
-        }
         any_changed = true;
     }
 
+    if (!continuous) edit_session.flush(context, *world);
     if (any_changed && scene_mgr) {
         scene_mgr->set_dirty(true);
     }
     return any_changed;
 }
 
-bool InspectorView::batch_set_rotation_euler(AppContext& context, View<Entity> targets, const Vector3& euler_deg, uint8_t axis_mask)
+bool InspectorView::batch_set_rotation_euler(AppContext& context, View<Entity> targets, const Vector3& euler_deg, uint8_t axis_mask, bool continuous)
 {
     auto world     = context.services.try_get<World*>();
     auto truth     = context.services.try_get<EditorTruth*>();
@@ -776,8 +781,7 @@ bool InspectorView::batch_set_rotation_euler(AppContext& context, View<Entity> t
         return false;
     }
 
-    flush_pending_edit(context, *world);
-    ScopedTransaction tx(truth, "Batch Rotation (" + std::to_string(targets.size()) + " Entities)");
+    if (truth) edit_session.begin_transforms(context, *world, targets, "Batch Rotation (" + std::to_string(targets.size()) + " Entities)");
 
     bool any_changed = false;
     for (Entity e : targets) {
@@ -786,27 +790,22 @@ bool InspectorView::batch_set_rotation_euler(AppContext& context, View<Entity> t
         }
         auto&   xform = world->get_component<TransformLocal>(e);
         Vector3 euler = glm::degrees(glm::eulerAngles(xform.rotation));
-        if (truth) {
-            truth->begin_modify(*world, e, "Batch Rotation");
-        }
         if (axis_mask & (1u << 0)) euler.x = euler_deg.x;
         if (axis_mask & (1u << 1)) euler.y = euler_deg.y;
         if (axis_mask & (1u << 2)) euler.z = euler_deg.z;
         xform.rotation = Quaternion(glm::radians(euler));
         xform.flags.set(TransformFlag::LOCAL_DIRTY);
-        if (truth) {
-            truth->end_modify(*world, e);
-        }
         any_changed = true;
     }
 
+    if (!continuous) edit_session.flush(context, *world);
     if (any_changed && scene_mgr) {
         scene_mgr->set_dirty(true);
     }
     return any_changed;
 }
 
-bool InspectorView::batch_set_scale(AppContext& context, View<Entity> targets, const Vector3& scale, uint8_t axis_mask)
+bool InspectorView::batch_set_scale(AppContext& context, View<Entity> targets, const Vector3& scale, uint8_t axis_mask, bool continuous)
 {
     auto world     = context.services.try_get<World*>();
     auto truth     = context.services.try_get<EditorTruth*>();
@@ -815,8 +814,7 @@ bool InspectorView::batch_set_scale(AppContext& context, View<Entity> targets, c
         return false;
     }
 
-    flush_pending_edit(context, *world);
-    ScopedTransaction tx(truth, "Batch Scale (" + std::to_string(targets.size()) + " Entities)");
+    if (truth) edit_session.begin_transforms(context, *world, targets, "Batch Scale (" + std::to_string(targets.size()) + " Entities)");
 
     bool any_changed = false;
     for (Entity e : targets) {
@@ -824,19 +822,14 @@ bool InspectorView::batch_set_scale(AppContext& context, View<Entity> targets, c
             continue;
         }
         auto& xform = world->get_component<TransformLocal>(e);
-        if (truth) {
-            truth->begin_modify(*world, e, "Batch Scale");
-        }
         if (axis_mask & (1u << 0)) xform.scale.x = scale.x;
         if (axis_mask & (1u << 1)) xform.scale.y = scale.y;
         if (axis_mask & (1u << 2)) xform.scale.z = scale.z;
         xform.flags.set(TransformFlag::LOCAL_DIRTY);
-        if (truth) {
-            truth->end_modify(*world, e);
-        }
         any_changed = true;
     }
 
+    if (!continuous) edit_session.flush(context, *world);
     if (any_changed && scene_mgr) {
         scene_mgr->set_dirty(true);
     }
@@ -954,7 +947,7 @@ bool InspectorView::batch_copy_component_fields(AppContext& context, View<Entity
             continue;
         }
         if (truth) {
-            truth->begin_modify(*world, dst, "Batch Edit");
+            truth->begin_modify_component(*world, dst, type_name, nullptr, "Batch Edit");
         }
         bool target_copied = false;
         for (uint field_idx : field_indices) {
@@ -1145,7 +1138,7 @@ void InspectorView::draw_material_inspector(AppContext& context)
 {
     auto& inspected_asset = asset_docs.active();
     auto& mat             = inspected_asset.material;
-    bool  read_only = inspected_asset.read_only;
+    bool  read_only       = inspected_asset.read_only;
 
     ui::section("Shader", LYRA_ICON_SETTINGS, [&]() {
         ui::properties([&]() {
@@ -1371,7 +1364,7 @@ void InspectorView::draw_matshader_inspector(AppContext& context)
 {
     auto& inspected_asset = asset_docs.active();
     auto& shader          = inspected_asset.matshader;
-    bool  read_only = inspected_asset.read_only;
+    bool  read_only       = inspected_asset.read_only;
 
     ui::section("Material Shader", LYRA_ICON_SETTINGS, [&]() {
         ui::disabled(read_only, [&]() {
@@ -1439,7 +1432,7 @@ void InspectorView::draw_pipeline_inspector(AppContext&)
 {
     auto& inspected_asset = asset_docs.active();
     auto& pipe            = inspected_asset.pipeline;
-    bool  read_only = inspected_asset.read_only;
+    bool  read_only       = inspected_asset.read_only;
 
     ui::section("Pipeline Configuration", LYRA_ICON_SETTINGS, [&]() {
         ui::disabled(read_only, [&]() {
@@ -1741,13 +1734,13 @@ void InspectorView::draw_multi_inspector(AppContext& context, World& world, View
                 ui::vec3(pos_mixed ? "Position (—)" : "Position", edit_pos, [&]() {
                     uint8_t changed_axes = compute_axis_change_mask(ref_pos, edit_pos);
                     if (changed_axes == 0) changed_axes = 0x7;
-                    (void)batch_set_position(context, targets, edit_pos, changed_axes);
+                    (void)batch_set_position(context, targets, edit_pos, changed_axes, ui::is_any_item_active());
                 });
 
                 ui::vec3(rot_mixed ? "Rotation (—)" : "Rotation", edit_rot, [&]() {
                     uint8_t changed_axes = compute_axis_change_mask(ref_rot, edit_rot);
                     if (changed_axes == 0) changed_axes = 0x7;
-                    (void)batch_set_rotation_euler(context, targets, edit_rot, changed_axes);
+                    (void)batch_set_rotation_euler(context, targets, edit_rot, changed_axes, ui::is_any_item_active());
                 });
 
                 ui::VectorConfig scale_config;
@@ -1756,7 +1749,7 @@ void InspectorView::draw_multi_inspector(AppContext& context, World& world, View
                 ui::vec3(scale_mixed ? "Scale (—)" : "Scale", edit_scale, [&]() {
                     uint8_t changed_axes = compute_axis_change_mask(ref_scale, edit_scale);
                     if (changed_axes == 0) changed_axes = 0x7;
-                    (void)batch_set_scale(context, targets, edit_scale, changed_axes);
+                    (void)batch_set_scale(context, targets, edit_scale, changed_axes, ui::is_any_item_active());
                 },
                     scale_config);
             });
@@ -1789,11 +1782,9 @@ void InspectorView::draw_multi_inspector(AppContext& context, World& world, View
 
             Vector<bool> mixed_fields = ComponentEditSession::compute_mixed_fields(world, *comp, targets);
 
-            bool already_tracking_multi = edit_session.is_tracking_multi(targets, comp->name);
-            // S2: Avoid capturing full EntitySnapshots on idle frames; only capture a single component
-            // snapshot for targets[0], and defer full before-state capture until a field actually changes.
+            bool          already_tracking_multi = edit_session.is_tracking_multi(targets, comp->name);
             ComponentData pre_primary;
-            if (truth && !already_tracking_multi && comp->snapshot) {
+            if (truth && !already_tracking_multi && comp->snapshot && !comp->supports_before_change) {
                 pre_primary = comp->snapshot(world, SceneNode(targets[0]));
             }
 
@@ -1806,8 +1797,11 @@ void InspectorView::draw_multi_inspector(AppContext& context, World& world, View
                 .comp_name      = comp->name,
                 .mixed_fields   = &mixed_fields,
                 .changed_fields = &changed_fields,
+                .descriptor     = comp,
+                .before         = truth && !already_tracking_multi ? &pre_primary : nullptr,
             };
             InspectHooks hooks{
+                .before_change    = &capture_before_change,
                 .user             = &hook_ctx,
                 .edit_reference   = &edit_component_reference_hook,
                 .is_field_mixed   = &is_field_mixed_hook,
@@ -2022,7 +2016,7 @@ void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode 
                     world,
                     node.entity,
                     "TransformLocal",
-                    make_ref<TransformLocal>(*pre_xform),
+                    make_component_snapshot(*pre_xform),
                     "Edit Transform",
                     ui::is_any_item_active());
             } else if (scene_mgr) {
@@ -2050,7 +2044,7 @@ void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode 
 
             bool          already_tracking = edit_session.is_tracking_single(node.entity, comp.name);
             ComponentData pre_comp;
-            if (truth && comp.snapshot && !already_tracking) {
+            if (truth && comp.snapshot && !already_tracking && !comp.supports_before_change) {
                 pre_comp = comp.snapshot(world, node);
             }
 
@@ -2058,12 +2052,15 @@ void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode 
             bool changed     = false;
 
             ComponentSlotHookContext hook_ctx{
-                .context   = &context,
-                .view      = this,
-                .entity    = node.entity,
-                .comp_name = comp.name,
+                .context    = &context,
+                .view       = this,
+                .entity     = node.entity,
+                .comp_name  = comp.name,
+                .descriptor = &comp,
+                .before     = truth && !already_tracking ? &pre_comp : nullptr,
             };
             InspectHooks hooks{
+                .before_change  = &capture_before_change,
                 .user           = &hook_ctx,
                 .edit_reference = &edit_component_reference_hook,
             };

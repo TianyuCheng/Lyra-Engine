@@ -60,6 +60,7 @@ namespace lyra
             String                     label,
             bool                       keep_open);
 
+        void begin_transforms(AppContext& context, World& world, View<Entity> targets, String label);
         void flush(AppContext& context, World& world);
 
         static auto compute_mixed_fields(

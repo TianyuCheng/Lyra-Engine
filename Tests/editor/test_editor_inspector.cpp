@@ -31,6 +31,7 @@ struct OneShotInspectEnv
     const ComponentDescriptor* desc    = nullptr;
     bool                       fired   = false;
     bool                       changed = false;
+    ComponentData              before;
 };
 
 static OneShotInspectEnv g_one_shot_inspect_env{};
@@ -39,9 +40,13 @@ static void run_one_shot_mesh_inspect(AppContext&)
 {
     if (!g_one_shot_inspect_env.fired && g_one_shot_inspect_env.world && g_one_shot_inspect_env.desc) {
         InspectHooks hooks{
+            .before_change = [](void* user) {
+                auto st    = static_cast<OneShotInspectEnv*>(user);
+                st->before = st->desc->snapshot(*st->world, SceneNode(st->entity));
+            },
             .user           = &g_one_shot_inspect_env,
             .edit_reference = [](void* user, CString, GUID& guid, UUID, CString) -> bool {
-                auto* st = static_cast<OneShotInspectEnv*>(user);
+                auto st = static_cast<OneShotInspectEnv*>(user);
                 if (!st->fired) {
                     st->fired = true;
                     guid      = 0xABCD0001ULL;
@@ -511,7 +516,16 @@ TEST_CASE("editor::inspector::lock_pin_and_multi_entity_batch_editing")
 
     // axis-masked batch position edit updates ONLY X on both entities in 1 undoable transaction
     harness.scene_manager().set_dirty(false);
+    auto& batch_history = harness.editor().truth;
+    batch_history.reset_metrics();
+    const auto count_before_drag = batch_history.undo_count();
+    CHECK(inspector.batch_set_position(ctx, targets, Vector3(7.0f), 1, true));
+    CHECK(inspector.batch_set_position(ctx, targets, Vector3(8.0f), 1, true));
+    CHECK_EQ(batch_history.undo_count(), count_before_drag);
     CHECK(inspector.batch_set_position(ctx, targets, Vector3(10.0f, 99.0f, 99.0f), 1u << 0));
+    CHECK_EQ(batch_history.undo_count(), count_before_drag + 1);
+    CHECK_EQ(batch_history.capture_entity_count(), 0u);
+    world.get_component<PointLight>(a).intensity = 987.f;
     CHECK_EQ(world.get_component<TransformLocal>(a).position, Vector3(10.0f, 2.0f, 3.0f));
     CHECK_EQ(world.get_component<TransformLocal>(b).position, Vector3(10.0f, 5.0f, 6.0f));
     CHECK(harness.scene_manager().is_dirty());
@@ -519,6 +533,8 @@ TEST_CASE("editor::inspector::lock_pin_and_multi_entity_batch_editing")
     CHECK(ui::command::execute("edit.undo"));
     CHECK_EQ(world.get_component<TransformLocal>(a).position, Vector3(1.0f, 2.0f, 3.0f));
     CHECK_EQ(world.get_component<TransformLocal>(b).position, Vector3(4.0f, 5.0f, 6.0f));
+
+    CHECK_EQ(world.get_component<PointLight>(a).intensity, 987.f);
 
     // batch disable PointLight on both in 1 undo step
     CHECK(inspector.batch_set_component_disabled(ctx, targets, "PointLight", true));
@@ -528,6 +544,7 @@ TEST_CASE("editor::inspector::lock_pin_and_multi_entity_batch_editing")
     CHECK_FALSE(world.any_of<Disabled<PointLight>>(a));
     CHECK_FALSE(world.any_of<Disabled<PointLight>>(b));
 
+    CHECK_EQ(batch_history.capture_entity_count(), 0u);
     // batch add & remove AudioSourceComponent in 1 undo step each
     CHECK(inspector.batch_add_component(ctx, targets, "AudioSourceComponent"));
     CHECK(world.any_of<AudioSourceComponent>(a));
@@ -745,8 +762,8 @@ TEST_CASE("editor::inspector::field_level_multi_edit_and_render_invalidation")
     mesh_desc->notify_modified(world, cube);
     REQUIRE(harness.step(2));
 
-    bool saw_updated_mat = false;
-    const uint cube_id   = static_cast<uint>(entt::to_integral(cube.entity));
+    bool       saw_updated_mat = false;
+    const uint cube_id         = static_cast<uint>(entt::to_integral(cube.entity));
     for (const auto& m : render_world->get_scene().meshes) {
         if (m.instance_id == cube_id && m.material.guid == custom_mat_guid) {
             saw_updated_mat = true;
@@ -842,15 +859,15 @@ TEST_CASE("editor::inspector::single_mutation_notification_and_multi_selection_i
     // 1. 4.2 regression: a single reflected component edit produces exactly ONE EnTT on_update notification
     struct UpdateCounter
     {
-        int count = 0;
+        int  count = 0;
         void on_update(entt::registry&, entt::entity)
         {
             ++count;
         }
     };
 
-    Entity light_a = create_point_light_entity(ctx, root);
-    Entity light_b = create_point_light_entity(ctx, root);
+    Entity light_a                                     = create_point_light_entity(ctx, root);
+    Entity light_b                                     = create_point_light_entity(ctx, root);
     world.get_component<PointLight>(light_a).intensity = 50.0f;
     world.get_component<PointLight>(light_b).intensity = 10.0f;
 
@@ -889,6 +906,10 @@ TEST_CASE("editor::inspector::single_mutation_notification_and_multi_selection_i
     world.registry.on_update<Mesh>().disconnect<&UpdateCounter::on_update>(mesh_counter);
     CHECK(g_one_shot_inspect_env.fired);
     CHECK(g_one_shot_inspect_env.changed);
+    REQUIRE(g_one_shot_inspect_env.before != nullptr);
+    CHECK_NE(static_cast<const Mesh*>(g_one_shot_inspect_env.before.get())->mesh.guid, 0xABCD0001ULL);
+    CHECK_EQ(world.get_component<Mesh>(mesh_e).mesh.guid, 0xABCD0001ULL);
+    g_one_shot_inspect_env.before.reset();
     CHECK_EQ(mesh_counter.count, 1);
 
     // 2. S2 regression: inspecting 1,000 selected entities for idle frames performs zero history captures and stays fast
@@ -902,14 +923,20 @@ TEST_CASE("editor::inspector::single_mutation_notification_and_multi_selection_i
         world.add_component<PointLight>(SceneNode(e), PointLight{.intensity = static_cast<float>(i + 1u)});
         many.push_back(e);
     }
-    selection.entities = many;
-    selection.node     = SceneNode(many.front());
+    selection.entities                               = many;
+    selection.node                                   = SceneNode(many.front());
     harness.editor().panel_visibility.show_inspector = true;
 
     // Warm up 1 frame, then measure 10 idle inspector frames with direct capture instrumentation (M5)
     REQUIRE(harness.step(1));
     usize history_before = truth.history_size();
     truth.reset_metrics();
+    snapshot_metrics = {};
+    auto probe       = pl_desc->snapshot(world, SceneNode(many.front()));
+    REQUIRE(probe != nullptr);
+    CHECK_EQ(snapshot_metrics.allocations, 1u);
+    CHECK_EQ(snapshot_metrics.bytes, sizeof(PointLight));
+    snapshot_metrics = {};
 
     auto t0 = std::chrono::steady_clock::now();
     REQUIRE(harness.step(10));
@@ -919,7 +946,15 @@ TEST_CASE("editor::inspector::single_mutation_notification_and_multi_selection_i
     CHECK_EQ(truth.history_size(), history_before);
     CHECK_EQ(truth.capture_entity_count(), 0u);
     CHECK_EQ(truth.copied_payload_bytes(), 0u);
-    CHECK_LT(ms, 3000.0);
+    CHECK_EQ(snapshot_metrics.allocations, 0u);
+    CHECK_EQ(snapshot_metrics.bytes, 0u);
+    CHECK_LT(ms, 1000.0);
+    selection.select_only(many.front());
+    REQUIRE(harness.step(1));
+    snapshot_metrics = {};
+    REQUIRE(harness.step(10));
+    CHECK_EQ(snapshot_metrics.allocations, 0u);
+    CHECK_EQ(snapshot_metrics.bytes, 0u);
 
     selection.clear();
     for (Entity e : many) {
@@ -1007,8 +1042,8 @@ TEST_CASE("editor::inspector::dirty_import_metadata_move_standalone_services_and
     // 2. D2: Standalone ComponentEditSession coalesces continuous edits without InspectorView
     {
         ComponentEditSession session;
-        Entity               e1 = create_point_light_entity(ctx);
-        Entity               e2 = create_point_light_entity(ctx);
+        Entity               e1                       = create_point_light_entity(ctx);
+        Entity               e2                       = create_point_light_entity(ctx);
         world.get_component<PointLight>(e1).intensity = 10.0f;
         world.get_component<PointLight>(e2).intensity = 20.0f;
         auto pl_desc                                  = find_descriptor(*scripting, "PointLight");
@@ -1020,8 +1055,8 @@ TEST_CASE("editor::inspector::dirty_import_metadata_move_standalone_services_and
         REQUIRE(idx.has_value());
         CHECK(mixed[*idx]);
 
-        usize before_hist = truth.history_size();
-        auto  pre_snap    = pl_desc->snapshot(world, SceneNode(e1));
+        usize before_hist                             = truth.history_size();
+        auto  pre_snap                                = pl_desc->snapshot(world, SceneNode(e1));
         world.get_component<PointLight>(e1).intensity = 55.0f;
         session.begin_multi(ctx, world, pair, *pl_desc, pre_snap, "Coalesced Multi", true);
         world.get_component<PointLight>(e2).intensity = 55.0f;

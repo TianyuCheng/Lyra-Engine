@@ -43,9 +43,9 @@ namespace lyra
 
         // multi-entity batch inspection & editing (single-transaction undo via EditorTruth)
         auto collect_common_components(const World& world, const ScriptLayer& scripting, View<Entity> targets) const -> Vector<const ComponentDescriptor*>;
-        bool batch_set_position(AppContext& context, View<Entity> targets, const Vector3& position, uint8_t axis_mask = 0x7);
-        bool batch_set_rotation_euler(AppContext& context, View<Entity> targets, const Vector3& euler_deg, uint8_t axis_mask = 0x7);
-        bool batch_set_scale(AppContext& context, View<Entity> targets, const Vector3& scale, uint8_t axis_mask = 0x7);
+        bool batch_set_position(AppContext& context, View<Entity> targets, const Vector3& position, uint8_t axis_mask = 0x7, bool continuous = false);
+        bool batch_set_rotation_euler(AppContext& context, View<Entity> targets, const Vector3& euler_deg, uint8_t axis_mask = 0x7, bool continuous = false);
+        bool batch_set_scale(AppContext& context, View<Entity> targets, const Vector3& scale, uint8_t axis_mask = 0x7, bool continuous = false);
         bool batch_add_component(AppContext& context, View<Entity> targets, StringView type_name);
         bool batch_remove_component(AppContext& context, View<Entity> targets, StringView type_name);
         bool batch_reset_component(AppContext& context, View<Entity> targets, StringView type_name);

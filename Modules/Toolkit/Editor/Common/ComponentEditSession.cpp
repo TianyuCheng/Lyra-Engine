@@ -76,11 +76,11 @@ void ComponentEditSession::begin_multi(
     multi.before_components.clear();
     multi.before_components.reserve(targets.size());
 
-    const usize comp_bytes = (comp.component_size > 0) ? comp.component_size : 64u;
     for (usize i = 0; i < targets.size(); ++i) {
-        ComponentData data     = (i == 0 && pre_primary) ? std::move(pre_primary)
-                                                         : (comp.snapshot ? comp.snapshot(world, SceneNode(targets[i])) : nullptr);
-        bool          disabled = comp.is_disabled ? comp.is_disabled(world, SceneNode(targets[i])) : false;
+        ComponentData data       = (i == 0 && pre_primary) ? std::move(pre_primary)
+                                                           : (comp.snapshot ? comp.snapshot(world, SceneNode(targets[i])) : nullptr);
+        const usize   comp_bytes = comp.payload_bytes(data);
+        bool          disabled   = comp.is_disabled ? comp.is_disabled(world, SceneNode(targets[i])) : false;
         multi.before_components.push_back(ComponentSnapshot{
             .type_name     = String(comp.name),
             .data          = std::move(data),
@@ -92,6 +92,20 @@ void ComponentEditSession::begin_multi(
     if (!keep_open) {
         flush(context, world);
     }
+}
+
+void ComponentEditSession::begin_transforms(AppContext& context, World& world, View<Entity> targets, String label)
+{
+    if (is_tracking_multi(targets, "TransformLocal")) return;
+    ComponentDescriptor transform{
+        .name     = "TransformLocal",
+        .snapshot = [](const World& w, SceneNode node) -> ComponentData {
+            if (!w.registry.valid(node.entity) || !w.any_of<TransformLocal>(node)) return nullptr;
+            return make_component_snapshot(w.get_component<TransformLocal>(node));
+        },
+        .component_size = sizeof(TransformLocal),
+    };
+    begin_multi(context, world, targets, transform, nullptr, std::move(label), true);
 }
 
 void ComponentEditSession::flush(AppContext& context, World& world)
@@ -126,13 +140,16 @@ void ComponentEditSession::flush(AppContext& context, World& world)
             tx.ops.reserve(count);
             for (usize i = 0; i < count; ++i) {
                 Entity e = multi.targets[i];
-                if (e != entt::null && world.registry.valid(e)) {
+                if (e != entt::null && world.registry.valid(e) && multi.before_components[i].data) {
                     ComponentSnapshot after_snap{};
                     after_snap.type_name = multi.component_name;
-                    if (desc && desc->snapshot && desc->has_component && desc->has_component(world, SceneNode(e))) {
+                    if (multi.component_name == "TransformLocal" && world.any_of<TransformLocal>(e)) {
+                        after_snap.data          = make_component_snapshot(world.get_component<TransformLocal>(e));
+                        after_snap.payload_bytes = sizeof(TransformLocal);
+                    } else if (desc && desc->snapshot && desc->has_component && desc->has_component(world, SceneNode(e))) {
                         after_snap.data          = desc->snapshot(world, SceneNode(e));
                         after_snap.disabled      = desc->is_disabled ? desc->is_disabled(world, SceneNode(e)) : false;
-                        after_snap.payload_bytes = (desc->component_size > 0) ? desc->component_size : 64u;
+                        after_snap.payload_bytes = desc->payload_bytes(after_snap.data);
                     }
                     ComponentDelta delta{
                         .entity_id      = truth->id_of(e),
