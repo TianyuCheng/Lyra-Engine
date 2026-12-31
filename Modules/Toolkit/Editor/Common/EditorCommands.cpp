@@ -7,6 +7,7 @@
 #include <Lyra/InputSystem.hpp>
 
 #include "EditorTruth.h"
+#include "EditorLayout.h"
 #include "EditorActions.h"
 #include "EditorCommands.h"
 #include "Panels/SceneView.h"
@@ -548,10 +549,102 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         .title    = "Reset Layout",
         .icon     = LYRA_ICON_TREE,
         .action   = [&context]() {
+            if (auto layout = context.services.try_get<EditorLayout*>()) {
+                layout->apply_preset(context, EditorLayoutPreset::DEFAULT);
+                return;
+            }
             if (auto vis = context.services.try_get<EditorPanelVisibility*>()) {
                 vis->show_all();
             }
             ui::workspace::reset_layout();
+        },
+    });
+
+    add_command({
+        .id       = "window.toggle_left_sidebar",
+        .category = "Window",
+        .title    = "Toggle Left Sidebar",
+        .icon     = LYRA_ICON_TREE,
+        .shortcut = LYRA_EDITOR_MOD_LABEL "+B",
+        .chord    = ButtonChord::key(KeyButton::B, ModifierKey::CTRL),
+        .action   = [&context]() {
+            if (auto layout = context.services.try_get<EditorLayout*>()) {
+                layout->toggle_left_sidebar(context);
+            }
+        },
+    });
+
+    add_command({
+        .id       = "window.toggle_right_sidebar",
+        .category = "Window",
+        .title    = "Toggle Right Sidebar",
+        .icon     = LYRA_ICON_INSPECTOR,
+        .action   = [&context]() {
+            if (auto layout = context.services.try_get<EditorLayout*>()) {
+                layout->toggle_right_sidebar(context);
+            }
+        },
+    });
+
+    add_command({
+        .id       = "window.toggle_bottom_panel",
+        .category = "Window",
+        .title    = "Toggle Bottom Panel",
+        .icon     = LYRA_ICON_CONSOLE,
+        .shortcut = LYRA_EDITOR_MOD_LABEL "+J",
+        .chord    = ButtonChord::key(KeyButton::J, ModifierKey::CTRL),
+        .action   = [&context]() {
+            if (auto layout = context.services.try_get<EditorLayout*>()) {
+                layout->toggle_bottom_panel(context);
+            }
+        },
+    });
+
+    add_command({
+        .id       = "window.preset.default",
+        .category = "Window",
+        .title    = "Layout Preset: Default",
+        .icon     = LYRA_ICON_TREE,
+        .action   = [&context]() {
+            if (auto layout = context.services.try_get<EditorLayout*>()) {
+                layout->apply_preset(context, EditorLayoutPreset::DEFAULT);
+            }
+        },
+    });
+
+    add_command({
+        .id       = "window.preset.lookdev",
+        .category = "Window",
+        .title    = "Layout Preset: Lookdev",
+        .icon     = LYRA_ICON_SUN,
+        .action   = [&context]() {
+            if (auto layout = context.services.try_get<EditorLayout*>()) {
+                layout->apply_preset(context, EditorLayoutPreset::LOOKDEV);
+            }
+        },
+    });
+
+    add_command({
+        .id       = "window.preset.profiling",
+        .category = "Window",
+        .title    = "Layout Preset: Profiling",
+        .icon     = LYRA_ICON_CONSOLE,
+        .action   = [&context]() {
+            if (auto layout = context.services.try_get<EditorLayout*>()) {
+                layout->apply_preset(context, EditorLayoutPreset::PROFILING);
+            }
+        },
+    });
+
+    add_command({
+        .id       = "window.preset.wide_viewport",
+        .category = "Window",
+        .title    = "Layout Preset: Wide Viewport",
+        .icon     = LYRA_ICON_SCENE,
+        .action   = [&context]() {
+            if (auto layout = context.services.try_get<EditorLayout*>()) {
+                layout->apply_preset(context, EditorLayoutPreset::WIDE_VIEWPORT);
+            }
         },
     });
 

@@ -395,3 +395,137 @@ TEST_CASE("editor::inspector::matshader_pipeline_and_import_asset_inspectors")
     REQUIRE(harness.step(2));
     CHECK(inspector.save_inspected_asset(ctx));
 }
+
+TEST_CASE("editor::inspector::lock_pin_and_multi_entity_batch_editing")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx       = harness.context();
+    auto& world     = harness.world();
+    auto& inspector = harness.editor().inspector;
+    auto& browser   = harness.editor().files;
+    auto& selection = harness.selection();
+    auto  scripting = ctx.services.try_get<ScriptLayer*>();
+    REQUIRE(scripting != nullptr);
+
+    Entity a = create_point_light_entity(ctx);
+    Entity b = create_point_light_entity(ctx);
+    REQUIRE((a != entt::null));
+    REQUIRE((b != entt::null));
+
+    world.get_component<TransformLocal>(a).position = Vector3(1.0f, 2.0f, 3.0f);
+    world.get_component<TransformLocal>(b).position = Vector3(4.0f, 5.0f, 6.0f);
+    CHECK(inspector.add_component(ctx, SceneNode(a), "RigidBodyComponent"));
+    REQUIRE(harness.step(2));
+
+    // 1. Inspector Lock pins entity target across entity & asset selection changes
+    selection.select_only(a);
+    REQUIRE(harness.step(1));
+    inspector.set_locked(ctx, true);
+    CHECK(inspector.is_locked());
+
+    selection.select_only(b);
+    Path mat_path = harness.project().get_assets_root() / "pin_test.material";
+    {
+        MaterialAsset mat{};
+        REQUIRE(harness.asset_server().save_asset(mat, mat_path.string().c_str()).has_value());
+    }
+    REQUIRE(browser.select_asset_file(mat_path));
+    REQUIRE(harness.step(2));
+
+    auto pinned = inspector.get_inspected_entities(ctx);
+    REQUIRE_EQ(pinned.size(), 1);
+    CHECK_EQ(pinned[0], a);
+    CHECK_FALSE(inspector.is_inspecting_asset());
+
+    // unlocking returns to live entity selection
+    inspector.set_locked(ctx, false);
+    CHECK_FALSE(inspector.is_locked());
+    REQUIRE(harness.step(1));
+    auto live = inspector.get_inspected_entities(ctx);
+    REQUIRE_EQ(live.size(), 1);
+    CHECK_EQ(live[0], b);
+
+    // locking in Asset mode keeps asset inspector active when selecting entities
+    REQUIRE(inspector.inspect_asset(ctx, mat_path, "app://pin_test.material"));
+    inspector.set_locked(ctx, true);
+    selection.select_only(a);
+    REQUIRE(harness.step(2));
+    CHECK(inspector.is_inspecting_asset());
+    inspector.set_locked(ctx, false);
+    REQUIRE(harness.step(1));
+    CHECK_FALSE(inspector.is_inspecting_asset());
+
+    // 2. Multi-entity common component intersection & single-transaction batch edits
+    Entity targets[] = {a, b};
+    selection.select_many(targets);
+    REQUIRE(harness.step(2));
+
+    auto common = inspector.collect_common_components(world, *scripting, targets);
+    bool has_pl = false;
+    bool has_rb = false;
+    for (auto desc : common) {
+        if (StringView(desc->name) == "PointLight") has_pl = true;
+        if (StringView(desc->name) == "RigidBodyComponent") has_rb = true;
+    }
+    CHECK(has_pl);
+    CHECK_FALSE(has_rb);
+
+    // axis-masked batch position edit updates ONLY X on both entities in 1 undoable transaction
+    harness.scene_manager().set_dirty(false);
+    CHECK(inspector.batch_set_position(ctx, targets, Vector3(10.0f, 99.0f, 99.0f), 1u << 0));
+    CHECK_EQ(world.get_component<TransformLocal>(a).position, Vector3(10.0f, 2.0f, 3.0f));
+    CHECK_EQ(world.get_component<TransformLocal>(b).position, Vector3(10.0f, 5.0f, 6.0f));
+    CHECK(harness.scene_manager().is_dirty());
+
+    CHECK(ui::command::execute("edit.undo"));
+    CHECK_EQ(world.get_component<TransformLocal>(a).position, Vector3(1.0f, 2.0f, 3.0f));
+    CHECK_EQ(world.get_component<TransformLocal>(b).position, Vector3(4.0f, 5.0f, 6.0f));
+
+    // batch disable PointLight on both in 1 undo step
+    CHECK(inspector.batch_set_component_disabled(ctx, targets, "PointLight", true));
+    CHECK(world.any_of<Disabled<PointLight>>(a));
+    CHECK(world.any_of<Disabled<PointLight>>(b));
+    CHECK(ui::command::execute("edit.undo"));
+    CHECK_FALSE(world.any_of<Disabled<PointLight>>(a));
+    CHECK_FALSE(world.any_of<Disabled<PointLight>>(b));
+
+    // batch add & remove AudioSourceComponent in 1 undo step each
+    CHECK(inspector.batch_add_component(ctx, targets, "AudioSourceComponent"));
+    CHECK(world.any_of<AudioSourceComponent>(a));
+    CHECK(world.any_of<AudioSourceComponent>(b));
+    CHECK(ui::command::execute("edit.undo"));
+    CHECK_FALSE(world.any_of<AudioSourceComponent>(a));
+    CHECK_FALSE(world.any_of<AudioSourceComponent>(b));
+    REQUIRE(harness.step(1));
+}
+
+TEST_CASE("editor::environment::settings_panel_persistence_and_backend")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx = harness.context();
+    auto& env = harness.editor().environment;
+    CHECK(harness.editor().panel_visibility.show_environment);
+    CHECK_EQ(ctx.services.try_get<EnvironmentView*>(), &env);
+
+    // untitled scene resolves to <project_root>/Renderer.toml
+    Path default_cfg = env.resolve_settings_path(ctx);
+    CHECK_EQ(default_cfg.filename().string(), "Renderer.toml");
+
+    // saving active scene resolves sidecar <scene_stem>.render.toml
+    REQUIRE(harness.scene_manager().save(Path("app://EnvTest.scene")).has_value());
+    Path sidecar_cfg = env.resolve_settings_path(ctx);
+    CHECK_EQ(sidecar_cfg.filename().string(), "EnvTest.render.toml");
+
+    // save & load round-trip on active renderer
+    CHECK(env.save_settings(ctx));
+    CHECK(fs::exists(sidecar_cfg));
+    CHECK(env.load_settings(ctx));
+
+    // backend switch to active Forward backend succeeds cleanly
+    CHECK(env.switch_renderer_backend(ctx, RendererBackend::FORWARD));
+    REQUIRE(harness.step(2));
+}

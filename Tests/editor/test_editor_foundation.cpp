@@ -246,3 +246,94 @@ TEST_CASE("editor::console::collapse_counts_case_insensitive_and_copy")
     console_view.set_filter_text("");
     console_view.set_collapse_duplicates(false);
 }
+
+TEST_CASE("editor::layout::presets_collapsible_sidebars_and_status_bar")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx    = harness.context();
+    auto& layout = harness.editor().layout;
+    auto& vis    = harness.editor().panel_visibility;
+
+    CHECK_EQ(ctx.services.try_get<EditorLayout*>(), &layout);
+    CHECK_EQ(layout.get_active_preset(), EditorLayoutPreset::DEFAULT);
+    CHECK_FALSE(layout.is_left_collapsed());
+    CHECK_FALSE(layout.is_right_collapsed());
+    CHECK_FALSE(layout.is_bottom_collapsed());
+
+    // 1. Named workspace layout presets
+    CHECK(ui::command::execute("window.preset.lookdev"));
+    CHECK_EQ(layout.get_active_preset(), EditorLayoutPreset::LOOKDEV);
+    CHECK(vis.show_environment);
+    CHECK_FALSE(vis.show_console);
+    CHECK(layout.get_workspace_layout().right >= 0.28f);
+    REQUIRE(harness.step(2));
+
+    CHECK(ui::command::execute("window.preset.profiling"));
+    CHECK_EQ(layout.get_active_preset(), EditorLayoutPreset::PROFILING);
+    CHECK(vis.show_console);
+    CHECK_FALSE(vis.show_assets);
+    CHECK(layout.get_workspace_layout().bottom >= 0.35f);
+    REQUIRE(harness.step(2));
+
+    CHECK(ui::command::execute("window.preset.wide_viewport"));
+    CHECK_EQ(layout.get_active_preset(), EditorLayoutPreset::WIDE_VIEWPORT);
+    CHECK(vis.show_scene);
+    CHECK_FALSE(vis.show_hierarchy);
+    CHECK_FALSE(vis.show_inspector);
+    CHECK(layout.is_left_collapsed());
+    CHECK(layout.is_right_collapsed());
+    CHECK(layout.is_bottom_collapsed());
+    REQUIRE(harness.step(2));
+
+    CHECK(ui::command::execute("window.preset.default"));
+    CHECK_EQ(layout.get_active_preset(), EditorLayoutPreset::DEFAULT);
+    CHECK(vis.show_hierarchy);
+    CHECK(vis.show_inspector);
+    CHECK(vis.show_environment);
+    CHECK(vis.show_assets);
+    CHECK(vis.show_console);
+    REQUIRE(harness.step(2));
+
+    // 2. Collapsible left / right / bottom sidebars via commands
+    CHECK(ui::command::execute("window.toggle_left_sidebar"));
+    CHECK(layout.is_left_collapsed());
+    CHECK_FALSE(vis.show_hierarchy);
+    CHECK(ui::command::execute("window.toggle_left_sidebar"));
+    CHECK_FALSE(layout.is_left_collapsed());
+    CHECK(vis.show_hierarchy);
+
+    CHECK(ui::command::execute("window.toggle_bottom_panel"));
+    CHECK(layout.is_bottom_collapsed());
+    CHECK_FALSE(vis.show_console);
+    REQUIRE(harness.step(2));
+
+    // 3. Status bar telemetry snapshot & clickable console error/warning badge
+    auto& console = get_console_sink()->get_console();
+    console.clear();
+    auto logger = create_logger("StatusBarTest", LogLevel::trace);
+    logger->warn("status-bar-warning-1");
+    logger->warn("status-bar-warning-2");
+    logger->error("status-bar-error-1");
+
+    Entity cube = create_primitive_entity(ctx, PrimitiveMeshKind::CUBE);
+    REQUIRE((cube != entt::null));
+    REQUIRE(harness.step(2));
+
+    EditorStatusSnapshot status = layout.collect_status(ctx);
+    CHECK_FALSE(status.rhi_backend.empty());
+    CHECK_FALSE(status.renderer_name.empty());
+    CHECK(status.fps > 0.0f);
+    CHECK(status.frame_time_ms > 0.0f);
+    CHECK_EQ(status.selection_count, 1u);
+    CHECK(status.scene_dirty);
+    CHECK(status.error_count >= 1u);
+    CHECK(status.warning_count >= 2u);
+
+    // opening console from status bar expands collapsed bottom panel and shows Console
+    layout.open_console_from_status(ctx);
+    CHECK_FALSE(layout.is_bottom_collapsed());
+    CHECK(vis.show_console);
+    REQUIRE(harness.step(2));
+}

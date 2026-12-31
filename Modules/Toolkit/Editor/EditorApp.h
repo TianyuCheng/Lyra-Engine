@@ -14,6 +14,7 @@
 #include "Common/EditorActions.h"
 #include "Panels/HierarchyView.h"
 #include "Panels/InspectorView.h"
+#include "Panels/EnvironmentView.h"
 #include "Panels/AssetBrowserView.h"
 
 namespace lyra
@@ -26,10 +27,11 @@ namespace lyra
         EditorPanelVisibility panel_visibility;
         EditorRecentScenes    recent_scenes;
         EditorClipboard       clipboard;
-        EditorLayout          layout{EditorLayoutDescriptor{.layout = {.bottom = 0.35f}}};
+        EditorLayout          layout;
         ConsoleView           console{4096};
         AssetBrowserView      files;
         InspectorView         inspector;
+        EnvironmentView       environment;
         HierarchyView         hierarchy;
         SceneView             scene;
         EditorRenderer        renderer;

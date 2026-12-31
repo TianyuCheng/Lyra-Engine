@@ -7,7 +7,11 @@ using namespace lyra;
 EditorApp::EditorApp(const GUIDescriptor& desc, Project& project)
     : ui_layer(desc),
       recent_scenes(project.get_caches_root().empty() ? Path{} : (project.get_caches_root() / "recent_scenes.json")),
-      files(project.get_assets_root(), project.get_engine_assets_root())
+      layout(
+          EditorLayoutDescriptor{.layout = EditorLayout::preset_layout(EditorLayoutPreset::DEFAULT)},
+          project.get_caches_root().empty() ? Path{} : (project.get_caches_root() / "editor_layout.json")),
+      files(project.get_assets_root(), project.get_engine_assets_root()),
+      environment(project.get_root())
 {
 }
 
@@ -47,6 +51,7 @@ void EditorApp::bind(Application& app)
     app.bind(console);
     app.bind(files);
     app.bind(inspector);
+    app.bind(environment);
     app.bind(hierarchy);
     app.bind(scene);
     app.bind(renderer);

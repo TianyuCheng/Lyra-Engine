@@ -3,6 +3,7 @@
 #include <Lyra/UISystem.hpp>
 
 #include "EditorTruth.h"
+#include "EditorLayout.h"
 #include "EditorActions.h"
 #include "EditorMenuBar.h"
 #include "EditorCommands.h"
@@ -231,11 +232,43 @@ void lyra::render_editor_menubar(AppContext& context)
                 ui::menu_check_item("Inspector", vis->show_inspector, [&](const bool& open) {
                     vis->show_inspector = open;
                 });
+                ui::menu_check_item("Environment", vis->show_environment, [&](const bool& open) {
+                    vis->show_environment = open;
+                });
                 ui::menu_check_item("Asset Browser", vis->show_assets, [&](const bool& open) {
                     vis->show_assets = open;
                 });
                 ui::menu_check_item("Console", vis->show_console, [&](const bool& open) {
                     vis->show_console = open;
+                });
+                ui::separator();
+            }
+
+            if (auto layout = context.services.try_get<EditorLayout*>()) {
+                ui::menu("Layout Presets", [&]() {
+                    auto cur = layout->get_active_preset();
+                    ui::menu_check_item("Default", cur == EditorLayoutPreset::DEFAULT, [&](const bool&) {
+                        ui::command::execute("window.preset.default");
+                    });
+                    ui::menu_check_item("Lookdev", cur == EditorLayoutPreset::LOOKDEV, [&](const bool&) {
+                        ui::command::execute("window.preset.lookdev");
+                    });
+                    ui::menu_check_item("Profiling", cur == EditorLayoutPreset::PROFILING, [&](const bool&) {
+                        ui::command::execute("window.preset.profiling");
+                    });
+                    ui::menu_check_item("Wide Viewport", cur == EditorLayoutPreset::WIDE_VIEWPORT, [&](const bool&) {
+                        ui::command::execute("window.preset.wide_viewport");
+                    });
+                });
+
+                ui::menu_item("Toggle Left Sidebar", LYRA_EDITOR_MOD_LABEL "+B", [&]() {
+                    ui::command::execute("window.toggle_left_sidebar");
+                });
+                ui::menu_item("Toggle Right Sidebar", [&]() {
+                    ui::command::execute("window.toggle_right_sidebar");
+                });
+                ui::menu_item("Toggle Bottom Panel", LYRA_EDITOR_MOD_LABEL "+J", [&]() {
+                    ui::command::execute("window.toggle_bottom_panel");
                 });
                 ui::separator();
             }

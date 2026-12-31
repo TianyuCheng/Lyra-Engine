@@ -36,6 +36,8 @@ target_sources(lyra-editor PRIVATE
   Panels/AssetBrowserView.cpp
   Panels/ConsoleView.h
   Panels/ConsoleView.cpp
+  Panels/EnvironmentView.h
+  Panels/EnvironmentView.cpp
   Panels/HierarchyView.h
   Panels/HierarchyView.cpp
   Panels/InspectorView.h

@@ -710,7 +710,7 @@ void AssetBrowserView::show_directory_node(const Path& dir_path, const Path& dom
     }
 }
 
-void AssetBrowserView::show_status_bar(AppContext& context)
+void AssetBrowserView::show_status_bar(AppContext&)
 {
     ui::row([&]() {
         char count_buf[128];

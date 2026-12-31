@@ -221,3 +221,119 @@ TEST_CASE("editor::hierarchy::expand_collapse_reveal_and_focus_camera")
     CHECK(glm::distance(world.get_component<TransformLocal>(cam).position, scene_cam_pos) < 1e-4f);
     REQUIRE(harness.step(1));
 }
+
+TEST_CASE("editor::hierarchy::visibility_pick_lock_and_type_filtered_search")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx       = harness.context();
+    auto& world     = harness.world();
+    auto& hierarchy = harness.editor().hierarchy;
+    auto& scene_v   = harness.editor().scene;
+    auto& tree      = *ctx.services.get<SceneTree*>();
+    auto  scripting = ctx.services.try_get<ScriptLayer*>();
+    auto  root      = harness.scene_manager().get_active()->root;
+
+    // place editor camera at (3, 0, 5) facing (3, 0, 0) away from default scene origin entities
+    scene_v.set_preview_camera(entt::null);
+    scene_v.get_editor_camera().set_pose(Vector3(3.0f, 0.0f, 5.0f), 0.0f, 0.0f);
+
+    Entity group = create_empty_entity(ctx, root);
+    world.set_name(SceneNode(group), "PropsGroup");
+
+    Entity cube = create_primitive_entity(ctx, PrimitiveMeshKind::CUBE, SceneNode(group));
+    world.set_name(SceneNode(cube), "HeroCube");
+    world.get_component<TransformLocal>(cube).position = Vector3(3.0f, 0.0f, 0.0f);
+    world.get_component<TransformLocal>(cube).flags.set(TransformFlag::LOCAL_DIRTY);
+
+    Entity light = create_point_light_entity(ctx, SceneNode(group));
+    world.set_name(SceneNode(light), "KeyLight");
+    world.get_component<TransformLocal>(light).position = Vector3(8.0f, 8.0f, 0.0f);
+    world.get_component<TransformLocal>(light).flags.set(TransformFlag::LOCAL_DIRTY);
+    world.registry.emplace_or_replace<Disabled<PointLight>>(light);
+
+    Entity sun = create_sun_entity(ctx, root);
+    world.set_name(SceneNode(sun), "MainSun");
+    world.get_component<TransformLocal>(sun).position = Vector3(12.0f, 12.0f, 0.0f);
+    world.get_component<TransformLocal>(sun).flags.set(TransformFlag::LOCAL_DIRTY);
+
+    Entity cam = create_camera_entity(ctx, root);
+    world.set_name(SceneNode(cam), "ShotCam");
+    world.get_component<TransformLocal>(cam).position = Vector3(-12.0f, 12.0f, 0.0f);
+    world.get_component<TransformLocal>(cam).flags.set(TransformFlag::LOCAL_DIRTY);
+
+    REQUIRE(harness.step(3));
+
+    // 1. Subtree visibility propagation + lossless Disabled<T> preservation
+    hierarchy.set_entity_hidden(world, group, true);
+    CHECK(hierarchy.is_entity_hidden(world, group));
+    CHECK(hierarchy.is_entity_hidden(world, cube));
+    CHECK(hierarchy.is_entity_hidden(world, light));
+    CHECK(world.any_of<Disabled<Mesh>>(cube));
+    CHECK(world.any_of<Disabled<PointLight>>(light));
+
+    // hidden cube is skipped by ray picking and marquee selection
+    harness.selection().clear();
+    harness.click_at(harness.scene_canvas_center(), MouseButton::LEFT);
+    REQUIRE(harness.step(2));
+    CHECK((harness.selection().node.entity == entt::null));
+
+    Vector2 c_pos = scene_v.get_canvas().get_screen_pos();
+    Vector2 c_ext = scene_v.get_canvas().get_extent();
+    auto    hits  = scene_v.select_entities_in_rect(ctx, c_pos, c_pos + c_ext, false);
+    CHECK(std::find(hits.begin(), hits.end(), cube) == hits.end());
+
+    // unhiding restores cube mesh while preserving pre-existing Disabled<PointLight>
+    hierarchy.set_entity_hidden(world, group, false);
+    CHECK_FALSE(hierarchy.is_entity_hidden(world, cube));
+    CHECK_FALSE(world.any_of<Disabled<Mesh>>(cube));
+    CHECK(world.any_of<Disabled<PointLight>>(light));
+
+    // 2. Pick-lock subtree propagation blocks picking & marquee, unlock restores picking
+    hierarchy.set_entity_locked(group, true);
+    CHECK(hierarchy.is_entity_locked(world, group));
+    CHECK(hierarchy.is_entity_locked(world, cube));
+
+    harness.selection().clear();
+    harness.click_at(harness.scene_canvas_center(), MouseButton::LEFT);
+    REQUIRE(harness.step(2));
+    CHECK((harness.selection().node.entity == entt::null));
+
+    hits = scene_v.select_entities_in_rect(ctx, c_pos, c_pos + c_ext, false);
+    CHECK(std::find(hits.begin(), hits.end(), cube) == hits.end());
+
+    hierarchy.unlock_all();
+    CHECK_FALSE(hierarchy.is_entity_locked(world, cube));
+
+    harness.click_at(harness.scene_canvas_center(), MouseButton::LEFT);
+    REQUIRE(harness.step(2));
+    CHECK((harness.selection().node.entity == cube));
+
+    // 3. Component/type-filtered search (t:Light, t:Camera, t:Mesh, t:Sun, combined name + type)
+    CHECK(hierarchy.entity_matches_filter(world, light, "t:Light", scripting));
+    CHECK(hierarchy.entity_matches_filter(world, sun, "t:Light", scripting));
+    CHECK(hierarchy.entity_matches_filter(world, sun, "t:Sun", scripting));
+    CHECK_FALSE(hierarchy.entity_matches_filter(world, cube, "t:Light", scripting));
+    CHECK(hierarchy.entity_matches_filter(world, cam, "t:Camera", scripting));
+    CHECK(hierarchy.entity_matches_filter(world, cube, "t:Mesh", scripting));
+    CHECK(hierarchy.entity_matches_filter(world, light, "t:Light key", scripting));
+    CHECK_FALSE(hierarchy.entity_matches_filter(world, sun, "t:Light key", scripting));
+
+    // parent subtree matches when descendant matches type filter
+    auto group_idx = tree.find_node(group);
+    REQUIRE((group_idx != SceneTree::INVALID_NODE));
+    CHECK(HierarchyView::subtree_matches_filter(world, tree, group_idx, "t:Mesh", scripting));
+    CHECK(HierarchyView::subtree_matches_filter(world, tree, group_idx, "t:PointLight", scripting));
+    CHECK_FALSE(HierarchyView::subtree_matches_filter(world, tree, group_idx, "t:Camera", scripting));
+
+    // t:hidden and t:locked filters
+    hierarchy.set_entity_hidden(world, sun, true);
+    hierarchy.set_entity_locked(cam, true);
+    CHECK(hierarchy.entity_matches_filter(world, sun, "t:hidden", scripting));
+    CHECK_FALSE(hierarchy.entity_matches_filter(world, cam, "t:hidden", scripting));
+    CHECK(hierarchy.entity_matches_filter(world, cam, "t:locked", scripting));
+    hierarchy.unhide_all(world);
+    hierarchy.unlock_all();
+    REQUIRE(harness.step(1));
+}

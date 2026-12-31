@@ -11,6 +11,7 @@
 namespace lyra
 {
     struct World;
+    struct ScriptLayer;
 
     struct HierarchyView
     {
@@ -59,8 +60,30 @@ namespace lyra
         void reveal_entity(Entity entity);
         bool has_pending_reveal() const { return pending_reveal_entity != entt::null; }
 
-        // filter utilities
-        static bool subtree_matches_filter(const World& world, const SceneTree& hierarchy, SceneTree::NodeIndex node_idx, StringView filter);
+        // entity visibility & pick-lock controls
+        void  set_entity_hidden(World& world, Entity entity, bool hidden);
+        bool  is_entity_hidden(const World& world, Entity entity) const;
+        bool  is_entity_explicitly_hidden(Entity entity) const;
+        void  toggle_entity_hidden(World& world, Entity entity);
+        void  unhide_all(World& world);
+        usize hidden_count() const { return hidden_entities.size(); }
+
+        void  set_entity_locked(Entity entity, bool locked);
+        bool  is_entity_locked(const World& world, Entity entity) const;
+        bool  is_entity_explicitly_locked(Entity entity) const;
+        void  toggle_entity_locked(Entity entity);
+        void  unlock_all();
+        usize locked_count() const { return locked_entities.size(); }
+
+        // search & component-type filtering utilities
+        bool entity_matches_filter(const World& world, Entity entity, StringView filter, const ScriptLayer* scripting = nullptr) const;
+
+        static bool subtree_matches_filter(
+            const World&         world,
+            const SceneTree&     hierarchy,
+            SceneTree::NodeIndex node_idx,
+            StringView           filter,
+            const ScriptLayer*   scripting = nullptr);
 
     private:
         enum struct ExpandRequest : uint
@@ -70,12 +93,18 @@ namespace lyra
             COLLAPSE_ALL,
         };
 
-        SceneTree::NodeIndex selected_node             = SceneTree::INVALID_NODE;
-        char                 search_filter[256]        = "";
-        Entity               entity_to_delete_children = entt::null;
-        ExpandRequest        expand_request            = ExpandRequest::NONE;
-        Entity               pending_reveal_entity     = entt::null;
-        Vector<Entity>       visible_order             = {};
+        void reconcile_subtree_visibility(World& world, Entity root);
+        void prune_invalid_states(const World& world);
+
+        SceneTree::NodeIndex     selected_node             = SceneTree::INVALID_NODE;
+        char                     search_filter[256]        = "";
+        Entity                   entity_to_delete_children = entt::null;
+        ExpandRequest            expand_request            = ExpandRequest::NONE;
+        Entity                   pending_reveal_entity     = entt::null;
+        Vector<Entity>           visible_order             = {};
+        HashSet<Entity>          hidden_entities           = {};
+        HashSet<Entity>          locked_entities           = {};
+        HashMap<Entity, uint8_t> pre_hide_disabled_masks   = {};
     };
 } // namespace lyra
 

@@ -75,6 +75,26 @@ static CString component_icon(const ComponentDescriptor& desc)
     return (desc.icon && desc.icon[0] != '\0') ? desc.icon : LYRA_ICON_NODE;
 }
 
+static uint8_t compute_vec3_mixed_mask(const Vector3& ref, const Vector3& val)
+{
+    constexpr float k_eps = 1e-4f;
+    uint8_t         mask  = 0;
+    if (std::abs(ref.x - val.x) > k_eps) mask |= 1u << 0;
+    if (std::abs(ref.y - val.y) > k_eps) mask |= 1u << 1;
+    if (std::abs(ref.z - val.z) > k_eps) mask |= 1u << 2;
+    return mask;
+}
+
+static uint8_t compute_axis_change_mask(const Vector3& before, const Vector3& after)
+{
+    constexpr float k_eps = 1e-5f;
+    uint8_t         mask  = 0;
+    if (std::abs(before.x - after.x) > k_eps) mask |= 1u << 0;
+    if (std::abs(before.y - after.y) > k_eps) mask |= 1u << 1;
+    if (std::abs(before.z - after.z) > k_eps) mask |= 1u << 2;
+    return mask;
+}
+
 static bool is_standard_pbr_param(StringView key)
 {
     return key == "base_color" || key == "emissive" || key == "metallic" ||
@@ -256,34 +276,152 @@ void InspectorView::update(AppContext& context)
 
     auto selection = context.services.try_get<HierarchyView::Selection*>();
     auto browser   = context.services.try_get<AssetBrowserView*>();
+    auto world     = context.services.try_get<World*>();
 
-    // synchronize focus between Hierarchy/Scene entity selection and AssetBrowserView file selection
-    if (selection && selection->node.entity != last_selected_entity) {
-        last_selected_entity = selection->node.entity;
-        if (selection->node.entity != entt::null) {
-            clear_inspected_asset();
+    if (!locked) {
+        // synchronize focus between Hierarchy/Scene entity selection and AssetBrowserView file selection
+        Entity cur_primary = selection ? selection->node.entity : entt::null;
+        usize  cur_count   = selection ? selection->count() : 0;
+        if (cur_primary != last_selected_entity || cur_count != last_selection_count) {
+            last_selected_entity = cur_primary;
+            last_selection_count = cur_count;
+            if (cur_count > 0) {
+                clear_inspected_asset();
+            }
         }
-    }
-    if (browser && browser->get_selection_version() != last_asset_selection_version) {
-        last_asset_selection_version = browser->get_selection_version();
-        if (auto sel_path = browser->get_selected_asset_path()) {
-            (void)inspect_asset(context, *sel_path, browser->get_selected_asset_vpath());
+        if (browser && browser->get_selection_version() != last_asset_selection_version) {
+            last_asset_selection_version = browser->get_selection_version();
+            if (auto sel_path = browser->get_selected_asset_path()) {
+                (void)inspect_asset(context, *sel_path, browser->get_selected_asset_vpath());
+            }
         }
+        last_seen_entities = get_selected_entities(context);
+    } else if (world && !locked_on_asset) {
+        locked_entities.erase(
+            std::remove_if(locked_entities.begin(), locked_entities.end(), [&](Entity e) {
+                return e == entt::null || !world->registry.valid(e);
+            }),
+            locked_entities.end());
     }
 
     ui::workspace::dock_default(LYRA_INSPECTOR_WINDOW_NAME, ui::Area::Right);
 
     ui::panel(LYRA_INSPECTOR_WINDOW_NAME, p_open, [&]() {
-        if (is_inspecting_asset()) {
+        bool show_asset = locked ? (locked_on_asset && is_inspecting_asset()) : is_inspecting_asset();
+        if (show_asset) {
             draw_asset_inspector(context);
-        } else {
-            auto world = context.services.try_get<World*>();
-            if (world && selection) {
-                draw_inspector(context, *world, selection->node);
+        } else if (world) {
+            Vector<Entity> targets = get_inspected_entities(context);
+            if (targets.size() > 1) {
+                draw_multi_inspector(context, *world, targets);
+            } else {
+                SceneNode target_node = targets.empty() ? SceneNode{} : SceneNode(targets[0]);
+                draw_inspector(context, *world, target_node);
             }
         }
         render_asset_picker_modal(context, asset_picker);
     });
+}
+
+// -----------------------------------------------------------------------------
+// Inspector Lock (Pin) Controls
+// -----------------------------------------------------------------------------
+
+void InspectorView::set_locked(AppContext& context, bool lock)
+{
+    if (lock) {
+        locked = true;
+        if (is_inspecting_asset()) {
+            locked_on_asset = true;
+            locked_entities.clear();
+        } else {
+            locked_on_asset = false;
+            locked_entities = get_selected_entities(context);
+        }
+        return;
+    }
+
+    locked          = false;
+    locked_on_asset = false;
+    locked_entities.clear();
+
+    if (auto browser = context.services.try_get<AssetBrowserView*>()) {
+        last_asset_selection_version = browser->get_selection_version();
+    }
+    if (auto selection = context.services.try_get<HierarchyView::Selection*>()) {
+        last_selected_entity = selection->node.entity;
+        last_selection_count = selection->count();
+        if (selection->count() > 0) {
+            clear_inspected_asset();
+        }
+    }
+}
+
+void InspectorView::set_locked(bool lock)
+{
+    if (lock) {
+        locked = true;
+        if (is_inspecting_asset()) {
+            locked_on_asset = true;
+            locked_entities.clear();
+        } else {
+            locked_on_asset = false;
+            locked_entities = last_seen_entities;
+        }
+        return;
+    }
+
+    locked          = false;
+    locked_on_asset = false;
+    locked_entities.clear();
+}
+
+Vector<Entity> InspectorView::get_inspected_entities(AppContext& context) const
+{
+    auto world = context.services.try_get<World*>();
+    if (!world) {
+        return {};
+    }
+
+    if (locked) {
+        if (locked_on_asset) {
+            return {};
+        }
+        Vector<Entity> valid;
+        valid.reserve(locked_entities.size());
+        for (Entity e : locked_entities) {
+            if (e != entt::null && world->registry.valid(e)) {
+                valid.push_back(e);
+            }
+        }
+        return valid;
+    }
+
+    auto selection = context.services.try_get<HierarchyView::Selection*>();
+    if (!selection) {
+        return {};
+    }
+
+    Vector<Entity> out;
+    if (!selection->entities.empty()) {
+        out.reserve(selection->entities.size());
+        for (Entity e : selection->entities) {
+            if (e != entt::null && world->registry.valid(e)) {
+                out.push_back(e);
+            }
+        }
+    } else if (selection->node.entity != entt::null && world->registry.valid(selection->node.entity)) {
+        out.push_back(selection->node.entity);
+    }
+    return out;
+}
+
+void InspectorView::draw_lock_button(AppContext& context)
+{
+    ui::toggle_button(locked ? "Locked" : "Lock", locked, ui::StatusRole::Warning, [&](bool val) {
+        set_locked(context, val);
+    });
+    ui::tooltip(locked ? "Unlock Inspector to follow selection" : "Lock Inspector to current target");
 }
 
 // -----------------------------------------------------------------------------
@@ -534,6 +672,220 @@ bool InspectorView::paste_component(AppContext& context, SceneNode node, StringV
 bool InspectorView::has_copied_component(StringView type_name) const
 {
     return component_clipboard.data != nullptr && component_clipboard.type_name == type_name;
+}
+
+// -----------------------------------------------------------------------------
+// Multi-Entity Batch Inspection & Editing
+// -----------------------------------------------------------------------------
+
+Vector<const ComponentDescriptor*> InspectorView::collect_common_components(
+    const World&       world,
+    const ScriptLayer& scripting,
+    View<Entity>       targets) const
+{
+    Vector<const ComponentDescriptor*> common;
+    if (targets.empty()) {
+        return common;
+    }
+
+    for (const auto& comp : scripting.get_components()) {
+        if (!comp.name || StringView(comp.name) == "TransformLocal" || !comp.has_component) {
+            continue;
+        }
+        bool on_all = true;
+        for (Entity e : targets) {
+            if (e == entt::null || !world.registry.valid(e) || !comp.has_component(world, SceneNode(e))) {
+                on_all = false;
+                break;
+            }
+        }
+        if (on_all) {
+            common.push_back(&comp);
+        }
+    }
+    return common;
+}
+
+bool InspectorView::batch_set_position(AppContext& context, View<Entity> targets, const Vector3& position, uint8_t axis_mask)
+{
+    auto world     = context.services.try_get<World*>();
+    auto truth     = context.services.try_get<EditorTruth*>();
+    auto scene_mgr = context.services.try_get<SceneManager*>();
+    if (!world || targets.empty() || axis_mask == 0) {
+        return false;
+    }
+
+    flush_pending_edit(context, *world);
+    ScopedTransaction tx(truth, "Batch Position (" + std::to_string(targets.size()) + " Entities)");
+
+    bool any_changed = false;
+    for (Entity e : targets) {
+        if (e == entt::null || !world->registry.valid(e) || !world->any_of<TransformLocal>(e)) {
+            continue;
+        }
+        auto& xform = world->get_component<TransformLocal>(e);
+        if (truth) {
+            truth->begin_modify(*world, e, "Batch Position");
+        }
+        if (axis_mask & (1u << 0)) xform.position.x = position.x;
+        if (axis_mask & (1u << 1)) xform.position.y = position.y;
+        if (axis_mask & (1u << 2)) xform.position.z = position.z;
+        xform.flags.set(TransformFlag::LOCAL_DIRTY);
+        if (truth) {
+            truth->end_modify(*world, e);
+        }
+        any_changed = true;
+    }
+
+    if (any_changed && scene_mgr) {
+        scene_mgr->set_dirty(true);
+    }
+    return any_changed;
+}
+
+bool InspectorView::batch_set_rotation_euler(AppContext& context, View<Entity> targets, const Vector3& euler_deg, uint8_t axis_mask)
+{
+    auto world     = context.services.try_get<World*>();
+    auto truth     = context.services.try_get<EditorTruth*>();
+    auto scene_mgr = context.services.try_get<SceneManager*>();
+    if (!world || targets.empty() || axis_mask == 0) {
+        return false;
+    }
+
+    flush_pending_edit(context, *world);
+    ScopedTransaction tx(truth, "Batch Rotation (" + std::to_string(targets.size()) + " Entities)");
+
+    bool any_changed = false;
+    for (Entity e : targets) {
+        if (e == entt::null || !world->registry.valid(e) || !world->any_of<TransformLocal>(e)) {
+            continue;
+        }
+        auto&   xform = world->get_component<TransformLocal>(e);
+        Vector3 euler = glm::degrees(glm::eulerAngles(xform.rotation));
+        if (truth) {
+            truth->begin_modify(*world, e, "Batch Rotation");
+        }
+        if (axis_mask & (1u << 0)) euler.x = euler_deg.x;
+        if (axis_mask & (1u << 1)) euler.y = euler_deg.y;
+        if (axis_mask & (1u << 2)) euler.z = euler_deg.z;
+        xform.rotation = Quaternion(glm::radians(euler));
+        xform.flags.set(TransformFlag::LOCAL_DIRTY);
+        if (truth) {
+            truth->end_modify(*world, e);
+        }
+        any_changed = true;
+    }
+
+    if (any_changed && scene_mgr) {
+        scene_mgr->set_dirty(true);
+    }
+    return any_changed;
+}
+
+bool InspectorView::batch_set_scale(AppContext& context, View<Entity> targets, const Vector3& scale, uint8_t axis_mask)
+{
+    auto world     = context.services.try_get<World*>();
+    auto truth     = context.services.try_get<EditorTruth*>();
+    auto scene_mgr = context.services.try_get<SceneManager*>();
+    if (!world || targets.empty() || axis_mask == 0) {
+        return false;
+    }
+
+    flush_pending_edit(context, *world);
+    ScopedTransaction tx(truth, "Batch Scale (" + std::to_string(targets.size()) + " Entities)");
+
+    bool any_changed = false;
+    for (Entity e : targets) {
+        if (e == entt::null || !world->registry.valid(e) || !world->any_of<TransformLocal>(e)) {
+            continue;
+        }
+        auto& xform = world->get_component<TransformLocal>(e);
+        if (truth) {
+            truth->begin_modify(*world, e, "Batch Scale");
+        }
+        if (axis_mask & (1u << 0)) xform.scale.x = scale.x;
+        if (axis_mask & (1u << 1)) xform.scale.y = scale.y;
+        if (axis_mask & (1u << 2)) xform.scale.z = scale.z;
+        xform.flags.set(TransformFlag::LOCAL_DIRTY);
+        if (truth) {
+            truth->end_modify(*world, e);
+        }
+        any_changed = true;
+    }
+
+    if (any_changed && scene_mgr) {
+        scene_mgr->set_dirty(true);
+    }
+    return any_changed;
+}
+
+bool InspectorView::batch_add_component(AppContext& context, View<Entity> targets, StringView type_name)
+{
+    auto truth = context.services.try_get<EditorTruth*>();
+    if (targets.empty()) {
+        return false;
+    }
+
+    ScopedTransaction tx(truth, "Batch Add " + String(type_name));
+    bool              any_added = false;
+    for (Entity e : targets) {
+        if (add_component(context, SceneNode(e), type_name)) {
+            any_added = true;
+        }
+    }
+    return any_added;
+}
+
+bool InspectorView::batch_remove_component(AppContext& context, View<Entity> targets, StringView type_name)
+{
+    auto truth = context.services.try_get<EditorTruth*>();
+    if (targets.empty() || type_name == "TransformLocal") {
+        return false;
+    }
+
+    ScopedTransaction tx(truth, "Batch Remove " + String(type_name));
+    bool              any_removed = false;
+    for (Entity e : targets) {
+        if (remove_component(context, SceneNode(e), type_name)) {
+            any_removed = true;
+        }
+    }
+    return any_removed;
+}
+
+bool InspectorView::batch_reset_component(AppContext& context, View<Entity> targets, StringView type_name)
+{
+    auto truth = context.services.try_get<EditorTruth*>();
+    if (targets.empty()) {
+        return false;
+    }
+
+    ScopedTransaction tx(truth, "Batch Reset " + String(type_name));
+    bool              any_reset = false;
+    for (Entity e : targets) {
+        if (reset_component(context, SceneNode(e), type_name)) {
+            any_reset = true;
+        }
+    }
+    return any_reset;
+}
+
+bool InspectorView::batch_set_component_disabled(AppContext& context, View<Entity> targets, StringView type_name, bool disabled)
+{
+    auto truth = context.services.try_get<EditorTruth*>();
+    if (targets.empty() || type_name == "TransformLocal") {
+        return false;
+    }
+
+    String            verb = disabled ? "Batch Disable " : "Batch Enable ";
+    ScopedTransaction tx(truth, verb + String(type_name));
+    bool              any_changed = false;
+    for (Entity e : targets) {
+        if (set_component_disabled(context, SceneNode(e), type_name, disabled)) {
+            any_changed = true;
+        }
+    }
+    return any_changed;
 }
 
 // -----------------------------------------------------------------------------
@@ -899,7 +1251,11 @@ void InspectorView::draw_asset_inspector(AppContext& context)
         if (inspected_asset.read_only) {
             ui::badge("Read-Only", ui::StatusRole::Muted);
         }
+        draw_lock_button(context);
         ui::button("Close", [&]() {
+            if (locked) {
+                set_locked(context, false);
+            }
             clear_inspected_asset();
         },
             ui::ButtonRole::Ghost);
@@ -1399,8 +1755,12 @@ void InspectorView::flush_pending_edit(AppContext& context, World& world)
     pending_edit.component_name.clear();
 }
 
-void InspectorView::draw_add_component_picker(AppContext& context, World& world, ScriptLayer& scripting, SceneNode node)
+void InspectorView::draw_add_component_picker(AppContext& context, World& world, ScriptLayer& scripting, View<Entity> targets)
 {
+    if (targets.empty()) {
+        return;
+    }
+
     ui::separator();
     ui::row(ui::Alignment::Center, [&]() {
         ui::button(LYRA_ICON_NEW_FILE " Add Component", [&]() {
@@ -1428,8 +1788,17 @@ void InspectorView::draw_add_component_picker(AppContext& context, World& world,
                 if (!comp.name || !comp.add_component || StringView(comp.name) == "TransformLocal") {
                     continue;
                 }
-                if (comp.has_component && comp.has_component(world, node)) {
-                    continue;
+                if (comp.has_component) {
+                    bool all_have = true;
+                    for (Entity e : targets) {
+                        if (!comp.has_component(world, SceneNode(e))) {
+                            all_have = false;
+                            break;
+                        }
+                    }
+                    if (all_have) {
+                        continue;
+                    }
                 }
 
                 String title_str = component_title(comp);
@@ -1448,7 +1817,11 @@ void InspectorView::draw_add_component_picker(AppContext& context, World& world,
                 }
 
                 ui::button(item_label.c_str(), [&]() {
-                    (void)add_component(context, node, comp.name);
+                    if (targets.size() == 1) {
+                        (void)add_component(context, SceneNode(targets[0]), comp.name);
+                    } else {
+                        (void)batch_add_component(context, targets, comp.name);
+                    }
                     show_add_component_modal = false;
                     ui::close_modal();
                 });
@@ -1470,6 +1843,207 @@ void InspectorView::draw_add_component_picker(AppContext& context, World& world,
     }
 }
 
+void InspectorView::draw_multi_inspector(AppContext& context, World& world, View<Entity> targets)
+{
+    flush_pending_edit(context, world);
+
+    auto truth     = context.services.try_get<EditorTruth*>();
+    auto scene_mgr = context.services.try_get<SceneManager*>();
+
+    // multi-entity header with count badge & lock toggle
+    ui::row([&]() {
+        ui::label(LYRA_ICON_GROUP);
+        String badge_text = std::to_string(targets.size()) + " Entities Selected";
+        ui::badge(badge_text.c_str(), ui::StatusRole::Info);
+        ui::spacer();
+        draw_lock_button(context);
+    });
+    ui::separator();
+
+    // batch transform section (when all targets have TransformLocal)
+    bool all_have_transform = true;
+    for (Entity e : targets) {
+        if (!world.any_of<TransformLocal>(e)) {
+            all_have_transform = false;
+            break;
+        }
+    }
+
+    if (all_have_transform) {
+        const auto& ref_xform = world.get_component<TransformLocal>(targets[0]);
+        Vector3     ref_pos   = ref_xform.position;
+        Vector3     ref_rot   = glm::degrees(glm::eulerAngles(ref_xform.rotation));
+        Vector3     ref_scale = ref_xform.scale;
+
+        uint8_t pos_mixed   = 0;
+        uint8_t rot_mixed   = 0;
+        uint8_t scale_mixed = 0;
+        for (usize i = 1; i < targets.size(); ++i) {
+            const auto& x = world.get_component<TransformLocal>(targets[i]);
+            pos_mixed |= compute_vec3_mixed_mask(ref_pos, x.position);
+            rot_mixed |= compute_vec3_mixed_mask(ref_rot, glm::degrees(glm::eulerAngles(x.rotation)));
+            scale_mixed |= compute_vec3_mixed_mask(ref_scale, x.scale);
+        }
+
+        auto xform_menu = [&]() {
+            ui::menu_item(LYRA_ICON_REFRESH " Reset Transform (All)", [&]() {
+                (void)batch_reset_component(context, targets, "TransformLocal");
+            });
+        };
+
+        ui::section("Transform (Multi-Edit)", LYRA_ICON_TRANSFORM, xform_menu, [&]() {
+            if (pos_mixed || rot_mixed || scale_mixed) {
+                ui::row([&]() {
+                    ui::badge("— Mixed Values", ui::StatusRole::Warning);
+                    ui::label("Editing an axis applies to all selected entities", ui::StatusRole::Muted);
+                });
+            }
+
+            Vector3 edit_pos   = ref_pos;
+            Vector3 edit_rot   = ref_rot;
+            Vector3 edit_scale = ref_scale;
+
+            ui::properties([&]() {
+                ui::vec3(pos_mixed ? "Position (—)" : "Position", edit_pos, [&]() {
+                    uint8_t changed_axes = compute_axis_change_mask(ref_pos, edit_pos);
+                    if (changed_axes == 0) changed_axes = 0x7;
+                    (void)batch_set_position(context, targets, edit_pos, changed_axes);
+                });
+
+                ui::vec3(rot_mixed ? "Rotation (—)" : "Rotation", edit_rot, [&]() {
+                    uint8_t changed_axes = compute_axis_change_mask(ref_rot, edit_rot);
+                    if (changed_axes == 0) changed_axes = 0x7;
+                    (void)batch_set_rotation_euler(context, targets, edit_rot, changed_axes);
+                });
+
+                ui::VectorConfig scale_config;
+                scale_config.speed = 0.1f;
+                scale_config.reset = 1.0f;
+                ui::vec3(scale_mixed ? "Scale (—)" : "Scale", edit_scale, [&]() {
+                    uint8_t changed_axes = compute_axis_change_mask(ref_scale, edit_scale);
+                    if (changed_axes == 0) changed_axes = 0x7;
+                    (void)batch_set_scale(context, targets, edit_scale, changed_axes);
+                },
+                    scale_config);
+            });
+        });
+    }
+
+    // common reflected components section
+    if (auto scripting = context.services.try_get<ScriptLayer*>()) {
+        auto   common = collect_common_components(world, *scripting, targets);
+        String deferred_remove;
+        String deferred_reset;
+
+        for (auto comp : common) {
+            if (!comp || (!comp->inspect_fields && !comp->inspect)) {
+                continue;
+            }
+
+            bool any_disabled = false;
+            bool all_disabled = true;
+            if (comp->is_disabled) {
+                for (Entity e : targets) {
+                    bool d = comp->is_disabled(world, SceneNode(e));
+                    any_disabled |= d;
+                    all_disabled &= d;
+                }
+            } else {
+                all_disabled = false;
+            }
+            bool mixed_disabled = any_disabled && !all_disabled;
+
+            ComponentData pre_primary;
+            if (truth && comp->snapshot) {
+                pre_primary = comp->snapshot(world, SceneNode(targets[0]));
+            }
+
+            bool                     changed = false;
+            ComponentSlotHookContext hook_ctx{
+                .context   = &context,
+                .view      = this,
+                .entity    = targets[0],
+                .comp_name = comp->name,
+            };
+            InspectHooks hooks{
+                .user           = &hook_ctx,
+                .edit_reference = &edit_component_reference_hook,
+            };
+
+            auto comp_menu = [&]() {
+                if (comp->reset_component) {
+                    ui::menu_item(LYRA_ICON_REFRESH " Reset to Defaults (All)", [&]() {
+                        deferred_reset = comp->name;
+                    });
+                }
+                if (comp->remove_component) {
+                    ui::separator();
+                    ui::menu_item(LYRA_ICON_DELETE " Remove Component (All)", [&]() {
+                        deferred_remove = comp->name;
+                    });
+                }
+            };
+
+            String section_title = String(component_title(*comp)) + (mixed_disabled ? " (—)" : "");
+            if (comp->inspect_fields) {
+                if (comp->set_disabled) {
+                    ui::section(
+                        section_title.c_str(),
+                        component_icon(*comp),
+                        !all_disabled,
+                        [&](const bool& enabled) {
+                            (void)batch_set_component_disabled(context, targets, comp->name, !enabled);
+                        },
+                        comp_menu,
+                        [&]() {
+                            changed = comp->inspect_fields(world, SceneNode(targets[0]), &hooks);
+                        });
+                } else {
+                    ui::section(
+                        section_title.c_str(),
+                        component_icon(*comp),
+                        comp_menu,
+                        [&]() {
+                            changed = comp->inspect_fields(world, SceneNode(targets[0]), &hooks);
+                        });
+                }
+            } else {
+                changed = comp->inspect(world, SceneNode(targets[0]), &hooks);
+            }
+
+            if (changed && comp->snapshot && comp->restore) {
+                ComponentData post_primary = comp->snapshot(world, SceneNode(targets[0]));
+                if (truth) {
+                    ScopedTransaction tx(truth, "Batch Edit " + String(component_title(*comp)));
+                    truth->begin_modify_component(world, targets[0], comp->name, std::move(pre_primary), "Batch Edit");
+                    truth->end_modify(world, targets[0]);
+                    for (usize i = 1; i < targets.size(); ++i) {
+                        truth->begin_modify(world, targets[i], "Batch Edit");
+                        comp->restore(world, SceneNode(targets[i]), post_primary);
+                        truth->end_modify(world, targets[i]);
+                    }
+                } else {
+                    for (usize i = 1; i < targets.size(); ++i) {
+                        comp->restore(world, SceneNode(targets[i]), post_primary);
+                    }
+                }
+                if (scene_mgr) {
+                    scene_mgr->set_dirty(true);
+                }
+            }
+        }
+
+        if (!deferred_reset.empty()) {
+            (void)batch_reset_component(context, targets, deferred_reset);
+        }
+        if (!deferred_remove.empty()) {
+            (void)batch_remove_component(context, targets, deferred_remove);
+        }
+
+        draw_add_component_picker(context, world, *scripting, targets);
+    }
+}
+
 void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode node)
 {
     if (pending_edit.active) {
@@ -1480,28 +2054,18 @@ void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode 
     }
 
     if (node.entity == entt::null || !world.registry.valid(node.entity)) {
-        ui::label("No node selected", ui::StatusRole::Muted);
+        ui::row([&]() {
+            ui::label(locked ? "Locked target is no longer valid" : "No entity selected", ui::StatusRole::Muted);
+            ui::spacer();
+            draw_lock_button(context);
+        });
         ui::separator();
-        if (auto rm = context.services.try_get<RendererManager*>()) {
-            ui::section("Renderer", LYRA_ICON_SETTINGS, [&]() {
-                ui::properties([&]() {
-                    RendererBackend current_backend = rm->get_active_backend().value_or(RendererBackend::FORWARD);
-                    RendererBackend backend         = current_backend;
-                    ui::enumeration("Backend", backend);
-                    if (backend != current_backend) {
-                        (void)rm->switch_renderer(context, backend);
-                    }
-                });
-                ui::row([&]() {
-                    ui::button("Save Config", [&]() {
-                        (void)rm->save_config_file(Path("Renderer.toml"));
-                    });
-                    ui::button("Load Config", [&]() {
-                        (void)rm->load_config_file(Path("Renderer.toml"));
-                    });
-                });
-            });
-            rm->inspect();
+        ui::label("Select an entity in Hierarchy or an asset in Asset Browser.", ui::StatusRole::Muted);
+        if (auto vis = context.services.try_get<EditorPanelVisibility*>()) {
+            ui::button(LYRA_ICON_SUN " Open Environment Settings", [&]() {
+                vis->show_environment = true;
+            },
+                ui::ButtonRole::Ghost);
         }
         return;
     }
@@ -1538,6 +2102,7 @@ void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode 
                     }
                 }
             });
+            draw_lock_button(context);
         });
     }
 
@@ -1735,7 +2300,8 @@ void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode 
         }
 
         // searchable 'Add Component' picker button
-        draw_add_component_picker(context, world, *scripting, node);
+        Entity single_target[] = {node.entity};
+        draw_add_component_picker(context, world, *scripting, single_target);
 
         // related systems
         draw_related_systems(*scripting, world, node);

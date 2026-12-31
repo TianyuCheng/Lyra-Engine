@@ -34,19 +34,21 @@ namespace lyra
      */
     struct EditorPanelVisibility
     {
-        bool show_scene     = true;
-        bool show_hierarchy = true;
-        bool show_inspector = true;
-        bool show_assets    = true;
-        bool show_console   = true;
+        bool show_scene       = true;
+        bool show_hierarchy   = true;
+        bool show_inspector   = true;
+        bool show_environment = true;
+        bool show_assets      = true;
+        bool show_console     = true;
 
         void show_all()
         {
-            show_scene     = true;
-            show_hierarchy = true;
-            show_inspector = true;
-            show_assets    = true;
-            show_console   = true;
+            show_scene       = true;
+            show_hierarchy   = true;
+            show_inspector   = true;
+            show_environment = true;
+            show_assets      = true;
+            show_console     = true;
         }
     };
 

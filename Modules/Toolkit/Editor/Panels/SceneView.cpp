@@ -797,8 +797,9 @@ void SceneView::draw_viewport_overlays(AppContext& context)
         return;
     }
 
-    auto world = context.services.try_get<World*>();
-    auto ams   = context.services.try_get<AssetServer*>();
+    auto world     = context.services.try_get<World*>();
+    auto ams       = context.services.try_get<AssetServer*>();
+    auto hierarchy = context.services.try_get<HierarchyView*>();
     if (!world) {
         return;
     }
@@ -837,6 +838,9 @@ void SceneView::draw_viewport_overlays(AppContext& context)
         const Vector4 box_color(1.0f, 0.70f, 0.15f, 0.90f);
 
         for (Entity entity : get_selected_entities(context)) {
+            if (hierarchy && hierarchy->is_entity_hidden(*world, entity)) {
+                continue;
+            }
             auto tw = world->registry.try_get<TransformWorld>(entity);
             if (!tw) {
                 continue;
@@ -872,6 +876,9 @@ void SceneView::draw_viewport_overlays(AppContext& context)
         auto xform_view = world->registry.view<TransformWorld>();
         for (Entity entity : xform_view) {
             if (entity == active_cam_ent) {
+                continue;
+            }
+            if (hierarchy && hierarchy->is_entity_hidden(*world, entity)) {
                 continue;
             }
             bool is_cam   = world->registry.any_of<Camera>(entity);
@@ -924,9 +931,13 @@ Vector<Entity> SceneView::select_entities_in_rect(AppContext& context, Vector2 r
     Vector2   rmin(std::min(rect_min.x, rect_max.x), std::min(rect_min.y, rect_max.y));
     Vector2   rmax(std::max(rect_min.x, rect_max.x), std::max(rect_min.y, rect_max.y));
 
+    auto hierarchy  = context.services.try_get<HierarchyView*>();
     auto xform_view = world->registry.view<TransformWorld>();
     for (Entity entity : xform_view) {
         if (entity == active_cam_ent || !is_editable_entity(context, entity)) {
+            continue;
+        }
+        if (hierarchy && (hierarchy->is_entity_hidden(*world, entity) || hierarchy->is_entity_locked(*world, entity))) {
             continue;
         }
         if (!world->registry.any_of<Mesh, DirectionalLight, PointLight, SpotLight, Camera>(entity)) {
@@ -1040,10 +1051,14 @@ void SceneView::handle_gizmo(AppContext& context)
 
     ui::gizmo::begin_frame();
 
+    auto           hierarchy         = context.services.try_get<HierarchyView*>();
     Vector<Entity> selected_entities = filter_top_level_entities(*world, get_selected_entities(context));
     Vector<Entity> transform_targets;
     transform_targets.reserve(selected_entities.size());
     for (Entity e : selected_entities) {
+        if (hierarchy && (hierarchy->is_entity_hidden(*world, e) || hierarchy->is_entity_locked(*world, e))) {
+            continue;
+        }
         if (world->registry.any_of<TransformWorld>(e) && world->registry.any_of<TransformLocal>(e)) {
             transform_targets.push_back(e);
         }
@@ -1224,9 +1239,13 @@ void SceneView::pick_entity_at_screen_pos(AppContext& context, Vector2 screen_po
     float  closest_dist = std::numeric_limits<float>::max();
     Entity hit_entity   = entt::null;
 
+    auto hierarchy  = context.services.try_get<HierarchyView*>();
     auto xform_view = world->registry.view<TransformWorld>();
     for (auto entity : xform_view) {
         if (cam_entity != entt::null && entity == cam_entity) {
+            continue;
+        }
+        if (hierarchy && (hierarchy->is_entity_hidden(*world, entity) || hierarchy->is_entity_locked(*world, entity))) {
             continue;
         }
 

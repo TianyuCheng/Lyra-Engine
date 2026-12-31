@@ -39,11 +39,27 @@ namespace lyra
         void bind(Application& app);
         void update(AppContext& context);
 
+        // inspector lock (pin) controls
+        void set_locked(AppContext& context, bool lock);
+        void set_locked(bool lock);
+        bool is_locked() const { return locked; }
+        auto get_inspected_entities(AppContext& context) const -> Vector<Entity>;
+
         // component authoring actions (undoable via EditorTruth + marks SceneManager dirty)
         bool add_component(AppContext& context, SceneNode node, StringView type_name);
         bool remove_component(AppContext& context, SceneNode node, StringView type_name);
         bool reset_component(AppContext& context, SceneNode node, StringView type_name);
         bool set_component_disabled(AppContext& context, SceneNode node, StringView type_name, bool disabled);
+
+        // multi-entity batch inspection & editing (single-transaction undo via EditorTruth)
+        auto collect_common_components(const World& world, const ScriptLayer& scripting, View<Entity> targets) const -> Vector<const ComponentDescriptor*>;
+        bool batch_set_position(AppContext& context, View<Entity> targets, const Vector3& position, uint8_t axis_mask = 0x7);
+        bool batch_set_rotation_euler(AppContext& context, View<Entity> targets, const Vector3& euler_deg, uint8_t axis_mask = 0x7);
+        bool batch_set_scale(AppContext& context, View<Entity> targets, const Vector3& scale, uint8_t axis_mask = 0x7);
+        bool batch_add_component(AppContext& context, View<Entity> targets, StringView type_name);
+        bool batch_remove_component(AppContext& context, View<Entity> targets, StringView type_name);
+        bool batch_reset_component(AppContext& context, View<Entity> targets, StringView type_name);
+        bool batch_set_component_disabled(AppContext& context, View<Entity> targets, StringView type_name, bool disabled);
 
         // component value clipboard
         bool copy_component(AppContext& context, SceneNode node, StringView type_name);
@@ -102,8 +118,10 @@ namespace lyra
             String                   status_notice = {};
         };
 
+        void draw_lock_button(AppContext& context);
         void draw_inspector(AppContext& context, World& world, SceneNode node);
-        void draw_add_component_picker(AppContext& context, World& world, ScriptLayer& scripting, SceneNode node);
+        void draw_multi_inspector(AppContext& context, World& world, View<Entity> targets);
+        void draw_add_component_picker(AppContext& context, World& world, ScriptLayer& scripting, View<Entity> targets);
         void flush_pending_edit(AppContext& context, World& world);
 
         void draw_asset_inspector(AppContext& context);
@@ -118,7 +136,12 @@ namespace lyra
         ComponentClipboard     component_clipboard;
         EditorAssetPickerState asset_picker;
         InspectedAssetState    inspected_asset;
+        bool                   locked                       = false;
+        bool                   locked_on_asset              = false;
+        Vector<Entity>         locked_entities              = {};
+        Vector<Entity>         last_seen_entities           = {};
         Entity                 last_selected_entity         = entt::null;
+        usize                  last_selection_count         = 0;
         ulong                  last_asset_selection_version = 0;
         bool                   open_add_component_modal     = false;
         bool                   show_add_component_modal     = false;
