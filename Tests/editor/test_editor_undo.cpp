@@ -385,3 +385,36 @@ TEST_CASE("editor::undo::component_deltas_and_memory_bounded_history")
     CHECK_FALSE(truth.is_at_saved_state());
     CHECK(sm.is_dirty());
 }
+
+TEST_CASE("editor::undo::trim_redo_chain_and_dynamic_payload")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+    auto&  world = harness.world();
+    auto&  truth = harness.editor().truth;
+    auto&  ctx   = harness.context();
+    Entity e     = world.create("History");
+    world.registry.emplace<PointLight>(e);
+    for (int i = 1; i <= 4; ++i) {
+        truth.begin_modify_component(world, e, "PointLight", nullptr, "Edit");
+        world.get_component<PointLight>(e).intensity = float(i);
+        truth.end_modify(world, e);
+    }
+    truth.mark_saved();
+    for (int i = 0; i < 3; ++i)
+        REQUIRE(truth.undo(ctx));
+    truth.set_max_history(2);
+    REQUIRE(truth.redo(ctx));
+    CHECK_EQ(world.get_component<PointLight>(e).intensity, 2.f);
+    CHECK_FALSE(truth.is_at_saved_state());
+    truth.reset();
+    auto& skin = world.registry.emplace<SkinnedMesh>(e);
+    skin.bone_matrices.resize(2048);
+    truth.begin_modify_component(world, e, "SkinnedMesh", nullptr, "Bones");
+    skin.prev_bone_matrices.resize(2048);
+    truth.end_modify(world, e);
+    CHECK_GE(truth.retained_memory_bytes(), 6144u * sizeof(Matrix4x4));
+    truth.set_max_history_bytes(2048u * sizeof(Matrix4x4));
+    CHECK_FALSE(truth.can_undo());
+    CHECK_EQ(truth.retained_memory_bytes(), 0u);
+}

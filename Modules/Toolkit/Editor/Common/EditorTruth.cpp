@@ -110,8 +110,8 @@ void EditorTruth::reset()
     truth_to_entity.clear();
     entity_to_truth.clear();
     history.clear();
-    cursor            = 0;
-    saved_cursor      = 0;
+    cursor               = 0;
+    saved_cursor         = 0;
     transaction_depth    = 0;
     total_retained_bytes = 0;
     active_transaction.reset();
@@ -217,7 +217,7 @@ EntitySnapshot EditorTruth::capture_entity(const World& world, Entity entity, co
                         has_transform_snap = true;
                     }
                     bool  disabled = desc.is_disabled ? desc.is_disabled(world, SceneNode(entity)) : false;
-                    usize bytes    = (desc.component_size > 0) ? desc.component_size : 64u;
+                    usize bytes    = desc.payload_bytes(data);
                     metric_copied_bytes += bytes;
                     snap.components.push_back(ComponentSnapshot{
                         .type_name     = desc.name,
@@ -235,7 +235,7 @@ EntitySnapshot EditorTruth::capture_entity(const World& world, Entity entity, co
         metric_copied_bytes += xform_bytes;
         snap.components.push_back(ComponentSnapshot{
             .type_name     = "TransformLocal",
-            .data          = make_ref<TransformLocal>(world.get_component<TransformLocal>(SceneNode(entity))),
+            .data          = make_component_snapshot(world.get_component<TransformLocal>(SceneNode(entity))),
             .payload_bytes = xform_bytes,
         });
     }
@@ -261,7 +261,7 @@ ComponentSnapshot EditorTruth::capture_single_component(
     if (type_name == "TransformLocal") {
         if (auto t = world.registry.try_get<TransformLocal>(entity)) {
             out_present        = true;
-            snap.data          = make_ref<TransformLocal>(*t);
+            snap.data          = make_component_snapshot(*t);
             snap.payload_bytes = sizeof(TransformLocal);
             metric_copied_bytes += snap.payload_bytes;
         }
@@ -272,7 +272,7 @@ ComponentSnapshot EditorTruth::capture_single_component(
         if (desc->has_component && desc->snapshot && desc->has_component(world, SceneNode(entity))) {
             snap.data          = desc->snapshot(world, SceneNode(entity));
             snap.disabled      = desc->is_disabled ? desc->is_disabled(world, SceneNode(entity)) : false;
-            snap.payload_bytes = (desc->component_size > 0) ? desc->component_size : 64u;
+            snap.payload_bytes = desc->payload_bytes(snap.data);
             out_present        = static_cast<bool>(snap.data);
             if (out_present) {
                 metric_copied_bytes += snap.payload_bytes;
@@ -382,14 +382,14 @@ void EditorTruth::begin_modify_component(
         auto  desc       = find_descriptor(component_name, scripting);
         usize comp_bytes = (component_name == "TransformLocal")
                                ? sizeof(TransformLocal)
-                               : ((desc && desc->component_size > 0) ? desc->component_size : 64u);
+                               : (desc ? desc->payload_bytes(before_component) : 0u);
         bool  disabled   = (desc && desc->is_disabled) ? desc->is_disabled(world, SceneNode(entity)) : false;
         delta.had_before = true;
         delta.before     = ComponentSnapshot{
-                .type_name     = String(component_name),
-                .data          = std::move(before_component),
-                .disabled      = disabled,
-                .payload_bytes = comp_bytes,
+            .type_name     = String(component_name),
+            .data          = std::move(before_component),
+            .disabled      = disabled,
+            .payload_bytes = comp_bytes,
         };
         metric_copied_bytes += comp_bytes;
     } else {
@@ -467,20 +467,19 @@ void EditorTruth::end_transaction()
 usize EditorTruth::estimate_transaction_bytes(const TruthTransaction& tx)
 {
     auto snapshot_bytes = [](const EntitySnapshot& s) -> usize {
-        usize total = sizeof(EntitySnapshot) + s.name.size();
+        usize total = s.name.capacity() + s.components.capacity() * sizeof(ComponentSnapshot);
         for (const auto& c : s.components) {
-            total += sizeof(ComponentSnapshot) + c.type_name.size() + c.payload_bytes;
+            total += c.type_name.capacity() + c.payload_bytes;
         }
         return total;
     };
 
-    usize total = sizeof(TruthTransaction) + tx.label.size();
+    usize total = sizeof(TruthTransaction) + tx.label.capacity() + tx.ops.capacity() * sizeof(TruthOp);
     for (const auto& op : tx.ops) {
-        total += sizeof(TruthOp);
         if (op.kind == TruthOpKind::MODIFY_COMPONENT) {
-            total += op.delta.component_name.size() +
-                     op.delta.before.type_name.size() + op.delta.before.payload_bytes +
-                     op.delta.after.type_name.size() + op.delta.after.payload_bytes;
+            total += op.delta.component_name.capacity() +
+                     op.delta.before.type_name.capacity() + op.delta.before.payload_bytes +
+                     op.delta.after.type_name.capacity() + op.delta.after.payload_bytes;
         } else {
             total += snapshot_bytes(op.before) + snapshot_bytes(op.after);
         }
@@ -500,10 +499,15 @@ void EditorTruth::recompute_retained_bytes()
 void EditorTruth::enforce_history_limits()
 {
     usize evict_count = 0;
-    while (evict_count < history.size() &&
-           ((history.size() - evict_count) > max_history || total_retained_bytes > max_bytes)) {
-        total_retained_bytes -= history[evict_count].retained_bytes;
-        ++evict_count;
+    // Keep the undo/redo chain contiguous around the current state.
+    while (history.size() - evict_count > max_history || total_retained_bytes > max_bytes) {
+        if (cursor - evict_count >= history.size() - cursor && evict_count < cursor) {
+            total_retained_bytes -= history[evict_count++].retained_bytes;
+        } else {
+            total_retained_bytes -= history.back().retained_bytes;
+            history.pop_back();
+            if (saved_cursor && *saved_cursor > history.size()) saved_cursor.reset();
+        }
     }
 
     if (evict_count > 0) {
