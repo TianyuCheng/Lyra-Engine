@@ -20,6 +20,24 @@ run target="all" *args="":
 
 [unix]
 [positional-arguments]
+edit *args:
+    @{{PYTHON}} Tools/Scripts/build.py run --target editor -- "$@"
+
+[windows]
+edit *args="":
+    @{{PYTHON}} Tools/Scripts/build.py run --target editor -- {{args}}
+
+[unix]
+[positional-arguments]
+play *args:
+    @{{PYTHON}} Tools/Scripts/build.py run --target player -- "$@"
+
+[windows]
+play *args="":
+    @{{PYTHON}} Tools/Scripts/build.py run --target player -- {{args}}
+
+[unix]
+[positional-arguments]
 test *args:
     @{{PYTHON}} Tools/Scripts/build.py test "$@"
 

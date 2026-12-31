@@ -11,7 +11,9 @@ set(APUS_BUILD_TESTS      OFF CACHE BOOL "" FORCE)
 set(APUS_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(apus)
 
-add_library(apus::apus ALIAS apus)
+if(NOT TARGET apus::apus)
+  add_library(apus::apus ALIAS apus)
+endif()
 
 # mark apus as found
 set(apus_FOUND TRUE)

@@ -29,3 +29,10 @@ install(
   TARGETS lyra
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
+
+add_custom_target(
+  show-lyra
+  COMMAND ${CMAKE_COMMAND} -E echo $<TARGET_FILE_DIR:lyra>
+  COMMAND ${CMAKE_COMMAND} -E echo $<TARGET_FILE_NAME:lyra>
+  VERBATIM)
+set_target_properties(show-lyra PROPERTIES FOLDER "Targets")

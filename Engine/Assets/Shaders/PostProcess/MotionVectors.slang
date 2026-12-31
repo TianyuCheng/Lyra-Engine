@@ -57,7 +57,7 @@ ConstantBuffer<ObjectMotionParams> obj_params;
 
 struct VSInput
 {
-    [[lyra::location(0)]] float3 position : POSITION;
+    float3 position : POSITION;
 };
 
 struct VSOutput

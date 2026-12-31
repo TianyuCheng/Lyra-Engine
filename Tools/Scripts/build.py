@@ -105,21 +105,66 @@ def do_build(args: argparse.Namespace):
     preset = f"{config.generator}-{config.preset}"
     command = ["cmake", "--build", "--preset", preset]
     if args.target and args.target != "all":
-        target = args.target if args.target.startswith("lyra-") else f"lyra-{args.target}"
+        if args.target == "lyra" or args.target.startswith("lyra-"):
+            target = args.target
+        else:
+            target = f"lyra-{args.target}"
         command.extend(["--target", target])
     execute(command, check=True)
 
+def resolve_cli_path_args(cli_args: list[str], base_dir: Path) -> list[str]:
+    resolved = []
+    i = 0
+    while i < len(cli_args):
+        tok = cli_args[i]
+        if tok in ("-p", "--project") and i + 1 < len(cli_args):
+            p = Path(cli_args[i + 1])
+            if not p.is_absolute():
+                p = (base_dir / p).resolve()
+            resolved.extend([tok, str(p)])
+            i += 2
+        elif tok.startswith("--project="):
+            raw = tok.split("=", 1)[1]
+            p = Path(raw)
+            if not p.is_absolute():
+                p = (base_dir / p).resolve()
+            resolved.append(f"--project={p}")
+            i += 1
+        else:
+            resolved.append(tok)
+            i += 1
+    return resolved
+
 def do_run(args: argparse.Namespace):
-    do_build(args)
+    cli_subcommands = {
+        "editor": "edit",
+        "lyra-editor": "edit",
+        "player": "play",
+        "lyra-player": "play",
+    }
+    subcmd = cli_subcommands.get(args.target)
+    if subcmd or args.target == "lyra":
+        build_args = argparse.Namespace(target="lyra")
+        show_target = "show-lyra"
+    else:
+        build_args = args
+        show_target = f"show-{args.target}"
+
+    do_build(build_args)
     config = load_config()
     preset = f"{config.generator}-{config.preset}"
-    command = ["cmake", "--build", "--preset", preset, "--target", f"show-{args.target}"]
+    command = ["cmake", "--build", "--preset", preset, "--target", show_target]
     proc = execute(command, check=True, text=True, capture_output=True)
     info = proc.stdout.strip().splitlines()
     directory = info[-2].strip()
     executable = info[-1].strip()
     executable = os.path.join(directory, executable)
-    command = [executable] + args.args
+
+    forwarded_args = resolve_cli_path_args(args.args, Path.cwd())
+    if subcmd:
+        command = [executable, subcmd] + forwarded_args
+    else:
+        command = [executable] + forwarded_args
     print(">>> EXE:", executable)
 
     # run from BUILD_DIR to avoid cluttering project root

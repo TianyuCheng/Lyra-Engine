@@ -20,8 +20,14 @@ elseif (TARGET lightusd)
 endif()
 
 if (DEFINED _lightusd_target)
-  target_include_directories(${_lightusd_target} INTERFACE ${lightusd_SOURCE_DIR}/src)
-  add_library(lightusd::lightusd ALIAS ${_lightusd_target})
+  target_include_directories(${_lightusd_target} SYSTEM INTERFACE ${lightusd_SOURCE_DIR}/src)
+  target_compile_options(${_lightusd_target} PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:/w>
+    $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-w>
+  )
+  if(NOT TARGET lightusd::lightusd)
+    add_library(lightusd::lightusd ALIAS ${_lightusd_target})
+  endif()
   set_target_properties(${_lightusd_target} PROPERTIES FOLDER "Vendors")
 endif()
 

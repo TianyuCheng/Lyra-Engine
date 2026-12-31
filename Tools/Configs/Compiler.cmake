@@ -53,3 +53,8 @@ elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   # disable unknown custom attribute warning for GCC
   add_compile_options("-Wno-attributes")
 endif()
+
+if(APPLE)
+  # suppress benign duplicate static library warnings from transitive plugin dependencies
+  add_link_options("-Wl,-no_warn_duplicate_libraries")
+endif()
