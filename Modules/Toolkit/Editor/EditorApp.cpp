@@ -48,8 +48,8 @@ void EditorApp::bind(Application& app)
 
     app.bind(ui_layer);
     app.bind(layout);
-    app.bind(console);
     app.bind(files);
+    app.bind(console);
     app.bind(inspector);
     app.bind(environment);
     app.bind(hierarchy);

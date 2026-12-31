@@ -495,9 +495,40 @@ TEST_CASE("editor::inspector::lock_pin_and_multi_entity_batch_editing")
     CHECK(inspector.batch_add_component(ctx, targets, "AudioSourceComponent"));
     CHECK(world.any_of<AudioSourceComponent>(a));
     CHECK(world.any_of<AudioSourceComponent>(b));
+    CHECK(inspector.batch_remove_component(ctx, targets, "AudioSourceComponent"));
+    CHECK_FALSE(world.any_of<AudioSourceComponent>(a));
+    CHECK_FALSE(world.any_of<AudioSourceComponent>(b));
+    CHECK(ui::command::execute("edit.undo"));
+    CHECK(world.any_of<AudioSourceComponent>(a));
+    CHECK(world.any_of<AudioSourceComponent>(b));
     CHECK(ui::command::execute("edit.undo"));
     CHECK_FALSE(world.any_of<AudioSourceComponent>(a));
     CHECK_FALSE(world.any_of<AudioSourceComponent>(b));
+
+    // batch scale (Y axis only) & batch rotation (Y axis only) + single-step undo
+    world.get_component<TransformLocal>(a).scale = Vector3(1.0f, 1.0f, 1.0f);
+    world.get_component<TransformLocal>(b).scale = Vector3(2.0f, 1.0f, 3.0f);
+    CHECK(inspector.batch_set_scale(ctx, targets, Vector3(9.0f, 5.0f, 9.0f), 1u << 1));
+    CHECK_EQ(world.get_component<TransformLocal>(a).scale, Vector3(1.0f, 5.0f, 1.0f));
+    CHECK_EQ(world.get_component<TransformLocal>(b).scale, Vector3(2.0f, 5.0f, 3.0f));
+    CHECK(ui::command::execute("edit.undo"));
+    CHECK_EQ(world.get_component<TransformLocal>(a).scale, Vector3(1.0f, 1.0f, 1.0f));
+    CHECK_EQ(world.get_component<TransformLocal>(b).scale, Vector3(2.0f, 1.0f, 3.0f));
+
+    CHECK(inspector.batch_set_rotation_euler(ctx, targets, Vector3(0.0f, 45.0f, 0.0f), 1u << 1));
+    CHECK_EQ(glm::degrees(glm::eulerAngles(world.get_component<TransformLocal>(a).rotation)).y, doctest::Approx(45.0f).epsilon(0.1f));
+    CHECK_EQ(glm::degrees(glm::eulerAngles(world.get_component<TransformLocal>(b).rotation)).y, doctest::Approx(45.0f).epsilon(0.1f));
+    CHECK(ui::command::execute("edit.undo"));
+
+    // batch reset PointLight on both in 1 undo step
+    world.get_component<PointLight>(a).intensity = 444.0f;
+    world.get_component<PointLight>(b).intensity = 888.0f;
+    CHECK(inspector.batch_reset_component(ctx, targets, "PointLight"));
+    CHECK_EQ(world.get_component<PointLight>(a).intensity, doctest::Approx(PointLight{}.intensity));
+    CHECK_EQ(world.get_component<PointLight>(b).intensity, doctest::Approx(PointLight{}.intensity));
+    CHECK(ui::command::execute("edit.undo"));
+    CHECK_EQ(world.get_component<PointLight>(a).intensity, doctest::Approx(444.0f));
+    CHECK_EQ(world.get_component<PointLight>(b).intensity, doctest::Approx(888.0f));
     REQUIRE(harness.step(1));
 }
 

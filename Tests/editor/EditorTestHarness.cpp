@@ -72,7 +72,18 @@ EditorTestHarness::EditorTestHarness(const EditorTestConfig& config)
     ui::command::clear();
     reset_editor_modals();
 
-    m_project_root = create_temp_project_root();
+    m_cleanup_root = config.cleanup_root;
+    if (!config.project_root.empty()) {
+        m_project_root = config.project_root;
+        fs::create_directories(m_project_root / "Assets");
+        fs::create_directories(m_project_root / "Caches");
+        if (!fs::exists(m_project_root / "Project.toml")) {
+            std::ofstream(m_project_root / "Project.toml") << "[project]\nname = \"EditorTestProject\"\n";
+        }
+    } else {
+        m_project_root = create_temp_project_root();
+    }
+
     m_dialog_guard = make_own<ui::dialog::ScopedDialogHandler>(m_dialogs.make_handler());
 
     ProjectConfig proj_cfg{};
@@ -107,7 +118,11 @@ EditorTestHarness::EditorTestHarness(const EditorTestConfig& config)
         gui_desc.viewports = false;
         gui_desc.width     = config.width;
         gui_desc.height    = config.height;
-        gui_desc.layout_path.clear(); // disable imgui.ini persistence for test isolation
+        if (config.persist_layout) {
+            gui_desc.layout_path = m_project->get_caches_root() / "imgui.ini";
+        } else {
+            gui_desc.layout_path.clear(); // disable imgui.ini persistence for test isolation
+        }
 
         m_editor = make_own<EditorApp>(gui_desc, *m_project);
         m_editor->bind(*m_app);
@@ -126,7 +141,7 @@ EditorTestHarness::~EditorTestHarness()
     ui::command::clear();
     reset_editor_modals();
 
-    if (!m_project_root.empty()) {
+    if (m_cleanup_root && !m_project_root.empty()) {
         std::error_code ec;
         fs::remove_all(m_project_root, ec);
     }

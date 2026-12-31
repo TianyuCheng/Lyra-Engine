@@ -60,7 +60,7 @@ static String format_fps_status(float fps, float frame_time_ms)
 ui::workspace::WorkspaceLayout EditorLayout::preset_layout(EditorLayoutPreset preset)
 {
     ui::workspace::WorkspaceLayout layout{};
-    layout.top = 0.06f;
+    layout.top = 0.085f;
 
     switch (preset) {
         case EditorLayoutPreset::DEFAULT:
@@ -111,7 +111,7 @@ EditorLayout::EditorLayout(const EditorLayoutDescriptor& descriptor, const Path&
       storage_path(storage_path)
 {
     if (this->descriptor.layout.top <= 0.0f) {
-        this->descriptor.layout.top = 0.06f;
+        this->descriptor.layout.top = 0.085f;
     }
     if (this->descriptor.layout.left > 0.0f) {
         expanded_left_ratio = this->descriptor.layout.left;
@@ -129,6 +129,56 @@ void EditorLayout::bind(Application& app)
 {
     app.get_services().add<EditorLayout*>(this);
     app.bind<AppEvent::UPDATE, &EditorLayout::update>(*this);
+}
+
+void EditorLayout::sync_panel_visibility(AppContext& context) const
+{
+    auto vis = context.services.try_get<EditorPanelVisibility*>();
+    if (!vis) {
+        return;
+    }
+
+    switch (active_preset) {
+        case EditorLayoutPreset::DEFAULT:
+            vis->show_all();
+            break;
+        case EditorLayoutPreset::LOOKDEV:
+            vis->show_scene       = true;
+            vis->show_hierarchy   = true;
+            vis->show_inspector   = true;
+            vis->show_environment = true;
+            vis->show_assets      = true;
+            vis->show_console     = false;
+            break;
+        case EditorLayoutPreset::PROFILING:
+            vis->show_scene       = true;
+            vis->show_hierarchy   = true;
+            vis->show_inspector   = true;
+            vis->show_environment = false;
+            vis->show_assets      = false;
+            vis->show_console     = true;
+            break;
+        case EditorLayoutPreset::WIDE_VIEWPORT:
+            vis->show_scene       = true;
+            vis->show_hierarchy   = false;
+            vis->show_inspector   = false;
+            vis->show_environment = false;
+            vis->show_assets      = false;
+            vis->show_console     = false;
+            break;
+    }
+
+    if (left_collapsed) {
+        vis->show_hierarchy = false;
+    }
+    if (right_collapsed) {
+        vis->show_inspector   = false;
+        vis->show_environment = false;
+    }
+    if (bottom_collapsed) {
+        vis->show_assets  = false;
+        vis->show_console = false;
+    }
 }
 
 void EditorLayout::load_state_from_disk()
@@ -149,6 +199,7 @@ void EditorLayout::load_state_from_disk()
         if (!j.is_object()) {
             return;
         }
+
         if (j.contains("preset") && j["preset"].is_string()) {
             String p = j["preset"].get<String>();
             if (p == "LOOKDEV") {
@@ -174,6 +225,7 @@ void EditorLayout::load_state_from_disk()
             bottom_collapsed = j["bottom_collapsed"].get<bool>();
             if (bottom_collapsed) descriptor.layout.bottom = 0.0f;
         }
+        pending_visibility_sync = true;
     } catch (...) {
         // ignore malformed cache files
     }
@@ -217,37 +269,7 @@ void EditorLayout::apply_preset(AppContext& context, EditorLayoutPreset preset)
     if (!right_collapsed) expanded_right_ratio = descriptor.layout.right;
     if (!bottom_collapsed) expanded_bottom_ratio = descriptor.layout.bottom;
 
-    if (auto vis = context.services.try_get<EditorPanelVisibility*>()) {
-        switch (preset) {
-            case EditorLayoutPreset::DEFAULT:
-                vis->show_all();
-                break;
-            case EditorLayoutPreset::LOOKDEV:
-                vis->show_scene       = true;
-                vis->show_hierarchy   = true;
-                vis->show_inspector   = true;
-                vis->show_environment = true;
-                vis->show_assets      = true;
-                vis->show_console     = false;
-                break;
-            case EditorLayoutPreset::PROFILING:
-                vis->show_scene       = true;
-                vis->show_hierarchy   = true;
-                vis->show_inspector   = true;
-                vis->show_environment = false;
-                vis->show_assets      = false;
-                vis->show_console     = true;
-                break;
-            case EditorLayoutPreset::WIDE_VIEWPORT:
-                vis->show_scene       = true;
-                vis->show_hierarchy   = false;
-                vis->show_inspector   = false;
-                vis->show_environment = false;
-                vis->show_assets      = false;
-                vis->show_console     = false;
-                break;
-        }
-    }
+    sync_panel_visibility(context);
 
     ui::workspace::reset_layout();
     save_state_to_disk();
@@ -505,6 +527,11 @@ void EditorLayout::update(AppContext& context)
         if (time->delta_time > 1e-5f && time->delta_time < 1.0f) {
             smoothed_dt = smoothed_dt * 0.9f + time->delta_time * 0.1f;
         }
+    }
+
+    if (pending_visibility_sync) {
+        pending_visibility_sync = false;
+        sync_panel_visibility(context);
     }
 
     ui::workspace::dockspace(descriptor.flags, descriptor.layout);

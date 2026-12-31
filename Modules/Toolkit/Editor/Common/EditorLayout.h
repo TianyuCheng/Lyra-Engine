@@ -87,19 +87,21 @@ namespace lyra
         void render_workspace_shell_bar(AppContext& context);
         void render_activity_controls(AppContext& context);
         void render_status_controls(AppContext& context);
+        void sync_panel_visibility(AppContext& context) const;
         void load_state_from_disk();
         void save_state_to_disk() const;
 
-        EditorLayoutDescriptor descriptor            = {};
-        Path                   storage_path          = {};
-        EditorLayoutPreset     active_preset         = EditorLayoutPreset::DEFAULT;
-        bool                   left_collapsed        = false;
-        bool                   right_collapsed       = false;
-        bool                   bottom_collapsed      = false;
-        float                  expanded_left_ratio   = 0.18f;
-        float                  expanded_right_ratio  = 0.24f;
-        float                  expanded_bottom_ratio = 0.28f;
-        float                  smoothed_dt           = 1.0f / 60.0f;
+        EditorLayoutDescriptor descriptor              = {};
+        Path                   storage_path            = {};
+        EditorLayoutPreset     active_preset           = EditorLayoutPreset::DEFAULT;
+        bool                   left_collapsed          = false;
+        bool                   right_collapsed         = false;
+        bool                   bottom_collapsed        = false;
+        bool                   pending_visibility_sync = false;
+        float                  expanded_left_ratio     = 0.18f;
+        float                  expanded_right_ratio    = 0.24f;
+        float                  expanded_bottom_ratio   = 0.28f;
+        float                  smoothed_dt             = 1.0f / 60.0f;
     };
 
 } // namespace lyra

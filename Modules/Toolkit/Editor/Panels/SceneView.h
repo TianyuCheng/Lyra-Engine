@@ -107,6 +107,7 @@ namespace lyra
             gizmo_using_query = nullptr;
         }
 
+        bool is_gizmo_drawn() const { return gizmo_drawn; }
         bool is_gizmo_using() const { return gizmo_using_query ? gizmo_using_query() : false; }
         bool is_gizmo_hovered() const { return gizmo_hover_query ? gizmo_hover_query() : false; }
         bool is_gizmo_captured() const { return is_gizmo_hovered() || is_gizmo_using(); }

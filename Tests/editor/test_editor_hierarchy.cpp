@@ -327,13 +327,31 @@ TEST_CASE("editor::hierarchy::visibility_pick_lock_and_type_filtered_search")
     CHECK(HierarchyView::subtree_matches_filter(world, tree, group_idx, "t:PointLight", scripting));
     CHECK_FALSE(HierarchyView::subtree_matches_filter(world, tree, group_idx, "t:Camera", scripting));
 
-    // t:hidden and t:locked filters
-    hierarchy.set_entity_hidden(world, sun, true);
-    hierarchy.set_entity_locked(cam, true);
+    // t:hidden and t:locked filters + gizmo suppression & destroyed-entity pruning
+    harness.selection().select_only(cube);
+    REQUIRE(harness.step(2));
+    CHECK(scene_v.is_gizmo_drawn());
+
+    hierarchy.toggle_entity_locked(cube);
+    REQUIRE(harness.step(2));
+    CHECK_FALSE(scene_v.is_gizmo_drawn());
+    hierarchy.toggle_entity_locked(cube);
+    REQUIRE(harness.step(2));
+    CHECK(scene_v.is_gizmo_drawn());
+
+    hierarchy.toggle_entity_hidden(world, sun);
+    hierarchy.toggle_entity_locked(cam);
     CHECK(hierarchy.entity_matches_filter(world, sun, "t:hidden", scripting));
     CHECK_FALSE(hierarchy.entity_matches_filter(world, cam, "t:hidden", scripting));
     CHECK(hierarchy.entity_matches_filter(world, cam, "t:locked", scripting));
+
+    // destroying a hidden/locked entity prunes stale entries cleanly on next update
+    world.destroy_tree(SceneNode(cam));
+    REQUIRE(harness.step(2));
+    CHECK_EQ(hierarchy.locked_count(), 0u);
+
     hierarchy.unhide_all(world);
     hierarchy.unlock_all();
+    CHECK_EQ(hierarchy.hidden_count(), 0u);
     REQUIRE(harness.step(1));
 }

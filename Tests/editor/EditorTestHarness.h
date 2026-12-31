@@ -42,11 +42,14 @@ namespace lyra::testing
 
     struct EditorTestConfig
     {
-        uint       width        = 1280;
-        uint       height       = 720;
-        bool       docking      = true;
-        bool       mount_editor = true;
-        RHIBackend rhi_backend  = RHIBackend::MOCKGPU;
+        uint       width          = 1280;
+        uint       height         = 720;
+        bool       docking        = true;
+        bool       mount_editor   = true;
+        bool       persist_layout = false;
+        Path       project_root   = {};
+        bool       cleanup_root   = true;
+        RHIBackend rhi_backend    = RHIBackend::MOCKGPU;
     };
 
     /// @brief Reusable headless test harness for driving Lyra Editor panels and full-editor workflows
@@ -96,6 +99,7 @@ namespace lyra::testing
 
     private:
         Path                                 m_project_root;
+        bool                                 m_cleanup_root = true;
         MockDialogController                 m_dialogs;
         Own<ui::dialog::ScopedDialogHandler> m_dialog_guard;
         Own<Project>                         m_project;
