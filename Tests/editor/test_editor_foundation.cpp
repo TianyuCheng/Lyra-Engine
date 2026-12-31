@@ -197,3 +197,52 @@ TEST_CASE("editor::headless::console_log_capture_and_clear_command")
     });
     CHECK_FALSE(found);
 }
+
+TEST_CASE("editor::console::collapse_counts_case_insensitive_and_copy")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& console_view = harness.editor().console;
+    auto& console      = get_console_sink()->get_console();
+    console.clear();
+
+    auto logger = create_logger("ConsoleUXTest", LogLevel::trace);
+    logger->warn("RepeatedWarningMessage");
+    logger->warn("RepeatedWarningMessage");
+    logger->warn("RepeatedWarningMessage");
+    logger->error("MixedCaseShaderError");
+    logger->info("StartupComplete");
+    REQUIRE(harness.step(2));
+
+    // 1. per-level counts match emitted messages
+    auto counts = console_view.get_level_counts();
+    CHECK(counts[static_cast<usize>(LogLevel::warn)] >= 3);
+    CHECK(counts[static_cast<usize>(LogLevel::err)] >= 1);
+    CHECK(counts[static_cast<usize>(LogLevel::info)] >= 1);
+
+    // 2. case-insensitive search filter
+    console_view.set_filter_text("mixedcaseshadererror");
+    auto filtered = console_view.collect_visible_entries();
+    REQUIRE_EQ(filtered.size(), 1);
+    CHECK(filtered[0].payload.find("MixedCaseShaderError") != String::npos);
+
+    // 3. collapse identical consecutive messages with count badge + formatted copy
+    console_view.set_filter_text("repeatedwarningmessage");
+    console_view.set_collapse_duplicates(false);
+    CHECK_EQ(console_view.collect_visible_entries().size(), 3);
+
+    console_view.set_collapse_duplicates(true);
+    auto collapsed = console_view.collect_visible_entries();
+    REQUIRE_EQ(collapsed.size(), 1);
+    CHECK_EQ(collapsed[0].count, 3u);
+
+    String copied = console_view.copy_all_visible();
+    CHECK(copied.find("RepeatedWarningMessage") != String::npos);
+    CHECK(copied.find("(x3)") != String::npos);
+    REQUIRE(harness.step(1));
+
+    // reset console filter state
+    console_view.set_filter_text("");
+    console_view.set_collapse_duplicates(false);
+}

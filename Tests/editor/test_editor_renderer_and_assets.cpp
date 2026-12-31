@@ -275,3 +275,74 @@ TEST_CASE("editor::hot_reload::mesh_texture_material_and_shader_invalidation")
     REQUIRE(harness.step(3));
     CHECK(harness.gui().has_draw_data());
 }
+
+TEST_CASE("editor::asset_browser::import_move_duplicate_copy_paste_and_create")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& browser = harness.editor().files;
+    Path  assets  = harness.project().get_assets_root();
+
+    // 1. Create Material and Pipeline assets
+    REQUIRE(browser.action_create_material("PbrMetal"));
+    CHECK(fs::exists(assets / "PbrMetal.material"));
+
+    REQUIRE(browser.action_create_pipeline("CustomForward"));
+    CHECK(fs::exists(assets / "CustomForward.pipeline"));
+
+    // 2. Import external file via dialog handler
+    Path external_src = fs::temp_directory_path() / "lyra_browser_import_test.txt";
+    {
+        std::ofstream f(external_src);
+        f << "imported-asset-content";
+    }
+    harness.dialogs().push_open_file(external_src);
+    REQUIRE(browser.action_import_file());
+    CHECK(fs::exists(assets / "lyra_browser_import_test.txt"));
+
+    // 3. Duplicate selected asset
+    REQUIRE(browser.select_asset_file(assets / "PbrMetal.material"));
+    REQUIRE(browser.action_duplicate_selected());
+    CHECK(fs::exists(assets / "PbrMetal_Copy.material"));
+
+    // 4. Copy & Paste into subfolder + Up navigation
+    Path sub_dir = assets / "SubFolder";
+    REQUIRE(fs::create_directory(sub_dir));
+    REQUIRE(browser.select_asset_file(assets / "CustomForward.pipeline"));
+    REQUIRE(browser.action_copy_selected());
+
+    browser.navigate_to(sub_dir, AssetBrowserDomain::App, true);
+    REQUIRE(harness.step(1));
+    CHECK(browser.can_go_up());
+    REQUIRE(browser.action_paste_into_current());
+    CHECK(fs::exists(sub_dir / "CustomForward.pipeline"));
+
+    browser.action_navigate_up();
+    REQUIRE(harness.step(1));
+    CHECK_FALSE(browser.can_go_up());
+
+    // 5. Drag-move asset into subfolder
+    REQUIRE(browser.move_asset_to_directory("app://PbrMetal.material", sub_dir));
+    CHECK_FALSE(fs::exists(assets / "PbrMetal.material"));
+    CHECK(fs::exists(sub_dir / "PbrMetal.material"));
+
+    // 6. Type filter, sort mode, select all & list view mode
+    browser.set_type_filter(AssetTypeFilter::MATERIALS);
+    browser.set_sort_mode(AssetSortMode::NAME_DESC);
+    browser.set_view_mode(AssetViewMode::LIST);
+    REQUIRE(harness.step(2));
+
+    browser.action_select_all();
+    bool saw_mat_copy = false;
+    for (const auto& item : browser.get_selection().items) {
+        if (item == "PbrMetal_Copy.material") {
+            saw_mat_copy = true;
+        }
+        CHECK_NE(item, "lyra_browser_import_test.txt");
+    }
+    CHECK(saw_mat_copy);
+
+    std::error_code ec;
+    fs::remove(external_src, ec);
+}

@@ -233,7 +233,9 @@ void EditorRenderer::render(const GPUSurfaceTexture& swapchain, AppContext& cont
             targets->color = current_color;
             targets->depth = current_depth;
         }
-        overlay_ctx.invoke<RenderEvent::OVERLAY>();
+        if (scene_view->get_overlay_settings().show_grid) {
+            overlay_ctx.invoke<RenderEvent::OVERLAY>();
+        }
         if (auto targets = overlay_ctx.frame_data ? overlay_ctx.frame_data->try_get<SceneTargets>() : nullptr) {
             final_scene_color = targets->color;
         } else {

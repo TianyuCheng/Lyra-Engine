@@ -16,10 +16,53 @@
 #include "Common/EditorTruth.h"
 #include "Common/EditorActions.h"
 
-#define LYRA_SCENE_WINDOW_NAME (LYRA_ICON_SCENE " Scene")
-#define LYRA_CAMERA_MODAL_NAME (LYRA_ICON_CAMERA " Viewport Camera")
+#define LYRA_SCENE_WINDOW_NAME   (LYRA_ICON_SCENE " Scene")
+#define LYRA_CAMERA_MODAL_NAME   (LYRA_ICON_CAMERA " Viewport Camera")
+#define LYRA_VIEW_SETTINGS_MODAL (LYRA_ICON_SETTINGS " Viewport Settings")
 
 using namespace lyra;
+
+static bool project_world_to_canvas(
+    const Matrix4x4& view_proj,
+    const Vector3&   world_pos,
+    Vector2          canvas_pos,
+    Vector2          canvas_extent,
+    Vector2&         out_screen)
+{
+    Vector4 clip = view_proj * Vector4(world_pos, 1.0f);
+    if (clip.w <= 1e-5f) {
+        return false;
+    }
+    Vector3 ndc = Vector3(clip) / clip.w;
+    if (ndc.z < 0.0f || ndc.z > 1.0f) {
+        return false;
+    }
+    out_screen.x = canvas_pos.x + (ndc.x * 0.5f + 0.5f) * canvas_extent.x;
+    out_screen.y = canvas_pos.y + (0.5f - ndc.y * 0.5f) * canvas_extent.y;
+    return true;
+}
+
+static Bounds3D compute_entity_local_bounds(const World& world, AssetServer* ams, Entity entity)
+{
+    if (auto mesh_comp = world.registry.try_get<Mesh>(entity)) {
+        const MeshAsset*     asset = nullptr;
+        Ref<const MeshAsset> asset_pin;
+        if (const auto proc = find_procedural_mesh(mesh_comp->mesh.guid)) {
+            asset = proc;
+        } else if (ams && mesh_comp->mesh.valid()) {
+            asset_pin = ams->get_asset(mesh_comp->mesh);
+            asset     = asset_pin.get();
+        }
+        if (asset) {
+            Vector3 ext = asset->max_bounds - asset->min_bounds;
+            if (ext.x > 1e-4f || ext.y > 1e-4f || ext.z > 1e-4f) {
+                return Bounds3D(asset->min_bounds, asset->max_bounds);
+            }
+        }
+        return Bounds3D(Vector3(-0.5f), Vector3(0.5f));
+    }
+    return Bounds3D(Vector3(-0.3f), Vector3(0.3f));
+}
 
 static void recompute_camera_projection(Camera& cam, float aspect)
 {
@@ -573,10 +616,36 @@ void SceneView::render_toolbar(AppContext& context, bool)
             gizmo_mode = val ? ui::gizmo::Mode::Local : ui::gizmo::Mode::World;
         });
 
-        // snapping toggle
+        // snapping toggle + temporary hold-Ctrl indicator
         ui::toggle_button("Snap", gizmo_snap.snap_enabled, [&](bool val) {
             gizmo_snap.snap_enabled = val;
         });
+        ui::tooltip("Toggle Snap (Hold Ctrl/Cmd during drag to temporarily invert)");
+
+        ui::separator();
+
+        // grid overlay toggle
+        ui::toggle_button("Grid", overlays.show_grid, [&](bool val) {
+            overlays.show_grid = val;
+        });
+
+        // perspective / orthographic editor camera toggle
+        bool is_ortho = (editor_camera.camera.type == ProjectionType::ORTHOGRAPHIC);
+        ui::toggle_button(is_ortho ? "Ortho" : "Persp", is_ortho, [&](bool val) {
+            editor_camera.camera.type = val ? ProjectionType::ORTHOGRAPHIC : ProjectionType::PERSPECTIVE;
+            Vector2 ext               = canvas.get_extent();
+            if (ext.x > 0.0f && ext.y > 0.0f) {
+                editor_camera.update_projection(ext.x / ext.y);
+            }
+        });
+        ui::tooltip("Toggle Editor Camera Perspective / Orthographic");
+
+        // viewport snap, overlay & camera settings modal
+        ui::icon_button(LYRA_ICON_SETTINGS, [&]() {
+            show_view_settings = true;
+            open_view_settings = true;
+        },
+            "Viewport Settings (Snap, Overlays, Camera Speed)", ui::ButtonRole::Ghost);
 
         ui::separator();
 
@@ -640,6 +709,257 @@ void SceneView::render_toolbar(AppContext& context, bool)
             "Stop (Restore Scene)", is_play || is_paused || play_snapshot.active, ui::ButtonRole::Standard);
         ui::spacer();
     });
+}
+
+bool SceneView::is_snap_effective() const
+{
+    return gizmo_snap.snap_enabled ^ ui::is_key_down(KeyButton::CTRL);
+}
+
+void SceneView::render_viewport_settings_modal(AppContext&)
+{
+    if (open_view_settings) {
+        ui::open_modal(LYRA_VIEW_SETTINGS_MODAL);
+        open_view_settings = false;
+    }
+
+    if (!show_view_settings) {
+        return;
+    }
+
+    ui::modal(LYRA_VIEW_SETTINGS_MODAL, &show_view_settings, [&]() {
+        ui::section("Snap Increments", LYRA_ICON_TRANSFORM, [&]() {
+            ui::properties([&]() {
+                ui::toggle("Snap Enabled", gizmo_snap.snap_enabled);
+                ui::VectorConfig t_cfg{0.1f, 0.01f, 100.0f, 1.0f};
+                ui::vec3("Translate", gizmo_snap.translation_snap, t_cfg);
+                ui::ScalarConfig r_cfg{1.0f, 1.0f, 90.0f, 15.0f};
+                ui::number("Rotate (deg)", gizmo_snap.rotation_snap, r_cfg);
+                ui::ScalarConfig s_cfg{0.05f, 0.01f, 10.0f, 0.1f};
+                ui::number("Scale", gizmo_snap.scale_snap, s_cfg);
+            });
+        });
+
+        ui::section("Viewport Overlays", LYRA_ICON_SCENE, [&]() {
+            ui::properties([&]() {
+                ui::toggle("Show Grid", overlays.show_grid);
+                ui::toggle("Selection Bounds", overlays.show_selection_bounds);
+                ui::toggle("Light / Camera Icons", overlays.show_entity_icons);
+            });
+        });
+
+        ui::section("Editor Camera", LYRA_ICON_CAMERA, [&]() {
+            ui::properties([&]() {
+                ui::enumeration<ProjectionType>("Projection", editor_camera.camera.type, [&](const ProjectionType&) {
+                    Vector2 ext = canvas.get_extent();
+                    if (ext.x > 0.0f && ext.y > 0.0f) {
+                        editor_camera.update_projection(ext.x / ext.y);
+                    }
+                });
+                ui::ScalarConfig speed_cfg{0.5f, 0.5f, 100.0f, 10.0f};
+                ui::number("Fly Speed", editor_camera.move_speed, speed_cfg);
+                if (editor_camera.camera.type == ProjectionType::PERSPECTIVE) {
+                    ui::ScalarConfig fov_cfg{0.5f, 15.0f, 140.0f, 60.0f};
+                    ui::number("FOV", editor_camera.camera.fov, [&]() {
+                        Vector2 ext = canvas.get_extent();
+                        if (ext.x > 0.0f && ext.y > 0.0f) {
+                            editor_camera.update_projection(ext.x / ext.y);
+                        }
+                    },
+                        fov_cfg);
+                } else {
+                    ui::ScalarConfig ortho_cfg{0.5f, 1.0f, 200.0f, 10.0f};
+                    ui::number("Ortho Size", editor_camera.camera.size, [&]() {
+                        Vector2 ext = canvas.get_extent();
+                        if (ext.x > 0.0f && ext.y > 0.0f) {
+                            editor_camera.update_projection(ext.x / ext.y);
+                        }
+                    },
+                        ortho_cfg);
+                }
+            });
+        });
+
+        ui::separator();
+        ui::row(ui::Alignment::End, [&]() {
+            ui::button("Close", [&]() {
+                show_view_settings = false;
+                ui::close_modal();
+            },
+                ui::ButtonRole::Primary);
+        });
+    });
+}
+
+void SceneView::draw_viewport_overlays(AppContext& context)
+{
+    if (!overlays.show_selection_bounds && !overlays.show_entity_icons) {
+        return;
+    }
+
+    auto world = context.services.try_get<World*>();
+    auto ams   = context.services.try_get<AssetServer*>();
+    if (!world) {
+        return;
+    }
+
+    Vector2 screen_pos = canvas.get_screen_pos();
+    Vector2 extent     = canvas.get_extent();
+    if (extent.x <= 0.0f || extent.y <= 0.0f) {
+        return;
+    }
+
+    Camera    cam_comp{};
+    Matrix4x4 cam_world_xform(1.0f);
+    Entity    active_cam_ent = entt::null;
+    if (!resolve_active_camera(context, cam_comp, cam_world_xform, &active_cam_ent)) {
+        return;
+    }
+
+    Matrix4x4 view_proj = cam_comp.projection * glm::inverse(cam_world_xform);
+
+    // 1. draw 2D projected wireframe bounding boxes around selected entities
+    if (overlays.show_selection_bounds) {
+        static constexpr int k_edges[12][2] = {
+            {0, 1},
+            {1, 3},
+            {3, 2},
+            {2, 0},
+            {4, 5},
+            {5, 7},
+            {7, 6},
+            {6, 4},
+            {0, 4},
+            {1, 5},
+            {2, 6},
+            {3, 7},
+        };
+        const Vector4 box_color(1.0f, 0.70f, 0.15f, 0.90f);
+
+        for (Entity entity : get_selected_entities(context)) {
+            auto tw = world->registry.try_get<TransformWorld>(entity);
+            if (!tw) {
+                continue;
+            }
+            Bounds3D      lb         = compute_entity_local_bounds(*world, ams, entity);
+            const Vector3 corners[8] = {
+                {lb.min.x, lb.min.y, lb.min.z},
+                {lb.max.x, lb.min.y, lb.min.z},
+                {lb.min.x, lb.max.y, lb.min.z},
+                {lb.max.x, lb.max.y, lb.min.z},
+                {lb.min.x, lb.min.y, lb.max.z},
+                {lb.max.x, lb.min.y, lb.max.z},
+                {lb.min.x, lb.max.y, lb.max.z},
+                {lb.max.x, lb.max.y, lb.max.z},
+            };
+
+            Vector2 projected[8];
+            bool    visible[8];
+            for (int i = 0; i < 8; ++i) {
+                Vector3 wp = Vector3(tw->xform * Vector4(corners[i], 1.0f));
+                visible[i] = project_world_to_canvas(view_proj, wp, screen_pos, extent, projected[i]);
+            }
+            for (const auto& edge : k_edges) {
+                if (visible[edge[0]] && visible[edge[1]]) {
+                    ui::draw_line(projected[edge[0]], projected[edge[1]], box_color, 1.5f);
+                }
+            }
+        }
+    }
+
+    // 2. draw screen-space indicator icons for lights and scene cameras
+    if (overlays.show_entity_icons) {
+        auto xform_view = world->registry.view<TransformWorld>();
+        for (Entity entity : xform_view) {
+            if (entity == active_cam_ent) {
+                continue;
+            }
+            bool is_cam   = world->registry.any_of<Camera>(entity);
+            bool is_light = world->registry.any_of<DirectionalLight, PointLight, SpotLight, Sun>(entity);
+            if (!is_cam && !is_light) {
+                continue;
+            }
+
+            Vector3 wp = Vector3(xform_view.get<TransformWorld>(entity).xform[3]);
+            Vector2 sp{};
+            if (!project_world_to_canvas(view_proj, wp, screen_pos, extent, sp)) {
+                continue;
+            }
+            if (sp.x < screen_pos.x || sp.x > screen_pos.x + extent.x ||
+                sp.y < screen_pos.y || sp.y > screen_pos.y + extent.y) {
+                continue;
+            }
+
+            Vector4 fill_col   = is_cam ? Vector4(0.30f, 0.70f, 1.0f, 0.85f) : Vector4(1.0f, 0.88f, 0.30f, 0.85f);
+            Vector4 border_col = Vector4(0.08f, 0.08f, 0.10f, 0.95f);
+            ui::draw_circle(sp, 6.0f, fill_col, true);
+            ui::draw_circle(sp, 6.5f, border_col, false, 1.5f);
+        }
+    }
+}
+
+Vector<Entity> SceneView::select_entities_in_rect(AppContext& context, Vector2 rect_min, Vector2 rect_max, bool additive)
+{
+    Vector<Entity> matched;
+    auto           world     = context.services.try_get<World*>();
+    auto           selection = context.services.try_get<HierarchyView::Selection*>();
+    if (!world || !selection) {
+        return matched;
+    }
+
+    Vector2 screen_pos = canvas.get_screen_pos();
+    Vector2 extent     = canvas.get_extent();
+    if (extent.x <= 0.0f || extent.y <= 0.0f) {
+        return matched;
+    }
+
+    Camera    cam_comp{};
+    Matrix4x4 cam_world_xform(1.0f);
+    Entity    active_cam_ent = entt::null;
+    if (!resolve_active_camera(context, cam_comp, cam_world_xform, &active_cam_ent)) {
+        return matched;
+    }
+
+    Matrix4x4 view_proj = cam_comp.projection * glm::inverse(cam_world_xform);
+    Vector2   rmin(std::min(rect_min.x, rect_max.x), std::min(rect_min.y, rect_max.y));
+    Vector2   rmax(std::max(rect_min.x, rect_max.x), std::max(rect_min.y, rect_max.y));
+
+    auto xform_view = world->registry.view<TransformWorld>();
+    for (Entity entity : xform_view) {
+        if (entity == active_cam_ent || !is_editable_entity(context, entity)) {
+            continue;
+        }
+        if (!world->registry.any_of<Mesh, DirectionalLight, PointLight, SpotLight, Camera>(entity)) {
+            continue;
+        }
+
+        Vector3 wp = Vector3(xform_view.get<TransformWorld>(entity).xform[3]);
+        Vector2 sp{};
+        if (!project_world_to_canvas(view_proj, wp, screen_pos, extent, sp)) {
+            continue;
+        }
+        if (sp.x >= rmin.x && sp.x <= rmax.x && sp.y >= rmin.y && sp.y <= rmax.y) {
+            matched.push_back(entity);
+        }
+    }
+
+    if (additive) {
+        for (Entity entity : matched) {
+            if (!selection->contains(entity)) {
+                selection->toggle(entity);
+            }
+        }
+    } else {
+        selection->select_many(matched);
+    }
+
+    if (!matched.empty()) {
+        if (auto hierarchy = context.services.try_get<HierarchyView*>()) {
+            hierarchy->reveal_entity(matched.back());
+        }
+    }
+
+    return matched;
 }
 
 void SceneView::handle_shortcuts(AppContext& context)
@@ -785,7 +1105,7 @@ void SceneView::handle_gizmo(AppContext& context)
 
     const float* snap_ptr       = nullptr;
     float        snap_values[3] = {0.0f, 0.0f, 0.0f};
-    if (gizmo_snap.snap_enabled) {
+    if (is_snap_effective()) {
         if (gizmo_operation == ui::gizmo::Operation::Translate) {
             snap_values[0] = gizmo_snap.translation_snap.x;
             snap_values[1] = gizmo_snap.translation_snap.y;
@@ -855,15 +1175,8 @@ void SceneView::handle_gizmo(AppContext& context)
     }
 }
 
-void SceneView::handle_picking(AppContext& context)
+void SceneView::pick_entity_at_screen_pos(AppContext& context, Vector2 screen_point)
 {
-    if (!canvas.is_hovered() || is_gizmo_captured() || viewport_dragging || camera_capturing) {
-        return;
-    }
-    if (!ui::is_mouse_clicked(MouseButton::LEFT)) {
-        return;
-    }
-
     auto world     = context.services.try_get<World*>();
     auto selection = context.services.try_get<HierarchyView::Selection*>();
     auto ams       = context.services.try_get<AssetServer*>();
@@ -884,9 +1197,8 @@ void SceneView::handle_picking(AppContext& context)
         return;
     }
 
-    Vector2 mouse_pos = ui::get_mouse_pos();
-    float   rel_x     = mouse_pos.x - screen_pos.x;
-    float   rel_y     = mouse_pos.y - screen_pos.y;
+    float rel_x = screen_point.x - screen_pos.x;
+    float rel_y = screen_point.y - screen_pos.y;
     if (rel_x < 0.0f || rel_x > extent.x || rel_y < 0.0f || rel_y > extent.y) {
         return;
     }
@@ -990,6 +1302,62 @@ void SceneView::handle_picking(AppContext& context)
     }
 }
 
+void SceneView::handle_picking(AppContext& context)
+{
+    if (is_gizmo_captured() || overlay_locked || viewport_dragging || camera_capturing) {
+        marquee_pressed = false;
+        marquee_active  = false;
+        return;
+    }
+
+    Vector2 mouse_pos = ui::get_mouse_pos();
+
+    if (!marquee_pressed) {
+        if (canvas.is_hovered() && ui::is_mouse_clicked(MouseButton::LEFT)) {
+            marquee_pressed = true;
+            marquee_active  = false;
+            marquee_start   = mouse_pos;
+        }
+        return;
+    }
+
+    Vector2 screen_pos = canvas.get_screen_pos();
+    Vector2 extent     = canvas.get_extent();
+    Vector2 canvas_max = screen_pos + extent;
+
+    if (ui::is_mouse_down(MouseButton::LEFT)) {
+        if (!marquee_active && glm::length(mouse_pos - marquee_start) >= 4.0f) {
+            marquee_active = true;
+        }
+        if (marquee_active) {
+            Vector2 rmin(
+                std::clamp(std::min(marquee_start.x, mouse_pos.x), screen_pos.x, canvas_max.x),
+                std::clamp(std::min(marquee_start.y, mouse_pos.y), screen_pos.y, canvas_max.y));
+            Vector2 rmax(
+                std::clamp(std::max(marquee_start.x, mouse_pos.x), screen_pos.x, canvas_max.x),
+                std::clamp(std::max(marquee_start.y, mouse_pos.y), screen_pos.y, canvas_max.y));
+            ui::draw_selection_rect(rmin, rmax);
+        }
+        return;
+    }
+
+    // LMB released: commit marquee box selection if dragged, otherwise single-click ray pick
+    if (marquee_active) {
+        Vector2 rmin(
+            std::clamp(std::min(marquee_start.x, mouse_pos.x), screen_pos.x, canvas_max.x),
+            std::clamp(std::min(marquee_start.y, mouse_pos.y), screen_pos.y, canvas_max.y));
+        Vector2 rmax(
+            std::clamp(std::max(marquee_start.x, mouse_pos.x), screen_pos.x, canvas_max.x),
+            std::clamp(std::max(marquee_start.y, mouse_pos.y), screen_pos.y, canvas_max.y));
+        (void)select_entities_in_rect(context, rmin, rmax, ui::is_key_down(KeyButton::CTRL));
+    } else {
+        pick_entity_at_screen_pos(context, mouse_pos);
+    }
+
+    marquee_pressed = false;
+    marquee_active  = false;
+}
+
 void SceneView::update(AppContext& context)
 {
     in_update_pass = true;
@@ -1020,15 +1388,19 @@ void SceneView::update(AppContext& context)
 
         render_toolbar(context, playing);
         render_camera_picker_modal(context);
+        render_viewport_settings_modal(context);
         handle_shortcuts(context);
 
         canvas.update(context);
         canvas.display();
 
+        // screen-space selection bounds & light/camera overlays
+        draw_viewport_overlays(context);
+
         // gizmo rendering & interaction
         handle_gizmo(context);
 
-        // raycasting & object picking
+        // raycasting & marquee box selection
         handle_picking(context);
 
         ui::drag_drop_target("LYRA_ASSET_MODEL", [&](const void* data, usize) {

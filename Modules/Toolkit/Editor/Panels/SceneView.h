@@ -19,6 +19,16 @@
 namespace lyra
 {
     /**
+     * @brief Viewport overlay visibility settings controlled from SceneView toolbar.
+     */
+    struct ViewportOverlaySettings
+    {
+        bool show_grid             = true;
+        bool show_selection_bounds = true;
+        bool show_entity_icons     = true;
+    };
+
+    /**
      * @brief Dedicated viewport camera used during edit mode so navigation never mutates scene Camera entities.
      */
     struct EditorCamera
@@ -107,6 +117,13 @@ namespace lyra
         void set_gizmo_mode(ui::gizmo::Mode mode) { gizmo_mode = mode; }
         auto get_snap_settings() const -> const ui::gizmo::SnapSettings& { return gizmo_snap; }
         auto get_snap_settings() -> ui::gizmo::SnapSettings& { return gizmo_snap; }
+        bool is_snap_effective() const;
+
+        // viewport overlay settings & marquee selection
+        auto get_overlay_settings() const -> const ViewportOverlaySettings& { return overlays; }
+        auto get_overlay_settings() -> ViewportOverlaySettings& { return overlays; }
+        bool is_marquee_selecting() const { return marquee_active; }
+        auto select_entities_in_rect(AppContext& context, Vector2 rect_min, Vector2 rect_max, bool additive = false) -> Vector<Entity>;
 
         // ViewportInputProvider overrides & input state queries
         bool is_canvas_hovered() const override { return canvas.is_hovered(); }
@@ -136,6 +153,8 @@ namespace lyra
 
         void render_toolbar(AppContext& context, bool playing);
         void render_camera_picker_modal(AppContext& context);
+        void render_viewport_settings_modal(AppContext& context);
+        void draw_viewport_overlays(AppContext& context);
         void sync_editor_camera_from_scene(const World& world);
         void update_editor_camera(AppContext& context, bool mmb_down);
 
@@ -143,6 +162,7 @@ namespace lyra
         void handle_gizmo(AppContext& context);
         void finish_gizmo_drag(AppContext& context);
         void handle_picking(AppContext& context);
+        void pick_entity_at_screen_pos(AppContext& context, Vector2 screen_point);
 
     private:
         ViewportCanvas            canvas;
@@ -151,6 +171,12 @@ namespace lyra
         bool                      pending_camera_sync = true;
         bool                      show_camera_picker  = false;
         bool                      open_camera_picker  = false;
+        bool                      show_view_settings  = false;
+        bool                      open_view_settings  = false;
+        ViewportOverlaySettings   overlays            = {};
+        bool                      marquee_pressed     = false;
+        bool                      marquee_active      = false;
+        Vector2                   marquee_start       = Vector2(0.0f);
         ScenePlaySnapshot         play_snapshot       = {};
         StepState                 step_state          = StepState::NONE;
         bool                      in_update_pass      = false;

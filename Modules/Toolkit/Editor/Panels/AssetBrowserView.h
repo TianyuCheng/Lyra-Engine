@@ -21,6 +21,29 @@ namespace lyra
         Sys  ///< Engine Assets (sys://)
     };
 
+    enum struct AssetTypeFilter : ubyte
+    {
+        ALL,
+        SCENES,
+        MODELS,
+        TEXTURES,
+        MATERIALS,
+        SHADERS,
+    };
+
+    enum struct AssetSortMode : ubyte
+    {
+        NAME_ASC,
+        NAME_DESC,
+        TYPE_ASC,
+    };
+
+    enum struct AssetViewMode : ubyte
+    {
+        GRID,
+        LIST,
+    };
+
     struct AssetBrowserView
     {
     public:
@@ -31,13 +54,37 @@ namespace lyra
         void navigate_to(const Path& path, AssetBrowserDomain domain, bool record_history = true);
         bool can_go_back() const { return history_cursor > 0; }
         bool can_go_forward() const { return history_cursor + 1 < history.size(); }
+        bool can_go_up() const;
         void action_navigate_back();
         void action_navigate_forward();
+        void action_navigate_up();
 
         bool is_read_only() const { return active_domain == AssetBrowserDomain::Sys; }
         auto get_current_scheme() const -> StringView;
         auto get_app_root() const -> const Path& { return app_root; }
         auto get_sys_root() const -> const Path& { return sys_root; }
+        auto get_current_dir() const -> const Path& { return curr; }
+        auto get_selection() const -> const SelectionModel& { return selection; }
+
+        // view mode, sorting & type filtering
+        void set_type_filter(AssetTypeFilter filter) { type_filter = filter; }
+        auto get_type_filter() const -> AssetTypeFilter { return type_filter; }
+        void set_sort_mode(AssetSortMode mode) { sort_mode = mode; }
+        auto get_sort_mode() const -> AssetSortMode { return sort_mode; }
+        void set_view_mode(AssetViewMode mode) { view_mode = mode; }
+        auto get_view_mode() const -> AssetViewMode { return view_mode; }
+
+        // file operations (usable from UI, shortcuts, and tests)
+        bool action_import_file();
+        bool action_duplicate_selected();
+        bool action_copy_selected();
+        bool action_paste_into_current();
+        void action_select_all();
+        bool move_asset_to_directory(StringView src_vpath_or_path, const Path& target_dir);
+        bool action_create_material(StringView name);
+        bool action_create_pipeline(StringView name);
+        void action_reveal_in_os(const Path& path) const;
+        void action_open_external(const Path& path) const;
 
         // asset selection, locate & thumbnail queries
         auto  get_selected_asset_path() const -> Optional<Path>;
@@ -69,12 +116,16 @@ namespace lyra
 
         // modals
         void show_new_scene_dialog();
+        void show_new_material_dialog();
+        void show_new_pipeline_dialog();
         void show_new_file_dialog();
         void show_new_folder_dialog();
         void show_rename_dialog();
         void show_delete_dialog(AppContext& context);
         void show_import_indicator();
         void show_input_modal(CString title, bool* p_open, CString prompt, char* buffer, usize buffer_size, CString action_label, FunctionRef<void(StringView)> on_submit);
+        void handle_panel_shortcuts();
+        void attach_folder_drop_targets(const Path& target_dir);
 
         // actions
         void action_create_scene(StringView name);
@@ -162,24 +213,35 @@ namespace lyra
         HashMap<String, ThumbnailTexture> thumbnails;
         Vector<std::pair<String, String>> queued_thumbnails;
 
-        bool show_new_scene_modal  = false;
-        bool show_new_file_modal   = false;
-        bool show_new_folder_modal = false;
-        bool show_delete_modal     = false;
-        bool show_rename_modal     = false;
+        bool show_new_scene_modal    = false;
+        bool show_new_material_modal = false;
+        bool show_new_pipeline_modal = false;
+        bool show_new_file_modal     = false;
+        bool show_new_folder_modal   = false;
+        bool show_delete_modal       = false;
+        bool show_rename_modal       = false;
 
-        bool open_new_scene_modal  = false;
-        bool open_new_file_modal   = false;
-        bool open_new_folder_modal = false;
-        bool open_delete_modal     = false;
-        bool open_rename_modal     = false;
+        bool open_new_scene_modal    = false;
+        bool open_new_material_modal = false;
+        bool open_new_pipeline_modal = false;
+        bool open_new_file_modal     = false;
+        bool open_new_folder_modal   = false;
+        bool open_delete_modal       = false;
+        bool open_rename_modal       = false;
 
-        char  new_scene_name[256]  = "NewScene";
-        char  new_file_name[256]   = "";
-        char  new_folder_name[256] = "";
-        char  rename_buffer[256]   = "";
-        char  search_filter[256]   = "";
-        float icon_size            = 128.0f;
+        char new_scene_name[256]    = "NewScene";
+        char new_material_name[256] = "NewMaterial";
+        char new_pipeline_name[256] = "NewPipeline";
+        char new_file_name[256]     = "";
+        char new_folder_name[256]   = "";
+        char rename_buffer[256]     = "";
+        char search_filter[256]     = "";
+
+        AssetTypeFilter type_filter     = AssetTypeFilter::ALL;
+        AssetSortMode   sort_mode       = AssetSortMode::NAME_ASC;
+        AssetViewMode   view_mode       = AssetViewMode::GRID;
+        Vector<Path>    clipboard_paths = {};
+        float           icon_size       = 128.0f;
 
         // sidebar and history state
         bool  show_sidebar  = true;

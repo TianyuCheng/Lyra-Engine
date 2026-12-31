@@ -410,3 +410,69 @@ TEST_CASE("editor::viewport::play_mode_snapshot_restore_and_step_frame")
     REQUIRE(harness.step(1));
     CHECK(glm::length(world.registry.get<TransformLocal>(restored_hero).position - initial_hero_pos) < 1e-4f);
 }
+
+TEST_CASE("editor::viewport::snap_overlays_ortho_and_marquee_selection")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& scene_view = harness.editor().scene;
+
+    // 1. Snap settings + temporary hold-Ctrl snap inversion
+    scene_view.get_snap_settings().snap_enabled     = false;
+    scene_view.get_snap_settings().translation_snap = Vector3(0.5f);
+    scene_view.get_snap_settings().rotation_snap    = 30.0f;
+    scene_view.get_snap_settings().scale_snap       = 0.25f;
+    CHECK_FALSE(scene_view.is_snap_effective());
+
+    mockwindow::push_key(harness.window_handle(), KeyButton::CTRL, ButtonState::ON);
+    REQUIRE(harness.step(1));
+    CHECK(scene_view.is_snap_effective());
+
+    scene_view.get_snap_settings().snap_enabled = true;
+    CHECK_FALSE(scene_view.is_snap_effective()); // Ctrl temporarily disables snap when snap_enabled is true
+
+    mockwindow::push_key(harness.window_handle(), KeyButton::CTRL, ButtonState::OFF);
+    REQUIRE(harness.step(1));
+    CHECK(scene_view.is_snap_effective());
+
+    // 2. Overlay toggles (Grid, Selection Bounds, Entity Icons) & Orthographic projection toggle
+    scene_view.get_overlay_settings().show_grid             = false;
+    scene_view.get_overlay_settings().show_selection_bounds = true;
+    scene_view.get_overlay_settings().show_entity_icons     = true;
+    scene_view.get_editor_camera().camera.type              = ProjectionType::ORTHOGRAPHIC;
+    scene_view.get_editor_camera().move_speed               = 25.0f;
+    REQUIRE(harness.step(2));
+
+    scene_view.get_overlay_settings().show_grid = true;
+    scene_view.get_editor_camera().camera.type  = ProjectionType::PERSPECTIVE;
+    place_camera_at_origin_z(harness, 8.0f);
+
+    // 3. Viewport marquee box selection selects multiple cubes in one drag
+    SpawnParams left_params{};
+    left_params.name     = "MarqueeLeft";
+    left_params.position = Vector3(-1.2f, 0.0f, 0.0f);
+    auto left_cube       = harness.scene_manager().spawn_cube(left_params);
+
+    SpawnParams right_params{};
+    right_params.name     = "MarqueeRight";
+    right_params.position = Vector3(1.2f, 0.0f, 0.0f);
+    auto right_cube       = harness.scene_manager().spawn_cube(right_params);
+
+    REQUIRE((left_cube.entity != entt::null));
+    REQUIRE((right_cube.entity != entt::null));
+    REQUIRE(harness.step(3));
+
+    const auto& canvas = scene_view.get_canvas();
+    Vector2     cmin   = canvas.get_screen_pos();
+    Vector2     cext   = canvas.get_extent();
+    Vector2     from   = cmin + Vector2(cext.x * 0.15f, cext.y * 0.15f);
+    Vector2     to     = cmin + Vector2(cext.x * 0.85f, cext.y * 0.85f);
+
+    harness.drag(from, to, MouseButton::LEFT, 4);
+    REQUIRE(harness.step(2));
+
+    CHECK(harness.selection().contains(left_cube.entity));
+    CHECK(harness.selection().contains(right_cube.entity));
+    CHECK_FALSE(scene_view.is_marquee_selecting());
+}

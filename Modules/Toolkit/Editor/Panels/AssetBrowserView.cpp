@@ -15,12 +15,137 @@
 #include "AssetBrowserView.h"
 #include <Lyra/FileSystem.hpp>
 #include "Common/EditorActions.h"
+#include "Common/EditorCommands.h"
 
 CMRC_DECLARE(editor);
 
 #define LYRA_FILES_WINDOW_NAME (LYRA_ICON_FOLDER " Files")
 
 using namespace lyra;
+
+static CString type_filter_label(AssetTypeFilter filter)
+{
+    switch (filter) {
+        case AssetTypeFilter::SCENES:
+            return "Scenes";
+        case AssetTypeFilter::MODELS:
+            return "Models";
+        case AssetTypeFilter::TEXTURES:
+            return "Textures";
+        case AssetTypeFilter::MATERIALS:
+            return "Materials";
+        case AssetTypeFilter::SHADERS:
+            return "Shaders";
+        case AssetTypeFilter::ALL:
+        default:
+            return "All Types";
+    }
+}
+
+static CString sort_mode_label(AssetSortMode mode)
+{
+    switch (mode) {
+        case AssetSortMode::NAME_DESC:
+            return "Z-A";
+        case AssetSortMode::TYPE_ASC:
+            return "Type";
+        case AssetSortMode::NAME_ASC:
+        default:
+            return "A-Z";
+    }
+}
+
+static bool matches_type_filter(StringView filename, AssetTypeFilter filter)
+{
+    if (filter == AssetTypeFilter::ALL) {
+        return true;
+    }
+
+    String ext = absl::AsciiStrToLower(Path(filename).extension().string());
+    switch (filter) {
+        case AssetTypeFilter::SCENES:
+            return ext == ".scene";
+        case AssetTypeFilter::MODELS:
+            return ext == ".model" || ext == ".gltf" || ext == ".glb" || ext == ".obj" || ext == ".stl" || ext == ".mesh";
+        case AssetTypeFilter::TEXTURES:
+            return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga" || ext == ".bmp" ||
+                   ext == ".hdr" || ext == ".exr" || ext == ".ktx" || ext == ".ktx2" || ext == ".tex";
+        case AssetTypeFilter::MATERIALS:
+            return ext == ".mat" || ext == ".material" || ext == ".matshader" || ext == ".pipeline";
+        case AssetTypeFilter::SHADERS:
+            return ext == ".slang" || ext == ".matshader" || ext == ".shader" || ext == ".pipeline";
+        case AssetTypeFilter::ALL:
+        default:
+            return true;
+    }
+}
+
+static Path resolve_unique_copy_path(const Path& dir, const Path& src_path, StringView suffix = "_Copy")
+{
+    std::error_code ec;
+    String          stem = src_path.stem().string();
+    String          ext  = fs::is_directory(src_path, ec) ? String() : src_path.extension().string();
+
+    Path candidate = dir / (stem + String(suffix) + ext);
+    if (!fs::exists(candidate, ec)) {
+        return candidate;
+    }
+
+    for (int i = 2; i < 1000; ++i) {
+        candidate = dir / (stem + String(suffix) + " " + std::to_string(i) + ext);
+        if (!fs::exists(candidate, ec)) {
+            return candidate;
+        }
+    }
+    return candidate;
+}
+
+static Path resolve_unique_import_path(const Path& dir, const Path& filename)
+{
+    std::error_code ec;
+    Path            candidate = dir / filename;
+    if (!fs::exists(candidate, ec)) {
+        return candidate;
+    }
+
+    String stem = filename.stem().string();
+    String ext  = filename.extension().string();
+    for (int i = 1; i < 1000; ++i) {
+        candidate = dir / (stem + "_" + std::to_string(i) + ext);
+        if (!fs::exists(candidate, ec)) {
+            return candidate;
+        }
+    }
+    return candidate;
+}
+
+static bool is_same_or_descendant(const Path& ancestor, const Path& candidate)
+{
+    std::error_code ec;
+    Path            a = fs::weakly_canonical(ancestor, ec);
+    Path            c = fs::weakly_canonical(candidate, ec);
+    if (a == c) {
+        return true;
+    }
+    Path rel = fs::relative(c, a, ec);
+    return !ec && !rel.empty() && *rel.begin() != "..";
+}
+
+static String quote_shell_arg(const Path& path)
+{
+    String s = path.string();
+    String out;
+    out.reserve(s.size() + 2);
+    out.push_back('"');
+    for (char c : s) {
+        if (c == '"' || c == '\\') {
+            out.push_back('\\');
+        }
+        out.push_back(c);
+    }
+    out.push_back('"');
+    return out;
+}
 
 AssetBrowserView::AssetBrowserView(const Path& app_root, const Path& sys_root)
     : active_domain(AssetBrowserDomain::App), app_root(app_root), sys_root(sys_root), root(app_root), curr(app_root)
@@ -321,20 +446,16 @@ void AssetBrowserView::update(AppContext& context)
     ui::panel(LYRA_FILES_WINDOW_NAME, p_open, ui::PanelFlag::NoScroll, [&]() {
         handle_file_drop(context);
 
-        // keyboard shortcuts for back / forward navigation
-        if (ui::is_panel_hovered() && !ui::is_any_item_active()) {
-            if (ui::is_key_down(KeyButton::ALT) && ui::is_key_pressed(KeyButton::LEFT)) {
-                action_navigate_back();
-            } else if (ui::is_key_down(KeyButton::ALT) && ui::is_key_pressed(KeyButton::RIGHT)) {
-                action_navigate_forward();
-            }
-        }
+        // keyboard shortcuts when panel is hovered and no text input / modal is active
+        handle_panel_shortcuts();
 
         show_header_toolbar();
         ui::separator();
 
         auto render_file_browser = [&]() {
-            if (!selection.empty() && !show_rename_modal && !show_new_scene_modal && !show_new_file_modal && !show_new_folder_modal && !show_delete_modal) {
+            bool any_modal = show_rename_modal || show_new_scene_modal || show_new_material_modal ||
+                             show_new_pipeline_modal || show_new_file_modal || show_new_folder_modal || show_delete_modal;
+            if (!selection.empty() && !any_modal) {
                 if (ui::is_panel_hovered() && !ui::is_any_item_active() && (ui::is_key_pressed(KeyButton::DEL) || ui::is_key_pressed(KeyButton::BACKSPACE))) {
                     show_delete_modal   = true;
                     open_delete_modal   = true;
@@ -399,6 +520,17 @@ void AssetBrowserView::show_header_toolbar()
             can_go_forward(),
             ui::ButtonRole::Ghost);
 
+        ui::space(2.0f);
+
+        ui::icon_button(
+            LYRA_ICON_HOME,
+            [&]() {
+                action_navigate_up();
+            },
+            can_go_up() ? "Parent Folder (Alt+Up)" : nullptr,
+            can_go_up(),
+            ui::ButtonRole::Ghost);
+
         ui::space(6.0f);
         ui::separator();
         ui::space(6.0f);
@@ -408,7 +540,53 @@ void AssetBrowserView::show_header_toolbar()
 
         ui::spacer();
 
-        // 4. Actions (Refresh, New Folder)
+        // 4. Filter, Sort & View Mode controls
+        String filter_btn = String(LYRA_ICON_FILTER) + " " + type_filter_label(type_filter);
+        ui::button(filter_btn.c_str(), [&]() {
+            uint next   = (static_cast<uint>(type_filter) + 1u) % 6u;
+            type_filter = static_cast<AssetTypeFilter>(next);
+        },
+            type_filter != AssetTypeFilter::ALL ? ui::ButtonRole::Primary : ui::ButtonRole::Ghost);
+        ui::tooltip("Filter by Asset Type (Click to cycle, Right-Click to pick)");
+        ui::item_context_menu([&]() {
+            constexpr AssetTypeFilter filters[] = {
+                AssetTypeFilter::ALL,
+                AssetTypeFilter::SCENES,
+                AssetTypeFilter::MODELS,
+                AssetTypeFilter::TEXTURES,
+                AssetTypeFilter::MATERIALS,
+                AssetTypeFilter::SHADERS,
+            };
+            for (auto f : filters) {
+                ui::menu_check_item(type_filter_label(f), type_filter == f, [&, f](const bool&) {
+                    type_filter = f;
+                });
+            }
+        });
+
+        ui::button(sort_mode_label(sort_mode), [&]() {
+            uint next = (static_cast<uint>(sort_mode) + 1u) % 3u;
+            sort_mode = static_cast<AssetSortMode>(next);
+        },
+            ui::ButtonRole::Ghost);
+        ui::tooltip("Sort Order (A-Z / Z-A / Type)");
+
+        ui::button(view_mode == AssetViewMode::GRID ? "Grid" : "List", [&]() {
+            view_mode = (view_mode == AssetViewMode::GRID) ? AssetViewMode::LIST : AssetViewMode::GRID;
+        },
+            ui::ButtonRole::Ghost);
+        ui::tooltip("Toggle Grid / List View");
+
+        ui::separator();
+
+        // 5. Actions (Import, Refresh, New Folder)
+        if (!is_read_only()) {
+            ui::icon_button(LYRA_ICON_IMPORT, [&]() {
+                (void)action_import_file();
+            },
+                "Import file into current folder", ui::ButtonRole::Ghost);
+        }
+
         ui::icon_button(LYRA_ICON_REFRESH, [&]() {
             update_directory(curr, true);
         },
@@ -423,7 +601,7 @@ void AssetBrowserView::show_header_toolbar()
         }
 
         ui::separator();
-        ui::search_bar(search_filter, sizeof(search_filter), 220.0f, "Search...");
+        ui::search_bar(search_filter, sizeof(search_filter), 200.0f, "Search...");
     });
 }
 
@@ -465,6 +643,10 @@ void AssetBrowserView::show_tree_root(CString label, CString icon, const Path& r
     auto res = ui::tree_node(desc, [&]() {
         show_directory_node(root_path, root_path, domain);
     });
+
+    if (domain == AssetBrowserDomain::App) {
+        attach_folder_drop_targets(root_path);
+    }
 
     if (res.is_clicked) {
         navigate_to(root_path, domain);
@@ -518,6 +700,10 @@ void AssetBrowserView::show_directory_node(const Path& dir_path, const Path& dom
         })
                                 : ui::tree_node(desc);
 
+        if (domain == AssetBrowserDomain::App) {
+            attach_folder_drop_targets(sub_path);
+        }
+
         if (res.is_clicked) {
             navigate_to(sub_path, domain);
         }
@@ -551,6 +737,8 @@ void AssetBrowserView::show_status_bar(AppContext& context)
 void AssetBrowserView::show_modals(AppContext& context)
 {
     show_new_scene_dialog();
+    show_new_material_dialog();
+    show_new_pipeline_dialog();
     show_new_file_dialog();
     show_new_folder_dialog();
     show_rename_dialog();
@@ -643,23 +831,64 @@ void AssetBrowserView::show_dir_files(AppContext& context)
         return n.find(f) != String::npos;
     };
 
-    ui::grid("files_grid", icon_size + 4.0f, [&]() {
-        for (const auto& folder : folders) {
-            if (!matches_filter(folder)) continue;
-            ui::grid_item([&]() {
-                handle_marquee(folder);
-                show_item(context, folder, true);
-            });
+    Vector<String> visible_folders;
+    for (const auto& folder : folders) {
+        if (matches_filter(folder)) {
+            visible_folders.push_back(folder);
         }
+    }
 
-        for (const auto& file : files) {
-            if (!matches_filter(file)) continue;
-            ui::grid_item([&]() {
-                handle_marquee(file);
-                show_item(context, file, false);
-            });
+    Vector<String> visible_files;
+    for (const auto& file : files) {
+        if (matches_filter(file) && matches_type_filter(file, type_filter)) {
+            visible_files.push_back(file);
         }
-    });
+    }
+
+    auto sort_names = [&](Vector<String>& list, bool by_ext) {
+        std::sort(list.begin(), list.end(), [&](const String& a, const String& b) {
+            if (by_ext && sort_mode == AssetSortMode::TYPE_ASC) {
+                String ea = absl::AsciiStrToLower(Path(a).extension().string());
+                String eb = absl::AsciiStrToLower(Path(b).extension().string());
+                if (ea != eb) {
+                    return ea < eb;
+                }
+            }
+            String la = absl::AsciiStrToLower(a);
+            String lb = absl::AsciiStrToLower(b);
+            if (sort_mode == AssetSortMode::NAME_DESC) {
+                return la > lb;
+            }
+            return la < lb;
+        });
+    };
+    sort_names(visible_folders, false);
+    sort_names(visible_files, true);
+
+    if (view_mode == AssetViewMode::GRID) {
+        ui::grid("files_grid", icon_size + 4.0f, [&]() {
+            for (const auto& folder : visible_folders) {
+                ui::grid_item([&]() {
+                    handle_marquee(folder);
+                    show_item(context, folder, true);
+                });
+            }
+
+            for (const auto& file : visible_files) {
+                ui::grid_item([&]() {
+                    handle_marquee(file);
+                    show_item(context, file, false);
+                });
+            }
+        });
+    } else {
+        for (const auto& folder : visible_folders) {
+            show_item(context, folder, true);
+        }
+        for (const auto& file : visible_files) {
+            show_item(context, file, false);
+        }
+    }
 
     if (is_marquee_selecting && !is_releasing && (marquee_rect.width() > 1.0f || marquee_rect.height() > 1.0f)) {
         ui::draw_selection_rect(marquee_rect.min, marquee_rect.max);
@@ -680,6 +909,16 @@ void AssetBrowserView::show_create_menu()
             strncpy_s(new_scene_name, sizeof(new_scene_name), "NewScene", sizeof(new_scene_name) - 1);
             show_new_scene_modal = true;
             open_new_scene_modal = true;
+        });
+        ui::menu_item(LYRA_ICON_SCENE " Create Material", [&]() {
+            strncpy_s(new_material_name, sizeof(new_material_name), "NewMaterial", sizeof(new_material_name) - 1);
+            show_new_material_modal = true;
+            open_new_material_modal = true;
+        });
+        ui::menu_item(LYRA_ICON_SETTINGS " Create Pipeline", [&]() {
+            strncpy_s(new_pipeline_name, sizeof(new_pipeline_name), "NewPipeline", sizeof(new_pipeline_name) - 1);
+            show_new_pipeline_modal = true;
+            open_new_pipeline_modal = true;
         });
         ui::separator();
         ui::menu_item(LYRA_ICON_NEW_FILE " Create File", [&]() {
@@ -726,7 +965,43 @@ void AssetBrowserView::show_item(AppContext& context, StringView name, bool is_f
         }
     };
 
-    if (is_folder) {
+    if (view_mode == AssetViewMode::LIST) {
+        String row_label = String(is_folder ? LYRA_ICON_FOLDER : LYRA_ICON_FILE) + " " + String(name) + "##list_" + String(name);
+        ui::row([&]() {
+            ui::button(row_label.c_str(), on_click, is_sel ? ui::ButtonRole::Primary : ui::ButtonRole::Ghost);
+            if (ui::is_item_hovered() && ui::is_mouse_double_clicked(MouseButton::LEFT)) {
+                if (is_folder) {
+                    navigate_to(curr / name, active_domain);
+                } else {
+                    on_double_click();
+                }
+            }
+            if (is_folder) {
+                ui::drag_drop_source("LYRA_ASSET_MOVE", vpath.c_str(), vpath.size() + 1, [&]() {
+                    ui::label(name.data());
+                });
+                if (!is_read_only()) {
+                    attach_folder_drop_targets(item_path);
+                }
+            } else if (ext == ".model" || ext == ".gltf" || ext == ".glb" || ext == ".obj" || ext == ".stl") {
+                ui::drag_drop_source("LYRA_ASSET_MODEL", vpath.c_str(), vpath.size() + 1, [&]() {
+                    ui::label(name.data());
+                });
+            } else if (ext == ".scene") {
+                ui::drag_drop_source("LYRA_ASSET_SCENE", vpath.c_str(), vpath.size() + 1, [&]() {
+                    ui::label(name.data());
+                });
+            } else {
+                ui::drag_drop_source("LYRA_ASSET_FILE", vpath.c_str(), vpath.size() + 1, [&]() {
+                    ui::label(name.data());
+                });
+            }
+            if (!is_folder && !ext.empty()) {
+                ui::spacer();
+                ui::badge(ext.c_str(), ui::StatusRole::Muted);
+            }
+        });
+    } else if (is_folder) {
         if (folder_icon.valid) {
             ui::card(name.data(), folder_icon.gui_texture.texid, Vector2((float)folder_icon.texture.width, (float)folder_icon.texture.height), name.data(), is_sel, on_click, [&]() {
                 navigate_to(curr / name, active_domain);
@@ -737,6 +1012,13 @@ void AssetBrowserView::show_item(AppContext& context, StringView name, bool is_f
                 navigate_to(curr / name, active_domain);
             },
                 Vector4(1.0f, 0.75f, 0.25f, 1.0f), icon_size);
+        }
+
+        ui::drag_drop_source("LYRA_ASSET_MOVE", vpath.c_str(), vpath.size() + 1, [&]() {
+            ui::label(name.data());
+        });
+        if (!is_read_only()) {
+            attach_folder_drop_targets(item_path);
         }
     } else {
         auto [id, size] = get_thumbnail(context, name);
@@ -771,6 +1053,14 @@ void AssetBrowserView::show_item(AppContext& context, StringView name, bool is_f
         ui::menu_item(LYRA_ICON_FILE " Copy Virtual Path", [&]() {
             ui::set_clipboard_text(vpath.c_str());
         });
+        ui::menu_item(LYRA_ICON_FOLDER " Reveal in OS File Browser", [this, item_path]() {
+            action_reveal_in_os(item_path);
+        });
+        if (!is_folder) {
+            ui::menu_item(LYRA_ICON_FILE_OPEN " Open in External Editor", [this, item_path]() {
+                action_open_external(item_path);
+            });
+        }
         ui::separator();
 
         if (selection.size() == 1 && !is_folder) {
@@ -793,9 +1083,21 @@ void AssetBrowserView::show_item(AppContext& context, StringView name, bool is_f
             }
         }
 
+        ui::menu_item(LYRA_ICON_NEW_FILE " Copy", LYRA_EDITOR_MOD_LABEL "+C", [&]() {
+            (void)action_copy_selected();
+        });
+
         if (!is_read_only()) {
+            ui::menu_item(LYRA_ICON_NEW_FILE " Paste", LYRA_EDITOR_MOD_LABEL "+V", [&]() {
+                (void)action_paste_into_current();
+            },
+                !clipboard_paths.empty());
+            ui::menu_item(LYRA_ICON_NEW_FILE " Duplicate", LYRA_EDITOR_MOD_LABEL "+D", [&]() {
+                (void)action_duplicate_selected();
+            });
+            ui::separator();
             if (selection.size() == 1) {
-                ui::menu_item(LYRA_ICON_RENAME " Rename", [&]() {
+                ui::menu_item(LYRA_ICON_RENAME " Rename", "F2", [&]() {
                     show_rename_modal = true;
                     open_rename_modal = true;
                     strncpy_s(rename_buffer, sizeof(rename_buffer), selection.items[0].c_str(), sizeof(rename_buffer) - 1);
@@ -806,7 +1108,7 @@ void AssetBrowserView::show_item(AppContext& context, StringView name, bool is_f
                     action_reimport_selected(get_asset_server());
                 });
             }
-            ui::menu_item(LYRA_ICON_DELETE " Delete", [&]() {
+            ui::menu_item(LYRA_ICON_DELETE " Delete", "Del", [&]() {
                 show_delete_modal = true;
                 open_delete_modal = true;
             });
@@ -824,9 +1126,14 @@ void AssetBrowserView::show_context_menu(AppContext&)
         });
         if (!is_read_only()) {
             ui::separator();
-            ui::menu_item(LYRA_ICON_IMPORT " Import", [&]() {
-                spdlog::info("Import not implemented");
+            ui::menu_item(LYRA_ICON_IMPORT " Import...", [&]() {
+                (void)action_import_file();
             });
+            if (!clipboard_paths.empty()) {
+                ui::menu_item(LYRA_ICON_NEW_FILE " Paste", LYRA_EDITOR_MOD_LABEL "+V", [&]() {
+                    (void)action_paste_into_current();
+                });
+            }
             ui::separator();
             show_create_menu();
         }
@@ -835,6 +1142,14 @@ void AssetBrowserView::show_context_menu(AppContext&)
     if (open_new_scene_modal) {
         ui::open_modal(LYRA_ICON_SCENE " New Scene");
         open_new_scene_modal = false;
+    }
+    if (open_new_material_modal) {
+        ui::open_modal(LYRA_ICON_SCENE " New Material");
+        open_new_material_modal = false;
+    }
+    if (open_new_pipeline_modal) {
+        ui::open_modal(LYRA_ICON_SETTINGS " New Pipeline");
+        open_new_pipeline_modal = false;
     }
     if (open_new_file_modal) {
         ui::open_modal(LYRA_ICON_NEW_FILE " New File");
@@ -1091,6 +1406,475 @@ void AssetBrowserView::show_new_scene_dialog()
         new_scene_name, sizeof(new_scene_name), "Create", [&](StringView name) {
             action_create_scene(name);
         });
+}
+
+void AssetBrowserView::show_new_material_dialog()
+{
+    show_input_modal(LYRA_ICON_SCENE " New Material", &show_new_material_modal, "Enter material name:",
+        new_material_name, sizeof(new_material_name), "Create", [&](StringView name) {
+            (void)action_create_material(name);
+        });
+}
+
+void AssetBrowserView::show_new_pipeline_dialog()
+{
+    show_input_modal(LYRA_ICON_SETTINGS " New Pipeline", &show_new_pipeline_modal, "Enter pipeline name:",
+        new_pipeline_name, sizeof(new_pipeline_name), "Create", [&](StringView name) {
+            (void)action_create_pipeline(name);
+        });
+}
+
+bool AssetBrowserView::can_go_up() const
+{
+    std::error_code ec;
+    return !curr.empty() && !root.empty() && fs::weakly_canonical(curr, ec) != fs::weakly_canonical(root, ec);
+}
+
+void AssetBrowserView::action_navigate_up()
+{
+    if (!can_go_up()) {
+        return;
+    }
+    Path parent = curr.parent_path();
+    if (!parent.empty() && is_same_or_descendant(root, parent)) {
+        navigate_to(parent, active_domain, true);
+    }
+}
+
+void AssetBrowserView::handle_panel_shortcuts()
+{
+    if (!ui::is_panel_hovered() || ui::is_any_item_active() || ui::is_text_input_active() || ui::is_modal_active()) {
+        return;
+    }
+
+    if (ui::is_key_down(KeyButton::ALT)) {
+        if (ui::is_key_pressed(KeyButton::LEFT)) {
+            action_navigate_back();
+            return;
+        }
+        if (ui::is_key_pressed(KeyButton::RIGHT)) {
+            action_navigate_forward();
+            return;
+        }
+        if (ui::is_key_pressed(KeyButton::UP)) {
+            action_navigate_up();
+            return;
+        }
+    }
+
+    if (ui::is_key_down(KeyButton::CTRL)) {
+        if (ui::is_key_pressed(KeyButton::A)) {
+            action_select_all();
+            return;
+        }
+        if (ui::is_key_pressed(KeyButton::C)) {
+            (void)action_copy_selected();
+            return;
+        }
+        if (!is_read_only() && ui::is_key_pressed(KeyButton::V)) {
+            (void)action_paste_into_current();
+            return;
+        }
+        if (!is_read_only() && ui::is_key_pressed(KeyButton::D)) {
+            (void)action_duplicate_selected();
+            return;
+        }
+    }
+
+    if (!is_read_only() && selection.size() == 1 && ui::is_key_pressed(KeyButton::F2)) {
+        show_rename_modal = true;
+        open_rename_modal = true;
+        strncpy_s(rename_buffer, sizeof(rename_buffer), selection.items[0].c_str(), sizeof(rename_buffer) - 1);
+    }
+}
+
+void AssetBrowserView::attach_folder_drop_targets(const Path& target_dir)
+{
+    auto handle_drop = [this, target_dir](const void* data, usize) {
+        auto payload = static_cast<CString>(data);
+        if (payload) {
+            (void)move_asset_to_directory(payload, target_dir);
+        }
+    };
+    ui::drag_drop_target("LYRA_ASSET_FILE", handle_drop);
+    ui::drag_drop_target("LYRA_ASSET_MODEL", handle_drop);
+    ui::drag_drop_target("LYRA_ASSET_SCENE", handle_drop);
+    ui::drag_drop_target("LYRA_ASSET_MOVE", handle_drop);
+}
+
+bool AssetBrowserView::action_import_file()
+{
+    if (is_read_only()) {
+        return false;
+    }
+
+    ui::dialog::Options opts;
+    opts.title  = "Import Asset";
+    auto picked = ui::dialog::open_file(opts);
+    if (!picked.has_value() || !fs::exists(*picked)) {
+        return false;
+    }
+
+    std::error_code ec;
+    Path            dst = resolve_unique_import_path(curr, picked->filename());
+    if (!fs::copy_file(*picked, dst, fs::copy_options::overwrite_existing, ec) || ec) {
+        spdlog::error("AssetBrowserView: failed to import '{}' to '{}': {}", picked->string(), dst.string(), ec.message());
+        return false;
+    }
+
+    if (auto server = get_asset_server(); server && server->has_cooker_for(dst)) {
+        Path rel = fs::relative(dst, root, ec);
+        if (!ec && !rel.empty()) {
+            (void)server->import_asset(rel, false);
+        }
+    }
+
+    perform_update_directory(curr, true);
+    selection.select_only(dst.filename().string());
+    ++selection_version;
+    return true;
+}
+
+bool AssetBrowserView::action_duplicate_selected()
+{
+    if (is_read_only() || selection.empty()) {
+        return false;
+    }
+
+    std::error_code ec;
+    Vector<String>  created_names;
+    auto            server = get_asset_server();
+
+    for (const auto& item : selection.items) {
+        Path src = curr / item;
+        if (!fs::exists(src, ec)) {
+            continue;
+        }
+        Path dst = resolve_unique_copy_path(curr, src, "_Copy");
+        if (fs::is_directory(src, ec)) {
+            fs::copy(src, dst, fs::copy_options::recursive, ec);
+        } else {
+            fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
+        }
+        if (ec) {
+            ec.clear();
+            continue;
+        }
+        if (server && fs::is_regular_file(dst, ec) && server->has_cooker_for(dst)) {
+            Path rel = fs::relative(dst, root, ec);
+            if (!ec && !rel.empty()) {
+                (void)server->import_asset(rel, false);
+            }
+        }
+        created_names.push_back(dst.filename().string());
+    }
+
+    if (created_names.empty()) {
+        return false;
+    }
+
+    perform_update_directory(curr, true);
+    selection.items = std::move(created_names);
+    ++selection_version;
+    return true;
+}
+
+bool AssetBrowserView::action_copy_selected()
+{
+    if (selection.empty()) {
+        return false;
+    }
+
+    clipboard_paths.clear();
+    std::error_code ec;
+    for (const auto& item : selection.items) {
+        Path p = curr / item;
+        if (fs::exists(p, ec)) {
+            clipboard_paths.push_back(std::move(p));
+        }
+    }
+    return !clipboard_paths.empty();
+}
+
+bool AssetBrowserView::action_paste_into_current()
+{
+    if (is_read_only() || clipboard_paths.empty()) {
+        return false;
+    }
+
+    std::error_code ec;
+    Vector<String>  pasted_names;
+    auto            server = get_asset_server();
+
+    for (const auto& src : clipboard_paths) {
+        if (!fs::exists(src, ec)) {
+            continue;
+        }
+        Path dst = curr / src.filename();
+        if (fs::exists(dst, ec)) {
+            dst = resolve_unique_copy_path(curr, src, "_Copy");
+        }
+        if (fs::is_directory(src, ec)) {
+            if (is_same_or_descendant(src, dst)) {
+                continue;
+            }
+            fs::copy(src, dst, fs::copy_options::recursive, ec);
+        } else {
+            fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
+        }
+        if (ec) {
+            ec.clear();
+            continue;
+        }
+        if (server && fs::is_regular_file(dst, ec) && server->has_cooker_for(dst)) {
+            Path rel = fs::relative(dst, root, ec);
+            if (!ec && !rel.empty()) {
+                (void)server->import_asset(rel, false);
+            }
+        }
+        pasted_names.push_back(dst.filename().string());
+    }
+
+    if (pasted_names.empty()) {
+        return false;
+    }
+
+    perform_update_directory(curr, true);
+    selection.items = std::move(pasted_names);
+    ++selection_version;
+    return true;
+}
+
+void AssetBrowserView::action_select_all()
+{
+    selection.items.clear();
+    String filter_lower = absl::AsciiStrToLower(String(search_filter));
+    auto   matches      = [&](StringView name) {
+        if (filter_lower.empty()) return true;
+        return absl::AsciiStrToLower(String(name)).find(filter_lower) != String::npos;
+    };
+
+    for (const auto& folder : folders) {
+        if (matches(folder)) {
+            selection.items.push_back(folder);
+        }
+    }
+    for (const auto& file : files) {
+        if (matches(file) && matches_type_filter(file, type_filter)) {
+            selection.items.push_back(file);
+        }
+    }
+    ++selection_version;
+}
+
+bool AssetBrowserView::move_asset_to_directory(StringView src_vpath_or_path, const Path& target_dir)
+{
+    if (is_read_only() || src_vpath_or_path.empty() || target_dir.empty()) {
+        return false;
+    }
+
+    std::error_code ec;
+    if (!fs::exists(target_dir, ec) || !fs::is_directory(target_dir, ec)) {
+        return false;
+    }
+
+    Path    src_path;
+    VFSPath vp = VFSPath::parse(src_vpath_or_path);
+    if (vp.is_valid()) {
+        if (vp.scheme != vfs::SchemeApp) {
+            return false;
+        }
+        src_path = app_root / Path(vp.path);
+    } else {
+        Path raw(src_vpath_or_path);
+        src_path = raw.is_absolute() ? raw : (app_root / raw);
+    }
+
+    if (!fs::exists(src_path, ec)) {
+        return false;
+    }
+    if (fs::weakly_canonical(src_path.parent_path(), ec) == fs::weakly_canonical(target_dir, ec)) {
+        return false;
+    }
+    if (fs::is_directory(src_path, ec) && is_same_or_descendant(src_path, target_dir)) {
+        return false;
+    }
+
+    Path dst_path = target_dir / src_path.filename();
+    if (fs::exists(dst_path, ec)) {
+        return false;
+    }
+
+    bool moved  = false;
+    auto server = get_asset_server();
+    if (server && fs::is_regular_file(src_path, ec)) {
+        Path rel_src = fs::relative(src_path, app_root, ec);
+        Path rel_dst = fs::relative(dst_path, app_root, ec);
+        if (!ec) {
+            String vfs_src = VFSPath(vfs::SchemeApp, rel_src.generic_string()).to_string();
+            String vfs_dst = VFSPath(vfs::SchemeApp, rel_dst.generic_string()).to_string();
+            moved          = server->move_asset(vfs_src, vfs_dst).has_value();
+        }
+    }
+
+    if (!moved && fs::exists(src_path, ec)) {
+        fs::rename(src_path, dst_path, ec);
+        if (ec) {
+            return false;
+        }
+        Path old_import = Path(src_path.string() + ".import");
+        Path new_import = Path(dst_path.string() + ".import");
+        if (fs::exists(old_import, ec)) {
+            fs::rename(old_import, new_import, ec);
+        }
+        moved = true;
+    }
+
+    if (moved) {
+        perform_update_directory(curr, true);
+    }
+    return moved;
+}
+
+bool AssetBrowserView::action_create_material(StringView name)
+{
+    if (is_read_only()) {
+        return false;
+    }
+    StringView trimmed = trim_whitespace(name);
+    if (trimmed.empty()) {
+        return false;
+    }
+
+    String filename(trimmed);
+    String lower = absl::AsciiStrToLower(filename);
+    if (lower.size() < 9 || lower.substr(lower.size() - 9) != ".material") {
+        filename += ".material";
+    }
+
+    Path            dst = curr / filename;
+    std::error_code ec;
+    if (fs::exists(dst, ec)) {
+        return false;
+    }
+
+    MaterialAsset mat{};
+    mat.shader_id = "lyra:Standard";
+
+    bool saved = false;
+    if (auto server = get_asset_server()) {
+        saved = server->save_asset(mat, dst.string().c_str()).has_value();
+    }
+    if (!saved) {
+        auto saver = MaterialAsset::saver();
+        if (saver.save) {
+            saved = saver.save(&mat, dst.string().c_str());
+        }
+    }
+    if (!saved) {
+        return false;
+    }
+
+    if (auto server = get_asset_server()) {
+        Path rel = fs::relative(dst, root, ec);
+        if (!ec && !rel.empty()) {
+            String  vpath = VFSPath(get_current_scheme(), rel.generic_string()).to_string();
+            AssetID guid  = random_guid();
+            server->register_asset_entry(guid, Path(vpath), MaterialAsset::type);
+        }
+    }
+
+    perform_update_directory(curr, true);
+    selection.select_only(dst.filename().string());
+    ++selection_version;
+    return true;
+}
+
+bool AssetBrowserView::action_create_pipeline(StringView name)
+{
+    if (is_read_only()) {
+        return false;
+    }
+    StringView trimmed = trim_whitespace(name);
+    if (trimmed.empty()) {
+        return false;
+    }
+
+    String filename(trimmed);
+    String lower = absl::AsciiStrToLower(filename);
+    if (lower.size() < 9 || lower.substr(lower.size() - 9) != ".pipeline") {
+        filename += ".pipeline";
+    }
+
+    Path            dst = curr / filename;
+    std::error_code ec;
+    if (fs::exists(dst, ec)) {
+        return false;
+    }
+
+    PipelineAsset pipe{};
+    pipe.pipeline_type         = PipelineType::RENDER;
+    pipe.shader.module         = "sys://Shaders/Forward.slang";
+    pipe.shader.vertex_entry   = "vsmain";
+    pipe.shader.fragment_entry = "fsmain";
+
+    std::ofstream f(dst, std::ios::trunc);
+    if (!f.is_open()) {
+        return false;
+    }
+    f << pipe.serialize_toml();
+    f.close();
+
+    if (auto server = get_asset_server()) {
+        Path rel = fs::relative(dst, root, ec);
+        if (!ec && !rel.empty()) {
+            String  vpath = VFSPath(get_current_scheme(), rel.generic_string()).to_string();
+            AssetID guid  = random_guid();
+            server->register_asset_entry(guid, Path(vpath), PipelineAsset::type);
+        }
+    }
+
+    perform_update_directory(curr, true);
+    selection.select_only(dst.filename().string());
+    ++selection_version;
+    return true;
+}
+
+void AssetBrowserView::action_reveal_in_os(const Path& path) const
+{
+    std::error_code ec;
+    if (path.empty() || !fs::exists(path, ec)) {
+        return;
+    }
+#if defined(__APPLE__)
+    String cmd = "open -R " + quote_shell_arg(path);
+    (void)std::system(cmd.c_str());
+#elif defined(_WIN32)
+    String cmd = "explorer /select," + quote_shell_arg(path);
+    (void)std::system(cmd.c_str());
+#else
+    Path   dir = fs::is_directory(path, ec) ? path : path.parent_path();
+    String cmd = "xdg-open " + quote_shell_arg(dir);
+    (void)std::system(cmd.c_str());
+#endif
+}
+
+void AssetBrowserView::action_open_external(const Path& path) const
+{
+    std::error_code ec;
+    if (path.empty() || !fs::exists(path, ec)) {
+        return;
+    }
+#if defined(__APPLE__)
+    String cmd = "open " + quote_shell_arg(path);
+    (void)std::system(cmd.c_str());
+#elif defined(_WIN32)
+    String cmd = "start \"\" " + quote_shell_arg(path);
+    (void)std::system(cmd.c_str());
+#else
+    String cmd = "xdg-open " + quote_shell_arg(path);
+    (void)std::system(cmd.c_str());
+#endif
 }
 
 void AssetBrowserView::show_new_folder_dialog()
