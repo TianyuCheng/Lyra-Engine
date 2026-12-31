@@ -21,7 +21,7 @@ static ComponentPersistenceAdapter make_persisted_adapter(
         .is_disabled        = [](const World& w, Entity e) -> bool {
             return w.registry.any_of<Disabled<T>>(e);
         },
-        .set_disabled       = [](World& w, Entity e, bool disabled) {
+        .set_disabled = [](World& w, Entity e, bool disabled) {
             if (disabled) {
                 w.registry.emplace_or_replace<Disabled<T>>(e);
             } else {
@@ -170,14 +170,14 @@ void ComponentPersistenceRegistry::register_builtins()
             if (auto cam = w.registry.try_get<Camera>(e)) {
                 dst.has_camera = true;
                 dst.camera     = SceneAsset::CameraData{
-                        .type       = static_cast<uint>(cam->type),
-                        .fov        = cam->fov,
-                        .size       = cam->size,
-                        .aspect     = cam->aspect,
-                        .near_plane = cam->near_plane,
-                        .far_plane  = cam->far_plane,
-                        .priority   = cam->priority,
-                        .active     = cam->active,
+                    .type       = static_cast<uint>(cam->type),
+                    .fov        = cam->fov,
+                    .size       = cam->size,
+                    .aspect     = cam->aspect,
+                    .near_plane = cam->near_plane,
+                    .far_plane  = cam->far_plane,
+                    .priority   = cam->priority,
+                    .active     = cam->active,
                 };
             }
         },

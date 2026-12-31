@@ -1502,13 +1502,13 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         bool                cast_shadows    = true;
         const SkinnedMesh*  skinned_comp    = nullptr;
 
-        const bool  hidden_in_editor = is_entity_editor_hidden(entity);
-        const Mesh* active_mesh      = (!hidden_in_editor && !ecs_world.registry.any_of<Disabled<Mesh>>(entity))
-                                           ? ecs_world.registry.try_get<Mesh>(entity)
-                                           : nullptr;
-        const SkinnedMesh* active_sk = (!hidden_in_editor && !ecs_world.registry.any_of<Disabled<SkinnedMesh>>(entity))
-                                           ? ecs_world.registry.try_get<SkinnedMesh>(entity)
-                                           : nullptr;
+        const bool         hidden_in_editor = is_entity_editor_hidden(entity);
+        const Mesh*        active_mesh      = (!hidden_in_editor && !ecs_world.registry.any_of<Disabled<Mesh>>(entity))
+                                                  ? ecs_world.registry.try_get<Mesh>(entity)
+                                                  : nullptr;
+        const SkinnedMesh* active_sk        = (!hidden_in_editor && !ecs_world.registry.any_of<Disabled<SkinnedMesh>>(entity))
+                                                  ? ecs_world.registry.try_get<SkinnedMesh>(entity)
+                                                  : nullptr;
 
         if (active_mesh) {
             mesh_handle     = active_mesh->mesh;

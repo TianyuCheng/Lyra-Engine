@@ -617,7 +617,7 @@ bool AssetDocumentManager::save_all_dirty(AppContext& context)
         if (auto it = dirty_docs.find(active_key); it != dirty_docs.end()) {
             active_doc = it->second;
         } else {
-            active_doc              = saved_active;
+            active_doc = saved_active;
             resolve_current_paths(context, active_doc);
             active_doc.dirty        = false;
             active_doc.import_dirty = false;

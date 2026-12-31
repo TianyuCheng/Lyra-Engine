@@ -156,15 +156,15 @@ namespace lyra
         struct Node
         {
             String              name;
-            Matrix4x4           transform            = Matrix4x4(1.0f);
-            ModelAssetHandle    model;                                      ///< Optional prefab reference.
-            MeshAssetHandle     mesh;                                       ///< Direct mesh reference.
-            MaterialAssetHandle material;                                   ///< Direct material reference.
-            bool                has_mesh             = false;               ///< True if node carries a Mesh component (even if mesh handle is empty).
-            uint                mesh_preferred_forms = 1u;                  ///< Bitmask of GeometryForm flags.
-            bool                mesh_cast_shadows    = true;                ///< Whether Mesh casts shadows.
-            Vector<uint>        children;                                   ///< Indices into the nodes array.
-            bool                has_camera           = false;               ///< Legacy v2 camera presence flag.
+            Matrix4x4           transform = Matrix4x4(1.0f);
+            ModelAssetHandle    model;                        ///< Optional prefab reference.
+            MeshAssetHandle     mesh;                         ///< Direct mesh reference.
+            MaterialAssetHandle material;                     ///< Direct material reference.
+            bool                has_mesh             = false; ///< True if node carries a Mesh component (even if mesh handle is empty).
+            uint                mesh_preferred_forms = 1u;    ///< Bitmask of GeometryForm flags.
+            bool                mesh_cast_shadows    = true;  ///< Whether Mesh casts shadows.
+            Vector<uint>        children;                     ///< Indices into the nodes array.
+            bool                has_camera = false;           ///< Legacy v2 camera presence flag.
 
             Optional<CameraData>           camera;
             Optional<FlyCameraData>        fly_camera;

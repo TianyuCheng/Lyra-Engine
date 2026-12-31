@@ -711,22 +711,24 @@ TEST_CASE("editor::renderer::targeted_texture_and_shader_invalidation_reverse_in
     Vector<Entity> unrelated;
     for (int i = 0; i < 50; ++i) {
         SpawnParams sp{};
-        sp.name     = "UnrelatedCube";
-        sp.position = Vector3(static_cast<float>(i), 0.0f, -10.0f);
-        auto node   = harness.scene_manager().spawn_cube(sp);
+        sp.name                                  = "UnrelatedCube";
+        sp.position                              = Vector3(static_cast<float>(i), 0.0f, -10.0f);
+        auto node                                = harness.scene_manager().spawn_cube(sp);
         world.get_component<Mesh>(node).material = MaterialAssetHandle(other_mat_guid);
-        world.registry.patch<Mesh>(node.entity, [](Mesh&) {});
+        world.registry.patch<Mesh>(node.entity, [](Mesh&) {
+        });
         unrelated.push_back(node.entity);
     }
 
     Vector<Entity> dependents;
     for (int i = 0; i < 3; ++i) {
         SpawnParams sp{};
-        sp.name     = "SharedTexCube";
-        sp.position = Vector3(static_cast<float>(i), 2.0f, 0.0f);
-        auto node   = harness.scene_manager().spawn_cube(sp);
+        sp.name                                  = "SharedTexCube";
+        sp.position                              = Vector3(static_cast<float>(i), 2.0f, 0.0f);
+        auto node                                = harness.scene_manager().spawn_cube(sp);
         world.get_component<Mesh>(node).material = MaterialAssetHandle(shared_mat_guid);
-        world.registry.patch<Mesh>(node.entity, [](Mesh&) {});
+        world.registry.patch<Mesh>(node.entity, [](Mesh&) {
+        });
         dependents.push_back(node.entity);
     }
 

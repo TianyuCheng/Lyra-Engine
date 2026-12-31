@@ -53,10 +53,10 @@ namespace lyra
      */
     struct ComponentDelta
     {
-        TruthID           entity_id      = INVALID_TRUTH_ID;
+        TruthID           entity_id = INVALID_TRUTH_ID;
         String            component_name;
-        bool              had_before     = false;
-        bool              has_after      = false;
+        bool              had_before = false;
+        bool              has_after  = false;
         ComponentSnapshot before;
         ComponentSnapshot after;
     };

@@ -76,10 +76,10 @@ bool EditorApp::on_close_requested()
         return true;
     }
 
-    auto  scene_mgr       = bound_context->services.try_get<SceneManager*>();
-    bool  scene_dirty     = scene_mgr && scene_mgr->is_dirty();
-    usize dirty_assets    = inspector.dirty_asset_count();
-    bool  assets_dirty    = dirty_assets > 0;
+    auto  scene_mgr    = bound_context->services.try_get<SceneManager*>();
+    bool  scene_dirty  = scene_mgr && scene_mgr->is_dirty();
+    usize dirty_assets = inspector.dirty_asset_count();
+    bool  assets_dirty = dirty_assets > 0;
 
     if (scene_dirty || assets_dirty) {
         String msg;

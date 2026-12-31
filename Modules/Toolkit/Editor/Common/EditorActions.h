@@ -100,9 +100,9 @@ namespace lyra
      */
     struct AdditiveSceneSnapshot
     {
-        SceneInstanceID     instance_id           = INVALID_SCENE_INSTANCE;
-        bool                parented_to_active    = false;
-        EntityClipboardNode root_subtree          = {};
+        SceneInstanceID     instance_id        = INVALID_SCENE_INSTANCE;
+        bool                parented_to_active = false;
+        EntityClipboardNode root_subtree       = {};
     };
 
     /**

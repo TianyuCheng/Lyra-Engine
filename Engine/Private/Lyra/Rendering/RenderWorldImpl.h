@@ -149,18 +149,18 @@ namespace lyra
         HashMap<uint, Vector<ShadingModelID>>     rec_indexed_shaders;
         HashMap<uint, AssetID>                    rec_indexed_mesh;
 
-        const World*               bound_world                  = nullptr;
-        std::weak_ptr<uint8_t>     bound_world_token            = {};
-        Vector<entt::connection>   ecs_connections              = {};
-        PrimitiveSupports          cached_primitive_support     = {};
-        bool                       needs_full_rebuild           = true;
-        bool                       has_prev_lod_camera          = false;
-        bool                       validate_transform_sync      = false;
-        Vector3                    prev_lod_camera_pos          = Vector3(0.0f);
-        uint                       last_extracted_entity_count      = 0;
-        uint                       last_records_inspected_count     = 0;
-        uint                       last_lod_inspected_count         = 0;
-        uint                       last_invalidation_scanned_meshes = 0;
+        const World*             bound_world                      = nullptr;
+        std::weak_ptr<uint8_t>   bound_world_token                = {};
+        Vector<entt::connection> ecs_connections                  = {};
+        PrimitiveSupports        cached_primitive_support         = {};
+        bool                     needs_full_rebuild               = true;
+        bool                     has_prev_lod_camera              = false;
+        bool                     validate_transform_sync          = false;
+        Vector3                  prev_lod_camera_pos              = Vector3(0.0f);
+        uint                     last_extracted_entity_count      = 0;
+        uint                     last_records_inspected_count     = 0;
+        uint                     last_lod_inspected_count         = 0;
+        uint                     last_invalidation_scanned_meshes = 0;
     };
 } // namespace lyra
 
