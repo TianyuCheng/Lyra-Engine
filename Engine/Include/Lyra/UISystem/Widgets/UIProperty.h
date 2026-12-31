@@ -40,8 +40,10 @@ namespace lyra::ui
     using VecLimits    = VectorConfig;
     using NumberLimits = ScalarConfig;
 
-    // collapsible component section with standardized header and icon
+    // collapsible component section with standardized header, icon, optional enable checkbox, and header context menu
     void section(CString title, CString icon, ActionRef content);
+    void section(CString title, CString icon, ActionRef header_menu, ActionRef content);
+    void section(CString title, CString icon, bool enabled, ChangeRef<bool> on_toggle, ActionRef header_menu, ActionRef content);
 
     // standardized property sheet (pre-calculated label auto-fit on wide views, adaptive stacked layout on narrow views)
     void properties(ActionRef content, float min_widget_width = 120.0f);

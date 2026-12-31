@@ -15,17 +15,39 @@
 
 using namespace lyra;
 
-template <typename T, typename F>
-static void draw_component(CString label, CString icon, World& world, SceneNode node, F func)
+static String to_lower_copy(StringView text)
 {
-    if (world.any_of<T>(node)) {
-        auto& component = world.get_component<T>(node);
-        ui::section(label, icon, [&]() {
-            ui::properties([&]() {
-                func(component);
-            });
-        });
+    String out(text);
+    std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return out;
+}
+
+static const ComponentDescriptor* find_component_descriptor(const ScriptLayer* scripting, StringView type_name)
+{
+    if (!scripting) {
+        return nullptr;
     }
+    for (const auto& desc : scripting->get_components()) {
+        if (desc.name && StringView(desc.name) == type_name) {
+            return &desc;
+        }
+    }
+    return nullptr;
+}
+
+static CString component_title(const ComponentDescriptor& desc)
+{
+    if (desc.display_name && desc.display_name[0] != '\0') {
+        return desc.display_name;
+    }
+    return desc.name ? desc.name : "Component";
+}
+
+static CString component_icon(const ComponentDescriptor& desc)
+{
+    return (desc.icon && desc.icon[0] != '\0') ? desc.icon : LYRA_ICON_NODE;
 }
 
 static void draw_related_system_item(ScriptLayer& scripting, const RelatedSystem& item)
@@ -85,7 +107,7 @@ InspectorView::InspectorView()
 
 void InspectorView::bind(Application& app)
 {
-    // bind layout manager events
+    app.get_services().add<InspectorView*>(this);
     app.bind<AppEvent::UPDATE, &InspectorView::update>(*this);
 }
 
@@ -111,6 +133,252 @@ void InspectorView::update(AppContext& context)
     });
 }
 
+bool InspectorView::add_component(AppContext& context, SceneNode node, StringView type_name)
+{
+    auto world     = context.services.try_get<World*>();
+    auto scripting = context.services.try_get<ScriptLayer*>();
+    auto scene_mgr = context.services.try_get<SceneManager*>();
+    auto truth     = context.services.try_get<EditorTruth*>();
+    if (!world || !scripting || node.entity == entt::null || !world->registry.valid(node.entity)) {
+        return false;
+    }
+
+    auto desc = find_component_descriptor(scripting, type_name);
+    if (!desc || !desc->add_component || (desc->has_component && desc->has_component(*world, node))) {
+        return false;
+    }
+
+    flush_pending_edit(context, *world);
+    if (truth) {
+        truth->begin_modify(*world, node.entity, "Add " + String(component_title(*desc)));
+    }
+    bool added = desc->add_component(*world, node);
+    if (added) {
+        if (truth) {
+            truth->end_modify(*world, node.entity);
+        } else if (scene_mgr) {
+            scene_mgr->set_dirty(true);
+        }
+    } else if (truth) {
+        truth->cancel_modify();
+    }
+    return added;
+}
+
+bool InspectorView::remove_component(AppContext& context, SceneNode node, StringView type_name)
+{
+    if (type_name == "TransformLocal") {
+        return false;
+    }
+
+    auto world     = context.services.try_get<World*>();
+    auto scripting = context.services.try_get<ScriptLayer*>();
+    auto scene_mgr = context.services.try_get<SceneManager*>();
+    auto truth     = context.services.try_get<EditorTruth*>();
+    if (!world || !scripting || node.entity == entt::null || !world->registry.valid(node.entity)) {
+        return false;
+    }
+
+    auto desc = find_component_descriptor(scripting, type_name);
+    if (!desc || !desc->remove_component || !desc->has_component || !desc->has_component(*world, node)) {
+        return false;
+    }
+
+    flush_pending_edit(context, *world);
+    if (truth) {
+        truth->begin_modify(*world, node.entity, "Remove " + String(component_title(*desc)));
+    }
+    desc->remove_component(*world, node);
+    if (truth) {
+        truth->end_modify(*world, node.entity);
+    } else if (scene_mgr) {
+        scene_mgr->set_dirty(true);
+    }
+    return true;
+}
+
+bool InspectorView::reset_component(AppContext& context, SceneNode node, StringView type_name)
+{
+    auto world     = context.services.try_get<World*>();
+    auto scene_mgr = context.services.try_get<SceneManager*>();
+    auto truth     = context.services.try_get<EditorTruth*>();
+    if (!world || node.entity == entt::null || !world->registry.valid(node.entity)) {
+        return false;
+    }
+
+    if (type_name == "TransformLocal") {
+        if (!world->any_of<TransformLocal>(node)) {
+            return false;
+        }
+        flush_pending_edit(context, *world);
+        if (truth) {
+            truth->begin_modify(*world, node.entity, "Reset Transform");
+        }
+        TransformLocal reset_xform{};
+        reset_xform.flags.set(TransformFlag::LOCAL_DIRTY);
+        world->add_component<TransformLocal>(node, reset_xform);
+        if (truth) {
+            truth->end_modify(*world, node.entity);
+        } else if (scene_mgr) {
+            scene_mgr->set_dirty(true);
+        }
+        return true;
+    }
+
+    auto scripting = context.services.try_get<ScriptLayer*>();
+    auto desc      = find_component_descriptor(scripting, type_name);
+    if (!desc || !desc->reset_component || !desc->has_component || !desc->has_component(*world, node)) {
+        return false;
+    }
+
+    flush_pending_edit(context, *world);
+    if (truth) {
+        truth->begin_modify(*world, node.entity, "Reset " + String(component_title(*desc)));
+    }
+    bool did_reset = desc->reset_component(*world, node);
+    if (did_reset) {
+        if (truth) {
+            truth->end_modify(*world, node.entity);
+        } else if (scene_mgr) {
+            scene_mgr->set_dirty(true);
+        }
+    } else if (truth) {
+        truth->cancel_modify();
+    }
+    return did_reset;
+}
+
+bool InspectorView::set_component_disabled(AppContext& context, SceneNode node, StringView type_name, bool disabled)
+{
+    if (type_name == "TransformLocal") {
+        return false;
+    }
+
+    auto world     = context.services.try_get<World*>();
+    auto scripting = context.services.try_get<ScriptLayer*>();
+    auto scene_mgr = context.services.try_get<SceneManager*>();
+    auto truth     = context.services.try_get<EditorTruth*>();
+    if (!world || !scripting || node.entity == entt::null || !world->registry.valid(node.entity)) {
+        return false;
+    }
+
+    auto desc = find_component_descriptor(scripting, type_name);
+    if (!desc || !desc->set_disabled || !desc->has_component || !desc->has_component(*world, node)) {
+        return false;
+    }
+
+    bool current = desc->is_disabled ? desc->is_disabled(*world, node) : false;
+    if (current == disabled) {
+        return false;
+    }
+
+    flush_pending_edit(context, *world);
+    if (truth) {
+        String action = disabled ? "Disable " : "Enable ";
+        truth->begin_modify(*world, node.entity, action + String(component_title(*desc)));
+    }
+    desc->set_disabled(*world, node, disabled);
+    if (truth) {
+        truth->end_modify(*world, node.entity);
+    } else if (scene_mgr) {
+        scene_mgr->set_dirty(true);
+    }
+    return true;
+}
+
+bool InspectorView::copy_component(AppContext& context, SceneNode node, StringView type_name)
+{
+    auto world = context.services.try_get<World*>();
+    if (!world || node.entity == entt::null || !world->registry.valid(node.entity)) {
+        return false;
+    }
+
+    if (type_name == "TransformLocal") {
+        if (!world->any_of<TransformLocal>(node)) {
+            return false;
+        }
+        component_clipboard.type_name = "TransformLocal";
+        component_clipboard.data      = make_ref<TransformLocal>(world->get_component<TransformLocal>(node));
+        component_clipboard.disabled  = false;
+        return true;
+    }
+
+    auto scripting = context.services.try_get<ScriptLayer*>();
+    auto desc      = find_component_descriptor(scripting, type_name);
+    if (!desc || !desc->has_component || !desc->snapshot || !desc->has_component(*world, node)) {
+        return false;
+    }
+
+    auto snap = desc->snapshot(*world, node);
+    if (!snap) {
+        return false;
+    }
+
+    component_clipboard.type_name = desc->name;
+    component_clipboard.data      = std::move(snap);
+    component_clipboard.disabled  = desc->is_disabled ? desc->is_disabled(*world, node) : false;
+    return true;
+}
+
+bool InspectorView::paste_component(AppContext& context, SceneNode node, StringView type_name)
+{
+    if (!has_copied_component(type_name)) {
+        return false;
+    }
+
+    auto world     = context.services.try_get<World*>();
+    auto scene_mgr = context.services.try_get<SceneManager*>();
+    auto truth     = context.services.try_get<EditorTruth*>();
+    if (!world || node.entity == entt::null || !world->registry.valid(node.entity)) {
+        return false;
+    }
+
+    if (type_name == "TransformLocal") {
+        if (!world->any_of<TransformLocal>(node)) {
+            return false;
+        }
+        flush_pending_edit(context, *world);
+        if (truth) {
+            truth->begin_modify(*world, node.entity, "Paste Transform");
+        }
+        TransformLocal pasted = *static_cast<const TransformLocal*>(component_clipboard.data.get());
+        pasted.flags.set(TransformFlag::LOCAL_DIRTY);
+        world->add_component<TransformLocal>(node, pasted);
+        if (truth) {
+            truth->end_modify(*world, node.entity);
+        } else if (scene_mgr) {
+            scene_mgr->set_dirty(true);
+        }
+        return true;
+    }
+
+    auto scripting = context.services.try_get<ScriptLayer*>();
+    auto desc      = find_component_descriptor(scripting, type_name);
+    if (!desc || !desc->restore || !desc->has_component || !desc->has_component(*world, node)) {
+        return false;
+    }
+
+    flush_pending_edit(context, *world);
+    if (truth) {
+        truth->begin_modify(*world, node.entity, "Paste " + String(component_title(*desc)));
+    }
+    desc->restore(*world, node, component_clipboard.data);
+    if (desc->set_disabled) {
+        desc->set_disabled(*world, node, component_clipboard.disabled);
+    }
+    if (truth) {
+        truth->end_modify(*world, node.entity);
+    } else if (scene_mgr) {
+        scene_mgr->set_dirty(true);
+    }
+    return true;
+}
+
+bool InspectorView::has_copied_component(StringView type_name) const
+{
+    return component_clipboard.data != nullptr && component_clipboard.type_name == type_name;
+}
+
 void InspectorView::flush_pending_edit(AppContext& context, World& world)
 {
     if (!pending_edit.active) {
@@ -128,6 +396,77 @@ void InspectorView::flush_pending_edit(AppContext& context, World& world)
     pending_edit.active = false;
     pending_edit.entity = entt::null;
     pending_edit.component_name.clear();
+}
+
+void InspectorView::draw_add_component_picker(AppContext& context, World& world, ScriptLayer& scripting, SceneNode node)
+{
+    ui::separator();
+    ui::row(ui::Alignment::Center, [&]() {
+        ui::button(LYRA_ICON_NEW_FILE " Add Component", [&]() {
+            component_search[0]      = '\0';
+            open_add_component_modal = true;
+            show_add_component_modal = true;
+        },
+            ui::ButtonRole::Primary);
+    });
+
+    if (open_add_component_modal) {
+        ui::open_modal(LYRA_ICON_NEW_FILE " Add Component");
+        open_add_component_modal = false;
+    }
+
+    if (show_add_component_modal) {
+        ui::modal(LYRA_ICON_NEW_FILE " Add Component", &show_add_component_modal, [&]() {
+            ui::search_bar(component_search, sizeof(component_search), 260.0f, "Search components...");
+            ui::separator();
+
+            String filter_lower = to_lower_copy(component_search);
+            usize  shown        = 0;
+
+            for (const auto& comp : scripting.get_components()) {
+                if (!comp.name || !comp.add_component || StringView(comp.name) == "TransformLocal") {
+                    continue;
+                }
+                if (comp.has_component && comp.has_component(world, node)) {
+                    continue;
+                }
+
+                String title_str = component_title(comp);
+                String cat_str   = (comp.category && comp.category[0] != '\0') ? String(comp.category) : String();
+
+                if (!filter_lower.empty()) {
+                    String haystack = to_lower_copy(title_str) + " " + to_lower_copy(comp.name) + " " + to_lower_copy(cat_str);
+                    if (haystack.find(filter_lower) == String::npos) {
+                        continue;
+                    }
+                }
+
+                String item_label = String(component_icon(comp)) + " " + title_str;
+                if (!cat_str.empty()) {
+                    item_label += " (" + cat_str + ")";
+                }
+
+                ui::button(item_label.c_str(), [&]() {
+                    (void)add_component(context, node, comp.name);
+                    show_add_component_modal = false;
+                    ui::close_modal();
+                });
+                ++shown;
+            }
+
+            if (shown == 0) {
+                ui::label("No available components", ui::StatusRole::Muted);
+            }
+
+            ui::separator();
+            ui::row(ui::Alignment::End, [&]() {
+                ui::button("Cancel", [&]() {
+                    show_add_component_modal = false;
+                    ui::close_modal();
+                });
+            });
+        });
+    }
 }
 
 void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode node)
@@ -201,95 +540,190 @@ void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode 
         });
     }
 
-    // components
-    Optional<TransformLocal> pre_xform;
-    if (truth && world.any_of<TransformLocal>(node)) {
-        bool already_tracking = pending_edit.active && pending_edit.entity == node.entity && pending_edit.component_name == "TransformLocal";
-        if (!already_tracking) {
-            pre_xform = world.get_component<TransformLocal>(node);
-        }
-    }
-
-    bool xform_changed = false;
-    draw_component<TransformLocal>("Transform", LYRA_ICON_TRANSFORM, world, node, [&](TransformLocal& transform) {
-        ui::vec3("Position", transform.position, [&]() {
-            transform.flags.set(TransformFlag::LOCAL_DIRTY);
-            xform_changed = true;
-        });
-
-        Vector3 euler = glm::degrees(glm::eulerAngles(transform.rotation));
-        ui::vec3("Rotation", euler, [&]() {
-            transform.rotation = Quaternion(glm::radians(euler));
-            transform.flags.set(TransformFlag::LOCAL_DIRTY);
-            xform_changed = true;
-        });
-
-        ui::VectorConfig scale_config;
-        scale_config.speed = 0.1f;
-        scale_config.min   = 0.0f;
-        scale_config.max   = 0.0f;
-        scale_config.reset = 1.0f;
-        ui::vec3("Scale", transform.scale, [&]() {
-            transform.flags.set(TransformFlag::LOCAL_DIRTY);
-            xform_changed = true;
-        },
-            scale_config);
-    });
-
-    if (xform_changed) {
+    // transform component (always present, non-removable, non-disableable)
+    if (world.any_of<TransformLocal>(node)) {
+        Optional<TransformLocal> pre_xform;
         if (truth) {
             bool already_tracking = pending_edit.active && pending_edit.entity == node.entity && pending_edit.component_name == "TransformLocal";
-            if (!already_tracking && pre_xform.has_value()) {
-                flush_pending_edit(context, world);
-                truth->begin_modify_component(world, node.entity, "TransformLocal", make_ref<TransformLocal>(*pre_xform), "Edit Transform");
-                if (ui::is_any_item_active()) {
-                    pending_edit = PendingEdit{true, node.entity, "TransformLocal"};
-                } else {
-                    truth->end_modify(world, node.entity);
-                }
+            if (!already_tracking) {
+                pre_xform = world.get_component<TransformLocal>(node);
             }
-            if (scene_mgr) {
+        }
+
+        bool xform_changed = false;
+        auto xform_menu    = [&]() {
+            ui::menu_item(LYRA_ICON_REFRESH " Reset Transform", [&]() {
+                (void)reset_component(context, node, "TransformLocal");
+            });
+            ui::separator();
+            ui::menu_item(LYRA_ICON_NEW_FILE " Copy Component Values", [&]() {
+                (void)copy_component(context, node, "TransformLocal");
+            });
+            ui::menu_item(LYRA_ICON_NEW_FILE " Paste Component Values", [&]() {
+                (void)paste_component(context, node, "TransformLocal");
+            },
+                has_copied_component("TransformLocal"));
+        };
+
+        ui::section("Transform", LYRA_ICON_TRANSFORM, xform_menu, [&]() {
+            auto& transform = world.get_component<TransformLocal>(node);
+            ui::properties([&]() {
+                ui::vec3("Position", transform.position, [&]() {
+                    transform.flags.set(TransformFlag::LOCAL_DIRTY);
+                    xform_changed = true;
+                });
+
+                Vector3 euler = glm::degrees(glm::eulerAngles(transform.rotation));
+                ui::vec3("Rotation", euler, [&]() {
+                    transform.rotation = Quaternion(glm::radians(euler));
+                    transform.flags.set(TransformFlag::LOCAL_DIRTY);
+                    xform_changed = true;
+                });
+
+                ui::VectorConfig scale_config;
+                scale_config.speed = 0.1f;
+                scale_config.min   = 0.0f;
+                scale_config.max   = 0.0f;
+                scale_config.reset = 1.0f;
+                ui::vec3("Scale", transform.scale, [&]() {
+                    transform.flags.set(TransformFlag::LOCAL_DIRTY);
+                    xform_changed = true;
+                },
+                    scale_config);
+            });
+        });
+
+        if (xform_changed) {
+            if (truth) {
+                bool already_tracking = pending_edit.active && pending_edit.entity == node.entity && pending_edit.component_name == "TransformLocal";
+                if (!already_tracking && pre_xform.has_value()) {
+                    flush_pending_edit(context, world);
+                    truth->begin_modify_component(world, node.entity, "TransformLocal", make_ref<TransformLocal>(*pre_xform), "Edit Transform");
+                    if (ui::is_any_item_active()) {
+                        pending_edit = PendingEdit{true, node.entity, "TransformLocal"};
+                    } else {
+                        truth->end_modify(world, node.entity);
+                    }
+                }
+                if (scene_mgr) {
+                    scene_mgr->set_dirty(true);
+                }
+            } else if (scene_mgr) {
                 scene_mgr->set_dirty(true);
             }
-        } else if (scene_mgr) {
-            scene_mgr->set_dirty(true);
         }
     }
 
     // reflected components
     if (auto scripting = context.services.try_get<ScriptLayer*>()) {
+        String deferred_remove;
+        String deferred_reset;
+        String deferred_paste;
+
         for (const auto& comp : scripting->get_components()) {
-            if (StringView(comp.name) == "TransformLocal") {
+            if (!comp.name || StringView(comp.name) == "TransformLocal") {
                 continue; // transform is drawn directly above with dirty flag handling
             }
-            if (comp.has_component && comp.has_component(world, node) && comp.inspect) {
-                bool          already_tracking = pending_edit.active && pending_edit.entity == node.entity && pending_edit.component_name == comp.name;
-                ComponentData pre_comp;
-                if (truth && comp.snapshot && !already_tracking) {
-                    pre_comp = comp.snapshot(world, node);
-                }
+            if (!comp.has_component || !comp.has_component(world, node)) {
+                continue;
+            }
+            if (!comp.inspect_fields && !comp.inspect) {
+                continue;
+            }
 
-                bool changed = comp.inspect(world, node);
-                if (changed) {
-                    if (truth) {
-                        if (!already_tracking) {
-                            flush_pending_edit(context, world);
-                            truth->begin_modify_component(world, node.entity, comp.name, std::move(pre_comp), "Edit " + String(comp.name));
-                            if (ui::is_any_item_active()) {
-                                pending_edit = PendingEdit{true, node.entity, comp.name};
-                            } else {
-                                truth->end_modify(world, node.entity);
-                            }
+            bool          already_tracking = pending_edit.active && pending_edit.entity == node.entity && pending_edit.component_name == comp.name;
+            ComponentData pre_comp;
+            if (truth && comp.snapshot && !already_tracking) {
+                pre_comp = comp.snapshot(world, node);
+            }
+
+            bool is_disabled = comp.is_disabled ? comp.is_disabled(world, node) : false;
+            bool changed     = false;
+
+            auto comp_menu = [&]() {
+                if (comp.reset_component) {
+                    ui::menu_item(LYRA_ICON_REFRESH " Reset to Defaults", [&]() {
+                        deferred_reset = comp.name;
+                    });
+                    ui::separator();
+                }
+                if (comp.snapshot) {
+                    ui::menu_item(LYRA_ICON_NEW_FILE " Copy Component Values", [&]() {
+                        (void)copy_component(context, node, comp.name);
+                    });
+                }
+                if (comp.restore) {
+                    ui::menu_item(LYRA_ICON_NEW_FILE " Paste Component Values", [&]() {
+                        deferred_paste = comp.name;
+                    },
+                        has_copied_component(comp.name));
+                }
+                if (comp.remove_component) {
+                    ui::separator();
+                    ui::menu_item(LYRA_ICON_DELETE " Remove Component", [&]() {
+                        deferred_remove = comp.name;
+                    });
+                }
+            };
+
+            if (comp.inspect_fields) {
+                if (comp.set_disabled) {
+                    ui::section(
+                        component_title(comp),
+                        component_icon(comp),
+                        !is_disabled,
+                        [&](const bool& enabled) {
+                            (void)set_component_disabled(context, node, comp.name, !enabled);
+                        },
+                        comp_menu,
+                        [&]() {
+                            changed = comp.inspect_fields(world, node);
+                        });
+                } else {
+                    ui::section(
+                        component_title(comp),
+                        component_icon(comp),
+                        comp_menu,
+                        [&]() {
+                            changed = comp.inspect_fields(world, node);
+                        });
+                }
+            } else {
+                changed = comp.inspect(world, node);
+            }
+
+            if (changed) {
+                if (truth) {
+                    if (!already_tracking) {
+                        flush_pending_edit(context, world);
+                        truth->begin_modify_component(world, node.entity, comp.name, std::move(pre_comp), "Edit " + String(comp.name));
+                        if (ui::is_any_item_active()) {
+                            pending_edit = PendingEdit{true, node.entity, comp.name};
+                        } else {
+                            truth->end_modify(world, node.entity);
                         }
-                        if (scene_mgr) {
-                            scene_mgr->set_dirty(true);
-                        }
-                    } else if (scene_mgr) {
+                    }
+                    if (scene_mgr) {
                         scene_mgr->set_dirty(true);
                     }
+                } else if (scene_mgr) {
+                    scene_mgr->set_dirty(true);
                 }
             }
         }
+
+        if (!deferred_reset.empty()) {
+            (void)reset_component(context, node, deferred_reset);
+        }
+        if (!deferred_paste.empty()) {
+            (void)paste_component(context, node, deferred_paste);
+        }
+        if (!deferred_remove.empty()) {
+            (void)remove_component(context, node, deferred_remove);
+        }
+
+        // searchable 'Add Component' picker button
+        draw_add_component_picker(context, world, *scripting, node);
 
         // related systems
         draw_related_systems(*scripting, world, node);

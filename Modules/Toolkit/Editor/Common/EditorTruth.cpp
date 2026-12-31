@@ -70,12 +70,25 @@ static void restore_component(World& world, SceneNode node, const ComponentSnaps
 
     if (desc && desc->restore) {
         desc->restore(world, node, snap.data);
+        if (desc->set_disabled) {
+            desc->set_disabled(world, node, snap.disabled);
+        }
         return;
     }
 
     if (snap.type_name == "TransformLocal") {
         world.add_component<TransformLocal>(node, *static_cast<const TransformLocal*>(snap.data.get()));
     }
+}
+
+static bool has_snapshot_component(const Vector<ComponentSnapshot>& comps, StringView type_name)
+{
+    for (const auto& c : comps) {
+        if (c.type_name == type_name) {
+            return true;
+        }
+    }
+    return false;
 }
 
 EditorTruth::EditorTruth(usize max_history)
@@ -191,9 +204,11 @@ EntitySnapshot EditorTruth::capture_entity(const World& world, Entity entity, co
                     if (StringView(desc.name) == "TransformLocal") {
                         has_transform_snap = true;
                     }
+                    bool disabled = desc.is_disabled ? desc.is_disabled(world, SceneNode(entity)) : false;
                     snap.components.push_back(ComponentSnapshot{
                         .type_name = desc.name,
                         .data      = std::move(data),
+                        .disabled  = disabled,
                     });
                 }
             }
@@ -649,6 +664,20 @@ Entity EditorTruth::recreate_entity(World& world, const EntitySnapshot& snap, co
         entity_to_truth[entity]  = snap.id;
     }
 
+    if (auto layer = resolve_scripting(scripting)) {
+        for (const auto& desc : layer->get_components()) {
+            if (!desc.name || !desc.has_component || !desc.remove_component) {
+                continue;
+            }
+            if (StringView(desc.name) == "TransformLocal") {
+                continue;
+            }
+            if (desc.has_component(world, SceneNode(entity)) && !has_snapshot_component(snap.components, desc.name)) {
+                desc.remove_component(world, SceneNode(entity));
+            }
+        }
+    }
+
     for (const auto& comp : snap.components) {
         auto desc = find_descriptor(comp.type_name, scripting);
         restore_component(world, SceneNode(entity), comp, desc);
@@ -708,6 +737,20 @@ void EditorTruth::apply_entity_snapshot(World& world, const EntitySnapshot& snap
             Entity new_parent = entity_of(snap.parent);
             if (new_parent != entt::null && world.registry.valid(new_parent)) {
                 insert_child_at(world, new_parent, entity, snap.sibling_index);
+            }
+        }
+    }
+
+    if (auto layer = resolve_scripting(scripting)) {
+        for (const auto& desc : layer->get_components()) {
+            if (!desc.name || !desc.has_component || !desc.remove_component) {
+                continue;
+            }
+            if (StringView(desc.name) == "TransformLocal") {
+                continue;
+            }
+            if (desc.has_component(world, SceneNode(entity)) && !has_snapshot_component(snap.components, desc.name)) {
+                desc.remove_component(world, SceneNode(entity));
             }
         }
     }

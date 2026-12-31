@@ -74,17 +74,34 @@ namespace lyra
     };
 
     /**
-     * @brief Reflected component inspection metadata and callbacks.
+     * @brief Reflected component inspection metadata and authoring callbacks.
      */
     struct ComponentDescriptor
     {
-        CString name                                                          = nullptr;
-        CString category                                                      = nullptr;
-        CString icon                                                          = nullptr;
-        bool (*has_component)(const World& world, SceneNode node)             = nullptr;
-        bool (*inspect)(World& world, SceneNode node)                         = nullptr;
+        // metadata
+        CString name         = nullptr;
+        CString display_name = nullptr;
+        CString category     = nullptr;
+        CString icon         = nullptr;
+
+        // presence & lifecycle authoring
+        bool (*has_component)(const World& world, SceneNode node)           = nullptr;
+        bool (*add_component)(World& world, SceneNode node)                 = nullptr;
+        void (*remove_component)(World& world, SceneNode node)              = nullptr;
+        bool (*reset_component)(World& world, SceneNode node)               = nullptr;
+        bool (*clone_component)(World& world, SceneNode src, SceneNode dst) = nullptr;
+
+        // enable / disable state (backed by Disabled<T>)
+        bool (*is_disabled)(const World& world, SceneNode node)           = nullptr;
+        void (*set_disabled)(World& world, SceneNode node, bool disabled) = nullptr;
+
+        // snapshot & restore (undo / redo / clipboard)
         auto (*snapshot)(const World& world, SceneNode node) -> ComponentData = nullptr;
         void (*restore)(World& world, SceneNode node, ComponentData state)    = nullptr;
+
+        // inspection UI
+        bool (*inspect)(World& world, SceneNode node)        = nullptr;
+        bool (*inspect_fields)(World& world, SceneNode node) = nullptr;
     };
 
     /**

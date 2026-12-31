@@ -284,99 +284,122 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
             }
         }
 
-        ss << "    inline bool inspect__" << comp.name << "(World& world, SceneNode node)\n    {\n";
-        ss << "        if (!world.any_of<" << comp.name << ">(node)) return false;\n";
-        ss << "        auto& component = world.get_component<" << comp.name << ">(node);\n";
-        ss << "        bool  changed   = false;\n";
-        ss << "        ui::section(\"" << title << "\", " << icon << ", [&]() {\n";
-        ss << "            ui::properties([&]() {\n";
-
+        bool has_visible_fields = false;
         for (const auto& field : comp.fields) {
-            if (field.hidden) continue;
-
-            std::string indent = "                ";
-            if (!field.condition.empty()) {
-                ss << indent << "if (component." << field.condition << ") {\n";
-                indent = "                    ";
-            }
-
-            std::string label = field.label.empty() ? to_display_label(field.name) : field.label;
-
-            if (ends_with(field.type, "bool") || field.drawer == "toggle") {
-                ss << indent << "ui::toggle(\"" << label << "\", component." << field.name << ", [&](const bool&) { changed = true; });\n";
-            } else if (ends_with(field.type, "float") || ends_with(field.type, "double")) {
-                std::string speed   = field.speed.empty() ? "0.1f" : field.speed;
-                std::string min_v   = field.min_val.empty() ? "0.0f" : field.min_val;
-                std::string max_v   = field.max_val.empty() ? "0.0f" : field.max_val;
-                std::string reset_v = field.reset_val.empty() ? "0.0f" : field.reset_val;
-
-                ss << indent << "ui::ScalarConfig " << field.name << "_cfg;\n";
-                ss << indent << field.name << "_cfg.speed = " << speed << ";\n";
-                ss << indent << field.name << "_cfg.min   = " << min_v << ";\n";
-                ss << indent << field.name << "_cfg.max   = " << max_v << ";\n";
-                if (!field.reset_val.empty()) {
-                    ss << indent << field.name << "_cfg.reset = " << reset_v << ";\n";
-                }
-                ss << indent << "ui::number(\"" << label << "\", component." << field.name << ", [&]() { changed = true; }, " << field.name << "_cfg);\n";
-            } else if (ends_with(field.type, "int") || ends_with(field.type, "uint") ||
-                       ends_with(field.type, "uint32_t") || ends_with(field.type, "int32_t")) {
-                std::string speed = field.speed.empty() ? "1" : field.speed;
-                std::string min_v = field.min_val.empty() ? "0" : field.min_val;
-                std::string max_v = field.max_val.empty() ? "0" : field.max_val;
-                ss << indent << "ui::integer(\"" << label << "\", (int&)component." << field.name << ", [&]() { changed = true; }, "
-                   << speed << ", " << min_v << ", " << max_v << ");\n";
-            } else if (field.drawer == "color" || field.drawer == "color_picker" ||
-                       to_lower_snake(field.name) == "color" || ends_with(field.type, "Color") || to_lower_snake(label) == "color") {
-                if (field.drawer == "color_picker") {
-                    ss << indent << "ui::color_picker(\"" << label << "\", component." << field.name << ", [&]() { changed = true; });\n";
-                } else {
-                    ss << indent << "ui::color(\"" << label << "\", component." << field.name << ", [&]() { changed = true; });\n";
-                }
-            } else if (ends_with(field.type, "Vector3")) {
-                std::string speed = field.speed.empty() ? "0.1f" : field.speed;
-                std::string min_v = field.min_val.empty() ? "0.0f" : field.min_val;
-                std::string max_v = field.max_val.empty() ? "0.0f" : field.max_val;
-                ss << indent << "ui::VectorConfig " << field.name << "_cfg;\n";
-                ss << indent << field.name << "_cfg.speed = " << speed << ";\n";
-                ss << indent << field.name << "_cfg.min   = " << min_v << ";\n";
-                ss << indent << field.name << "_cfg.max   = " << max_v << ";\n";
-                if (!field.reset_val.empty()) {
-                    ss << indent << field.name << "_cfg.reset = " << field.reset_val << ";\n";
-                }
-                ss << indent << "ui::vec3(\"" << label << "\", component." << field.name << ", [&]() { changed = true; }, " << field.name << "_cfg);\n";
-            } else if (ends_with(field.type, "Vector2")) {
-                std::string speed = field.speed.empty() ? "0.1f" : field.speed;
-                std::string min_v = field.min_val.empty() ? "0.0f" : field.min_val;
-                std::string max_v = field.max_val.empty() ? "0.0f" : field.max_val;
-                ss << indent << "ui::VectorConfig " << field.name << "_cfg;\n";
-                ss << indent << field.name << "_cfg.speed = " << speed << ";\n";
-                ss << indent << field.name << "_cfg.min   = " << min_v << ";\n";
-                ss << indent << field.name << "_cfg.max   = " << max_v << ";\n";
-                if (!field.reset_val.empty()) {
-                    ss << indent << field.name << "_cfg.reset = " << field.reset_val << ";\n";
-                }
-                ss << indent << "ui::vec2(\"" << label << "\", component." << field.name << ", [&]() { changed = true; }, " << field.name << "_cfg);\n";
-            } else if (ends_with(field.type, "Quaternion") || field.drawer == "euler") {
-                ss << indent << "Vector3 " << field.name << "_euler = glm::degrees(glm::eulerAngles(component." << field.name << "));\n";
-                ss << indent << "ui::vec3(\"" << label << "\", " << field.name << "_euler, [&]() {\n";
-                ss << indent << "    component." << field.name << " = Quaternion(glm::radians(" << field.name << "_euler));\n";
-                ss << indent << "    changed = true;\n";
-                ss << indent << "});\n";
-                ss << indent << "[&](auto& val) {\n";
-                ss << indent << "    if constexpr (std::is_enum_v<std::decay_t<decltype(val)>>) {\n";
-                ss << indent << "        ui::enumeration(\"" << label << "\", val, [&](const auto&) { changed = true; });\n";
-                ss << indent << "    } else if constexpr (requires { val.valid(); }) {\n";
-                ss << indent << "        ui::label(val.valid() ? \"" << label << ": Bound\" : \"" << label << ": None\");\n";
-                ss << indent << "    }\n";
-                ss << indent << "}(component." << field.name << ");\n";
-            }
-
-            if (!field.condition.empty()) {
-                ss << "                }\n";
+            if (!field.hidden) {
+                has_visible_fields = true;
+                break;
             }
         }
 
-        ss << "            });\n";
+        ss << "    inline bool inspect_fields__" << comp.name << "(World& world, SceneNode node)\n    {\n";
+        ss << "        if (!world.any_of<" << comp.name << ">(node)) return false;\n";
+        if (!has_visible_fields) {
+            ss << "        ui::label(\"No editable properties\", ui::StatusRole::Muted);\n";
+            ss << "        return false;\n";
+            ss << "    }\n\n";
+        } else {
+            ss << "        auto& component = world.get_component<" << comp.name << ">(node);\n";
+            ss << "        bool  changed   = false;\n";
+            ss << "        ui::properties([&]() {\n";
+
+            for (const auto& field : comp.fields) {
+                if (field.hidden) continue;
+
+                std::string indent = "            ";
+                if (!field.condition.empty()) {
+                    ss << indent << "if (component." << field.condition << ") {\n";
+                    indent = "                ";
+                }
+
+                std::string label = field.label.empty() ? to_display_label(field.name) : field.label;
+
+                if (ends_with(field.type, "bool") || field.drawer == "toggle") {
+                    ss << indent << "ui::toggle(\"" << label << "\", component." << field.name << ", [&](const bool&) { changed = true; });\n";
+                } else if (ends_with(field.type, "float") || ends_with(field.type, "double")) {
+                    std::string speed   = field.speed.empty() ? "0.1f" : field.speed;
+                    std::string min_v   = field.min_val.empty() ? "0.0f" : field.min_val;
+                    std::string max_v   = field.max_val.empty() ? "0.0f" : field.max_val;
+                    std::string reset_v = field.reset_val.empty() ? "0.0f" : field.reset_val;
+
+                    ss << indent << "ui::ScalarConfig " << field.name << "_cfg;\n";
+                    ss << indent << field.name << "_cfg.speed = " << speed << ";\n";
+                    ss << indent << field.name << "_cfg.min   = " << min_v << ";\n";
+                    ss << indent << field.name << "_cfg.max   = " << max_v << ";\n";
+                    if (!field.reset_val.empty()) {
+                        ss << indent << field.name << "_cfg.reset = " << reset_v << ";\n";
+                    }
+                    ss << indent << "ui::number(\"" << label << "\", component." << field.name << ", [&]() { changed = true; }, " << field.name << "_cfg);\n";
+                } else if (ends_with(field.type, "int") || ends_with(field.type, "uint") ||
+                           ends_with(field.type, "uint32_t") || ends_with(field.type, "int32_t")) {
+                    std::string speed = field.speed.empty() ? "1" : field.speed;
+                    std::string min_v = field.min_val.empty() ? "0" : field.min_val;
+                    std::string max_v = field.max_val.empty() ? "0" : field.max_val;
+                    ss << indent << "ui::integer(\"" << label << "\", (int&)component." << field.name << ", [&]() { changed = true; }, "
+                       << speed << ", " << min_v << ", " << max_v << ");\n";
+                } else if (field.drawer == "color" || field.drawer == "color_picker" ||
+                           to_lower_snake(field.name) == "color" || ends_with(field.type, "Color") || to_lower_snake(label) == "color") {
+                    if (field.drawer == "color_picker") {
+                        ss << indent << "ui::color_picker(\"" << label << "\", component." << field.name << ", [&]() { changed = true; });\n";
+                    } else {
+                        ss << indent << "ui::color(\"" << label << "\", component." << field.name << ", [&]() { changed = true; });\n";
+                    }
+                } else if (ends_with(field.type, "Vector3")) {
+                    std::string speed = field.speed.empty() ? "0.1f" : field.speed;
+                    std::string min_v = field.min_val.empty() ? "0.0f" : field.min_val;
+                    std::string max_v = field.max_val.empty() ? "0.0f" : field.max_val;
+                    ss << indent << "ui::VectorConfig " << field.name << "_cfg;\n";
+                    ss << indent << field.name << "_cfg.speed = " << speed << ";\n";
+                    ss << indent << field.name << "_cfg.min   = " << min_v << ";\n";
+                    ss << indent << field.name << "_cfg.max   = " << max_v << ";\n";
+                    if (!field.reset_val.empty()) {
+                        ss << indent << field.name << "_cfg.reset = " << field.reset_val << ";\n";
+                    }
+                    ss << indent << "ui::vec3(\"" << label << "\", component." << field.name << ", [&]() { changed = true; }, " << field.name << "_cfg);\n";
+                } else if (ends_with(field.type, "Vector2")) {
+                    std::string speed = field.speed.empty() ? "0.1f" : field.speed;
+                    std::string min_v = field.min_val.empty() ? "0.0f" : field.min_val;
+                    std::string max_v = field.max_val.empty() ? "0.0f" : field.max_val;
+                    ss << indent << "ui::VectorConfig " << field.name << "_cfg;\n";
+                    ss << indent << field.name << "_cfg.speed = " << speed << ";\n";
+                    ss << indent << field.name << "_cfg.min   = " << min_v << ";\n";
+                    ss << indent << field.name << "_cfg.max   = " << max_v << ";\n";
+                    if (!field.reset_val.empty()) {
+                        ss << indent << field.name << "_cfg.reset = " << field.reset_val << ";\n";
+                    }
+                    ss << indent << "ui::vec2(\"" << label << "\", component." << field.name << ", [&]() { changed = true; }, " << field.name << "_cfg);\n";
+                } else if (ends_with(field.type, "Quaternion") || field.drawer == "euler") {
+                    ss << indent << "Vector3 " << field.name << "_euler = glm::degrees(glm::eulerAngles(component." << field.name << "));\n";
+                    ss << indent << "ui::vec3(\"" << label << "\", " << field.name << "_euler, [&]() {\n";
+                    ss << indent << "    component." << field.name << " = Quaternion(glm::radians(" << field.name << "_euler));\n";
+                    ss << indent << "    changed = true;\n";
+                    ss << indent << "});\n";
+                } else {
+                    ss << indent << "[&](auto& val) {\n";
+                    ss << indent << "    using FieldType = std::decay_t<decltype(val)>;\n";
+                    ss << indent << "    if constexpr (std::is_enum_v<FieldType>) {\n";
+                    ss << indent << "        ui::enumeration<FieldType>(\"" << label << "\", val, [&](const FieldType&) { changed = true; });\n";
+                    ss << indent << "    } else if constexpr (requires { val.valid(); }) {\n";
+                    ss << indent << "        ui::label(val.valid() ? \"" << label << ": Bound\" : \"" << label << ": None\");\n";
+                    ss << indent << "    }\n";
+                    ss << indent << "}(component." << field.name << ");\n";
+                }
+
+                if (!field.condition.empty()) {
+                    ss << "            }\n";
+                }
+            }
+
+            ss << "        });\n";
+            ss << "        return changed;\n";
+            ss << "    }\n\n";
+        }
+
+        ss << "    inline bool inspect__" << comp.name << "(World& world, SceneNode node)\n    {\n";
+        ss << "        if (!world.any_of<" << comp.name << ">(node)) return false;\n";
+        ss << "        bool changed = false;\n";
+        ss << "        ui::section(\"" << title << "\", " << icon << ", [&]() {\n";
+        ss << "            changed = inspect_fields__" << comp.name << "(world, node);\n";
         ss << "        });\n";
         ss << "        return changed;\n";
         ss << "    }\n\n";
@@ -401,13 +424,62 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
                     icon = "LYRA_ICON_NODE";
                 }
             }
+            std::string title = to_display_title(comp.name);
             ss << "        {\n";
             ss << "            .name          = \"" << comp.name << "\",\n";
+            ss << "            .display_name  = \"" << title << "\",\n";
             ss << "            .category      = \"" << comp.category << "\",\n";
             ss << "            .icon          = " << icon << ",\n";
             ss << "            .has_component = [](const World& world, SceneNode node) -> bool { return world.any_of<" << comp.name << ">(node); },\n";
-            ss << "            .inspect       = [](World& world, SceneNode node) -> bool { return inspect__" << comp.name << "(world, node); },\n";
-            ss << "            .snapshot      = [](const World& world, SceneNode node) -> ComponentData {\n";
+            ss << "            .add_component = [](World& world, SceneNode node) -> bool {\n";
+            ss << "                if constexpr (std::is_default_constructible_v<" << comp.name << ">) {\n";
+            ss << "                    if (!world.any_of<" << comp.name << ">(node)) {\n";
+            ss << "                        world.add_component<" << comp.name << ">(node);\n";
+            ss << "                        world.registry.remove<Disabled<" << comp.name << ">>(node.entity);\n";
+            ss << "                        return true;\n";
+            ss << "                    }\n";
+            ss << "                }\n";
+            ss << "                return false;\n";
+            ss << "            },\n";
+            ss << "            .remove_component = [](World& world, SceneNode node) {\n";
+            ss << "                world.registry.remove<" << comp.name << ">(node.entity);\n";
+            ss << "                world.registry.remove<Disabled<" << comp.name << ">>(node.entity);\n";
+            ss << "            },\n";
+            ss << "            .reset_component = [](World& world, SceneNode node) -> bool {\n";
+            ss << "                if constexpr (std::is_default_constructible_v<" << comp.name << ">) {\n";
+            ss << "                    if (world.any_of<" << comp.name << ">(node)) {\n";
+            ss << "                        world.add_component<" << comp.name << ">(node, " << comp.name << "{});\n";
+            ss << "                        return true;\n";
+            ss << "                    }\n";
+            ss << "                }\n";
+            ss << "                return false;\n";
+            ss << "            },\n";
+            ss << "            .clone_component = [](World& world, SceneNode src, SceneNode dst) -> bool {\n";
+            ss << "                if constexpr (std::is_copy_constructible_v<" << comp.name << ">) {\n";
+            ss << "                    if (world.any_of<" << comp.name << ">(src)) {\n";
+            ss << "                        world.add_component<" << comp.name << ">(dst, world.get_component<" << comp.name << ">(src));\n";
+            ss << "                        if (world.any_of<Disabled<" << comp.name << ">>(src)) {\n";
+            ss << "                            world.add_component<Disabled<" << comp.name << ">>(dst);\n";
+            ss << "                        } else {\n";
+            ss << "                            world.registry.remove<Disabled<" << comp.name << ">>(dst.entity);\n";
+            ss << "                        }\n";
+            ss << "                        return true;\n";
+            ss << "                    }\n";
+            ss << "                }\n";
+            ss << "                return false;\n";
+            ss << "            },\n";
+            ss << "            .is_disabled = [](const World& world, SceneNode node) -> bool {\n";
+            ss << "                return world.any_of<Disabled<" << comp.name << ">>(node);\n";
+            ss << "            },\n";
+            ss << "            .set_disabled = [](World& world, SceneNode node, bool disabled) {\n";
+            ss << "                if (!world.any_of<" << comp.name << ">(node)) return;\n";
+            ss << "                if (disabled) {\n";
+            ss << "                    world.add_component<Disabled<" << comp.name << ">>(node);\n";
+            ss << "                } else {\n";
+            ss << "                    world.registry.remove<Disabled<" << comp.name << ">>(node.entity);\n";
+            ss << "                }\n";
+            ss << "            },\n";
+            ss << "            .snapshot = [](const World& world, SceneNode node) -> ComponentData {\n";
             ss << "                if constexpr (std::is_copy_constructible_v<" << comp.name << ">) {\n";
             ss << "                    if (world.any_of<" << comp.name << ">(node)) {\n";
             ss << "                        return make_ref<" << comp.name << ">(world.get_component<" << comp.name << ">(node));\n";
@@ -422,6 +494,8 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
             ss << "                    }\n";
             ss << "                }\n";
             ss << "            },\n";
+            ss << "            .inspect        = [](World& world, SceneNode node) -> bool { return inspect__" << comp.name << "(world, node); },\n";
+            ss << "            .inspect_fields = [](World& world, SceneNode node) -> bool { return inspect_fields__" << comp.name << "(world, node); },\n";
             ss << "        }";
             if (i + 1 < module.components.size()) ss << ",";
             ss << "\n";

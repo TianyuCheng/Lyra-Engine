@@ -130,13 +130,93 @@ void lyra::ui::section(CString title, CString icon, ActionRef content)
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_DefaultOpen |
                                ImGuiTreeNodeFlags_Framed |
                                ImGuiTreeNodeFlags_SpanAvailWidth |
-                               ImGuiTreeNodeFlags_AllowItemOverlap |
+                               ImGuiTreeNodeFlags_AllowOverlap |
                                ImGuiTreeNodeFlags_FramePadding;
     ImGui::Spacing();
     char header_buf[128];
     snprintf(header_buf, sizeof(header_buf), "%s %s", icon, title);
     if (ImGui::TreeNodeEx((void*)title, flags, "%s", header_buf)) {
         content();
+        ImGui::TreePop();
+    }
+    ImGui::PopID();
+}
+
+void lyra::ui::section(CString title, CString icon, ActionRef header_menu, ActionRef content)
+{
+    ImGui::PushID(title);
+    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_DefaultOpen |
+                               ImGuiTreeNodeFlags_Framed |
+                               ImGuiTreeNodeFlags_SpanAvailWidth |
+                               ImGuiTreeNodeFlags_AllowOverlap |
+                               ImGuiTreeNodeFlags_FramePadding;
+    ImGui::Spacing();
+    char header_buf[128];
+    snprintf(header_buf, sizeof(header_buf), "%s %s", icon, title);
+    bool open = ImGui::TreeNodeEx((void*)title, flags, "%s", header_buf);
+
+    if (ImGui::BeginPopupContextItem("##section_header_menu")) {
+        header_menu();
+        ImGui::EndPopup();
+    }
+
+    float line_height = ImGui::GetFrameHeight();
+    float avail_right = ImGui::GetWindowContentRegionMax().x;
+    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), avail_right - line_height));
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+    if (ImGui::SmallButton("...##section_menu_btn")) {
+        ImGui::OpenPopup("##section_header_menu");
+    }
+    ImGui::PopStyleColor();
+
+    if (open) {
+        content();
+        ImGui::TreePop();
+    }
+    ImGui::PopID();
+}
+
+void lyra::ui::section(CString title, CString icon, bool enabled, ChangeRef<bool> on_toggle, ActionRef header_menu, ActionRef content)
+{
+    ImGui::PushID(title);
+    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_DefaultOpen |
+                               ImGuiTreeNodeFlags_Framed |
+                               ImGuiTreeNodeFlags_SpanAvailWidth |
+                               ImGuiTreeNodeFlags_AllowOverlap |
+                               ImGuiTreeNodeFlags_FramePadding;
+    ImGui::Spacing();
+    char header_buf[128];
+    snprintf(header_buf, sizeof(header_buf), "%s %s", icon, title);
+    bool open = ImGui::TreeNodeEx((void*)title, flags, "%s", header_buf);
+
+    if (ImGui::BeginPopupContextItem("##section_header_menu")) {
+        header_menu();
+        ImGui::EndPopup();
+    }
+
+    float line_height = ImGui::GetFrameHeight();
+    float avail_right = ImGui::GetWindowContentRegionMax().x;
+    float controls_w  = line_height * 2.0f + ImGui::GetStyle().ItemSpacing.x;
+    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), avail_right - controls_w));
+
+    bool checked = enabled;
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f, 2.0f));
+    if (ImGui::Checkbox("##section_enabled", &checked)) {
+        on_toggle(checked);
+    }
+    ImGui::PopStyleVar();
+
+    ImGui::SameLine();
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+    if (ImGui::SmallButton("...##section_menu_btn")) {
+        ImGui::OpenPopup("##section_header_menu");
+    }
+    ImGui::PopStyleColor();
+
+    if (open) {
+        ImGui::BeginDisabled(!enabled);
+        content();
+        ImGui::EndDisabled();
         ImGui::TreePop();
     }
     ImGui::PopID();

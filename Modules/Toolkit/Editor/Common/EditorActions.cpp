@@ -79,9 +79,11 @@ static EntityClipboardNode capture_subtree(const World& world, Entity entity, co
             }
             if (desc.has_component(world, SceneNode(entity))) {
                 if (auto data = desc.snapshot(world, SceneNode(entity))) {
+                    bool disabled = desc.is_disabled ? desc.is_disabled(world, SceneNode(entity)) : false;
                     node.components.push_back(ComponentSnapshot{
                         .type_name = desc.name,
                         .data      = std::move(data),
+                        .disabled  = disabled,
                     });
                 }
             }
@@ -129,6 +131,9 @@ static Entity instantiate_subtree(
         }
         if (auto desc = find_component_descriptor(scripting, comp.type_name); desc && desc->restore) {
             desc->restore(world, SceneNode(entity), comp.data);
+            if (desc->set_disabled) {
+                desc->set_disabled(world, SceneNode(entity), comp.disabled);
+            }
             continue;
         }
 

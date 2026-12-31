@@ -145,8 +145,9 @@ void Parser::parse_field(ComponentMeta& comp)
 
     // Parse type (could be multiple tokens like unsigned int or const float or lyra::Vector3)
     std::string field_type;
-    while (!check(TokenType::Semicolon) && !check(TokenType::Equal) && !check(TokenType::Eof)) {
-        if (lexer.peek_token().type == TokenType::Semicolon || lexer.peek_token().type == TokenType::Equal) {
+    while (!check(TokenType::Semicolon) && !check(TokenType::Equal) && !check(TokenType::LBrace) && !check(TokenType::Eof)) {
+        auto next_type = lexer.peek_token().type;
+        if (next_type == TokenType::Semicolon || next_type == TokenType::Equal || next_type == TokenType::LBrace) {
             // The last identifier is the field name!
             field.name = current.text;
             consume(current.type);
@@ -162,8 +163,8 @@ void Parser::parse_field(ComponentMeta& comp)
 
     field.type = field_type;
 
-    // Parse optional default value
-    if (match(TokenType::Equal)) {
+    // Parse optional default value (= expr or { ... })
+    if (match(TokenType::Equal) || check(TokenType::LBrace)) {
         std::string def_val;
         int         paren_depth = 0;
         int         brace_depth = 0;

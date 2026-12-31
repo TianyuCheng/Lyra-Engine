@@ -31,6 +31,7 @@ namespace lyra
     {
         String        type_name;
         ComponentData data;
+        bool          disabled = false;
     };
 
     /**
