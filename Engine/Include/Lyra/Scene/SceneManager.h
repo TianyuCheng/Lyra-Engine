@@ -120,6 +120,7 @@ namespace lyra
         // --- serialization & persistence ---
 
         auto serialize() const -> SceneAsset;
+        auto find_unpersisted_components() const -> Vector<String>;
         auto save(const Path& path) -> Result<void>;
         auto save_active() -> Result<void>;
 
@@ -129,6 +130,9 @@ namespace lyra
         auto get_active_name() const -> String;
         Path get_active_path() const;
         auto get_instance(SceneInstanceID id) const -> const SceneInstance*;
+        auto get_instances() const -> Vector<SceneInstance>;
+        bool rebind_instance_root(SceneInstanceID id, SceneNode new_root);
+        void restore_instance_record(const SceneInstance& record);
         auto resolve_unique_name(SceneNode parent, const String& base_name) const -> String;
 
         bool is_dirty() const;

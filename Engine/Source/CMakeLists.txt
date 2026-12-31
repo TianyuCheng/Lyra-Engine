@@ -216,6 +216,7 @@ target_sources(lyra-engine PRIVATE
   UISystem/Widgets/UINodeEditor.cpp
 
   # scene
+  Scene/ComponentPersistence.cpp
   Scene/SceneTree.cpp
   Scene/SceneManager.cpp
   Scene/SceneManagerImpl.cpp

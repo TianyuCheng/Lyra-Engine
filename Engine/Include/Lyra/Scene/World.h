@@ -146,18 +146,64 @@ namespace lyra
         }
 
         /**
-         * @brief Add a child node to a parent node.
+         * @brief Insert a child node at a specific sibling index under a parent node.
+         * @param node The parent node.
+         * @param child The child node to attach/insert.
+         * @param index Target zero-based sibling index (clamped to child count).
+         */
+        FORCE_INLINE void insert_child(const SceneNode node, const SceneNode child, usize index)
+        {
+            const auto* existing_parent = registry.try_get<Parent>(child);
+            const bool  already_child   = existing_parent && existing_parent->node == node;
+
+            if (existing_parent && !already_child) {
+                if (existing_parent->node.entity != entt::null && registry.valid(existing_parent->node.entity) &&
+                    registry.any_of<Children>(existing_parent->node)) {
+                    registry.get<Children>(existing_parent->node).nodes.remove(child);
+                }
+            }
+
+            auto& c = registry.get_or_emplace<Children>(node);
+            if (!already_child && index >= c.nodes.size()) {
+                // O(1) tail append fast path: SceneTree::on_parent_constructed appends in O(1).
+                c.nodes.push_back(child);
+                registry.emplace_or_replace<Parent>(child, node);
+                return;
+            }
+
+            if (already_child) {
+                c.nodes.remove(child);
+            }
+            const usize clamped = (index < c.nodes.size()) ? index : c.nodes.size();
+            c.nodes.insert(c.nodes.begin() + static_cast<std::ptrdiff_t>(clamped), child);
+
+            if (!already_child) {
+                registry.emplace_or_replace<Parent>(child, node);
+            }
+            // Notify Children observers only when non-tail ordering changed.
+            registry.patch<Children>(node, [](Children&) {});
+        }
+
+        /**
+         * @brief Add a child node to the end of a parent node's ordered children in O(1).
          * @param node The parent node.
          * @param child The child node to add.
          */
         FORCE_INLINE void add_child(const SceneNode node, const SceneNode child)
         {
-            // connect parent node
-            registry.emplace_or_replace<Parent>(child, node);
+            const auto* existing_parent = registry.try_get<Parent>(child);
+            if (existing_parent) {
+                if (existing_parent->node == node) {
+                    return;
+                }
+                if (existing_parent->node.entity != entt::null && registry.valid(existing_parent->node.entity) &&
+                    registry.any_of<Children>(existing_parent->node)) {
+                    registry.get<Children>(existing_parent->node).nodes.remove(child);
+                }
+            }
 
-            // connect child nodes
-            registry.get_or_emplace<Children>(node)
-                .nodes.push_back(child);
+            registry.get_or_emplace<Children>(node).nodes.push_back(child);
+            registry.emplace_or_replace<Parent>(child, node);
         }
 
         /**
@@ -167,12 +213,52 @@ namespace lyra
          */
         FORCE_INLINE void del_child(const SceneNode node, const SceneNode child)
         {
-            // delete parent node
+            // delete parent component first so SceneTree detaches before Children updates
             registry.remove<Parent>(child);
 
-            // delete children nodes
-            registry.get_or_emplace<Children>(node)
-                .nodes.remove(child);
+            // remove child entry without triggering redundant O(k) full-parent sync
+            if (node.entity != entt::null && registry.valid(node.entity) && registry.any_of<Children>(node)) {
+                registry.get<Children>(node).nodes.remove(child);
+            }
+        }
+
+        /**
+         * @brief Reorder an existing child within its parent's ordered children list.
+         * @param node The parent node.
+         * @param child The child node to move.
+         * @param target_index Zero-based destination slot index after removal (clamped).
+         * @return True if the sibling order changed.
+         */
+        FORCE_INLINE bool reorder_child(const SceneNode node, const SceneNode child, usize target_index)
+        {
+            if (node.entity == entt::null || !registry.valid(node.entity) || !registry.any_of<Children>(node)) {
+                return false;
+            }
+
+            auto& nodes     = registry.get<Children>(node).nodes;
+            usize old_index = nodes.size();
+            for (usize i = 0; i < nodes.size(); ++i) {
+                if (nodes[i] == child) {
+                    old_index = i;
+                    break;
+                }
+            }
+            if (old_index >= nodes.size()) {
+                return false;
+            }
+
+            const usize max_slot = (nodes.size() > 0) ? (nodes.size() - 1) : 0;
+            const usize clamped  = (target_index < max_slot) ? target_index : max_slot;
+            if (clamped == old_index) {
+                return false;
+            }
+
+            registry.patch<Children>(node, [&](Children& c) {
+                c.nodes.remove(child);
+                const usize pos = (clamped < c.nodes.size()) ? clamped : c.nodes.size();
+                c.nodes.insert(c.nodes.begin() + static_cast<std::ptrdiff_t>(pos), child);
+            });
+            return true;
         }
 
         /**
@@ -193,13 +279,27 @@ namespace lyra
         FORCE_INLINE void reparent(const SceneNode node, const SceneNode parent)
         {
             // delete from old parent
-            auto old_parent = registry.try_get<Parent>(node);
-            if (old_parent) {
+            if (auto old_parent = registry.try_get<Parent>(node)) {
                 del_child(old_parent->node, node);
             }
 
             // connect new parent node
             add_child(parent, node);
+        }
+
+        /**
+         * @brief Change the parent of a node and place it at a specific sibling index.
+         * @param node The node to reparent.
+         * @param parent The new parent node.
+         * @param index Target zero-based sibling index under the new parent.
+         */
+        FORCE_INLINE void reparent_at(const SceneNode node, const SceneNode parent, usize index)
+        {
+            if (auto old_parent = registry.try_get<Parent>(node)) {
+                del_child(old_parent->node, node);
+            }
+
+            insert_child(parent, node, index);
         }
 
         /**
@@ -262,17 +362,31 @@ namespace lyra
         }
 
         /**
-         * @brief recursively destroy a node and all of its descendants.
+         * @brief recursively destroy a node and all of its descendants, keeping surviving parent Children clean.
          * @param node The root scene node to destroy.
          */
         FORCE_INLINE void destroy_tree(const SceneNode node)
         {
             if (!registry.valid(node.entity)) return;
 
+            // Unlink the destroyed root from its surviving parent so Children::nodes never retains stale handles (R3).
+            if (auto parent = registry.try_get<Parent>(node.entity)) {
+                SceneNode parent_node = parent->node;
+                del_child(parent_node, node);
+            }
+
+            destroy_tree_descendants(node);
+        }
+
+    private:
+        FORCE_INLINE void destroy_tree_descendants(const SceneNode node)
+        {
+            if (!registry.valid(node.entity)) return;
+
             if (auto children = registry.try_get<Children>(node.entity)) {
                 auto nodes = children->nodes;
                 for (auto child : nodes) {
-                    destroy_tree(child);
+                    destroy_tree_descendants(child);
                 }
             }
 

@@ -8,9 +8,13 @@
 #include <Lyra/Components/Light.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Components/Camera.h>
+#include <Lyra/Scripting/Disabled.h>
+#include <Lyra/Components/Cloudscape.h>
+#include <Lyra/Components/VolumeMedium.h>
 #include <Lyra/Scene/SceneManager.h>
 #include <Lyra/JobSystem/JobScheduler.h>
 #include <Lyra/Scene/SceneManagerImpl.h>
+#include <Lyra/Scene/ComponentPersistence.h>
 #include <Lyra/Assets/Format/SceneAsset.h>
 #include <Lyra/Rendering/ProceduralMesh.h>
 
@@ -200,7 +204,8 @@ SceneNode SceneManager::Impl::spawn_scene_internal(const SceneAsset& scene, cons
         return SceneNode{};
     }
 
-    Vector<SceneNode> created_nodes(scene.nodes.size());
+    SceneTree::BatchGuard batch(hierarchy);
+    Vector<SceneNode>     created_nodes(scene.nodes.size());
 
     // determine unique name for the root node
     String root_name = params.name;
@@ -248,72 +253,8 @@ SceneNode SceneManager::Impl::spawn_scene_internal(const SceneAsset& scene, cons
             local.flags.set(TransformFlag::LOCAL_DIRTY);
         });
 
-        // attach mesh component if mesh reference is valid
-        if (src_node.mesh.valid()) {
-            world.registry.emplace<Mesh>(entity, src_node.mesh, src_node.material);
-        }
-
-        // attach camera component if present
-        if (src_node.has_camera || src_node.name == "Main Camera") {
-            world.registry.emplace_or_replace<Camera>(entity);
-        }
-
-        if (src_node.fly_camera) {
-            const auto& fc = *src_node.fly_camera;
-            world.registry.emplace_or_replace<FlyCamera>(entity,
-                FlyCamera{
-                    .move_speed       = fc.move_speed,
-                    .boost_multiplier = fc.boost_multiplier,
-                    .look_sensitivity = fc.look_sensitivity,
-                    .move_damping     = fc.move_damping,
-                    .look_damping     = fc.look_damping,
-                    .yaw              = fc.yaw,
-                    .pitch            = fc.pitch,
-                    .target_yaw       = fc.target_yaw,
-                    .target_pitch     = fc.target_pitch,
-                });
-        }
-
-        if (src_node.camera_exposure) {
-            const auto& ce = *src_node.camera_exposure;
-            world.registry.emplace_or_replace<CameraExposure>(entity,
-                CameraExposure{
-                    .exposure_mode         = static_cast<ExposureMode>(ce.exposure_mode),
-                    .aperture              = ce.aperture,
-                    .shutter_speed         = ce.shutter_speed,
-                    .iso                   = ce.iso,
-                    .manual_ev100          = ce.manual_ev100,
-                    .exposure_compensation = ce.exposure_compensation,
-                    .min_ev                = ce.min_ev,
-                    .max_ev                = ce.max_ev,
-                    .speed_up              = ce.speed_up,
-                    .speed_down            = ce.speed_down,
-                    .low_percent           = ce.low_percent,
-                    .high_percent          = ce.high_percent,
-                });
-        }
-
-        if (src_node.directional_light) {
-            const auto& dl = *src_node.directional_light;
-            world.registry.emplace_or_replace<DirectionalLight>(entity,
-                DirectionalLight{
-                    .direction = dl.direction,
-                    .color     = dl.color,
-                    .intensity = dl.intensity,
-                    .profile   = dl.profile,
-                });
-        }
-
-        if (src_node.sun) {
-            const auto& sun = *src_node.sun;
-            world.registry.emplace_or_replace<Sun>(entity,
-                Sun{
-                    .angular_radius = sun.angular_radius,
-                    .halo_size      = sun.halo_size,
-                    .halo_falloff   = sun.halo_falloff,
-                    .limb_darkening = sun.limb_darkening,
-                });
-        }
+        // deserialize all persisted components and Disabled<T> tags via centralized registry (D3)
+        ComponentPersistenceRegistry::instance().deserialize_entity(world, entity, src_node);
 
         // if this node references a model asset prefab, instantiate it as a child
         if (src_node.model.valid()) {
@@ -637,65 +578,8 @@ SceneAsset SceneManager::Impl::serialize() const
             sn.transform          = translation * rotation * scale;
         }
 
-        // mesh component
-        if (auto mesh_comp = world.registry.try_get<Mesh>(entity)) {
-            sn.mesh     = mesh_comp->mesh;
-            sn.material = mesh_comp->material;
-        }
-
-        // camera component
-        if (world.registry.any_of<Camera>(entity)) {
-            sn.has_camera = true;
-        }
-
-        if (auto fc = world.registry.try_get<FlyCamera>(entity)) {
-            sn.fly_camera = SceneAsset::FlyCameraData{
-                .move_speed       = fc->move_speed,
-                .boost_multiplier = fc->boost_multiplier,
-                .look_sensitivity = fc->look_sensitivity,
-                .move_damping     = fc->move_damping,
-                .look_damping     = fc->look_damping,
-                .yaw              = fc->yaw,
-                .pitch            = fc->pitch,
-                .target_yaw       = fc->target_yaw,
-                .target_pitch     = fc->target_pitch,
-            };
-        }
-
-        if (auto ce = world.registry.try_get<CameraExposure>(entity)) {
-            sn.camera_exposure = SceneAsset::CameraExposureData{
-                .exposure_mode         = static_cast<uint>(ce->exposure_mode),
-                .aperture              = ce->aperture,
-                .shutter_speed         = ce->shutter_speed,
-                .iso                   = ce->iso,
-                .manual_ev100          = ce->manual_ev100,
-                .exposure_compensation = ce->exposure_compensation,
-                .min_ev                = ce->min_ev,
-                .max_ev                = ce->max_ev,
-                .speed_up              = ce->speed_up,
-                .speed_down            = ce->speed_down,
-                .low_percent           = ce->low_percent,
-                .high_percent          = ce->high_percent,
-            };
-        }
-
-        if (auto dl = world.registry.try_get<DirectionalLight>(entity)) {
-            sn.directional_light = SceneAsset::DirectionalLightData{
-                .direction = dl->direction,
-                .color     = dl->color,
-                .intensity = dl->intensity,
-                .profile   = dl->profile,
-            };
-        }
-
-        if (auto sun = world.registry.try_get<Sun>(entity)) {
-            sn.sun = SceneAsset::SunData{
-                .angular_radius = sun->angular_radius,
-                .halo_size      = sun->halo_size,
-                .halo_falloff   = sun->halo_falloff,
-                .limb_darkening = sun->limb_darkening,
-            };
-        }
+        // serialize all persisted components and Disabled<T> tags via centralized registry (D3)
+        ComponentPersistenceRegistry::instance().serialize_entity(world, entity, sn);
 
         scene.nodes.push_back(sn);
 
@@ -733,6 +617,11 @@ SceneAsset SceneManager::Impl::serialize() const
     return scene;
 }
 
+Vector<String> SceneManager::Impl::find_unpersisted_components() const
+{
+    return ComponentPersistenceRegistry::instance().find_unpersisted_components(world);
+}
+
 Result<void> SceneManager::Impl::save(const Path& path)
 {
     auto [full_path, vpath] = ams.resolve_asset_path(path);
@@ -743,29 +632,11 @@ Result<void> SceneManager::Impl::save(const Path& path)
     SceneAsset scene = serialize();
 
     // Warn before saving if entities carry components that SceneManager does not persist yet.
-    const HashSet<entt::id_type> supported_components = {
-        entt::type_id<NodeName>().hash(),
-        entt::type_id<Parent>().hash(),
-        entt::type_id<Children>().hash(),
-        entt::type_id<TransformLocal>().hash(),
-        entt::type_id<TransformWorld>().hash(),
-        entt::type_id<Mesh>().hash(),
-        entt::type_id<Camera>().hash(),
-        entt::type_id<FlyCamera>().hash(),
-        entt::type_id<CameraExposure>().hash(),
-        entt::type_id<DirectionalLight>().hash(),
-        entt::type_id<Sun>().hash(),
-        entt::type_id<DontDestroyOnLoad>().hash(),
-    };
-    for (auto&& [type_id, pool] : world.registry.storage()) {
-        if (pool.empty() || supported_components.contains(type_id)) {
-            continue;
-        }
+    for (const auto& type_name : find_unpersisted_components()) {
         spdlog::warn(
-            "SceneManager::save('{}'): component type '{}' ({} entity/entities) is not persisted by SceneAsset and will be omitted on save.",
+            "SceneManager::save('{}'): component type '{}' is not persisted by SceneAsset and will be omitted on save.",
             path.string(),
-            pool.info().name(),
-            pool.size());
+            type_name);
     }
 
     if (full_path.has_parent_path()) {
@@ -855,6 +726,43 @@ const SceneInstance* SceneManager::Impl::get_instance(SceneInstanceID id) const
 {
     auto it = instances.find(id);
     return (it != instances.end()) ? &it->second : nullptr;
+}
+
+Vector<SceneInstance> SceneManager::Impl::get_instances() const
+{
+    Vector<SceneInstance> out;
+    out.reserve(instances.size());
+    for (const auto& [_, inst] : instances) {
+        out.push_back(inst);
+    }
+    std::sort(out.begin(), out.end(), [](const SceneInstance& a, const SceneInstance& b) {
+        return a.id < b.id;
+    });
+    return out;
+}
+
+bool SceneManager::Impl::rebind_instance_root(SceneInstanceID id, SceneNode new_root)
+{
+    auto it = instances.find(id);
+    if (it == instances.end()) {
+        return false;
+    }
+    it->second.root = new_root;
+    return true;
+}
+
+void SceneManager::Impl::restore_instance_record(const SceneInstance& record)
+{
+    if (record.id == INVALID_SCENE_INSTANCE) {
+        return;
+    }
+    instances[record.id] = record;
+    if (record.is_active) {
+        active_instance_id = record.id;
+    }
+    if (record.id >= next_instance_id) {
+        next_instance_id = record.id + 1;
+    }
 }
 
 void SceneManager::Impl::update()

@@ -50,9 +50,15 @@ static uint extract_scene_nodes(SceneAsset& scene, const tinyusdz::Prim& prim)
             String s;
             if (attr.get_value(&s) && !s.empty()) {
                 try {
-                    node.mesh = MeshAssetHandle(std::stoull(s));
+                    node.mesh     = MeshAssetHandle(std::stoull(s));
+                    node.has_mesh = true;
                 } catch (...) {
                 }
+            }
+        } else if (prop_name == "lyra:has_mesh") {
+            String s;
+            if (attr.get_value(&s) && s == "1") {
+                node.has_mesh = true;
             }
         } else if (prop_name == "lyra:material") {
             String s;
@@ -62,10 +68,33 @@ static uint extract_scene_nodes(SceneAsset& scene, const tinyusdz::Prim& prim)
                 } catch (...) {
                 }
             }
+        } else if (prop_name == "lyra:mesh_flags") {
+            String s;
+            if (attr.get_value(&s) && !s.empty()) {
+                std::istringstream iss(s);
+                uint               forms = 1u;
+                int                cast  = 1;
+                if (iss >> forms >> cast) {
+                    node.mesh_preferred_forms = forms;
+                    node.mesh_cast_shadows    = (cast != 0);
+                }
+            }
         } else if (prop_name == "lyra:camera") {
             String s;
             if (attr.get_value(&s) && s == "1") {
                 node.has_camera = true;
+            }
+        } else if (prop_name == "lyra:camera_data") {
+            String s;
+            if (attr.get_value(&s) && !s.empty()) {
+                std::istringstream     iss(s);
+                SceneAsset::CameraData cam{};
+                int                    active_flag = 1;
+                if (iss >> cam.type >> cam.fov >> cam.size >> cam.aspect >> cam.near_plane >> cam.far_plane >> cam.priority >> active_flag) {
+                    cam.active      = (active_flag != 0);
+                    node.camera     = cam;
+                    node.has_camera = true;
+                }
             }
         } else if (prop_name == "lyra:fly_camera") {
             String s;
@@ -94,6 +123,39 @@ static uint extract_scene_nodes(SceneAsset& scene, const tinyusdz::Prim& prim)
                     node.directional_light = dl;
                 }
             }
+        } else if (prop_name == "lyra:point_light") {
+            String s;
+            if (attr.get_value(&s) && !s.empty()) {
+                std::istringstream         iss(s);
+                SceneAsset::PointLightData pl{};
+                if (iss >> pl.position.x >> pl.position.y >> pl.position.z >> pl.color.x >> pl.color.y >> pl.color.z >> pl.direction.x >> pl.direction.y >> pl.direction.z >> pl.falloff >> pl.intensity >> pl.profile) {
+                    node.point_light = pl;
+                }
+            }
+        } else if (prop_name == "lyra:spot_light") {
+            String s;
+            if (attr.get_value(&s) && !s.empty()) {
+                std::istringstream        iss(s);
+                SceneAsset::SpotLightData sl{};
+                if (iss >> sl.position.x >> sl.position.y >> sl.position.z >> sl.color.x >> sl.color.y >> sl.color.z >> sl.direction.x >> sl.direction.y >> sl.direction.z >> sl.angle.x >> sl.angle.y >> sl.falloff >> sl.intensity >> sl.profile) {
+                    node.spot_light = sl;
+                }
+            }
+        } else if (prop_name == "lyra:sky_light") {
+            String s;
+            if (attr.get_value(&s) && !s.empty()) {
+                std::istringstream       iss(s);
+                SceneAsset::SkyLightData sky{};
+                if (iss >> sky.intensity >> sky.color.x >> sky.color.y >> sky.color.z) {
+                    for (usize k = 0; k < 9; ++k) {
+                        if (!(iss >> sky.sh9[k].x >> sky.sh9[k].y >> sky.sh9[k].z >> sky.sh9[k].w)) {
+                            sky.sh9[k] = Vector4(0.0f);
+                            break;
+                        }
+                    }
+                    node.sky_light = sky;
+                }
+            }
         } else if (prop_name == "lyra:sun") {
             String s;
             if (attr.get_value(&s) && !s.empty()) {
@@ -101,6 +163,33 @@ static uint extract_scene_nodes(SceneAsset& scene, const tinyusdz::Prim& prim)
                 SceneAsset::SunData sun{};
                 if (iss >> sun.angular_radius >> sun.halo_size >> sun.halo_falloff >> sun.limb_darkening) {
                     node.sun = sun;
+                }
+            }
+        } else if (prop_name == "lyra:volume_medium") {
+            String s;
+            if (attr.get_value(&s) && !s.empty()) {
+                std::istringstream           iss(s);
+                SceneAsset::VolumeMediumData vm{};
+                if (iss >> vm.shape >> vm.extents.x >> vm.extents.y >> vm.extents.z >> vm.albedo.x >> vm.albedo.y >> vm.albedo.z >> vm.density >> vm.anisotropy >> vm.emission.x >> vm.emission.y >> vm.emission.z >> vm.height_falloff >> vm.base_height >> vm.edge_falloff) {
+                    node.volume_medium = vm;
+                }
+            }
+        } else if (prop_name == "lyra:cloudscape") {
+            String s;
+            if (attr.get_value(&s) && !s.empty()) {
+                std::istringstream         iss(s);
+                SceneAsset::CloudscapeData cs{};
+                if (iss >> cs.bottom_altitude >> cs.top_altitude >> cs.coverage >> cs.density_scale >> cs.cloud_type >> cs.shape_scale >> cs.detail_scale >> cs.detail_strength >> cs.curl_strength >> cs.wind_direction.x >> cs.wind_direction.y >> cs.wind_direction.z >> cs.wind_speed >> cs.height_shear >> cs.multi_scatter_boost >> cs.powder_scale >> cs.phase_g_forward >> cs.phase_g_backward >> cs.phase_blend >> cs.horizon_fade_distance >> cs.aerial_perspective >> cs.max_steps) {
+                    node.cloudscape = cs;
+                }
+            }
+        } else if (prop_name == "lyra:disabled_components") {
+            String s;
+            if (attr.get_value(&s) && !s.empty()) {
+                std::istringstream iss(s);
+                String             token;
+                while (iss >> token) {
+                    node.disabled_components.push_back(token);
                 }
             }
         }
@@ -201,12 +290,24 @@ static bool save_scene_asset(const void* raw_asset, OSPath path)
              << child_pad << "custom string lyra:name = \"" << node.name << "\"\n";
         if (node.model.valid())
             file << child_pad << "custom string lyra:model = \"" << std::to_string(node.model.guid) << "\"\n";
-        if (node.mesh.valid())
-            file << child_pad << "custom string lyra:mesh = \"" << std::to_string(node.mesh.guid) << "\"\n";
+        if (node.has_mesh || node.mesh.valid()) {
+            file << child_pad << "custom string lyra:has_mesh = \"1\"\n";
+            if (node.mesh.valid())
+                file << child_pad << "custom string lyra:mesh = \"" << std::to_string(node.mesh.guid) << "\"\n";
+            file << child_pad << "custom string lyra:mesh_flags = \""
+                 << node.mesh_preferred_forms << " " << (node.mesh_cast_shadows ? 1 : 0) << "\"\n";
+        }
         if (node.material.valid())
             file << child_pad << "custom string lyra:material = \"" << std::to_string(node.material.guid) << "\"\n";
-        if (node.has_camera)
+        if (node.has_camera || node.camera.has_value())
             file << child_pad << "custom string lyra:camera = \"1\"\n";
+        if (node.camera) {
+            const auto& cam = *node.camera;
+            file << child_pad << "custom string lyra:camera_data = \""
+                 << cam.type << " " << cam.fov << " " << cam.size << " " << cam.aspect << " "
+                 << cam.near_plane << " " << cam.far_plane << " " << cam.priority << " "
+                 << (cam.active ? 1 : 0) << "\"\n";
+        }
         if (node.fly_camera) {
             const auto& fc = *node.fly_camera;
             file << child_pad << "custom string lyra:fly_camera = \""
@@ -229,11 +330,67 @@ static bool save_scene_asset(const void* raw_asset, OSPath path)
                  << dl.color.x << " " << dl.color.y << " " << dl.color.z << " "
                  << dl.intensity << " " << dl.profile << "\"\n";
         }
+        if (node.point_light) {
+            const auto& pl = *node.point_light;
+            file << child_pad << "custom string lyra:point_light = \""
+                 << pl.position.x << " " << pl.position.y << " " << pl.position.z << " "
+                 << pl.color.x << " " << pl.color.y << " " << pl.color.z << " "
+                 << pl.direction.x << " " << pl.direction.y << " " << pl.direction.z << " "
+                 << pl.falloff << " " << pl.intensity << " " << pl.profile << "\"\n";
+        }
+        if (node.spot_light) {
+            const auto& sl = *node.spot_light;
+            file << child_pad << "custom string lyra:spot_light = \""
+                 << sl.position.x << " " << sl.position.y << " " << sl.position.z << " "
+                 << sl.color.x << " " << sl.color.y << " " << sl.color.z << " "
+                 << sl.direction.x << " " << sl.direction.y << " " << sl.direction.z << " "
+                 << sl.angle.x << " " << sl.angle.y << " "
+                 << sl.falloff << " " << sl.intensity << " " << sl.profile << "\"\n";
+        }
+        if (node.sky_light) {
+            const auto& sky = *node.sky_light;
+            file << child_pad << "custom string lyra:sky_light = \""
+                 << sky.intensity << " " << sky.color.x << " " << sky.color.y << " " << sky.color.z;
+            for (usize k = 0; k < 9; ++k) {
+                file << " " << sky.sh9[k].x << " " << sky.sh9[k].y << " " << sky.sh9[k].z << " " << sky.sh9[k].w;
+            }
+            file << "\"\n";
+        }
         if (node.sun) {
             const auto& sun = *node.sun;
             file << child_pad << "custom string lyra:sun = \""
                  << sun.angular_radius << " " << sun.halo_size << " "
                  << sun.halo_falloff << " " << sun.limb_darkening << "\"\n";
+        }
+        if (node.volume_medium) {
+            const auto& vm = *node.volume_medium;
+            file << child_pad << "custom string lyra:volume_medium = \""
+                 << vm.shape << " "
+                 << vm.extents.x << " " << vm.extents.y << " " << vm.extents.z << " "
+                 << vm.albedo.x << " " << vm.albedo.y << " " << vm.albedo.z << " "
+                 << vm.density << " " << vm.anisotropy << " "
+                 << vm.emission.x << " " << vm.emission.y << " " << vm.emission.z << " "
+                 << vm.height_falloff << " " << vm.base_height << " " << vm.edge_falloff << "\"\n";
+        }
+        if (node.cloudscape) {
+            const auto& cs = *node.cloudscape;
+            file << child_pad << "custom string lyra:cloudscape = \""
+                 << cs.bottom_altitude << " " << cs.top_altitude << " " << cs.coverage << " "
+                 << cs.density_scale << " " << cs.cloud_type << " " << cs.shape_scale << " "
+                 << cs.detail_scale << " " << cs.detail_strength << " " << cs.curl_strength << " "
+                 << cs.wind_direction.x << " " << cs.wind_direction.y << " " << cs.wind_direction.z << " "
+                 << cs.wind_speed << " " << cs.height_shear << " " << cs.multi_scatter_boost << " "
+                 << cs.powder_scale << " " << cs.phase_g_forward << " " << cs.phase_g_backward << " "
+                 << cs.phase_blend << " " << cs.horizon_fade_distance << " " << cs.aerial_perspective << " "
+                 << cs.max_steps << "\"\n";
+        }
+        if (!node.disabled_components.empty()) {
+            file << child_pad << "custom string lyra:disabled_components = \"";
+            for (usize k = 0; k < node.disabled_components.size(); ++k) {
+                if (k > 0) file << " ";
+                file << node.disabled_components[k];
+            }
+            file << "\"\n";
         }
         file << child_pad << "matrix4d xformOp:transform = ( ";
         for (int r = 0; r < 4; ++r) {

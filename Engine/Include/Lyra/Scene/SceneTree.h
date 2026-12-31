@@ -31,12 +31,51 @@ namespace lyra
             Entity    entity;
             NodeIndex parent       = INVALID_NODE;
             NodeIndex first_child  = INVALID_NODE;
+            NodeIndex last_child   = INVALID_NODE;
             NodeIndex next_sibling = INVALID_NODE;
+            uint      root_slot    = INVALID_NODE;
             uint      depth        = 0;
+        };
+
+        /**
+         * @brief RAII scope that defers sibling-order reconciliation until the batch finishes.
+         */
+        struct BatchGuard
+        {
+            SceneTree* tree = nullptr;
+
+            explicit BatchGuard(SceneTree& in_tree) : tree(&in_tree)
+            {
+                tree->begin_batch();
+            }
+            ~BatchGuard()
+            {
+                if (tree) {
+                    tree->end_batch();
+                }
+            }
+
+            BatchGuard(const BatchGuard&)            = delete;
+            BatchGuard& operator=(const BatchGuard&) = delete;
         };
 
         explicit SceneTree(World& world);
         virtual ~SceneTree();
+
+        /**
+         * @brief Defer sibling-order reconciliation during bulk hierarchy mutations.
+         */
+        void begin_batch();
+
+        /**
+         * @brief Flush deferred sibling-order reconciliations for affected parents once.
+         */
+        void end_batch();
+
+        /**
+         * @brief Monotonically increasing structural revision bumped on hierarchy mutations.
+         */
+        FORCE_INLINE uint64_t get_revision() const { return revision; }
 
         /**
          * @brief manually trigger a reconstruction of the hierarchy from the world.
@@ -88,9 +127,13 @@ namespace lyra
         void on_node_destroyed(Registry& registry, Entity entity);
         void on_parent_constructed(Registry& registry, Entity entity);
         void on_parent_destroyed(Registry& registry, Entity entity);
+        void on_children_updated(Registry& registry, Entity entity);
 
         void attach_to_parent(NodeIndex node_idx, NodeIndex parent_idx);
         void detach_from_parent(NodeIndex node_idx);
+        void add_root(NodeIndex node_idx);
+        void remove_root(NodeIndex node_idx);
+        void sync_children_order(NodeIndex parent_idx);
 
         void update_node_recursive(NodeIndex node_idx, const Matrix4x4& parent_xform, bool parent_dirty);
 
@@ -99,6 +142,9 @@ namespace lyra
         Vector<NodeIndex>          roots;
         Vector<NodeIndex>          free_nodes;
         HashMap<Entity, NodeIndex> entity_to_node;
+        HashSet<NodeIndex>         pending_sync_parents;
+        uint                       batch_depth = 0;
+        uint64_t                   revision    = 1;
     };
 
 } // namespace lyra

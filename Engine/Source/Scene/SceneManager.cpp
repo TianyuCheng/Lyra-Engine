@@ -97,6 +97,11 @@ SceneAsset SceneManager::serialize() const
     return impl->serialize();
 }
 
+Vector<String> SceneManager::find_unpersisted_components() const
+{
+    return impl->find_unpersisted_components();
+}
+
 Result<void> SceneManager::save(const Path& path)
 {
     return impl->save(path);
@@ -125,6 +130,21 @@ Path SceneManager::get_active_path() const
 const SceneInstance* SceneManager::get_instance(SceneInstanceID id) const
 {
     return impl->get_instance(id);
+}
+
+Vector<SceneInstance> SceneManager::get_instances() const
+{
+    return impl->get_instances();
+}
+
+bool SceneManager::rebind_instance_root(SceneInstanceID id, SceneNode new_root)
+{
+    return impl->rebind_instance_root(id, new_root);
+}
+
+void SceneManager::restore_instance_record(const SceneInstance& record)
+{
+    impl->restore_instance_record(record);
 }
 
 String SceneManager::resolve_unique_name(SceneNode parent, const String& base_name) const
