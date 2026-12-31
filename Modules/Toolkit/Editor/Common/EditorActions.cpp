@@ -9,6 +9,7 @@
 #include <Lyra/Components.hpp>
 
 #include "EditorActions.h"
+#include "PlaySession.h"
 #include "Panels/SceneView.h"
 #include "Panels/HierarchyView.h"
 
@@ -1414,21 +1415,47 @@ ScenePlaySnapshot lyra::capture_play_snapshot(AppContext& context, Entity previe
     snapshot.active    = true;
     snapshot.was_dirty = scene_mgr ? scene_mgr->is_dirty() : false;
 
-    SceneNode active_root = resolve_active_root(context);
+    SceneNode       active_root = resolve_active_root(context);
+    HashSet<Entity> owned_roots;
+    HashSet<Entity> additive_roots;
+    if (active_root.entity != entt::null) {
+        owned_roots.insert(active_root.entity);
+    }
+
+    // capture additive scene instances FIRST (they may be parented under active_root or rootless)
+    if (scene_mgr) {
+        for (const auto& inst : scene_mgr->get_instances()) {
+            if (inst.is_active || inst.root.entity == entt::null || !world->registry.valid(inst.root.entity)) {
+                continue;
+            }
+            owned_roots.insert(inst.root.entity);
+            additive_roots.insert(inst.root.entity);
+            bool parented_to_active = false;
+            if (auto p = world->registry.try_get<Parent>(inst.root.entity)) {
+                parented_to_active = (active_root.entity != entt::null && p->node.entity == active_root.entity);
+            }
+            snapshot.additive_scenes.push_back(AdditiveSceneSnapshot{
+                .instance_id        = inst.id,
+                .parented_to_active = parented_to_active,
+                .root_subtree       = capture_subtree(*world, inst.root.entity, scripting, truth),
+            });
+        }
+    }
+
     if (active_root.entity != entt::null) {
         if (auto children = world->registry.try_get<Children>(active_root.entity)) {
             snapshot.root_children.reserve(children->nodes.size());
             for (auto child : children->nodes) {
-                if (child.entity != entt::null && world->registry.valid(child.entity)) {
+                if (child.entity != entt::null && world->registry.valid(child.entity) && !additive_roots.contains(child.entity)) {
                     snapshot.root_children.push_back(capture_subtree(*world, child.entity, scripting, truth));
                 }
             }
         }
     }
 
-    // also capture any top-level entities outside active_root so Stop restores the exact world state
+    // capture any remaining top-level non-persistent entities outside managed scene roots
     for (auto entity : world->registry.view<entt::entity>()) {
-        if (entity == active_root.entity) {
+        if (owned_roots.contains(entity) || world->registry.any_of<DontDestroyOnLoad>(entity)) {
             continue;
         }
         if (!world->registry.any_of<Parent>(entity)) {
@@ -1467,7 +1494,20 @@ bool lyra::restore_play_snapshot(AppContext& context, const ScenePlaySnapshot& s
 
     SceneNode active_root = resolve_active_root(context);
 
-    // destroy all current children of active_root
+    // Unload any additive scenes that were spawned during Play so SceneManager retains no dangling instances (R2).
+    if (scene_mgr) {
+        HashSet<SceneInstanceID> pre_play_additive_ids;
+        for (const auto& add : snapshot.additive_scenes) {
+            pre_play_additive_ids.insert(add.instance_id);
+        }
+        for (const auto& inst : scene_mgr->get_instances()) {
+            if (!inst.is_active && !pre_play_additive_ids.contains(inst.id)) {
+                (void)scene_mgr->unload(inst.id);
+            }
+        }
+    }
+
+    // destroy all current children of active_root (World::destroy_tree cleans active_root's Children::nodes, R3)
     if (active_root.entity != entt::null) {
         if (auto children = world->registry.try_get<Children>(active_root.entity)) {
             auto nodes_copy = children->nodes;
@@ -1479,10 +1519,10 @@ bool lyra::restore_play_snapshot(AppContext& context, const ScenePlaySnapshot& s
         }
     }
 
-    // destroy any remaining rootless entities (including runtime-spawned entities)
+    // destroy any remaining non-persistent rootless entities (including additive roots & runtime-spawned entities)
     Vector<Entity> orphans_to_destroy;
     for (auto entity : world->registry.view<entt::entity>()) {
-        if (entity == active_root.entity) {
+        if (entity == active_root.entity || world->registry.any_of<DontDestroyOnLoad>(entity)) {
             continue;
         }
         if (!world->registry.any_of<Parent>(entity)) {
@@ -1495,9 +1535,16 @@ bool lyra::restore_play_snapshot(AppContext& context, const ScenePlaySnapshot& s
         }
     }
 
-    // re-instantiate captured subtrees in original sibling order and rebind TruthIDs
+    // re-instantiate captured subtrees in original sibling order and rebind TruthIDs + additive SceneInstances
     for (const auto& node : snapshot.root_children) {
         (void)instantiate_subtree(*world, node, active_root, scene_mgr, scripting, false, truth);
+    }
+    for (const auto& add : snapshot.additive_scenes) {
+        SceneNode add_parent    = add.parented_to_active ? active_root : SceneNode{};
+        Entity    restored_root = instantiate_subtree(*world, add.root_subtree, add_parent, scene_mgr, scripting, false, truth);
+        if (scene_mgr && restored_root != entt::null) {
+            (void)scene_mgr->rebind_instance_root(add.instance_id, SceneNode(restored_root));
+        }
     }
     for (const auto& node : snapshot.orphan_roots) {
         (void)instantiate_subtree(*world, node, SceneNode{}, scene_mgr, scripting, false, truth);
@@ -1541,12 +1588,43 @@ bool lyra::restore_play_snapshot(AppContext& context, const ScenePlaySnapshot& s
 // Scene Open / Reload Helpers
 // -----------------------------------------------------------------------------
 
+void lyra::ensure_simulation_stopped(AppContext& context)
+{
+    auto scripting = context.services.try_get<ScriptLayer*>();
+    if (!scripting || scripting->get_simulation_state() == SimulationState::EDIT) {
+        return;
+    }
+
+    if (auto session = context.services.try_get<PlaySession*>()) {
+        Entity restored_preview = entt::null;
+        (void)session->stop(context, &restored_preview);
+        if (auto scene_view = context.services.try_get<SceneView*>()) {
+            scene_view->set_preview_camera(restored_preview);
+        }
+        return;
+    }
+
+    if (auto scene_view = context.services.try_get<SceneView*>()) {
+        (void)scene_view->stop_play_mode(context);
+        return;
+    }
+
+    if (auto clock = context.services.try_get<FrameTimeContext*>()) {
+        clock->total_time = 0.0f;
+        clock->paused     = false;
+    }
+    scripting->reset();
+    scripting->set_simulation_state(SimulationState::EDIT);
+}
+
 bool lyra::open_scene_with_confirm(AppContext& context, const Path& vpath)
 {
     auto scene_mgr = context.services.try_get<SceneManager*>();
     if (!scene_mgr || vpath.empty()) {
         return false;
     }
+
+    ensure_simulation_stopped(context);
 
     if (scene_mgr->is_dirty()) {
         if (!ui::dialog::confirm("Unsaved Changes", "The active scene has unsaved changes. Discard and open this scene?")) {
@@ -1572,6 +1650,8 @@ bool lyra::reload_active_scene(AppContext& context)
     if (!scene_mgr) {
         return false;
     }
+
+    ensure_simulation_stopped(context);
 
     Path active_path = scene_mgr->get_active_path();
     if (active_path.empty()) {

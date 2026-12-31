@@ -9,6 +9,7 @@
 #include "Renderer.h"
 #include "Panels/SceneView.h"
 #include "Common/EditorTruth.h"
+#include "Common/PlaySession.h"
 #include "Panels/ConsoleView.h"
 #include "Common/EditorLayout.h"
 #include "Common/EditorActions.h"
@@ -24,6 +25,7 @@ namespace lyra
     public:
         UILayer               ui_layer;
         EditorTruth           truth;
+        PlaySession           play_session;
         EditorPanelVisibility panel_visibility;
         EditorRecentScenes    recent_scenes;
         EditorClipboard       clipboard;

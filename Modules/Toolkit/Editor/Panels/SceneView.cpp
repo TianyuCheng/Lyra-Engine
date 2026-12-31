@@ -204,6 +204,7 @@ void SceneView::bind(Application& app)
     // save viewport provider and scene view into services
     app.get_services().add<ViewportInputProvider*>(this);
     app.get_services().add<SceneView*>(this);
+    bound_play_session = app.get_services().try_get<PlaySession*>();
 
     // register gizmo hover and usage queries to delegate to ui::gizmo only when a gizmo was drawn
     set_gizmo_hover_query([this]() {
@@ -213,7 +214,7 @@ void SceneView::bind(Application& app)
         return gizmo_drawn && ui::gizmo::is_using();
     });
 
-    // reset play snapshot & sync editor camera when a new active scene is loaded
+    // sync editor camera when a new active scene is loaded (simulation lifecycle owned by PlaySession)
     if (auto scene_mgr = app.get_services().try_get<SceneManager*>()) {
         auto alive = alive_token;
         scene_mgr->on_loaded([this, alive, scene_mgr](SceneInstanceID id) {
@@ -221,8 +222,9 @@ void SceneView::bind(Application& app)
                 return;
             }
             if (auto inst = scene_mgr->get_instance(id); inst && inst->is_active) {
-                play_snapshot       = {};
-                step_state          = StepState::NONE;
+                if (!bound_play_session) {
+                    fallback_session.invalidate_snapshot();
+                }
                 preview_camera      = entt::null;
                 pending_camera_sync = true;
             }
@@ -332,131 +334,63 @@ void SceneView::update_active_camera_projection(AppContext& context, float aspec
     }
 }
 
+bool SceneView::has_play_snapshot() const
+{
+    return bound_play_session ? bound_play_session->has_snapshot() : fallback_session.has_snapshot();
+}
+
 bool SceneView::start_play_mode(AppContext& context)
 {
-    auto clock     = context.services.try_get<FrameTimeContext*>();
-    auto scripting = context.services.try_get<ScriptLayer*>();
-    if (!scripting) {
-        if (clock) {
-            clock->paused = false;
-        }
-        return false;
+    auto session = context.services.try_get<PlaySession*>();
+    if (!session) {
+        session = bound_play_session ? bound_play_session : &fallback_session;
     }
-
-    SimulationState sim_state = scripting->get_simulation_state();
-    step_state                = StepState::NONE;
-
-    if (sim_state == SimulationState::PLAY) {
-        return true;
-    }
-
-    if (sim_state == SimulationState::EDIT) {
-        finish_gizmo_drag(context);
-        if (auto truth = context.services.try_get<EditorTruth*>()) {
-            truth->cancel_modify();
-        }
-        play_snapshot = capture_play_snapshot(context, preview_camera);
-    }
-
-    if (clock) {
-        clock->paused = false;
-    }
-    scripting->set_simulation_state(SimulationState::PLAY);
-    return true;
+    finish_gizmo_drag(context);
+    return session->start(context, preview_camera);
 }
 
 bool SceneView::pause_play_mode(AppContext& context)
 {
-    auto clock     = context.services.try_get<FrameTimeContext*>();
-    auto scripting = context.services.try_get<ScriptLayer*>();
-
-    step_state = StepState::NONE;
-    if (clock) {
-        clock->paused = true;
+    auto session = context.services.try_get<PlaySession*>();
+    if (!session) {
+        session = bound_play_session ? bound_play_session : &fallback_session;
     }
-    if (scripting) {
-        scripting->set_simulation_state(SimulationState::PAUSED);
-        return true;
-    }
-    return false;
+    return session->pause(context);
 }
 
 bool SceneView::step_play_frame(AppContext& context)
 {
-    auto clock     = context.services.try_get<FrameTimeContext*>();
-    auto scripting = context.services.try_get<ScriptLayer*>();
-    if (!scripting || scripting->get_simulation_state() != SimulationState::PAUSED) {
-        return false;
+    auto session = context.services.try_get<PlaySession*>();
+    if (!session) {
+        session = bound_play_session ? bound_play_session : &fallback_session;
     }
-
-    if (in_update_pass) {
-        // defer unpause until UPDATE_POST so the stepped frame runs a full PRE -> UPDATE -> POST cycle
-        step_state = StepState::REQUESTED;
-    } else {
-        step_state = StepState::ARMED;
-        if (clock) {
-            clock->paused = false;
-        }
-        scripting->set_simulation_state(SimulationState::PLAY);
-    }
-    return true;
+    return session->step_frame(context, in_update_pass);
 }
 
 bool SceneView::stop_play_mode(AppContext& context)
 {
-    auto clock     = context.services.try_get<FrameTimeContext*>();
-    auto scripting = context.services.try_get<ScriptLayer*>();
-
+    auto session = context.services.try_get<PlaySession*>();
+    if (!session) {
+        session = bound_play_session ? bound_play_session : &fallback_session;
+    }
     finish_gizmo_drag(context);
-    step_state = StepState::NONE;
-
-    if (play_snapshot.active) {
-        Entity restored_preview = entt::null;
-        (void)restore_play_snapshot(context, play_snapshot, &restored_preview);
-        preview_camera = restored_preview;
-        play_snapshot  = {};
-    }
-
-    if (clock) {
-        clock->total_time = 0.0f;
-        clock->paused     = false;
-    }
-    if (scripting) {
-        scripting->reset();
-        scripting->set_simulation_state(SimulationState::EDIT);
-        return true;
-    }
-    return false;
+    Entity restored_preview = entt::null;
+    bool   ok               = session->stop(context, &restored_preview);
+    preview_camera          = restored_preview;
+    return ok;
 }
 
-void SceneView::update_pre(AppContext&)
+void SceneView::update_pre(AppContext& context)
 {
-    if (step_state == StepState::ARMED) {
-        step_state = StepState::EXECUTING;
+    if (!bound_play_session) {
+        fallback_session.update_pre(context);
     }
 }
 
 void SceneView::update_post(AppContext& context)
 {
-    auto clock     = context.services.try_get<FrameTimeContext*>();
-    auto scripting = context.services.try_get<ScriptLayer*>();
-
-    if (step_state == StepState::EXECUTING) {
-        step_state = StepState::NONE;
-        if (clock) {
-            clock->paused = true;
-        }
-        if (scripting) {
-            scripting->set_simulation_state(SimulationState::PAUSED);
-        }
-    } else if (step_state == StepState::REQUESTED) {
-        step_state = StepState::ARMED;
-        if (clock) {
-            clock->paused = false;
-        }
-        if (scripting) {
-            scripting->set_simulation_state(SimulationState::PLAY);
-        }
+    if (!bound_play_session) {
+        fallback_session.update_post(context);
     }
 }
 
@@ -706,7 +640,7 @@ void SceneView::render_toolbar(AppContext& context, bool)
         ui::icon_button(LYRA_ICON_RESTART, [&]() {
             (void)stop_play_mode(context);
         },
-            "Stop (Restore Scene)", is_play || is_paused || play_snapshot.active, ui::ButtonRole::Standard);
+            "Stop (Restore Scene)", is_play || is_paused || has_play_snapshot(), ui::ButtonRole::Standard);
         ui::spacer();
     });
 }

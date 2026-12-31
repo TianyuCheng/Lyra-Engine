@@ -13,6 +13,7 @@
 #include <Lyra/Utilities/Function.h>
 
 #include "Common/EditorTruth.h"
+#include "Common/PlaySession.h"
 #include "Common/EditorActions.h"
 #include "Common/ViewportCanvas.h"
 
@@ -91,12 +92,12 @@ namespace lyra
             Optional<CameraExposure>* out_exposure = nullptr) const;
         void update_active_camera_projection(AppContext& context, float aspect);
 
-        // play-in-editor controls
+        // play-in-editor controls (delegated to PlaySession service)
         bool start_play_mode(AppContext& context);
         bool pause_play_mode(AppContext& context);
         bool step_play_frame(AppContext& context);
         bool stop_play_mode(AppContext& context);
-        bool has_play_snapshot() const { return play_snapshot.active; }
+        bool has_play_snapshot() const;
 
         // gizmo capture queries & settings
         void set_gizmo_hover_query(GizmoCaptureQuery query) { gizmo_hover_query = std::move(query); }
@@ -178,8 +179,8 @@ namespace lyra
         bool                      marquee_pressed     = false;
         bool                      marquee_active      = false;
         Vector2                   marquee_start       = Vector2(0.0f);
-        ScenePlaySnapshot         play_snapshot       = {};
-        StepState                 step_state          = StepState::NONE;
+        PlaySession*              bound_play_session  = nullptr;
+        PlaySession               fallback_session    = {};
         bool                      in_update_pass      = false;
         Ref<bool>                 alive_token         = make_ref<bool>(true);
         GizmoCaptureQuery         gizmo_hover_query   = nullptr;

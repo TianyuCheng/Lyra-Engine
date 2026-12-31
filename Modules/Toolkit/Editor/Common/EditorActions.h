@@ -96,16 +96,27 @@ namespace lyra
     };
 
     /**
+     * @brief Snapshot of an additive SceneInstance root captured across Play/Stop.
+     */
+    struct AdditiveSceneSnapshot
+    {
+        SceneInstanceID     instance_id           = INVALID_SCENE_INSTANCE;
+        bool                parented_to_active    = false;
+        EntityClipboardNode root_subtree          = {};
+    };
+
+    /**
      * @brief Full scene snapshot captured on Play entry and restored on Stop.
      */
     struct ScenePlaySnapshot
     {
-        bool                        active                  = false;
-        bool                        was_dirty               = false;
-        Vector<EntityClipboardNode> root_children           = {};
-        Vector<EntityClipboardNode> orphan_roots            = {};
-        Vector<TruthID>             selected_truth_ids      = {};
-        TruthID                     preview_camera_truth_id = INVALID_TRUTH_ID;
+        bool                          active                  = false;
+        bool                          was_dirty               = false;
+        Vector<EntityClipboardNode>   root_children           = {};
+        Vector<AdditiveSceneSnapshot> additive_scenes         = {};
+        Vector<EntityClipboardNode>   orphan_roots            = {};
+        Vector<TruthID>               selected_truth_ids      = {};
+        TruthID                       preview_camera_truth_id = INVALID_TRUTH_ID;
     };
 
     /**
@@ -186,6 +197,7 @@ namespace lyra
 
     bool open_scene_with_confirm(AppContext& context, const Path& vpath);
     bool reload_active_scene(AppContext& context);
+    void ensure_simulation_stopped(AppContext& context);
 
 } // namespace lyra
 

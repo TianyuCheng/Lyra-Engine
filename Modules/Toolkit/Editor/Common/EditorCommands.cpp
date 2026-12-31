@@ -184,6 +184,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
                     ui::dialog::alert("Load Failed", "Scenes must reside inside the project assets folder:\n" + selected->string(), ui::StatusRole::Error);
                     return;
                 }
+                ensure_simulation_stopped(context);
                 auto res = scene_mgr->load(Path(*vpath), LoadMode::SINGLE);
                 if (!res) {
                     ui::dialog::alert("Load Failed", "Failed to load scene:\n" + *vpath + "\n\n" + res.error(), ui::StatusRole::Error);
@@ -879,6 +880,7 @@ void lyra::render_editor_modals(AppContext& context)
             ui::label("Enter scene name:");
             ui::text_field("##new_scene_name", s_new_scene_name, sizeof(s_new_scene_name), [&]() {
                 if (s_new_scene_name[0] != '\0' && scene_mgr) {
+                    ensure_simulation_stopped(context);
                     scene_mgr->create(s_new_scene_name);
                 }
                 s_show_new_scene_modal = false;
@@ -895,6 +897,7 @@ void lyra::render_editor_modals(AppContext& context)
 
                 ui::button("Create", [&]() {
                     if (s_new_scene_name[0] != '\0' && scene_mgr) {
+                        ensure_simulation_stopped(context);
                         scene_mgr->create(s_new_scene_name);
                     }
                     s_show_new_scene_modal = false;

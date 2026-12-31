@@ -476,3 +476,306 @@ TEST_CASE("editor::viewport::snap_overlays_ortho_and_marquee_selection")
     CHECK(harness.selection().contains(right_cube.entity));
     CHECK_FALSE(scene_view.is_marquee_selecting());
 }
+
+TEST_CASE("editor::viewport::play_mode_save_guard_and_additive_scene_ownership")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx        = harness.context();
+    auto& world      = harness.world();
+    auto& sm         = harness.scene_manager();
+    auto& scene_view = harness.editor().scene;
+    auto  scripting  = ctx.services.try_get<ScriptLayer*>();
+    REQUIRE(scripting != nullptr);
+
+    // 1. Save a base scene and an additive scene to disk
+    Entity hero                                      = create_empty_entity(ctx);
+    world.set_name(SceneNode(hero), "BaseHero");
+    world.get_component<TransformLocal>(hero).position = Vector3(1.0f, 2.0f, 3.0f);
+    REQUIRE(sm.save(Path("app://PlayBase.scene")).has_value());
+
+    REQUIRE(sm.create("AdditiveProps", SceneTemplate::EMPTY) != INVALID_SCENE_INSTANCE);
+    Entity add_prop = create_empty_entity(ctx);
+    world.set_name(SceneNode(add_prop), "AdditiveProp");
+    REQUIRE(sm.save(Path("app://PlayAdditive.scene")).has_value());
+
+    // Load base scene SINGLE, then load additive scene ADDITIVE
+    REQUIRE(sm.load(Path("app://PlayBase.scene"), LoadMode::SINGLE).has_value());
+    auto add_id_res = sm.load(Path("app://PlayAdditive.scene"), LoadMode::ADDITIVE);
+    REQUIRE(add_id_res.has_value());
+    SceneInstanceID add_id = *add_id_res;
+    REQUIRE(harness.step(2));
+
+    // Also create a DontDestroyOnLoad persistent entity
+    Entity persistent = world.create("PersistentSystem");
+    world.registry.emplace<DontDestroyOnLoad>(persistent);
+
+    auto save_cmd    = ui::command::get_command("scene.save");
+    auto save_as_cmd = ui::command::get_command("scene.save_as");
+    REQUIRE(save_cmd != nullptr);
+    REQUIRE(save_as_cmd != nullptr);
+    CHECK(save_cmd->is_enabled());
+    CHECK(save_as_cmd->is_enabled());
+
+    // 2. Enter Play mode: Save & Save As must be disabled (C4)
+    REQUIRE(scene_view.start_play_mode(ctx));
+    REQUIRE(harness.step(1));
+    CHECK_EQ(scripting->get_simulation_state(), SimulationState::PLAY);
+    CHECK_FALSE(save_cmd->is_enabled());
+    CHECK_FALSE(save_as_cmd->is_enabled());
+
+    // Mutate live world during Play (including spawning a runtime entity)
+    Entity runtime_bullet = world.create("RuntimeBullet");
+    REQUIRE((runtime_bullet != entt::null));
+
+    // Pause still keeps Save disabled
+    REQUIRE(scene_view.pause_play_mode(ctx));
+    CHECK_FALSE(save_cmd->is_enabled());
+    CHECK_FALSE(save_as_cmd->is_enabled());
+
+    // 3. Stop Play mode: restores world, preserves persistent entity, and rebinds additive SceneInstance::root (C5)
+    REQUIRE(scene_view.stop_play_mode(ctx));
+    REQUIRE(harness.step(2));
+    CHECK_EQ(scripting->get_simulation_state(), SimulationState::EDIT);
+    CHECK(save_cmd->is_enabled());
+    CHECK(world.registry.valid(persistent));
+
+    const SceneInstance* add_inst = sm.get_instance(add_id);
+    REQUIRE(add_inst != nullptr);
+    CHECK(world.registry.valid(add_inst->root.entity));
+
+    // Unloading the additive instance after Stop must cleanly remove its restored hierarchy
+    REQUIRE(sm.unload(add_id).has_value());
+    bool found_additive_prop = false;
+    for (auto e : world.registry.view<NodeName>()) {
+        if (world.get_component<NodeName>(e).name == "AdditiveProp") {
+            found_additive_prop = true;
+        }
+    }
+    CHECK_FALSE(found_additive_prop);
+
+    // 4. Opening another scene during Play cleanly terminates simulation back to EDIT (C4)
+    REQUIRE(scene_view.start_play_mode(ctx));
+    CHECK_EQ(scripting->get_simulation_state(), SimulationState::PLAY);
+    harness.dialogs().push_confirm(true);
+    CHECK(open_scene_with_confirm(ctx, Path("app://PlayBase.scene")));
+    REQUIRE(harness.step(2));
+    CHECK_EQ(scripting->get_simulation_state(), SimulationState::EDIT);
+    CHECK_FALSE(scene_view.has_play_snapshot());
+}
+
+TEST_CASE("editor::viewport::play_mode_additive_guard_and_repeated_cycles_hierarchy_integrity")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx        = harness.context();
+    auto& world      = harness.world();
+    auto& sm         = harness.scene_manager();
+    auto& tree       = *ctx.services.get<SceneTree*>();
+    auto& scene_view = harness.editor().scene;
+    auto  scripting  = ctx.services.try_get<ScriptLayer*>();
+    REQUIRE(scripting != nullptr);
+
+    // Prepare a base scene and an extra additive scene on disk
+    Entity hero = create_empty_entity(ctx);
+    world.set_name(SceneNode(hero), "CycleHero");
+    Entity prop = create_empty_entity(ctx);
+    world.set_name(SceneNode(prop), "CycleProp");
+    REQUIRE(sm.save(Path("app://CycleBase.scene")).has_value());
+
+    REQUIRE(sm.create("RuntimeAdditive", SceneTemplate::EMPTY) != INVALID_SCENE_INSTANCE);
+    Entity extra_ent = create_empty_entity(ctx);
+    world.set_name(SceneNode(extra_ent), "RuntimeAdditiveEntity");
+    REQUIRE(sm.save(Path("app://RuntimeAdditive.scene")).has_value());
+
+    REQUIRE(sm.load(Path("app://CycleBase.scene"), LoadMode::SINGLE).has_value());
+    REQUIRE(harness.step(2));
+
+    auto load_additive_cmd = ui::command::get_command("scene.load_additive");
+    REQUIRE(load_additive_cmd != nullptr);
+    CHECK(load_additive_cmd->is_enabled());
+
+    // 1. R2 regression: scene.load_additive is disabled during Play/Pause, AND programmatic additive loads during Play are cleaned up on Stop
+    REQUIRE(scene_view.start_play_mode(ctx));
+    CHECK_FALSE(load_additive_cmd->is_enabled());
+    REQUIRE(scene_view.pause_play_mode(ctx));
+    CHECK_FALSE(load_additive_cmd->is_enabled());
+    REQUIRE(scene_view.start_play_mode(ctx));
+
+    auto runtime_add_res = sm.load(Path("app://RuntimeAdditive.scene"), LoadMode::ADDITIVE);
+    REQUIRE(runtime_add_res.has_value());
+    SceneInstanceID runtime_add_id = *runtime_add_res;
+    CHECK(sm.get_instance(runtime_add_id) != nullptr);
+    CHECK((find_entity_by_name(world, "RuntimeAdditiveEntity") != entt::null));
+
+    REQUIRE(scene_view.stop_play_mode(ctx));
+    REQUIRE(harness.step(2));
+    CHECK(load_additive_cmd->is_enabled());
+    CHECK_EQ(sm.get_instance(runtime_add_id), nullptr);
+    CHECK((find_entity_by_name(world, "RuntimeAdditiveEntity") == entt::null));
+    for (const auto& inst : sm.get_instances()) {
+        CHECK(world.registry.valid(inst.root.entity));
+    }
+
+    // 2. R3 regression: 20 repeated Play/Stop cycles must NOT accumulate stale handles in active root Children::nodes
+    auto collect_children = [&](Entity parent) -> Vector<Entity> {
+        Vector<Entity> out;
+        if (auto ch = world.registry.try_get<Children>(parent)) {
+            for (auto n : ch->nodes) {
+                out.push_back(n.entity);
+            }
+        }
+        return out;
+    };
+    auto collect_tree_children = [&](Entity parent) -> Vector<Entity> {
+        Vector<Entity> out;
+        auto           idx = tree.find_node(parent);
+        REQUIRE_NE(idx, SceneTree::INVALID_NODE);
+        for (auto ci = tree.at(idx).first_child; ci != SceneTree::INVALID_NODE; ci = tree.at(ci).next_sibling) {
+            out.push_back(tree.at(ci).entity);
+        }
+        return out;
+    };
+    auto collect_child_names = [&](const Vector<Entity>& list) -> Vector<String> {
+        Vector<String> names;
+        names.reserve(list.size());
+        for (Entity e : list) {
+            REQUIRE(world.registry.valid(e));
+            names.push_back(world.get_component<NodeName>(e).name);
+        }
+        return names;
+    };
+
+    Entity         active_root   = sm.get_active()->root.entity;
+    Vector<Entity> base_children = collect_children(active_root);
+    Vector<String> base_names    = collect_child_names(base_children);
+    REQUIRE_FALSE(base_children.empty());
+
+    for (int cycle = 0; cycle < 20; ++cycle) {
+        REQUIRE(scene_view.start_play_mode(ctx));
+        // Mutate world during each cycle (spawn & destroy under active root)
+        Entity temp = world.create("TempPlayEntity");
+        world.add_child(SceneNode(active_root), SceneNode(temp));
+        if (Entity found_prop = find_entity_by_name(world, "CycleProp"); found_prop != entt::null) {
+            world.destroy_tree(SceneNode(found_prop));
+        }
+        REQUIRE(scene_view.stop_play_mode(ctx));
+
+        Vector<Entity> after_children = collect_children(active_root);
+        Vector<Entity> after_tree     = collect_tree_children(active_root);
+        REQUIRE_EQ(after_children.size(), base_children.size());
+        CHECK_EQ(after_tree, after_children);
+        CHECK_EQ(collect_child_names(after_children), base_names);
+    }
+}
+
+TEST_CASE("editor::play_session::ownership_interleaved_additive_root_edits_and_entity_remapping")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx     = harness.context();
+    auto& world   = harness.world();
+    auto& sm      = harness.scene_manager();
+    auto& session = harness.editor().play_session;
+    REQUIRE_EQ(ctx.services.try_get<PlaySession*>(), &session);
+
+    // Build two additive scene files on disk
+    REQUIRE(sm.create("InterleavedAdd", SceneTemplate::EMPTY) != INVALID_SCENE_INSTANCE);
+    Entity inter_child = create_empty_entity(ctx);
+    world.set_name(SceneNode(inter_child), "InterleavedChild");
+    REQUIRE(sm.save(Path("app://InterleavedAdd.scene")).has_value());
+
+    REQUIRE(sm.create("NestedAdd", SceneTemplate::EMPTY) != INVALID_SCENE_INSTANCE);
+    Entity nested_child = create_empty_entity(ctx);
+    world.set_name(SceneNode(nested_child), "NestedAdditiveChild");
+    REQUIRE(sm.save(Path("app://NestedAdd.scene")).has_value());
+
+    // Build base scene: active_root has [SibBefore, InterleavedAddRoot, SibAfter] and NestedAddRoot under SibBefore
+    REQUIRE(sm.create("PlaySessionBase", SceneTemplate::EMPTY) != INVALID_SCENE_INSTANCE);
+    Entity active_root = sm.get_active()->root.entity;
+    world.get_component<TransformLocal>(active_root).position = Vector3(1.0f, 2.0f, 3.0f);
+
+    Entity sib_before = create_empty_entity(ctx, SceneNode(active_root));
+    world.set_name(SceneNode(sib_before), "SibBefore");
+
+    auto inter_id_res = sm.load(Path("app://InterleavedAdd.scene"), LoadMode::ADDITIVE);
+    REQUIRE(inter_id_res.has_value());
+    SceneInstanceID inter_id = *inter_id_res;
+
+    Entity sib_after = create_empty_entity(ctx, SceneNode(active_root));
+    world.set_name(SceneNode(sib_after), "SibAfter");
+
+    // Load second additive scene NESTED under SibBefore (must NOT be captured twice, B5)
+    auto nested_id_res = sm.load(Path("app://NestedAdd.scene"), LoadMode::ADDITIVE);
+    REQUIRE(nested_id_res.has_value());
+    SceneInstanceID nested_id   = *nested_id_res;
+    Entity          nested_root = sm.get_instance(nested_id)->root.entity;
+    world.reparent(SceneNode(nested_root), SceneNode(sib_before));
+    REQUIRE(harness.step(2));
+
+    // Attach a custom cross-entity reference component and register a remapper on PlaySession (B5)
+    struct TargetLink
+    {
+        Entity target = entt::null;
+    };
+    world.registry.emplace<TargetLink>(sib_before, TargetLink{.target = sib_after});
+    // Snapshot/restore TargetLink via custom remapper + verify across Play/Stop
+    Entity captured_link_target = sib_after;
+    session.register_entity_remapper([&](World& w, Entity e, const PlaySession::EntityRemapFn& remap) {
+        if (w.get_component<NodeName>(e).name == "SibBefore") {
+            Entity new_target = remap(captured_link_target);
+            w.registry.emplace_or_replace<TargetLink>(e, TargetLink{.target = new_target});
+            captured_link_target = new_target;
+        }
+    });
+
+    // Run 3 Play/Stop cycles verifying active-root edits, interleaved order, nested additive uniqueness, removed additive restoration, and entity remapping
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        REQUIRE(session.start(ctx));
+        CHECK_GE(session.get_last_start_ms(), 0.0);
+
+        // Mutate active_root itself + unload InterleavedAdd during Play!
+        world.get_component<TransformLocal>(active_root).position = Vector3(99.0f, 99.0f, 99.0f);
+        REQUIRE(sm.unload(inter_id).has_value());
+        CHECK_EQ(sm.get_instance(inter_id), nullptr);
+
+        REQUIRE(session.stop(ctx));
+        CHECK_GE(session.get_last_stop_ms(), 0.0);
+        REQUIRE(harness.step(1));
+
+        // 1. Active root position restored
+        CHECK(glm::length(world.get_component<TransformLocal>(active_root).position - Vector3(1.0f, 2.0f, 3.0f)) < 1e-4f);
+
+        // 2. Removed additive instance restored in SceneManager AND keeps exact interleaved sibling index 1
+        const SceneInstance* r_inter = sm.get_instance(inter_id);
+        REQUIRE(r_inter != nullptr);
+        CHECK(world.registry.valid(r_inter->root.entity));
+
+        const auto& root_kids = world.get_component<Children>(active_root).nodes;
+        REQUIRE_EQ(root_kids.size(), 3u);
+        CHECK_EQ(world.get_component<NodeName>(root_kids[0].entity).name, "SibBefore");
+        CHECK_EQ(root_kids[1].entity, r_inter->root.entity);
+        CHECK_EQ(world.get_component<NodeName>(root_kids[2].entity).name, "SibAfter");
+
+        // 3. Nested additive root captured ONCE (not duplicated) and remains parented under SibBefore
+        const SceneInstance* r_nested = sm.get_instance(nested_id);
+        REQUIRE(r_nested != nullptr);
+        CHECK(world.registry.valid(r_nested->root.entity));
+        CHECK_EQ(world.get_component<Parent>(r_nested->root.entity).node.entity, root_kids[0].entity);
+
+        int nested_child_count = 0;
+        for (auto e : world.registry.view<NodeName>()) {
+            if (world.get_component<NodeName>(e).name == "NestedAdditiveChild") {
+                ++nested_child_count;
+            }
+        }
+        CHECK_EQ(nested_child_count, 1);
+
+        // 4. Cross-entity reference remapped to the newly restored SibAfter entity
+        REQUIRE(world.registry.any_of<TargetLink>(root_kids[0].entity));
+        CHECK_EQ(world.registry.get<TargetLink>(root_kids[0].entity).target, root_kids[2].entity);
+    }
+}

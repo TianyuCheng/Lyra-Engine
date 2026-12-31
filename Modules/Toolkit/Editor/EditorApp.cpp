@@ -48,6 +48,7 @@ void EditorApp::bind(Application& app)
 
     app.bind(ui_layer);
     app.bind(layout);
+    play_session.bind(app);
     app.bind(files);
     app.bind(console);
     app.bind(inspector);
