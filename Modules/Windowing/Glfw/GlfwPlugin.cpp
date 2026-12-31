@@ -38,8 +38,9 @@ static Logger get_logger()
 
 struct UserState
 {
-    WindowCallback   callback;
-    WindowInputQuery events;
+    WindowCallback               callback;
+    WindowCloseRequestedCallback on_close_requested;
+    WindowInputQuery             events;
 
     // temporary storage for file paths (file drop event)
     Vector<String>  file_strings = {};
@@ -471,6 +472,11 @@ static void mouse_scroll_callback(GLFWwindow* window, double xoffset, double yof
 static void window_close_callback(GLFWwindow* window)
 {
     auto user = static_cast<UserState*>(glfwGetWindowUserPointer(window));
+    if (user->on_close_requested.is_valid() && !std::invoke(user->on_close_requested)) {
+        glfwSetWindowShouldClose(window, GLFW_FALSE);
+        return;
+    }
+
     user->add_window_close_event();
 
     WindowHandle handle{};
@@ -736,6 +742,13 @@ static void bind_window_callback(WindowHandle window, WindowCallback callback)
     user.callback = callback;
 }
 
+static void set_on_close_requested(WindowHandle window, WindowCloseRequestedCallback callback)
+{
+    auto  handle            = reinterpret_cast<GLFWwindow*>(window.window);
+    auto& user              = *static_cast<UserState*>(glfwGetWindowUserPointer(handle));
+    user.on_close_requested = callback;
+}
+
 static void run_in_loop()
 {
     // create/destroy windows in the deferred deletion queue
@@ -855,33 +868,34 @@ LYRA_EXPORT auto cleanup() -> void
 
 LYRA_EXPORT auto create() -> WindowAPI
 {
-    auto api                  = WindowAPI{};
-    api.get_api_name          = get_api_name;
-    api.list_monitors         = list_monitors;
-    api.create_window         = create_window;
-    api.delete_window         = delete_window;
-    api.set_window_pos        = set_window_pos;
-    api.get_window_pos        = get_window_pos;
-    api.set_window_size       = set_window_size;
-    api.get_window_size       = get_window_size;
-    api.get_content_scale     = get_content_scale;
-    api.get_framebuffer_scale = get_framebuffer_scale;
-    api.set_window_focus      = set_window_focus;
-    api.get_window_focus      = get_window_focus;
-    api.set_window_alpha      = set_window_alpha;
-    api.get_window_alpha      = get_window_alpha;
-    api.set_window_title      = set_window_title;
-    api.get_window_title      = get_window_title;
-    api.set_cursor_mode       = set_cursor_mode;
-    api.get_cursor_mode       = get_cursor_mode;
-    api.set_cursor_pos        = set_cursor_pos;
-    api.get_cursor_pos        = get_cursor_pos;
-    api.set_clipboard_text    = set_clipboard_text;
-    api.get_clipboard_text    = get_clipboard_text;
-    api.get_window_minimized  = get_window_minimized;
-    api.query_input_events    = query_input_events;
-    api.bind_window_callback  = bind_window_callback;
-    api.show_window           = show_window;
-    api.run_in_loop           = run_in_loop;
+    auto api                   = WindowAPI{};
+    api.get_api_name           = get_api_name;
+    api.list_monitors          = list_monitors;
+    api.create_window          = create_window;
+    api.delete_window          = delete_window;
+    api.set_window_pos         = set_window_pos;
+    api.get_window_pos         = get_window_pos;
+    api.set_window_size        = set_window_size;
+    api.get_window_size        = get_window_size;
+    api.get_content_scale      = get_content_scale;
+    api.get_framebuffer_scale  = get_framebuffer_scale;
+    api.set_window_focus       = set_window_focus;
+    api.get_window_focus       = get_window_focus;
+    api.set_window_alpha       = set_window_alpha;
+    api.get_window_alpha       = get_window_alpha;
+    api.set_window_title       = set_window_title;
+    api.get_window_title       = get_window_title;
+    api.set_cursor_mode        = set_cursor_mode;
+    api.get_cursor_mode        = get_cursor_mode;
+    api.set_cursor_pos         = set_cursor_pos;
+    api.get_cursor_pos         = get_cursor_pos;
+    api.set_clipboard_text     = set_clipboard_text;
+    api.get_clipboard_text     = get_clipboard_text;
+    api.get_window_minimized   = get_window_minimized;
+    api.query_input_events     = query_input_events;
+    api.bind_window_callback   = bind_window_callback;
+    api.set_on_close_requested = set_on_close_requested;
+    api.show_window            = show_window;
+    api.run_in_loop            = run_in_loop;
     return api;
 }

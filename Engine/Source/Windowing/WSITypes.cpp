@@ -93,6 +93,18 @@ void Window::close()
     }
 }
 
+void Window::set_on_close_requested(WindowCloseRequestedCallback callback)
+{
+    if (this->handle.valid() && Window::api() && Window::api()->set_on_close_requested) {
+        Window::api()->set_on_close_requested(this->handle, callback);
+    }
+}
+
+void Window::clear_on_close_requested()
+{
+    set_on_close_requested({});
+}
+
 void Window::destroy()
 {
     if (this->handle.valid() && Window::api() && Window::api()->delete_window) {

@@ -9,6 +9,7 @@
 #include "HierarchyView.h"
 #include "InspectorView.h"
 #include "Common/EditorTruth.h"
+#include "Common/EditorActions.h"
 
 #define LYRA_INSPECTOR_WINDOW_NAME (LYRA_ICON_INSPECTOR " Inspector")
 
@@ -90,9 +91,18 @@ void InspectorView::bind(Application& app)
 
 void InspectorView::update(AppContext& context)
 {
+    auto  vis    = context.services.try_get<EditorPanelVisibility*>();
+    bool* p_open = vis ? &vis->show_inspector : nullptr;
+    if (p_open && !*p_open) {
+        if (auto world = context.services.try_get<World*>()) {
+            flush_pending_edit(context, *world);
+        }
+        return;
+    }
+
     ui::workspace::dock_default(LYRA_INSPECTOR_WINDOW_NAME, ui::Area::Right);
 
-    ui::panel(LYRA_INSPECTOR_WINDOW_NAME, [&]() {
+    ui::panel(LYRA_INSPECTOR_WINDOW_NAME, p_open, [&]() {
         auto world     = context.services.try_get<World*>();
         auto selection = context.services.try_get<HierarchyView::Selection*>();
         if (world && selection) {

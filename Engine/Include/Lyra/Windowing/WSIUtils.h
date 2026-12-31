@@ -13,9 +13,10 @@ namespace lyra
 {
     struct Window;
 
-    using WindowFlags    = BitFlags<WindowFlag>;
-    using WindowCallback = Delegate<void(WindowEvent)>;
-    using WindowDelegate = Delegate<void(const Window&)>;
+    using WindowFlags                  = BitFlags<WindowFlag>;
+    using WindowCallback               = Delegate<void(WindowEvent)>;
+    using WindowDelegate               = Delegate<void(const Window&)>;
+    using WindowCloseRequestedCallback = Delegate<bool()>;
 
     struct WindowCallbacks
     {

@@ -34,8 +34,9 @@ struct MockWindowState
     float      cursor_y            = 0.0f;
     String     clipboard           = {};
 
-    WindowCallback   callback = {};
-    WindowInputQuery events   = {};
+    WindowCallback               callback           = {};
+    WindowCloseRequestedCallback on_close_requested = {};
+    WindowInputQuery             events             = {};
 
     Vector<String>  dropped_file_strings = {};
     Vector<CString> dropped_file_ptrs    = {};
@@ -384,6 +385,13 @@ static void bind_window_callback(WindowHandle window, WindowCallback callback)
     }
 }
 
+static void set_on_close_requested(WindowHandle window, WindowCloseRequestedCallback callback)
+{
+    if (auto state = get_loop().find(window)) {
+        state->on_close_requested = callback;
+    }
+}
+
 static void query_input_events(WindowHandle window, WindowInputQuery& query)
 {
     if (auto state = get_loop().find(window)) {
@@ -450,34 +458,35 @@ namespace lyra::mockwindow
 
     WindowAPI create()
     {
-        auto api                  = WindowAPI{};
-        api.get_api_name          = get_api_name;
-        api.list_monitors         = list_monitors;
-        api.create_window         = create_window;
-        api.delete_window         = delete_window;
-        api.set_window_pos        = set_window_pos;
-        api.get_window_pos        = get_window_pos;
-        api.set_window_size       = set_window_size;
-        api.get_window_size       = get_window_size;
-        api.set_window_focus      = set_window_focus;
-        api.get_window_focus      = get_window_focus;
-        api.set_window_alpha      = set_window_alpha;
-        api.get_window_alpha      = get_window_alpha;
-        api.set_window_title      = set_window_title;
-        api.get_window_title      = get_window_title;
-        api.set_clipboard_text    = set_clipboard_text;
-        api.get_clipboard_text    = get_clipboard_text;
-        api.set_cursor_mode       = set_cursor_mode;
-        api.get_cursor_mode       = get_cursor_mode;
-        api.set_cursor_pos        = set_cursor_pos;
-        api.get_cursor_pos        = get_cursor_pos;
-        api.get_content_scale     = get_content_scale;
-        api.get_framebuffer_scale = get_framebuffer_scale;
-        api.get_window_minimized  = get_window_minimized;
-        api.bind_window_callback  = bind_window_callback;
-        api.query_input_events    = query_input_events;
-        api.show_window           = show_window;
-        api.run_in_loop           = run_in_loop;
+        auto api                   = WindowAPI{};
+        api.get_api_name           = get_api_name;
+        api.list_monitors          = list_monitors;
+        api.create_window          = create_window;
+        api.delete_window          = delete_window;
+        api.set_window_pos         = set_window_pos;
+        api.get_window_pos         = get_window_pos;
+        api.set_window_size        = set_window_size;
+        api.get_window_size        = get_window_size;
+        api.set_window_focus       = set_window_focus;
+        api.get_window_focus       = get_window_focus;
+        api.set_window_alpha       = set_window_alpha;
+        api.get_window_alpha       = get_window_alpha;
+        api.set_window_title       = set_window_title;
+        api.get_window_title       = get_window_title;
+        api.set_clipboard_text     = set_clipboard_text;
+        api.get_clipboard_text     = get_clipboard_text;
+        api.set_cursor_mode        = set_cursor_mode;
+        api.get_cursor_mode        = get_cursor_mode;
+        api.set_cursor_pos         = set_cursor_pos;
+        api.get_cursor_pos         = get_cursor_pos;
+        api.get_content_scale      = get_content_scale;
+        api.get_framebuffer_scale  = get_framebuffer_scale;
+        api.get_window_minimized   = get_window_minimized;
+        api.bind_window_callback   = bind_window_callback;
+        api.set_on_close_requested = set_on_close_requested;
+        api.query_input_events     = query_input_events;
+        api.show_window            = show_window;
+        api.run_in_loop            = run_in_loop;
         return api;
     }
 
@@ -593,6 +602,9 @@ namespace lyra::mockwindow
     void request_close(WindowHandle window)
     {
         if (auto state = get_loop().find(window)) {
+            if (state->on_close_requested.is_valid() && !std::invoke(state->on_close_requested)) {
+                return;
+            }
             WindowInputEvent event{};
             event.type = WindowInputEvent::Type::WINDOW_CLOSE;
             state->push_event(event);

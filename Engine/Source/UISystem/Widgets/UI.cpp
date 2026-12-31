@@ -393,16 +393,16 @@ void lyra::ui::menu(CString title, ActionRef content, bool enabled)
     }
 }
 
-void lyra::ui::menu_item(CString title, CString shortcut, ActionRef on_select)
+void lyra::ui::menu_item(CString title, CString shortcut, ActionRef on_select, bool enabled)
 {
-    if (ImGui::MenuItem(title, shortcut)) {
+    if (ImGui::MenuItem(title, shortcut, false, enabled)) {
         on_select();
     }
 }
 
-void lyra::ui::menu_item(CString title, ActionRef on_select)
+void lyra::ui::menu_item(CString title, ActionRef on_select, bool enabled)
 {
-    if (ImGui::MenuItem(title)) {
+    if (ImGui::MenuItem(title, nullptr, false, enabled)) {
         on_select();
     }
 }

@@ -73,8 +73,8 @@ namespace lyra::ui
 
     void menubar(ActionRef content);
     void menu(CString title, ActionRef content, bool enabled = true);
-    void menu_item(CString title, CString shortcut, ActionRef on_select);
-    void menu_item(CString title, ActionRef on_select);
+    void menu_item(CString title, CString shortcut, ActionRef on_select, bool enabled = true);
+    void menu_item(CString title, ActionRef on_select, bool enabled = true);
     void menu_check_item(CString title, bool is_checked, ChangeRef<bool> on_toggle);
 
     // =========================================================================

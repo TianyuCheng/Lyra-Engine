@@ -3,6 +3,7 @@
 #include <cmrc/cmrc.hpp>
 #include <Lyra/Scene.hpp>
 #include <Lyra/Assets.hpp>
+#include <Lyra/Runtime.hpp>
 #include <Lyra/Graphics.hpp>
 #include <Lyra/UISystem.hpp>
 #include <absl/strings/ascii.h>
@@ -13,6 +14,7 @@
 // local imports
 #include "AssetBrowserView.h"
 #include <Lyra/FileSystem.hpp>
+#include "Common/EditorActions.h"
 
 CMRC_DECLARE(editor);
 
@@ -133,6 +135,14 @@ void AssetBrowserView::bind(Application& app)
 
 void AssetBrowserView::update(AppContext& context)
 {
+    consumed_delete_key = false;
+
+    auto  vis    = context.services.try_get<EditorPanelVisibility*>();
+    bool* p_open = vis ? &vis->show_assets : nullptr;
+    if (p_open && !*p_open) {
+        return;
+    }
+
     if ((!folder_icon.valid || !file_icon.valid) && get_gui_renderer()) {
         load_editor_icons();
     }
@@ -196,7 +206,7 @@ void AssetBrowserView::update(AppContext& context)
         sidebar_width = max_root_width + container_overhead + additional_margin;
     }
 
-    ui::panel(LYRA_FILES_WINDOW_NAME, ui::PanelFlag::NoScroll, [&]() {
+    ui::panel(LYRA_FILES_WINDOW_NAME, p_open, ui::PanelFlag::NoScroll, [&]() {
         handle_file_drop(context);
 
         // keyboard shortcuts for back / forward navigation
@@ -214,8 +224,9 @@ void AssetBrowserView::update(AppContext& context)
         auto render_file_browser = [&]() {
             if (!selection.empty() && !show_rename_modal && !show_new_scene_modal && !show_new_file_modal && !show_new_folder_modal && !show_delete_modal) {
                 if (ui::is_panel_hovered() && !ui::is_any_item_active() && (ui::is_key_pressed(KeyButton::DEL) || ui::is_key_pressed(KeyButton::BACKSPACE))) {
-                    show_delete_modal = true;
-                    open_delete_modal = true;
+                    show_delete_modal   = true;
+                    open_delete_modal   = true;
+                    consumed_delete_key = true;
                 }
             }
 
@@ -596,29 +607,9 @@ void AssetBrowserView::show_item(AppContext& context, StringView name, bool is_f
 
     auto on_double_click = [&, vpath, ext]() {
         if (ext == ".scene" && scene_mgr) {
-            if (scene_mgr->is_dirty())
-                if (!ui::dialog::confirm("Unsaved Changes", "The active scene has unsaved changes. Discard and open this scene?"))
-                    return;
-
-            auto res = scene_mgr->load(Path(vpath), LoadMode::SINGLE);
-            if (!res) {
-                ui::dialog::alert("Load Failed", "Failed to load scene:\n" + vpath + "\n\n" + res.error(), ui::StatusRole::Error);
-            }
+            (void)open_scene_with_confirm(context, Path(vpath));
         } else if ((ext == ".model" || ext == ".gltf" || ext == ".glb" || ext == ".obj" || ext == ".stl") && scene_mgr) {
-            if (auto ams = get_asset_server()) {
-                auto model_handle = ams->load_asset<ModelAsset>(vpath.c_str());
-                bool spawned      = false;
-                if (model_handle && model_handle->valid()) {
-                    auto node = scene_mgr->spawn(*model_handle);
-                    if (node.entity != entt::null) {
-                        scene_mgr->set_dirty(true);
-                        spawned = true;
-                    }
-                }
-                if (!spawned) {
-                    ui::dialog::alert("Spawn Failed", "Failed to load or spawn model asset:\n" + vpath + "\n\nSee console log for error details.", ui::StatusRole::Error);
-                }
-            }
+            (void)spawn_model_asset(context, vpath);
         }
     };
 
@@ -668,15 +659,7 @@ void AssetBrowserView::show_item(AppContext& context, StringView name, bool is_f
         if (selection.size() == 1 && !is_folder) {
             if (ext == ".scene" && scene_mgr) {
                 ui::menu_item(LYRA_ICON_SCENE " Open Scene", [&]() {
-                    if (scene_mgr->is_dirty()) {
-                        if (!ui::dialog::confirm("Unsaved Changes", "The active scene has unsaved changes. Discard and open this scene?")) {
-                            return;
-                        }
-                    }
-                    auto res = scene_mgr->load(Path(vpath), LoadMode::SINGLE);
-                    if (!res) {
-                        ui::dialog::alert("Load Failed", "Failed to load scene:\n" + vpath + "\n\n" + res.error(), ui::StatusRole::Error);
-                    }
+                    (void)open_scene_with_confirm(context, Path(vpath));
                 });
                 ui::menu_item(LYRA_ICON_SCENE " Load Additive", [&]() {
                     auto res = scene_mgr->load(Path(vpath), LoadMode::ADDITIVE);
@@ -687,21 +670,7 @@ void AssetBrowserView::show_item(AppContext& context, StringView name, bool is_f
                 ui::separator();
             } else if ((ext == ".model" || ext == ".gltf" || ext == ".glb" || ext == ".obj" || ext == ".stl") && scene_mgr) {
                 ui::menu_item(LYRA_ICON_NODE " Spawn in Scene", [&]() {
-                    auto ams = get_asset_server();
-                    if (ams) {
-                        auto model_handle = ams->load_asset<ModelAsset>(vpath.c_str());
-                        bool spawned      = false;
-                        if (model_handle && model_handle->valid()) {
-                            auto node = scene_mgr->spawn(*model_handle);
-                            if (node.entity != entt::null) {
-                                scene_mgr->set_dirty(true);
-                                spawned = true;
-                            }
-                        }
-                        if (!spawned) {
-                            ui::dialog::alert("Spawn Failed", "Failed to load or spawn model asset:\n" + item_path.filename().string() + "\n\nSee console log for error details.", ui::StatusRole::Error);
-                        }
-                    }
+                    (void)spawn_model_asset(context, vpath);
                 });
                 ui::separator();
             }
@@ -1177,7 +1146,13 @@ void AssetBrowserView::show_import_indicator()
             }
         }
     } else if (notification_timer > 0.0f) {
-        notification_timer -= 0.016f;
+        float dt = 0.016f;
+        if (context) {
+            if (auto clock = context->services.try_get<FrameTimeContext*>()) {
+                dt = clock->delta_time;
+            }
+        }
+        notification_timer = std::max(0.0f, notification_timer - dt);
     }
 
     if (!was_cooking && notification_timer <= 0.0f)

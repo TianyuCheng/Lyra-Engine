@@ -5,12 +5,20 @@
 using namespace lyra;
 
 EditorApp::EditorApp(const GUIDescriptor& desc, Project& project)
-    : ui_layer(desc), files(project.get_assets_root(), project.get_engine_assets_root())
+    : ui_layer(desc),
+      recent_scenes(project.get_caches_root().empty() ? Path{} : (project.get_caches_root() / "recent_scenes.json")),
+      files(project.get_assets_root(), project.get_engine_assets_root())
 {
 }
 
 EditorApp::~EditorApp()
 {
+    if (bound_window) {
+        bound_window->clear_on_close_requested();
+        bound_window = nullptr;
+    }
+    bound_context = nullptr;
+
     for (const auto& id : commands) {
         ui::command::unregister_command(id);
     }
@@ -19,8 +27,20 @@ EditorApp::~EditorApp()
 
 void EditorApp::bind(Application& app)
 {
+    bound_context = &app.get_context();
+
     app.get_services().add<EditorTruth*>(&truth);
+    app.get_services().add<EditorPanelVisibility*>(&panel_visibility);
+    app.get_services().add<EditorRecentScenes*>(&recent_scenes);
+    app.get_services().add<EditorClipboard*>(&clipboard);
+
     truth.bind(app.get_context());
+    recent_scenes.bind(app.get_context());
+
+    if (auto window = app.get_services().try_get<Window*>()) {
+        bound_window = window;
+        window->set_on_close_requested(WindowCloseRequestedCallback::create<EditorApp, &EditorApp::on_close_requested>(*this));
+    }
 
     app.bind(ui_layer);
     app.bind(layout);
@@ -33,6 +53,30 @@ void EditorApp::bind(Application& app)
     setup_editor_commands(app.get_context(), commands);
     app.bind<AppEvent::UPDATE, &EditorApp::update>(*this);
     app.bind<AppEvent::RENDER, &EditorApp::render>(*this);
+    app.bind<AppEvent::DESTROY, &EditorApp::destroy>(*this);
+}
+
+void EditorApp::destroy(AppContext&)
+{
+    if (bound_window) {
+        bound_window->clear_on_close_requested();
+        bound_window = nullptr;
+    }
+}
+
+bool EditorApp::on_close_requested()
+{
+    if (!bound_context) {
+        return true;
+    }
+    if (auto scene_mgr = bound_context->services.try_get<SceneManager*>()) {
+        if (scene_mgr->is_dirty()) {
+            return ui::dialog::confirm(
+                "Unsaved Changes",
+                "The active scene has unsaved changes. Discard changes and close the editor?");
+        }
+    }
+    return true;
 }
 
 void EditorApp::update(AppContext& context)

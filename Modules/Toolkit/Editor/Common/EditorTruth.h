@@ -218,17 +218,17 @@ namespace lyra
         void   apply_entity_snapshot(World& world, const EntitySnapshot& snap, const ScriptLayer* scripting);
 
     private:
-        usize                    max_history  = DEFAULT_MAX_UNDO_STEPS;
-        TruthID                  next_id      = 1;
-        HashMap<TruthID, Entity> truth_to_entity;
-        HashMap<Entity, TruthID> entity_to_truth;
-        Vector<TruthTransaction> history;
-        usize                      cursor            = 0;
-        Optional<usize>            saved_cursor      = 0;
+        usize                      max_history = DEFAULT_MAX_UNDO_STEPS;
+        TruthID                    next_id     = 1;
+        HashMap<TruthID, Entity>   truth_to_entity;
+        HashMap<Entity, TruthID>   entity_to_truth;
+        Vector<TruthTransaction>   history;
+        usize                      cursor       = 0;
+        Optional<usize>            saved_cursor = 0;
         Optional<PendingModify>    pending_modify;
         usize                      transaction_depth = 0;
         Optional<TruthTransaction> active_transaction;
-        Ref<bool>                  alive_token       = make_ref<bool>(true);
+        Ref<bool>                  alive_token = make_ref<bool>(true);
 
         SceneManager* bound_scene_mgr = nullptr;
         ScriptLayer*  bound_scripting = nullptr;

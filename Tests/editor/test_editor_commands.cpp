@@ -3,6 +3,7 @@
 #include <Lyra/Components.hpp>
 
 #include "EditorTestHarness.h"
+#include "Common/EditorCommands.h"
 
 using namespace lyra;
 using namespace lyra::testing;
@@ -125,41 +126,285 @@ TEST_CASE("editor::commands::entity_creation_and_parenting")
 
     auto& world = harness.world();
 
-    // root-level entity creation commands
+    // root-level entity creation commands attach to active->root and auto-select the created entity
     harness.selection().node = SceneNode{};
     harness.scene_manager().set_dirty(false);
+
+    const auto active_root = harness.scene_manager().get_active()->root;
+    REQUIRE((active_root.entity != entt::null));
 
     usize cams_before         = world.registry.view<Camera>().size();
     usize dir_lights_before   = world.registry.view<DirectionalLight>().size();
     usize suns_before         = world.registry.view<Sun>().size();
     usize point_lights_before = world.registry.view<PointLight>().size();
+    usize spot_lights_before  = world.registry.view<SpotLight>().size();
+    usize meshes_before       = world.registry.view<Mesh>().size();
 
     CHECK(ui::command::execute("entity.create_empty"));
     CHECK(harness.scene_manager().is_dirty());
 
     auto empty_node = find_entity_by_name(world, "ChildNode");
     REQUIRE((empty_node != entt::null));
+    CHECK_EQ(harness.selection().node.entity, empty_node);
+    REQUIRE(world.any_of<Parent>(empty_node));
+    CHECK_EQ(world.get_component<Parent>(empty_node).node.entity, active_root.entity);
 
-    // creating under an active selection parents new entities beneath it
+    // creating under an active selection parents new entities beneath it and auto-selects each new child
     harness.selection().node = SceneNode(empty_node);
     CHECK(ui::command::execute("entity.create_camera"));
+    CHECK_NE(harness.selection().node.entity, empty_node);
+
+    harness.selection().node = SceneNode(empty_node);
     CHECK(ui::command::execute("entity.create_dir_light"));
+
+    harness.selection().node = SceneNode(empty_node);
     CHECK(ui::command::execute("entity.create_sun"));
+
+    harness.selection().node = SceneNode(empty_node);
     CHECK(ui::command::execute("entity.create_point_light"));
+
+    harness.selection().node = SceneNode(empty_node);
+    CHECK(ui::command::execute("entity.create_spot_light"));
+
+    harness.selection().node = SceneNode(empty_node);
+    CHECK(ui::command::execute("entity.create_cube"));
+    harness.selection().node = SceneNode(empty_node);
+    CHECK(ui::command::execute("entity.create_sphere"));
+    harness.selection().node = SceneNode(empty_node);
+    CHECK(ui::command::execute("entity.create_plane"));
+    harness.selection().node = SceneNode(empty_node);
+    CHECK(ui::command::execute("entity.create_cylinder"));
+    harness.selection().node = SceneNode(empty_node);
+    CHECK(ui::command::execute("entity.create_icosphere"));
     REQUIRE(harness.step(2));
 
     CHECK_EQ(world.registry.view<Camera>().size(), cams_before + 1);
     CHECK_EQ(world.registry.view<DirectionalLight>().size(), dir_lights_before + 2); // dir_light + sun
     CHECK_EQ(world.registry.view<Sun>().size(), suns_before + 1);
     CHECK_EQ(world.registry.view<PointLight>().size(), point_lights_before + 1);
+    CHECK_EQ(world.registry.view<SpotLight>().size(), spot_lights_before + 1);
+    CHECK_EQ(world.registry.view<Mesh>().size(), meshes_before + 5);
 
     REQUIRE(world.any_of<Children>(empty_node));
-    CHECK_EQ(world.get_component<Children>(empty_node).nodes.size(), 4);
+    CHECK_EQ(world.get_component<Children>(empty_node).nodes.size(), 10);
 
-    // unique name resolution when creating a second empty child under the same parent
+    // unique name resolution when creating two empty children under the same parent
+    harness.selection().node = SceneNode(empty_node);
     CHECK(ui::command::execute("entity.create_empty"));
+    harness.selection().node = SceneNode(empty_node);
     CHECK(ui::command::execute("entity.create_empty"));
-    CHECK_EQ(world.get_component<Children>(empty_node).nodes.size(), 6);
+    CHECK_EQ(world.get_component<Children>(empty_node).nodes.size(), 12);
+}
+
+TEST_CASE("editor::commands::global_edit_actions_and_clipboard")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& world = harness.world();
+    auto& truth = harness.editor().truth;
+
+    // create an entity with a child and custom component value
+    harness.selection().node = SceneNode{};
+    CHECK(ui::command::execute("entity.create_point_light"));
+    Entity light = harness.selection().node.entity;
+    REQUIRE((light != entt::null));
+    world.get_component<PointLight>(light).intensity = 420.0f;
+
+    CHECK(ui::command::execute("entity.create_cube"));
+    Entity child_cube = harness.selection().node.entity;
+    REQUIRE((child_cube != entt::null));
+    REQUIRE(world.any_of<Parent>(child_cube));
+    CHECK_EQ(world.get_component<Parent>(child_cube).node.entity, light);
+
+    // duplicate parent entity via global command (clones subtree and auto-selects duplicate)
+    harness.selection().node = SceneNode(light);
+    CHECK(ui::command::execute("edit.duplicate"));
+    Entity dup = harness.selection().node.entity;
+    REQUIRE((dup != entt::null));
+    CHECK_NE(dup, light);
+    REQUIRE(world.any_of<PointLight>(dup));
+    CHECK_EQ(world.get_component<PointLight>(dup).intensity, doctest::Approx(420.0f));
+    REQUIRE(world.any_of<Children>(dup));
+    CHECK_EQ(world.get_component<Children>(dup).nodes.size(), 1);
+
+    // copy + paste while source is still selected pastes as sibling under active->root
+    harness.selection().node = SceneNode(light);
+    CHECK(ui::command::execute("edit.copy"));
+    CHECK(harness.editor().clipboard.has_data());
+    CHECK(ui::command::execute("edit.paste"));
+    Entity pasted_sibling = harness.selection().node.entity;
+    REQUIRE((pasted_sibling != entt::null));
+    CHECK_NE(pasted_sibling, light);
+    REQUIRE(world.any_of<Parent>(pasted_sibling));
+    CHECK_EQ(world.get_component<Parent>(pasted_sibling).node.entity, harness.scene_manager().get_active()->root.entity);
+
+    // paste into a different selected parent attaches beneath that parent
+    harness.selection().node = SceneNode{};
+    CHECK(ui::command::execute("entity.create_empty"));
+    Entity folder = harness.selection().node.entity;
+    REQUIRE((folder != entt::null));
+
+    harness.selection().node = SceneNode(folder);
+    CHECK(ui::command::execute("edit.paste"));
+    Entity pasted_child = harness.selection().node.entity;
+    REQUIRE((pasted_child != entt::null));
+    REQUIRE(world.any_of<Parent>(pasted_child));
+    CHECK_EQ(world.get_component<Parent>(pasted_child).node.entity, folder);
+
+    // cut removes entity (undoable) and paste re-instantiates it
+    harness.selection().node = SceneNode(dup);
+    CHECK(ui::command::execute("edit.cut"));
+    CHECK_FALSE(world.registry.valid(dup));
+    CHECK((harness.selection().node.entity == entt::null));
+    CHECK(truth.can_undo());
+
+    CHECK(ui::command::execute("edit.paste"));
+    Entity repasted = harness.selection().node.entity;
+    REQUIRE((repasted != entt::null));
+    CHECK(world.any_of<PointLight>(repasted));
+
+    // deselect via global command (Esc)
+    CHECK(ui::command::execute("edit.deselect"));
+    CHECK((harness.selection().node.entity == entt::null));
+
+    // delete via global command (Del)
+    harness.selection().node = SceneNode(repasted);
+    CHECK(ui::command::execute("edit.delete"));
+    CHECK_FALSE(world.registry.valid(repasted));
+    CHECK((harness.selection().node.entity == entt::null));
+
+    // rename command opens shared rename modal without crashing
+    harness.selection().node = SceneNode(light);
+    CHECK(ui::command::execute("edit.rename"));
+    REQUIRE(harness.step(2));
+    reset_editor_modals();
+    REQUIRE(harness.step(1));
+}
+
+TEST_CASE("editor::commands::scene_reload_recent_and_close_requested")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    // scene.reload is disabled before the scene has a path
+    auto reload_cmd = ui::command::get_command("scene.reload");
+    REQUIRE(reload_cmd != nullptr);
+    CHECK_FALSE(reload_cmd->is_enabled());
+
+    // save a scene and verify it is recorded in recent scenes
+    CHECK(ui::command::execute("entity.create_cube"));
+    Path save_path = harness.project().get_assets_root() / "ReloadTest.scene";
+    harness.dialogs().push_save_file(save_path);
+    CHECK(ui::command::execute("scene.save_as"));
+    REQUIRE(harness.step(2));
+
+    CHECK(reload_cmd->is_enabled());
+    REQUIRE_FALSE(harness.editor().recent_scenes.empty());
+    CHECK_EQ(harness.editor().recent_scenes.entries().front(), "app://ReloadTest.scene");
+
+    // mutate scene (create PointLight) -> declining reload keeps the mutation
+    CHECK(ui::command::execute("entity.create_point_light"));
+    CHECK(harness.scene_manager().is_dirty());
+    CHECK((find_entity_by_name(harness.world(), "PointLight") != entt::null));
+
+    harness.dialogs().clear_recorded();
+    harness.dialogs().push_confirm(false);
+    CHECK(ui::command::execute("scene.reload"));
+    CHECK((find_entity_by_name(harness.world(), "PointLight") != entt::null));
+
+    // confirming reload discards unsaved changes and restores saved state
+    harness.dialogs().clear_recorded();
+    harness.dialogs().push_confirm(true);
+    CHECK(ui::command::execute("scene.reload"));
+    REQUIRE(harness.step(2));
+    CHECK_FALSE(harness.scene_manager().is_dirty());
+    CHECK((find_entity_by_name(harness.world(), "PointLight") == entt::null));
+    CHECK((find_entity_by_name(harness.world(), "Cube") != entt::null));
+
+    // clear recent scenes
+    CHECK(ui::command::execute("scene.clear_recent"));
+    CHECK(harness.editor().recent_scenes.empty());
+
+    // unsaved-changes confirmation guard on window close
+    CHECK(ui::command::execute("entity.create_spot_light"));
+    CHECK(harness.scene_manager().is_dirty());
+
+    harness.dialogs().clear_recorded();
+    harness.dialogs().push_confirm(false);
+    mockwindow::request_close(harness.window_handle());
+    REQUIRE_EQ(harness.dialogs().recorded.size(), 1);
+    CHECK_EQ(harness.dialogs().recorded[0].kind, "confirm");
+    CHECK(harness.step(1)); // window stayed open because close was cancelled
+
+    harness.dialogs().clear_recorded();
+    harness.dialogs().push_confirm(true);
+    mockwindow::request_close(harness.window_handle());
+    REQUIRE_EQ(harness.dialogs().recorded.size(), 1);
+    CHECK_FALSE(harness.step(1)); // window closed after confirmation
+}
+
+TEST_CASE("editor::commands::panel_visibility_hierarchy_filter_and_sim_state")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    // panel visibility flags & reset_layout restore
+    auto& vis          = harness.editor().panel_visibility;
+    vis.show_console   = false;
+    vis.show_inspector = false;
+    REQUIRE(harness.step(2));
+    CHECK_FALSE(vis.show_console);
+    CHECK_FALSE(vis.show_inspector);
+
+    CHECK(ui::command::execute("window.reset_layout"));
+    CHECK(vis.show_scene);
+    CHECK(vis.show_hierarchy);
+    CHECK(vis.show_inspector);
+    CHECK(vis.show_assets);
+    CHECK(vis.show_console);
+
+    // HierarchyView::subtree_matches_filter prunes non-matching parent branches
+    auto& world = harness.world();
+    auto& tree  = harness.scene_tree();
+
+    Entity branch_a = world.create("BranchAlpha");
+    Entity leaf_a   = world.create("LeafApple");
+    world.add_child(SceneNode(branch_a), SceneNode(leaf_a));
+
+    Entity branch_b = world.create("BranchBeta");
+    Entity leaf_b   = world.create("LeafBanana");
+    world.add_child(SceneNode(branch_b), SceneNode(leaf_b));
+
+    REQUIRE(harness.step(2));
+
+    auto idx_a = tree.find_node(branch_a);
+    auto idx_b = tree.find_node(branch_b);
+    REQUIRE_NE(idx_a, SceneTree::INVALID_NODE);
+    REQUIRE_NE(idx_b, SceneTree::INVALID_NODE);
+
+    CHECK(HierarchyView::subtree_matches_filter(world, tree, idx_a, "apple"));
+    CHECK_FALSE(HierarchyView::subtree_matches_filter(world, tree, idx_b, "apple"));
+    CHECK(HierarchyView::subtree_matches_filter(world, tree, idx_b, "BETA"));
+
+    // SceneView keyboard_nav_active tracks ScriptLayer::get_simulation_state() (false in EDIT even if clock->paused == false)
+    harness.frame_time().paused = false;
+    auto scripting              = harness.context().services.try_get<ScriptLayer*>();
+    REQUIRE(scripting != nullptr);
+    scripting->set_simulation_state(SimulationState::EDIT);
+    REQUIRE(harness.step(2));
+    CHECK_FALSE(harness.editor().scene.is_keyboard_nav_active());
+
+    scripting->set_simulation_state(SimulationState::PLAY);
+    REQUIRE(harness.step(2));
+    CHECK(harness.editor().scene.is_keyboard_nav_active());
+
+    scripting->set_simulation_state(SimulationState::PAUSED);
+    REQUIRE(harness.step(2));
+    CHECK_FALSE(harness.editor().scene.is_keyboard_nav_active());
+
+    scripting->set_simulation_state(SimulationState::EDIT);
+    REQUIRE(harness.step(1));
 }
 
 TEST_CASE("editor::commands::asset_server_commands")

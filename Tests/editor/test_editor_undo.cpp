@@ -89,7 +89,7 @@ TEST_CASE("editor::undo::reflected_component_and_selection_safety")
     // modify both TransformLocal and reflected PointLight component using real BindGen descriptors
     float original_intensity = harness.world().get_component<PointLight>(light).intensity;
     truth.begin_modify(harness.world(), light, "Edit PointLight");
-    harness.world().get_component<PointLight>(light).intensity = 1234.5f;
+    harness.world().get_component<PointLight>(light).intensity    = 1234.5f;
     harness.world().get_component<TransformLocal>(light).position = Vector3(4.0f, 5.0f, 6.0f);
     truth.end_modify(harness.world(), light);
     REQUIRE(harness.step(2));

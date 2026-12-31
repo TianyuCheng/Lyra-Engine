@@ -11,6 +11,7 @@
 #include "Common/EditorTruth.h"
 #include "Panels/ConsoleView.h"
 #include "Common/EditorLayout.h"
+#include "Common/EditorActions.h"
 #include "Panels/HierarchyView.h"
 #include "Panels/InspectorView.h"
 #include "Panels/AssetBrowserView.h"
@@ -20,16 +21,19 @@ namespace lyra
     struct EditorApp
     {
     public:
-        UILayer          ui_layer;
-        EditorTruth      truth;
-        EditorLayout     layout{EditorLayoutDescriptor{.layout = {.bottom = 0.35f}}};
-        ConsoleView      console{4096};
-        AssetBrowserView files;
-        InspectorView    inspector;
-        HierarchyView    hierarchy;
-        SceneView        scene;
-        EditorRenderer   renderer;
-        Vector<String>   commands;
+        UILayer               ui_layer;
+        EditorTruth           truth;
+        EditorPanelVisibility panel_visibility;
+        EditorRecentScenes    recent_scenes;
+        EditorClipboard       clipboard;
+        EditorLayout          layout{EditorLayoutDescriptor{.layout = {.bottom = 0.35f}}};
+        ConsoleView           console{4096};
+        AssetBrowserView      files;
+        InspectorView         inspector;
+        HierarchyView         hierarchy;
+        SceneView             scene;
+        EditorRenderer        renderer;
+        Vector<String>        commands;
 
         EditorApp(const GUIDescriptor& desc, Project& project);
         ~EditorApp();
@@ -37,6 +41,13 @@ namespace lyra
         void bind(Application& app);
         void update(AppContext& context);
         void render(AppContext& context);
+        void destroy(AppContext& context);
+
+    private:
+        bool on_close_requested();
+
+        AppContext* bound_context = nullptr;
+        Window*     bound_window  = nullptr;
     };
 
 } // namespace lyra

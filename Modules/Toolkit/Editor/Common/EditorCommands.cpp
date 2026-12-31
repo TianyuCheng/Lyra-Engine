@@ -1,27 +1,78 @@
-#include "EditorTruth.h"
 #include <Lyra/Scene.hpp>
 #include <Lyra/Assets.hpp>
-#include "EditorCommands.h"
 #include <Lyra/Runtime.hpp>
 #include <Lyra/UISystem.hpp>
 #include <Lyra/Components.hpp>
 #include <Lyra/FileSystem.hpp>
 #include <Lyra/InputSystem.hpp>
 
+#include "EditorTruth.h"
+#include "EditorActions.h"
+#include "EditorCommands.h"
+#include "Panels/SceneView.h"
 #include "Panels/HierarchyView.h"
 #include "Panels/AssetBrowserView.h"
 
 using namespace lyra;
 
-static bool s_show_new_scene_modal = false;
-static bool s_open_new_scene_modal = false;
-static char s_new_scene_name[128]  = "Untitled";
+static bool   s_show_new_scene_modal = false;
+static bool   s_open_new_scene_modal = false;
+static char   s_new_scene_name[128]  = "Untitled";
+static bool   s_show_rename_modal    = false;
+static bool   s_open_rename_modal    = false;
+static Entity s_entity_to_rename     = entt::null;
+static char   s_rename_buffer[256]   = "";
+
+static bool is_edit_mode_available(AppContext& context)
+{
+    if (auto truth = context.services.try_get<EditorTruth*>()) {
+        return truth->is_edit_mode();
+    }
+    return true;
+}
+
+static bool is_camera_capturing(AppContext& context)
+{
+    if (auto scene_view = context.services.try_get<SceneView*>()) {
+        return scene_view->is_camera_capturing();
+    }
+    return false;
+}
 
 void lyra::reset_editor_modals()
 {
     s_show_new_scene_modal = false;
     s_open_new_scene_modal = false;
     strcpy_s(s_new_scene_name, sizeof(s_new_scene_name), "Untitled");
+
+    s_show_rename_modal = false;
+    s_open_rename_modal = false;
+    s_entity_to_rename  = entt::null;
+    s_rename_buffer[0]  = '\0';
+}
+
+bool lyra::request_rename_entity(AppContext& context, Entity entity)
+{
+    auto world = context.services.try_get<World*>();
+    if (!world) {
+        return false;
+    }
+
+    Entity target = (entity != entt::null) ? entity : get_selected_entity(context);
+    if (!is_editable_entity(context, target)) {
+        return false;
+    }
+
+    s_entity_to_rename = target;
+    if (auto name_comp = world->registry.try_get<NodeName>(target)) {
+        strncpy_s(s_rename_buffer, sizeof(s_rename_buffer), name_comp->name.c_str(), sizeof(s_rename_buffer) - 1);
+        s_rename_buffer[sizeof(s_rename_buffer) - 1] = '\0';
+    } else {
+        s_rename_buffer[0] = '\0';
+    }
+    s_open_rename_modal = true;
+    s_show_rename_modal = true;
+    return true;
 }
 
 void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
@@ -109,11 +160,28 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
                 auto res = scene_mgr->load(Path(*vpath), LoadMode::SINGLE);
                 if (!res) {
                     ui::dialog::alert("Load Failed", "Failed to load scene:\n" + *vpath + "\n\n" + res.error(), ui::StatusRole::Error);
+                } else if (auto recent = context.services.try_get<EditorRecentScenes*>()) {
+                    recent->add(Path(*vpath));
                 }
             }
         },
         .is_enabled = [&context]() {
             return context.services.try_get<SceneManager>() != nullptr;
+        },
+    });
+
+    add_command({
+        .id       = "scene.reload",
+        .category = "Scene",
+        .title    = "Reload / Revert Scene",
+        .icon     = LYRA_ICON_RELOAD,
+        .action   = [&context, reset_input_states]() {
+            (void)reload_active_scene(context);
+            reset_input_states();
+        },
+        .is_enabled = [&context]() {
+            auto scene_mgr = context.services.try_get<SceneManager>();
+            return scene_mgr && !scene_mgr->get_active_path().empty();
         },
     });
 
@@ -124,14 +192,20 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         .icon     = LYRA_ICON_SAVE,
         .shortcut = LYRA_EDITOR_MOD_LABEL "+S",
         .chord    = ButtonChord::key(KeyButton::S, ModifierKey::CTRL),
-        .action   = [&context, reset_input_states, to_app_vpath]() {
+        .action   = [&context, reset_input_states]() {
             auto scene_mgr = context.services.try_get<SceneManager>();
             if (!scene_mgr) return;
-            if (!scene_mgr->get_active_path().empty()) {
+            Path active_path = scene_mgr->get_active_path();
+            if (!active_path.empty()) {
                 if (auto res = scene_mgr->save_active(); !res) {
-                    ui::dialog::alert("Save Failed", "Failed to save active scene:\n" + scene_mgr->get_active_path().string() + "\n\n" + res.error(), ui::StatusRole::Error);
-                } else if (auto truth = context.services.try_get<EditorTruth*>()) {
-                    truth->mark_saved();
+                    ui::dialog::alert("Save Failed", "Failed to save active scene:\n" + active_path.string() + "\n\n" + res.error(), ui::StatusRole::Error);
+                } else {
+                    if (auto truth = context.services.try_get<EditorTruth*>()) {
+                        truth->mark_saved();
+                    }
+                    if (auto recent = context.services.try_get<EditorRecentScenes*>()) {
+                        recent->add(active_path);
+                    }
                 }
                 reset_input_states();
             } else {
@@ -170,8 +244,13 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
                 }
                 if (auto res = scene_mgr->save(Path(*vpath)); !res) {
                     ui::dialog::alert("Save Failed", "Failed to save scene to:\n" + *vpath + "\n\n" + res.error(), ui::StatusRole::Error);
-                } else if (auto truth = context.services.try_get<EditorTruth*>()) {
-                    truth->mark_saved();
+                } else {
+                    if (auto truth = context.services.try_get<EditorTruth*>()) {
+                        truth->mark_saved();
+                    }
+                    if (auto recent = context.services.try_get<EditorRecentScenes*>()) {
+                        recent->add(Path(*vpath));
+                    }
                 }
             }
         },
@@ -210,7 +289,23 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         },
     });
 
-    // 2. edit commands (undo / redo)
+    add_command({
+        .id       = "scene.clear_recent",
+        .category = "Scene",
+        .title    = "Clear Recent Scenes",
+        .icon     = LYRA_ICON_DELETE,
+        .action   = [&context]() {
+            if (auto recent = context.services.try_get<EditorRecentScenes*>()) {
+                recent->clear();
+            }
+        },
+        .is_enabled = [&context]() {
+            auto recent = context.services.try_get<EditorRecentScenes*>();
+            return recent && !recent->empty();
+        },
+    });
+
+    // 2. edit commands (undo / redo / clipboard / entity edit actions)
     add_command({
         .id       = "edit.undo",
         .category = "Edit",
@@ -244,6 +339,117 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         .is_enabled = [&context]() {
             auto truth = context.services.try_get<EditorTruth*>();
             return truth && truth->is_edit_mode() && truth->can_redo();
+        },
+    });
+
+    add_command({
+        .id       = "edit.cut",
+        .category = "Edit",
+        .title    = "Cut",
+        .icon     = LYRA_ICON_DELETE,
+        .shortcut = LYRA_EDITOR_MOD_LABEL "+X",
+        .chord    = ButtonChord::key(KeyButton::X, ModifierKey::CTRL),
+        .action   = [&context]() {
+            (void)cut_entity_action(context);
+        },
+        .is_enabled = [&context]() {
+            return is_edit_mode_available(context) && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
+        },
+    });
+
+    add_command({
+        .id       = "edit.copy",
+        .category = "Edit",
+        .title    = "Copy",
+        .icon     = LYRA_ICON_NEW_FILE,
+        .shortcut = LYRA_EDITOR_MOD_LABEL "+C",
+        .chord    = ButtonChord::key(KeyButton::C, ModifierKey::CTRL),
+        .action   = [&context]() {
+            (void)copy_entity_action(context);
+        },
+        .is_enabled = [&context]() {
+            return !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
+        },
+    });
+
+    add_command({
+        .id       = "edit.paste",
+        .category = "Edit",
+        .title    = "Paste",
+        .icon     = LYRA_ICON_NEW_FILE,
+        .shortcut = LYRA_EDITOR_MOD_LABEL "+V",
+        .chord    = ButtonChord::key(KeyButton::V, ModifierKey::CTRL),
+        .action   = [&context]() {
+            (void)paste_entity_action(context);
+        },
+        .is_enabled = [&context]() {
+            auto clipboard = context.services.try_get<EditorClipboard*>();
+            return is_edit_mode_available(context) && !is_camera_capturing(context) && clipboard && clipboard->has_data();
+        },
+    });
+
+    add_command({
+        .id       = "edit.duplicate",
+        .category = "Edit",
+        .title    = "Duplicate",
+        .icon     = LYRA_ICON_NEW_FILE,
+        .shortcut = LYRA_EDITOR_MOD_LABEL "+D",
+        .chord    = ButtonChord::key(KeyButton::D, ModifierKey::CTRL),
+        .action   = [&context]() {
+            (void)duplicate_entity_action(context);
+        },
+        .is_enabled = [&context]() {
+            return is_edit_mode_available(context) && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
+        },
+    });
+
+    add_command({
+        .id       = "edit.rename",
+        .category = "Edit",
+        .title    = "Rename",
+        .icon     = LYRA_ICON_RENAME,
+        .shortcut = "F2",
+        .chord    = ButtonChord::key(KeyButton::F2),
+        .action   = [&context]() {
+            (void)request_rename_entity(context);
+        },
+        .is_enabled = [&context]() {
+            return is_edit_mode_available(context) && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
+        },
+    });
+
+    add_command({
+        .id       = "edit.delete",
+        .category = "Edit",
+        .title    = "Delete",
+        .icon     = LYRA_ICON_DELETE,
+        .shortcut = "Del",
+        .chord    = ButtonChord::key(KeyButton::DEL),
+        .action   = [&context]() {
+            (void)delete_entity_action(context);
+        },
+        .is_enabled = [&context]() {
+            if (auto browser = context.services.try_get<AssetBrowserView*>()) {
+                if (browser->did_consume_delete_key()) {
+                    return false;
+                }
+            }
+            return is_edit_mode_available(context) && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
+        },
+    });
+
+    add_command({
+        .id       = "edit.deselect",
+        .category = "Edit",
+        .title    = "Deselect",
+        .icon     = LYRA_ICON_TREE,
+        .shortcut = "Esc",
+        .chord    = ButtonChord::key(KeyButton::ESC),
+        .action   = [&context]() {
+            clear_selection(context);
+        },
+        .is_enabled = [&context]() {
+            return !is_camera_capturing(context) && get_selected_entity(context) != entt::null;
         },
     });
 
@@ -308,7 +514,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         },
     });
 
-    // 3. window & layout commands
+    // 4. window & layout commands
     add_command({
         .id       = "window.command_palette",
         .category = "Window",
@@ -326,12 +532,15 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         .category = "Window",
         .title    = "Reset Layout",
         .icon     = LYRA_ICON_TREE,
-        .action   = []() {
+        .action   = [&context]() {
+            if (auto vis = context.services.try_get<EditorPanelVisibility*>()) {
+                vis->show_all();
+            }
             ui::workspace::reset_layout();
         },
     });
 
-    // 4. console commands
+    // 5. console commands
     add_command({
         .id       = "console.clear",
         .category = "Console",
@@ -342,32 +551,14 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         },
     });
 
-    // 5. entity creation commands
-    auto record_entity_create = [&context](World& world, Entity entity, const String& name) {
-        if (auto truth = context.services.try_get<EditorTruth*>()) {
-            truth->record_create_subtree(world, entity, "Create " + name);
-        } else if (auto scene_mgr = context.services.try_get<SceneManager>()) {
-            scene_mgr->set_dirty(true);
-        }
-    };
-
+    // 6. entity creation commands
     add_command({
         .id       = "entity.create_empty",
         .category = "Entity",
-        .title    = "Create Empty Child",
+        .title    = "Create Empty Entity",
         .icon     = LYRA_ICON_NODE,
-        .action   = [&context, record_entity_create]() {
-            auto scene_mgr = context.services.try_get<SceneManager>();
-            if (auto world = context.services.try_get<World*>()) {
-                auto sel    = context.services.try_get<HierarchyView::Selection*>();
-                auto parent = sel ? sel->node : SceneNode{};
-                auto name   = scene_mgr ? scene_mgr->resolve_unique_name(parent, "ChildNode") : "ChildNode";
-                auto child  = world->create(name);
-                if (parent.entity != entt::null) {
-                    world->add_child(parent, child);
-                }
-                record_entity_create(*world, child, name);
-            }
+        .action   = [&context]() {
+            (void)create_empty_entity(context);
         },
     });
 
@@ -376,19 +567,8 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         .category = "Entity",
         .title    = "Create Camera",
         .icon     = LYRA_ICON_CAMERA,
-        .action   = [&context, record_entity_create]() {
-            auto scene_mgr = context.services.try_get<SceneManager>();
-            if (auto world = context.services.try_get<World*>()) {
-                auto sel    = context.services.try_get<HierarchyView::Selection*>();
-                auto parent = sel ? sel->node : SceneNode{};
-                auto name   = scene_mgr ? scene_mgr->resolve_unique_name(parent, "Camera") : "Camera";
-                auto cam    = world->create(name);
-                world->add_component<Camera>(cam);
-                if (parent.entity != entt::null) {
-                    world->add_child(parent, cam);
-                }
-                record_entity_create(*world, cam, name);
-            }
+        .action   = [&context]() {
+            (void)create_camera_entity(context);
         },
     });
 
@@ -397,19 +577,8 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         .category = "Entity",
         .title    = "Create Directional Light",
         .icon     = LYRA_ICON_DIRECTIONAL_LIGHT,
-        .action   = [&context, record_entity_create]() {
-            auto scene_mgr = context.services.try_get<SceneManager>();
-            if (auto world = context.services.try_get<World*>()) {
-                auto sel    = context.services.try_get<HierarchyView::Selection*>();
-                auto parent = sel ? sel->node : SceneNode{};
-                auto name   = scene_mgr ? scene_mgr->resolve_unique_name(parent, "DirectionalLight") : "DirectionalLight";
-                auto light  = world->create(name);
-                world->add_component<DirectionalLight>(light);
-                if (parent.entity != entt::null) {
-                    world->add_child(parent, light);
-                }
-                record_entity_create(*world, light, name);
-            }
+        .action   = [&context]() {
+            (void)create_directional_light_entity(context);
         },
     });
 
@@ -418,20 +587,8 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         .category = "Entity",
         .title    = "Create Sun",
         .icon     = LYRA_ICON_SUN,
-        .action   = [&context, record_entity_create]() {
-            auto scene_mgr = context.services.try_get<SceneManager>();
-            if (auto world = context.services.try_get<World*>()) {
-                auto sel    = context.services.try_get<HierarchyView::Selection*>();
-                auto parent = sel ? sel->node : SceneNode{};
-                auto name   = scene_mgr ? scene_mgr->resolve_unique_name(parent, "Sun") : "Sun";
-                auto sun    = world->create(name);
-                world->add_component<DirectionalLight>(sun);
-                world->add_component<Sun>(sun);
-                if (parent.entity != entt::null) {
-                    world->add_child(parent, sun);
-                }
-                record_entity_create(*world, sun, name);
-            }
+        .action   = [&context]() {
+            (void)create_sun_entity(context);
         },
     });
 
@@ -440,19 +597,68 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         .category = "Entity",
         .title    = "Create Point Light",
         .icon     = LYRA_ICON_LIGHT,
-        .action   = [&context, record_entity_create]() {
-            auto scene_mgr = context.services.try_get<SceneManager>();
-            if (auto world = context.services.try_get<World*>()) {
-                auto sel    = context.services.try_get<HierarchyView::Selection*>();
-                auto parent = sel ? sel->node : SceneNode{};
-                auto name   = scene_mgr ? scene_mgr->resolve_unique_name(parent, "PointLight") : "PointLight";
-                auto light  = world->create(name);
-                world->add_component<PointLight>(light);
-                if (parent.entity != entt::null) {
-                    world->add_child(parent, light);
-                }
-                record_entity_create(*world, light, name);
-            }
+        .action   = [&context]() {
+            (void)create_point_light_entity(context);
+        },
+    });
+
+    add_command({
+        .id       = "entity.create_spot_light",
+        .category = "Entity",
+        .title    = "Create Spot Light",
+        .icon     = LYRA_ICON_LIGHT,
+        .action   = [&context]() {
+            (void)create_spot_light_entity(context);
+        },
+    });
+
+    add_command({
+        .id       = "entity.create_cube",
+        .category = "Entity",
+        .title    = "Create Cube",
+        .icon     = LYRA_ICON_MESH,
+        .action   = [&context]() {
+            (void)create_primitive_entity(context, PrimitiveMeshKind::CUBE);
+        },
+    });
+
+    add_command({
+        .id       = "entity.create_sphere",
+        .category = "Entity",
+        .title    = "Create Sphere",
+        .icon     = LYRA_ICON_MESH,
+        .action   = [&context]() {
+            (void)create_primitive_entity(context, PrimitiveMeshKind::SPHERE);
+        },
+    });
+
+    add_command({
+        .id       = "entity.create_plane",
+        .category = "Entity",
+        .title    = "Create Plane",
+        .icon     = LYRA_ICON_MESH,
+        .action   = [&context]() {
+            (void)create_primitive_entity(context, PrimitiveMeshKind::PLANE);
+        },
+    });
+
+    add_command({
+        .id       = "entity.create_cylinder",
+        .category = "Entity",
+        .title    = "Create Cylinder",
+        .icon     = LYRA_ICON_MESH,
+        .action   = [&context]() {
+            (void)create_primitive_entity(context, PrimitiveMeshKind::CYLINDER);
+        },
+    });
+
+    add_command({
+        .id       = "entity.create_icosphere",
+        .category = "Entity",
+        .title    = "Create Icosphere",
+        .icon     = LYRA_ICON_MESH,
+        .action   = [&context]() {
+            (void)create_primitive_entity(context, PrimitiveMeshKind::ICOSPHERE);
         },
     });
 }
@@ -493,6 +699,57 @@ void lyra::render_editor_modals(AppContext& context)
                     ui::close_modal();
                 },
                     ui::ButtonRole::Primary);
+            });
+        });
+    }
+
+    if (s_open_rename_modal) {
+        ui::open_modal(LYRA_ICON_RENAME " Rename Node");
+        s_open_rename_modal = false;
+    }
+
+    if (s_show_rename_modal) {
+        auto scene_mgr = context.services.try_get<SceneManager*>();
+        auto truth     = context.services.try_get<EditorTruth*>();
+
+        auto apply_rename = [&]() {
+            if (s_entity_to_rename != entt::null && s_rename_buffer[0] != '\0') {
+                if (auto world = context.services.try_get<World*>()) {
+                    if (world->registry.valid(s_entity_to_rename)) {
+                        String old_name = "Entity";
+                        if (auto name_comp = world->registry.try_get<NodeName>(s_entity_to_rename)) {
+                            old_name = name_comp->name;
+                        }
+                        if (old_name != s_rename_buffer) {
+                            if (truth) {
+                                truth->begin_modify(*world, s_entity_to_rename, "Rename " + old_name);
+                            }
+                            world->set_name(SceneNode(s_entity_to_rename), s_rename_buffer);
+                            if (truth) {
+                                truth->end_modify(*world, s_entity_to_rename);
+                            } else if (scene_mgr) {
+                                scene_mgr->set_dirty(true);
+                            }
+                        }
+                    }
+                }
+            }
+            s_entity_to_rename  = entt::null;
+            s_show_rename_modal = false;
+            ui::close_modal();
+        };
+
+        ui::modal(LYRA_ICON_RENAME " Rename Node", &s_show_rename_modal, [&]() {
+            ui::label("New name:");
+            ui::text_field("##rename_node_field", s_rename_buffer, sizeof(s_rename_buffer), apply_rename);
+            ui::separator();
+            ui::row(ui::Alignment::End, [&]() {
+                ui::button("Cancel", [&]() {
+                    s_entity_to_rename  = entt::null;
+                    s_show_rename_modal = false;
+                    ui::close_modal();
+                });
+                ui::button("Rename", apply_rename, ui::ButtonRole::Primary);
             });
         });
     }

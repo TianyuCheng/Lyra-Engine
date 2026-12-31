@@ -39,6 +39,8 @@ namespace lyra
         auto get_app_root() const -> const Path& { return app_root; }
         auto get_sys_root() const -> const Path& { return sys_root; }
 
+        bool did_consume_delete_key() const { return consumed_delete_key; }
+
         void bind(Application& app);
 
         void update(AppContext& context);
@@ -179,8 +181,9 @@ namespace lyra
         usize                  history_cursor = 0;
 
         Path next_path;
-        bool needs_refresh = false;
-        bool force_refresh = false;
+        bool needs_refresh       = false;
+        bool force_refresh       = false;
+        bool consumed_delete_key = false;
     };
 } // namespace lyra
 

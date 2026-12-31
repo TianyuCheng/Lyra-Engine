@@ -270,8 +270,8 @@ bool lyra::ui::command::is_palette_open()
 
 void lyra::ui::command::dispatch_shortcuts()
 {
-    // do not trigger shortcuts when typing into text boxes or when palette is open
-    if (ui::is_text_input_active() || g_palette.is_open) {
+    // do not trigger shortcuts when typing into text boxes, inside a modal, or when palette is open
+    if (ui::is_text_input_active() || ui::is_modal_active() || g_palette.is_open) {
         return;
     }
 

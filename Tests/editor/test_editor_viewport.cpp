@@ -156,12 +156,21 @@ TEST_CASE("editor::viewport::mmb_drag_and_play_keyboard_nav")
     REQUIRE(harness.step(1));
     CHECK_FALSE(scene_view.is_viewport_dragging());
 
-    // play vs pause controls keyboard_nav_active when not capturing camera
+    // simulation state (Play vs Paused/Edit) controls keyboard_nav_active when not capturing camera
+    auto scripting = harness.context().services.try_get<ScriptLayer*>();
+    REQUIRE(scripting != nullptr);
+
+    scripting->set_simulation_state(SimulationState::PAUSED);
     harness.frame_time().paused = true;
     REQUIRE(harness.step(1));
     CHECK_FALSE(scene_view.is_keyboard_nav_active());
 
+    scripting->set_simulation_state(SimulationState::PLAY);
     harness.frame_time().paused = false;
     REQUIRE(harness.step(1));
     CHECK(scene_view.is_keyboard_nav_active());
+
+    scripting->set_simulation_state(SimulationState::EDIT);
+    REQUIRE(harness.step(1));
+    CHECK_FALSE(scene_view.is_keyboard_nav_active());
 }

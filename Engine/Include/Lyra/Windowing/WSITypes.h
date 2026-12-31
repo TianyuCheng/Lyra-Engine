@@ -62,6 +62,13 @@ namespace lyra
 
         void get_framebuffer_scale(float& xscale, float& yscale) const;
 
+        /// @brief Register a callback invoked when the user requests closing the window.
+        ///        Return true to allow closing, or false to cancel the close request.
+        void set_on_close_requested(WindowCloseRequestedCallback callback);
+
+        /// @brief Clear any previously registered close request callback.
+        void clear_on_close_requested();
+
         template <WindowEvent E, auto F>
         std::enable_if_t<is_window_callback<decltype(F)>::value, void> bind()
         {

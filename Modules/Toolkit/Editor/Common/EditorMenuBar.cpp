@@ -1,11 +1,22 @@
-#include "EditorTruth.h"
-#include "EditorMenuBar.h"
 #include <Lyra/Assets.hpp>
-#include "EditorCommands.h"
 #include <Lyra/Runtime.hpp>
 #include <Lyra/UISystem.hpp>
 
+#include "EditorTruth.h"
+#include "EditorActions.h"
+#include "EditorMenuBar.h"
+#include "EditorCommands.h"
+
 using namespace lyra;
+
+static bool is_command_enabled(StringView id)
+{
+    auto cmd = ui::command::get_command(id);
+    if (!cmd) {
+        return false;
+    }
+    return !cmd->is_enabled || cmd->is_enabled();
+}
 
 void lyra::render_editor_menubar(AppContext& context)
 {
@@ -18,6 +29,33 @@ void lyra::render_editor_menubar(AppContext& context)
             ui::menu_item("Open Scene...", LYRA_EDITOR_MOD_LABEL "+O", [&]() {
                 ui::command::execute("scene.open");
             });
+
+            ui::menu("Open Recent", [&]() {
+                auto recent = context.services.try_get<EditorRecentScenes*>();
+                if (!recent || recent->empty()) {
+                    ui::menu_item("(No Recent Scenes)", [&]() {
+                    },
+                        false);
+                } else {
+                    Vector<String> entries = recent->entries();
+                    for (const auto& entry : entries) {
+                        ui::menu_item(entry.c_str(), [&context, entry]() {
+                            (void)open_scene_with_confirm(context, Path(entry));
+                        });
+                    }
+                    ui::separator();
+                    ui::menu_item("Clear Recent Scenes", [&]() {
+                        ui::command::execute("scene.clear_recent");
+                    });
+                }
+            });
+
+            ui::menu_item("Reload / Revert Scene", [&]() {
+                ui::command::execute("scene.reload");
+            },
+                is_command_enabled("scene.reload"));
+
+            ui::separator();
 
             ui::menu_item("Save Scene", LYRA_EDITOR_MOD_LABEL "+S", [&]() {
                 ui::command::execute("scene.save");
@@ -44,7 +82,8 @@ void lyra::render_editor_menubar(AppContext& context)
             }
             ui::menu_item(undo_text.c_str(), LYRA_EDITOR_MOD_LABEL "+Z", [&]() {
                 ui::command::execute("edit.undo");
-            });
+            },
+                is_command_enabled("edit.undo"));
 
             String redo_text = "Redo";
             if (truth && truth->can_redo() && !truth->redo_label().empty()) {
@@ -53,6 +92,91 @@ void lyra::render_editor_menubar(AppContext& context)
             }
             ui::menu_item(redo_text.c_str(), LYRA_EDITOR_MOD_LABEL "+Shift+Z", [&]() {
                 ui::command::execute("edit.redo");
+            },
+                is_command_enabled("edit.redo"));
+
+            ui::separator();
+
+            ui::menu_item("Cut", LYRA_EDITOR_MOD_LABEL "+X", [&]() {
+                ui::command::execute("edit.cut");
+            },
+                is_command_enabled("edit.cut"));
+
+            ui::menu_item("Copy", LYRA_EDITOR_MOD_LABEL "+C", [&]() {
+                ui::command::execute("edit.copy");
+            },
+                is_command_enabled("edit.copy"));
+
+            ui::menu_item("Paste", LYRA_EDITOR_MOD_LABEL "+V", [&]() {
+                ui::command::execute("edit.paste");
+            },
+                is_command_enabled("edit.paste"));
+
+            ui::separator();
+
+            ui::menu_item("Duplicate", LYRA_EDITOR_MOD_LABEL "+D", [&]() {
+                ui::command::execute("edit.duplicate");
+            },
+                is_command_enabled("edit.duplicate"));
+
+            ui::menu_item("Rename", "F2", [&]() {
+                ui::command::execute("edit.rename");
+            },
+                is_command_enabled("edit.rename"));
+
+            ui::menu_item("Delete", "Del", [&]() {
+                ui::command::execute("edit.delete");
+            },
+                is_command_enabled("edit.delete"));
+
+            ui::separator();
+
+            ui::menu_item("Deselect", "Esc", [&]() {
+                ui::command::execute("edit.deselect");
+            },
+                is_command_enabled("edit.deselect"));
+        });
+
+        ui::menu("Entity", [&]() {
+            ui::menu_item(LYRA_ICON_NODE " Empty Entity", [&]() {
+                ui::command::execute("entity.create_empty");
+            });
+
+            ui::menu_item(LYRA_ICON_CAMERA " Camera", [&]() {
+                ui::command::execute("entity.create_camera");
+            });
+
+            ui::menu(LYRA_ICON_LIGHT " Light", [&]() {
+                ui::menu_item(LYRA_ICON_SUN " Sun", [&]() {
+                    ui::command::execute("entity.create_sun");
+                });
+                ui::menu_item(LYRA_ICON_DIRECTIONAL_LIGHT " Directional Light", [&]() {
+                    ui::command::execute("entity.create_dir_light");
+                });
+                ui::menu_item(LYRA_ICON_LIGHT " Point Light", [&]() {
+                    ui::command::execute("entity.create_point_light");
+                });
+                ui::menu_item(LYRA_ICON_LIGHT " Spot Light", [&]() {
+                    ui::command::execute("entity.create_spot_light");
+                });
+            });
+
+            ui::menu(LYRA_ICON_MESH " 3D Object", [&]() {
+                ui::menu_item(LYRA_ICON_MESH " Cube", [&]() {
+                    ui::command::execute("entity.create_cube");
+                });
+                ui::menu_item(LYRA_ICON_MESH " Sphere", [&]() {
+                    ui::command::execute("entity.create_sphere");
+                });
+                ui::menu_item(LYRA_ICON_MESH " Plane", [&]() {
+                    ui::command::execute("entity.create_plane");
+                });
+                ui::menu_item(LYRA_ICON_MESH " Cylinder", [&]() {
+                    ui::command::execute("entity.create_cylinder");
+                });
+                ui::menu_item(LYRA_ICON_MESH " Icosphere", [&]() {
+                    ui::command::execute("entity.create_icosphere");
+                });
             });
         });
 
@@ -68,13 +192,32 @@ void lyra::render_editor_menubar(AppContext& context)
                     ui::command::execute("assets.flush");
                 });
                 ui::separator();
-                ui::menu_check_item("Watch Source Directory", ams->is_watching(), [&](const bool& watching) {
+                ui::menu_check_item("Watch Source Directory", ams->is_watching(), [&](const bool&) {
                     ui::command::execute("assets.toggle_watching");
                 });
             });
         }
 
         ui::menu("Window", [&]() {
+            if (auto vis = context.services.try_get<EditorPanelVisibility*>()) {
+                ui::menu_check_item("Scene", vis->show_scene, [&](const bool& open) {
+                    vis->show_scene = open;
+                });
+                ui::menu_check_item("Hierarchy", vis->show_hierarchy, [&](const bool& open) {
+                    vis->show_hierarchy = open;
+                });
+                ui::menu_check_item("Inspector", vis->show_inspector, [&](const bool& open) {
+                    vis->show_inspector = open;
+                });
+                ui::menu_check_item("Asset Browser", vis->show_assets, [&](const bool& open) {
+                    vis->show_assets = open;
+                });
+                ui::menu_check_item("Console", vis->show_console, [&](const bool& open) {
+                    vis->show_console = open;
+                });
+                ui::separator();
+            }
+
             ui::menu_item("Command Palette", LYRA_EDITOR_MOD_LABEL "+P", [&]() {
                 ui::command::toggle_palette();
             });

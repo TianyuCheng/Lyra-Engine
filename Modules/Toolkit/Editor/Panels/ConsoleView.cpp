@@ -5,6 +5,7 @@
 // local imports
 #include "ConsoleView.h"
 #include "Common/EditorLayout.h"
+#include "Common/EditorActions.h"
 
 #define LYRA_CONSOLE_WINDOW_NAME (LYRA_ICON_CONSOLE " Console")
 
@@ -23,11 +24,17 @@ void ConsoleView::bind(Application& app)
     app.bind<AppEvent::UPDATE, &ConsoleView::update>(*this);
 }
 
-void ConsoleView::update(AppContext&)
+void ConsoleView::update(AppContext& context)
 {
+    auto  vis    = context.services.try_get<EditorPanelVisibility*>();
+    bool* p_open = vis ? &vis->show_console : nullptr;
+    if (p_open && !*p_open) {
+        return;
+    }
+
     ui::workspace::dock_default(LYRA_CONSOLE_WINDOW_NAME, ui::Area::Bottom);
 
-    ui::panel(LYRA_CONSOLE_WINDOW_NAME, [&]() {
+    ui::panel(LYRA_CONSOLE_WINDOW_NAME, p_open, [&]() {
         show_bar();
         show_logs();
     });

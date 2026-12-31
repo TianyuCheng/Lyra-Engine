@@ -49,6 +49,7 @@ namespace lyra
         bool (*get_window_minimized)(WindowHandle window);
 
         void (*bind_window_callback)(WindowHandle window, WindowCallback callback);
+        void (*set_on_close_requested)(WindowHandle window, WindowCloseRequestedCallback callback);
 
         void (*query_input_events)(WindowHandle window, WindowInputQuery& query);
 

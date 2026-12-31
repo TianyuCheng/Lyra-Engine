@@ -14,6 +14,7 @@
 #include "SceneView.h"
 #include "HierarchyView.h"
 #include "Common/EditorTruth.h"
+#include "Common/EditorActions.h"
 
 #define LYRA_SCENE_WINDOW_NAME (LYRA_ICON_SCENE " Scene")
 
@@ -45,10 +46,14 @@ void SceneView::bind(Application& app)
     canvas.init(app.get_graphics_descriptor().frames);
 }
 
-void SceneView::render_toolbar(AppContext& context, bool playing)
+void SceneView::render_toolbar(AppContext& context, bool)
 {
-    auto clock     = context.services.get<FrameTimeContext*>();
-    auto scene_mgr = context.services.try_get<SceneManager*>();
+    auto            clock     = context.services.get<FrameTimeContext*>();
+    auto            scene_mgr = context.services.try_get<SceneManager*>();
+    auto            scripting = context.services.try_get<ScriptLayer*>();
+    SimulationState sim_state = scripting ? scripting->get_simulation_state() : SimulationState::EDIT;
+    bool            is_play   = (sim_state == SimulationState::PLAY);
+    bool            is_paused = (sim_state == SimulationState::PAUSED);
 
     ui::row([&]() {
         String scene_title = (scene_mgr && !scene_mgr->get_active_name().empty())
@@ -98,7 +103,7 @@ void SceneView::render_toolbar(AppContext& context, bool playing)
                 scripting->set_simulation_state(SimulationState::PLAY);
             }
         },
-            "Play", playing ? ui::ButtonRole::Success : ui::ButtonRole::Standard);
+            "Play", is_play ? ui::ButtonRole::Success : ui::ButtonRole::Standard);
 
         ui::icon_button(LYRA_ICON_PAUSE, [&]() {
             clock->paused = true;
@@ -106,7 +111,7 @@ void SceneView::render_toolbar(AppContext& context, bool playing)
                 scripting->set_simulation_state(SimulationState::PAUSED);
             }
         },
-            "Pause", !playing ? ui::ButtonRole::Warning : ui::ButtonRole::Standard);
+            "Pause", is_paused ? ui::ButtonRole::Warning : ui::ButtonRole::Standard);
 
         ui::icon_button(LYRA_ICON_RESTART, [&]() {
             clock->total_time = 0.0f;
@@ -413,13 +418,19 @@ void SceneView::handle_picking(AppContext& context)
 
 void SceneView::update(AppContext& context)
 {
+    auto  vis    = context.services.try_get<EditorPanelVisibility*>();
+    bool* p_open = vis ? &vis->show_scene : nullptr;
+    if (p_open && !*p_open) {
+        finish_gizmo_drag(context);
+        return;
+    }
+
     ui::workspace::dock_default(LYRA_SCENE_WINDOW_NAME, ui::Area::Main);
 
-    auto clock = context.services.get<FrameTimeContext*>();
-
-    ui::panel(LYRA_SCENE_WINDOW_NAME, [&]() {
-        bool playing   = !clock->paused;
-        auto scene_mgr = context.services.try_get<SceneManager*>();
+    ui::panel(LYRA_SCENE_WINDOW_NAME, p_open, [&]() {
+        auto            scripting = context.services.try_get<ScriptLayer*>();
+        SimulationState sim_state = scripting ? scripting->get_simulation_state() : SimulationState::EDIT;
+        bool            playing   = (sim_state == SimulationState::PLAY);
 
         render_toolbar(context, playing);
         handle_shortcuts(context);
@@ -435,57 +446,12 @@ void SceneView::update(AppContext& context)
 
         ui::drag_drop_target("LYRA_ASSET_MODEL", [&](const void* data, usize) {
             auto path_cstr = static_cast<CString>(data);
-            auto ams       = context.services.try_get<AssetServer*>();
-            if (ams && scene_mgr) {
-                Path model_path(path_cstr);
-                auto model_handle = ams->load_asset<ModelAsset>(path_cstr);
-                if (!model_handle) {
-                    model_handle = ams->load_asset<ModelAsset>(model_path.filename().generic_string().c_str());
-                }
-                if (!model_handle && ams->has_cooker_for(model_path)) {
-                    auto [full_path, rel_path] = ams->resolve_asset_path(model_path);
-                    auto fut                   = ams->import_asset(rel_path, false);
-                    auto cooked_guid           = fut.get();
-                    if (cooked_guid && *cooked_guid != 0) {
-                        model_handle = ams->load_asset<ModelAsset>(*cooked_guid);
-                    }
-                }
-                bool spawned = false;
-                if (model_handle && model_handle->valid()) {
-                    SpawnParams params;
-                    params.name = model_path.stem().string();
-                    auto node   = scene_mgr->spawn(*model_handle, params);
-                    if (node.entity != entt::null) {
-                        if (auto truth = context.services.try_get<EditorTruth*>()) {
-                            if (auto world = context.services.try_get<World*>()) {
-                                truth->record_create_subtree(*world, node.entity, "Spawn " + params.name);
-                            }
-                        } else {
-                            scene_mgr->set_dirty(true);
-                        }
-                        spawned = true;
-                    }
-                }
-                if (!spawned) {
-                    ui::dialog::alert("Spawn Failed", "Failed to load or spawn model asset:\n" + model_path.filename().string() + "\n\nSee console log for error details.", ui::StatusRole::Error);
-                }
-            }
+            (void)spawn_model_asset(context, path_cstr);
         });
 
         ui::drag_drop_target("LYRA_ASSET_SCENE", [&](const void* data, usize) {
             auto path_cstr = static_cast<CString>(data);
-            auto scene_mgr = context.services.try_get<SceneManager*>();
-            if (scene_mgr) {
-                if (scene_mgr->is_dirty()) {
-                    if (!ui::dialog::confirm("Unsaved Changes", "The active scene has unsaved changes. Discard and open this scene?")) {
-                        return;
-                    }
-                }
-                auto res = scene_mgr->load(Path(path_cstr), LoadMode::SINGLE);
-                if (!res) {
-                    ui::dialog::alert("Load Failed", "Failed to load scene:\n" + Path(path_cstr).filename().string() + "\n\n" + res.error(), ui::StatusRole::Error);
-                }
-            }
+            (void)open_scene_with_confirm(context, Path(path_cstr));
         });
 
         bool canvas_hover = canvas.is_hovered();
