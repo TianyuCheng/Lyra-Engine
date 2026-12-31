@@ -4,10 +4,10 @@
 #define LYRA_ENGINE_SCENE_COMPONENT_PERSISTENCE_H
 
 #include <Lyra/Scene/World.h>
-#include <Lyra/Scripting/Disabled.h>
-#include <Lyra/Assets/Format/SceneAsset.h>
 #include <Lyra/Utilities/String.h>
+#include <Lyra/Scripting/Disabled.h>
 #include <Lyra/Utilities/Collections.h>
+#include <Lyra/Assets/Format/SceneAsset.h>
 
 namespace lyra
 {

@@ -1,5 +1,3 @@
-#include <algorithm>
-#include <cctype>
 #include <ctime>
 #include <fstream>
 #include <iterator>

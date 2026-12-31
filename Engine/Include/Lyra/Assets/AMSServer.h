@@ -388,7 +388,7 @@ namespace lyra
         /**
          * @brief Monotonically increasing revision bumped on registry/filesystem mutations.
          */
-        auto get_revision() const -> uint64_t;
+        ulong get_revision() const;
 
     private:
         void register_loader_api(AssetTypeID type_id, StringView type_name, AssetLoaderAPI loader, AssetConfigContext context);

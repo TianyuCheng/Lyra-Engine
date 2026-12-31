@@ -1,7 +1,6 @@
-#include <algorithm>
 
-#include <Lyra/Scene/ComponentPersistence.h>
 #include <Lyra/Components.hpp>
+#include <Lyra/Scene/ComponentPersistence.h>
 
 using namespace lyra;
 

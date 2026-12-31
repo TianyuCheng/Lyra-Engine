@@ -229,15 +229,15 @@ namespace lyra
 
         // --- Instrumentation metrics (M5, S3) ---
 
-        uint64_t capture_entity_count() const { return metric_entity_captures; }
-        uint64_t copied_payload_bytes() const { return metric_copied_bytes; }
-        void     reset_metrics()
+        ulong capture_entity_count() const { return metric_entity_captures; }
+        ulong copied_payload_bytes() const { return metric_copied_bytes; }
+        void  reset_metrics()
         {
             metric_entity_captures = 0;
             metric_copied_bytes    = 0;
         }
 
-        static auto estimate_transaction_bytes(const TruthTransaction& tx) -> usize;
+        static usize estimate_transaction_bytes(const TruthTransaction& tx);
 
     private:
         struct PendingModify
@@ -275,8 +275,8 @@ namespace lyra
         usize                      max_history            = DEFAULT_MAX_UNDO_STEPS;
         usize                      max_bytes              = DEFAULT_MAX_UNDO_BYTES;
         usize                      total_retained_bytes   = 0;
-        uint64_t                   metric_entity_captures = 0;
-        uint64_t                   metric_copied_bytes    = 0;
+        ulong                      metric_entity_captures = 0;
+        ulong                      metric_copied_bytes    = 0;
         TruthID                    next_id                = 1;
         HashMap<TruthID, Entity>   truth_to_entity;
         HashMap<Entity, TruthID>   entity_to_truth;

@@ -59,16 +59,16 @@ namespace lyra
         bool has_copied_component(StringView type_name) const;
 
         // asset inspector mode & live material editing (backed by AssetDocumentManager)
-        bool inspect_asset(AppContext& context, const Path& file_path, StringView vpath = "");
-        void clear_inspected_asset();
-        bool is_inspecting_asset() const { return asset_docs.is_open(); }
-        auto get_inspected_asset_kind() const -> InspectedAssetKind { return asset_docs.active().kind; }
-        auto get_inspected_asset_path() const -> const Path& { return asset_docs.active().file_path; }
-        bool is_inspected_asset_dirty() const { return asset_docs.is_active_dirty(); }
-        bool has_dirty_assets() const;
-        auto dirty_asset_count() const -> usize;
-        bool save_all_dirty_assets(AppContext& context);
-        void discard_all_dirty_assets(AppContext& context);
+        bool  inspect_asset(AppContext& context, const Path& file_path, StringView vpath = "");
+        void  clear_inspected_asset();
+        bool  is_inspecting_asset() const { return asset_docs.is_open(); }
+        auto  get_inspected_asset_kind() const -> InspectedAssetKind { return asset_docs.active().kind; }
+        auto  get_inspected_asset_path() const -> const Path& { return asset_docs.active().file_path; }
+        bool  is_inspected_asset_dirty() const { return asset_docs.is_active_dirty(); }
+        bool  has_dirty_assets() const;
+        usize dirty_asset_count() const;
+        bool  save_all_dirty_assets(AppContext& context);
+        void  discard_all_dirty_assets(AppContext& context);
 
         bool set_inspected_material_param(AppContext& context, StringView key, const MaterialParamValue& value);
         bool set_inspected_material_texture(AppContext& context, StringView key, TextureAssetHandle texture);

@@ -75,7 +75,7 @@ namespace lyra
         /**
          * @brief Monotonically increasing structural revision bumped on hierarchy mutations.
          */
-        FORCE_INLINE uint64_t get_revision() const { return revision; }
+        FORCE_INLINE ulong get_revision() const { return revision; }
 
         /**
          * @brief manually trigger a reconstruction of the hierarchy from the world.
@@ -144,7 +144,7 @@ namespace lyra
         HashMap<Entity, NodeIndex> entity_to_node;
         HashSet<NodeIndex>         pending_sync_parents;
         uint                       batch_depth = 0;
-        uint64_t                   revision    = 1;
+        ulong                      revision    = 1;
     };
 
 } // namespace lyra

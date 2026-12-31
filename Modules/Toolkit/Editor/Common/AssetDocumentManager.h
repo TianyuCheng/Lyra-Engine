@@ -3,13 +3,15 @@
 #ifndef LYRA_EDITOR_COMMON_ASSET_DOCUMENT_MANAGER_H
 #define LYRA_EDITOR_COMMON_ASSET_DOCUMENT_MANAGER_H
 
+#include <Lyra/Runtime/Application.h>
+
 #include <Lyra/Assets/Format/MaterialAsset.h>
 #include <Lyra/Assets/Format/PipelineAsset.h>
 #include <Lyra/Assets/Format/MaterialShaderAsset.h>
-#include <Lyra/Runtime/Application.h>
+
 #include <Lyra/Utilities/Path.h>
-#include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Config.h>
+#include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Collections.h>
 
 namespace lyra

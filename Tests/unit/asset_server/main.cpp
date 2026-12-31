@@ -5,12 +5,12 @@
 #include "helper.h"
 #include <Lyra/Assets/AMSPreview.h>
 #include <Lyra/Assets/AMSRegistry.h>
-#include <Lyra/Assets/AMSDuplication.h>
-#include <Lyra/Assets/Format/ModelAsset.h>
-#include <Lyra/Assets/Format/MeshAsset.h>
-#include <Lyra/Assets/Format/MaterialAsset.h>
-#include <Lyra/Assets/Format/SceneAsset.h>
 #include <Lyra/JobSystem/JobSystem.h>
+#include <Lyra/Assets/AMSDuplication.h>
+#include <Lyra/Assets/Format/MeshAsset.h>
+#include <Lyra/Assets/Format/ModelAsset.h>
+#include <Lyra/Assets/Format/SceneAsset.h>
+#include <Lyra/Assets/Format/MaterialAsset.h>
 
 using namespace lyra;
 

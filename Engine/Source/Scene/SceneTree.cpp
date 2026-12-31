@@ -163,7 +163,7 @@ void SceneTree::on_parent_constructed(Registry& registry, Entity entity)
             pending_sync_parents.insert(parent_idx);
         } else {
             // O(1) fast path: ordinary tail appends already match Children::nodes order.
-            const auto* children_comp = registry.try_get<Children>(parent_comp.node.entity);
+            const Children* children_comp = registry.try_get<Children>(parent_comp.node.entity);
             if (children_comp && children_comp->nodes.size() > 1 && children_comp->nodes.back().entity != entity) {
                 sync_children_order(parent_idx);
             }
@@ -219,7 +219,7 @@ void SceneTree::sync_children_order(NodeIndex parent_idx)
 {
     if (parent_idx == INVALID_NODE || parent_idx >= nodes.size()) return;
 
-    const auto* children_comp = world.registry.try_get<Children>(nodes[parent_idx].entity);
+    const Children* children_comp = world.registry.try_get<Children>(nodes[parent_idx].entity);
     if (!children_comp) return;
 
     // O(k) reconciliation using O(1) hash membership (S1)

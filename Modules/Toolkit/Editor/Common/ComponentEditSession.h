@@ -4,9 +4,9 @@
 #define LYRA_EDITOR_COMMON_COMPONENT_EDIT_SESSION_H
 
 #include <Lyra/Scene/SceneNode.h>
-#include <Lyra/Scripting/ScriptTypes.h>
-#include <Lyra/Runtime/Application.h>
 #include <Lyra/Utilities/String.h>
+#include <Lyra/Runtime/Application.h>
+#include <Lyra/Scripting/ScriptTypes.h>
 #include <Lyra/Utilities/Collections.h>
 
 #include "Common/EditorTruth.h"

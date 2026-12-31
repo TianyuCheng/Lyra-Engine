@@ -1,6 +1,7 @@
 #include <Lyra/Scene/World.h>
 #include <Lyra/Scene/OctTree.h>
 #include <Lyra/Utilities/Math.h>
+#include <Lyra/Scripting/Disabled.h>
 #include <Lyra/Utilities/Geometry.h>
 
 #include <Lyra/Assets/AMSServer.h>
@@ -16,7 +17,6 @@
 #include <Lyra/Components/SkinnedMesh.h>
 #include <Lyra/Components/VolumeMedium.h>
 #include <Lyra/Components/GaussianSplat.h>
-#include <Lyra/Scripting/Disabled.h>
 
 #include <Lyra/Rendering/MeshLOD.h>
 #include <Lyra/Rendering/RenderWorld.h>

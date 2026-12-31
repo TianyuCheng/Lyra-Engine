@@ -208,11 +208,11 @@ void EditorAssetPickerState::invalidate_cache()
 
 const Vector<AssetPickerEntry>& EditorAssetPickerState::get_compatible_assets(AppContext& context, UUID type_id)
 {
-    auto     ams      = context.services.try_get<AssetServer*>();
-    auto     browser  = context.services.try_get<AssetBrowserView*>();
-    uint64_t ams_rev  = ams ? ams->get_revision() : 0;
-    Path     app_root = browser ? browser->get_app_root() : Path{};
-    Path     sys_root = browser ? browser->get_sys_root() : Path{};
+    auto        ams      = context.services.try_get<AssetServer*>();
+    auto        browser  = context.services.try_get<AssetBrowserView*>();
+    lyra::ulong ams_rev  = ams ? ams->get_revision() : 0;
+    Path        app_root = browser ? browser->get_app_root() : Path{};
+    Path        sys_root = browser ? browser->get_sys_root() : Path{};
 
     if (cached_ams_revision != ams_rev || cached_app_root != app_root || cached_sys_root != sys_root) {
         cached_entries.clear();

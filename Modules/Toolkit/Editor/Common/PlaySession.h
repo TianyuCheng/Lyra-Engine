@@ -5,8 +5,8 @@
 
 #include <Lyra/Scene/SceneNode.h>
 #include <Lyra/Scene/SceneManager.h>
-#include <Lyra/Runtime/Application.h>
 #include <Lyra/Utilities/Function.h>
+#include <Lyra/Runtime/Application.h>
 #include <Lyra/Utilities/Collections.h>
 
 #include "Common/EditorTruth.h"

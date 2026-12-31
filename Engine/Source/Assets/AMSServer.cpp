@@ -202,7 +202,7 @@ void AssetServer::set_on_filesystem_changed(FileSystemChangeCallback callback)
     impl->set_on_filesystem_changed(std::move(callback));
 }
 
-uint64_t AssetServer::get_revision() const
+lyra::ulong AssetServer::get_revision() const
 {
     return impl->get_revision();
 }

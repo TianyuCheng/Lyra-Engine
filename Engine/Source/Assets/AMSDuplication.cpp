@@ -1,7 +1,5 @@
-#include <algorithm>
-#include <cctype>
 #include <fstream>
-#include <sstream>
+#include <algorithm>
 
 #include <absl/strings/ascii.h>
 #include <Lyra/Utilities/GUID.h>
@@ -9,10 +7,10 @@
 #include <Lyra/FileSystem/VFSPath.h>
 #include <Lyra/Assets/AMSDuplication.h>
 #include <Lyra/Assets/Format/SceneAsset.h>
-#include <Lyra/Assets/Format/MaterialAsset.h>
-#include <Lyra/Assets/Format/MaterialShaderAsset.h>
-#include <Lyra/Assets/Format/PipelineAsset.h>
 #include <Lyra/Assets/Format/ShaderAsset.h>
+#include <Lyra/Assets/Format/MaterialAsset.h>
+#include <Lyra/Assets/Format/PipelineAsset.h>
+#include <Lyra/Assets/Format/MaterialShaderAsset.h>
 
 using namespace lyra;
 

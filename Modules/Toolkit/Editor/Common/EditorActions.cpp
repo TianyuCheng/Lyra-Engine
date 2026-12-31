@@ -8,8 +8,8 @@
 #include <Lyra/Scripting.hpp>
 #include <Lyra/Components.hpp>
 
-#include "EditorActions.h"
 #include "PlaySession.h"
+#include "EditorActions.h"
 #include "Panels/SceneView.h"
 #include "Panels/HierarchyView.h"
 
@@ -1228,10 +1228,10 @@ bool lyra::reparent_entities_action(AppContext& context, View<Entity> entities, 
             }
             entity_changed = true;
         } else if (insert_index.has_value()) {
-            const auto* children    = world->registry.try_get<Children>(target_parent.entity);
-            usize       count       = children ? children->nodes.size() : 0;
-            usize       desired     = std::min(cur_index, count);
-            usize       target_slot = (old_index < desired) ? (desired - 1) : desired;
+            const Children* children    = world->registry.try_get<Children>(target_parent.entity);
+            usize           count       = children ? children->nodes.size() : 0;
+            usize           desired     = std::min(cur_index, count);
+            usize           target_slot = (old_index < desired) ? (desired - 1) : desired;
             if (world->reorder_child(target_parent, SceneNode(e), target_slot)) {
                 entity_changed = true;
             }

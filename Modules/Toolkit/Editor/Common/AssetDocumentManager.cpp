@@ -1,15 +1,12 @@
-#include <algorithm>
-#include <cctype>
 #include <fstream>
-#include <sstream>
 
 #include <Lyra/Assets.hpp>
 #include <Lyra/Rendering.hpp>
 #include <Lyra/FileSystem.hpp>
 #include <Lyra/Utilities/GUID.h>
 
-#include "Common/AssetDocumentManager.h"
 #include "Panels/AssetBrowserView.h"
+#include "Common/AssetDocumentManager.h"
 
 using namespace lyra;
 

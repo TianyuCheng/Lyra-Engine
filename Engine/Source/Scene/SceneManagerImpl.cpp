@@ -8,15 +8,15 @@
 #include <Lyra/Components/Light.h>
 #include <Lyra/Utilities/Logger.h>
 #include <Lyra/Components/Camera.h>
+#include <Lyra/Scene/SceneManager.h>
 #include <Lyra/Scripting/Disabled.h>
 #include <Lyra/Components/Cloudscape.h>
-#include <Lyra/Components/VolumeMedium.h>
-#include <Lyra/Scene/SceneManager.h>
 #include <Lyra/JobSystem/JobScheduler.h>
 #include <Lyra/Scene/SceneManagerImpl.h>
-#include <Lyra/Scene/ComponentPersistence.h>
+#include <Lyra/Components/VolumeMedium.h>
 #include <Lyra/Assets/Format/SceneAsset.h>
 #include <Lyra/Rendering/ProceduralMesh.h>
+#include <Lyra/Scene/ComponentPersistence.h>
 
 using namespace lyra;
 

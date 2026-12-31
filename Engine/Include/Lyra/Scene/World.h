@@ -171,8 +171,8 @@ namespace lyra
          */
         FORCE_INLINE void insert_child(const SceneNode node, const SceneNode child, usize index)
         {
-            const auto* existing_parent = registry.try_get<Parent>(child);
-            const bool  already_child   = existing_parent && existing_parent->node == node;
+            const Parent* existing_parent = registry.try_get<Parent>(child);
+            const bool    already_child   = existing_parent && existing_parent->node == node;
 
             if (existing_parent && !already_child) {
                 if (existing_parent->node.entity != entt::null && registry.valid(existing_parent->node.entity) &&
@@ -210,7 +210,7 @@ namespace lyra
          */
         FORCE_INLINE void add_child(const SceneNode node, const SceneNode child)
         {
-            const auto* existing_parent = registry.try_get<Parent>(child);
+            const Parent* existing_parent = registry.try_get<Parent>(child);
             if (existing_parent) {
                 if (existing_parent->node == node) {
                     return;

@@ -89,7 +89,7 @@ namespace lyra
     private:
         auto plan_file(const Path& s_file, const Path& d_file, const Path& d_rel, HashSet<AssetID>& allocated) -> Result<void>;
         auto infer_type_id(const Path& file_path) const -> AssetTypeID;
-        auto build_copied_import_metadata(const PlannedFileCopy& item) const -> JSON;
+        JSON build_copied_import_metadata(const PlannedFileCopy& item) const;
         auto build_remapped_dependencies(const PlannedFileCopy& item) const -> Vector<AssetID>;
         auto check_hook(DuplicationPhase phase, const Path& path) -> Result<void>;
 
