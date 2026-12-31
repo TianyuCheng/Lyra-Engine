@@ -8,7 +8,7 @@ using namespace lyra;
 /**
  * @brief Fly camera update system handling smoothed mouse orientation and keyboard movement.
  */
-[[lyra::system(UPDATE, group = "CameraControl", run_in_editor)]]
+[[lyra::system(UPDATE, group = "CameraControl")]]
 void update_fly_camera(ScriptContext& ctx, FlyCamera& camera, TransformLocal& transform)
 {
     // mouse look and movement while look action is active
@@ -74,7 +74,7 @@ void update_fly_camera(ScriptContext& ctx, FlyCamera& camera, TransformLocal& tr
 /**
  * @brief Orbit camera update system handling rotation, auto-rotation, and scroll wheel zoom with damping.
  */
-[[lyra::system(UPDATE, group = "CameraControl", run_in_editor)]]
+[[lyra::system(UPDATE, group = "CameraControl")]]
 void update_orbit_camera(ScriptContext& ctx, OrbitCamera& camera, TransformLocal& transform)
 {
     // mouse drag to orbit around target

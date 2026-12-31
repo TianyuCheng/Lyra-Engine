@@ -676,6 +676,57 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
             (void)create_primitive_entity(context, PrimitiveMeshKind::ICOSPHERE);
         },
     });
+
+    // 7. viewport camera commands
+    add_command({
+        .id       = "view.focus_selected",
+        .category = "View",
+        .title    = "Focus Selected",
+        .icon     = LYRA_ICON_CAMERA,
+        .shortcut = "F",
+        .action   = [&context]() {
+            (void)focus_camera_on_selection(context);
+        },
+        .is_enabled = [&context]() {
+            return !is_camera_capturing(context) && get_selected_entity(context) != entt::null;
+        },
+    });
+
+    add_command({
+        .id       = "view.align_camera_to_view",
+        .category = "View",
+        .title    = "Align Camera to View",
+        .icon     = LYRA_ICON_CAMERA,
+        .action   = [&context]() {
+            (void)align_camera_to_view(context);
+        },
+        .is_enabled = [&context]() {
+            auto world = context.services.try_get<World*>();
+            if (!is_edit_mode_available(context) || !world || !context.services.try_get<SceneView*>()) {
+                return false;
+            }
+            auto cam_view = world->registry.view<Camera, TransformLocal, TransformWorld>();
+            return cam_view.begin() != cam_view.end();
+        },
+    });
+
+    add_command({
+        .id       = "view.align_view_to_selected",
+        .category = "View",
+        .title    = "Align View to Selected",
+        .icon     = LYRA_ICON_CAMERA,
+        .action   = [&context]() {
+            (void)align_view_to_selected(context);
+        },
+        .is_enabled = [&context]() {
+            auto world = context.services.try_get<World*>();
+            if (!world || !context.services.try_get<SceneView*>()) {
+                return false;
+            }
+            Entity sel = get_selected_entity(context);
+            return sel != entt::null && world->registry.valid(sel) && world->registry.any_of<TransformWorld>(sel);
+        },
+    });
 }
 
 void lyra::render_editor_modals(AppContext& context)

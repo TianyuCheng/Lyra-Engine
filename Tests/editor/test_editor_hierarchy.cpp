@@ -187,9 +187,9 @@ TEST_CASE("editor::hierarchy::expand_collapse_reveal_and_focus_camera")
     auto  root      = harness.scene_manager().get_active()->root;
 
     // build nested chain and place leaf far away
-    Entity parent = create_empty_entity(harness.context(), root);
-    Entity child  = create_empty_entity(harness.context(), SceneNode(parent));
-    Entity cube   = create_primitive_entity(harness.context(), PrimitiveMeshKind::CUBE, SceneNode(child));
+    Entity parent                                      = create_empty_entity(harness.context(), root);
+    Entity child                                       = create_empty_entity(harness.context(), SceneNode(parent));
+    Entity cube                                        = create_primitive_entity(harness.context(), PrimitiveMeshKind::CUBE, SceneNode(child));
     world.get_component<TransformLocal>(cube).position = Vector3(50.0f, 10.0f, -30.0f);
     world.get_component<TransformLocal>(cube).flags.set(TransformFlag::LOCAL_DIRTY);
     REQUIRE(harness.step(2));
@@ -207,15 +207,17 @@ TEST_CASE("editor::hierarchy::expand_collapse_reveal_and_focus_camera")
     hierarchy.expand_all();
     REQUIRE(harness.step(1));
 
-    // double-click focus moves scene camera to frame the distant cube
+    // double-click focus moves dedicated EditorCamera to frame the distant cube without mutating scene camera
     auto cam_view = world.registry.view<Camera, TransformLocal>();
     REQUIRE(cam_view.begin() != cam_view.end());
-    Entity  cam     = *cam_view.begin();
-    Vector3 old_pos = world.get_component<TransformLocal>(cam).position;
+    Entity  cam           = *cam_view.begin();
+    Vector3 scene_cam_pos = world.get_component<TransformLocal>(cam).position;
+    Vector3 old_ed_pos    = harness.editor().scene.get_editor_camera().position;
 
     CHECK(focus_camera_on_entity(harness.context(), cube));
-    Vector3 new_pos = world.get_component<TransformLocal>(cam).position;
-    CHECK(glm::distance(old_pos, new_pos) > 10.0f);
-    CHECK(glm::distance(new_pos, Vector3(50.0f, 10.0f, -30.0f)) < 10.0f);
+    Vector3 new_ed_pos = harness.editor().scene.get_editor_camera().position;
+    CHECK(glm::distance(old_ed_pos, new_ed_pos) > 10.0f);
+    CHECK(glm::distance(new_ed_pos, Vector3(50.0f, 10.0f, -30.0f)) < 10.0f);
+    CHECK(glm::distance(world.get_component<TransformLocal>(cam).position, scene_cam_pos) < 1e-4f);
     REQUIRE(harness.step(1));
 }

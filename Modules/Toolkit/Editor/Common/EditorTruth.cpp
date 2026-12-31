@@ -171,6 +171,26 @@ Entity EditorTruth::entity_of(TruthID id) const
     return (it != truth_to_entity.end()) ? it->second : entt::null;
 }
 
+void EditorTruth::rebind_entity(TruthID id, Entity entity)
+{
+    if (id == INVALID_TRUTH_ID || entity == entt::null) {
+        return;
+    }
+
+    if (auto old_ent = truth_to_entity.find(id); old_ent != truth_to_entity.end()) {
+        entity_to_truth.erase(old_ent->second);
+    }
+    if (auto old_id = entity_to_truth.find(entity); old_id != entity_to_truth.end()) {
+        truth_to_entity.erase(old_id->second);
+    }
+
+    truth_to_entity[id]     = entity;
+    entity_to_truth[entity] = id;
+    if (id >= next_id) {
+        next_id = id + 1;
+    }
+}
+
 EntitySnapshot EditorTruth::capture_entity(const World& world, Entity entity, const ScriptLayer* scripting)
 {
     EntitySnapshot snap;

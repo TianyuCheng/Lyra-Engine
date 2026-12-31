@@ -17,12 +17,143 @@
 #include "Common/EditorActions.h"
 
 #define LYRA_SCENE_WINDOW_NAME (LYRA_ICON_SCENE " Scene")
+#define LYRA_CAMERA_MODAL_NAME (LYRA_ICON_CAMERA " Viewport Camera")
 
 using namespace lyra;
 
+static void recompute_camera_projection(Camera& cam, float aspect)
+{
+    if (aspect <= 0.0f) {
+        return;
+    }
+    cam.aspect = aspect;
+    if (cam.type == ProjectionType::PERSPECTIVE) {
+        cam.projection = glm::perspective(glm::radians(cam.fov), cam.aspect, cam.near_plane, cam.far_plane);
+    } else {
+        float half_size = cam.size * 0.5f;
+        cam.projection  = glm::ortho(-half_size * cam.aspect, half_size * cam.aspect, -half_size, half_size, cam.near_plane, cam.far_plane);
+    }
+}
+
+static Entity find_primary_scene_camera(const World& world)
+{
+    Entity best_active   = entt::null;
+    int    best_priority = std::numeric_limits<int>::min();
+    Entity first_camera  = entt::null;
+
+    auto view = world.registry.view<Camera, TransformWorld>();
+    for (Entity entity : view) {
+        if (first_camera == entt::null) {
+            first_camera = entity;
+        }
+        const auto& cam = view.get<Camera>(entity);
+        if (cam.active && (best_active == entt::null || cam.priority > best_priority)) {
+            best_active   = entity;
+            best_priority = cam.priority;
+        }
+    }
+
+    return (best_active != entt::null) ? best_active : first_camera;
+}
+
+static String get_camera_display_name(const World& world, Entity entity)
+{
+    if (entity == entt::null || !world.registry.valid(entity)) {
+        return "Editor Camera";
+    }
+    if (auto name_comp = world.registry.try_get<NodeName>(entity)) {
+        if (!name_comp->name.empty()) {
+            return name_comp->name;
+        }
+    }
+    return "Camera " + std::to_string(static_cast<uint>(entity));
+}
+
+// -----------------------------------------------------------------------------
+// EditorCamera
+// -----------------------------------------------------------------------------
+
+Quaternion EditorCamera::rotation() const
+{
+    Quaternion q_yaw   = glm::angleAxis(glm::radians(yaw), Vector3(0.0f, 1.0f, 0.0f));
+    Quaternion q_pitch = glm::angleAxis(glm::radians(pitch), Vector3(1.0f, 0.0f, 0.0f));
+    return glm::normalize(q_yaw * q_pitch);
+}
+
+Vector3 EditorCamera::forward() const
+{
+    return glm::normalize(Vector3(rotation() * glm::vec3(0.0f, 0.0f, -1.0f)));
+}
+
+Vector3 EditorCamera::right() const
+{
+    return glm::normalize(Vector3(rotation() * glm::vec3(1.0f, 0.0f, 0.0f)));
+}
+
+Vector3 EditorCamera::up() const
+{
+    return glm::normalize(Vector3(rotation() * glm::vec3(0.0f, 1.0f, 0.0f)));
+}
+
+Matrix4x4 EditorCamera::world_matrix() const
+{
+    return glm::translate(Matrix4x4(1.0f), position) * Matrix4x4(glm::toMat4(rotation()));
+}
+
+void EditorCamera::set_pose(const Vector3& pos, float new_yaw, float new_pitch)
+{
+    position = pos;
+    yaw      = new_yaw;
+    pitch    = std::clamp(new_pitch, -89.0f, 89.0f);
+}
+
+void EditorCamera::set_from_world_matrix(const Matrix4x4& xform)
+{
+    position    = Vector3(xform[3]);
+    Vector3 fwd = -Vector3(xform[2]);
+    if (glm::length(fwd) < 1e-4f) {
+        fwd = Vector3(0.0f, 0.0f, -1.0f);
+    } else {
+        fwd = glm::normalize(fwd);
+    }
+
+    pitch = std::clamp(glm::degrees(std::asin(std::clamp(fwd.y, -1.0f, 1.0f))), -89.0f, 89.0f);
+    yaw   = glm::degrees(std::atan2(-fwd.x, -fwd.z));
+}
+
+void EditorCamera::look_at(const Vector3& eye, const Vector3& target)
+{
+    position    = eye;
+    Vector3 dir = target - eye;
+    if (glm::length(dir) < 1e-4f) {
+        dir = Vector3(0.0f, 0.0f, -1.0f);
+    } else {
+        dir = glm::normalize(dir);
+    }
+
+    pitch = std::clamp(glm::degrees(std::asin(std::clamp(dir.y, -1.0f, 1.0f))), -89.0f, 89.0f);
+    yaw   = glm::degrees(std::atan2(-dir.x, -dir.z));
+}
+
+void EditorCamera::update_projection(float aspect)
+{
+    recompute_camera_projection(camera, aspect);
+}
+
+// -----------------------------------------------------------------------------
+// SceneView
+// -----------------------------------------------------------------------------
+
 SceneView::SceneView()
 {
-    // do nothing
+    editor_camera.update_projection(16.0f / 9.0f);
+}
+
+SceneView::~SceneView()
+{
+    if (alive_token) {
+        *alive_token = false;
+    }
 }
 
 void SceneView::bind(Application& app)
@@ -39,16 +170,368 @@ void SceneView::bind(Application& app)
         return gizmo_drawn && ui::gizmo::is_using();
     });
 
-    // bind layout manager events
-    app.bind<AppEvent::UPDATE, &SceneView::update>(*this);
+    // reset play snapshot & sync editor camera when a new active scene is loaded
+    if (auto scene_mgr = app.get_services().try_get<SceneManager*>()) {
+        auto alive = alive_token;
+        scene_mgr->on_loaded([this, alive, scene_mgr](SceneInstanceID id) {
+            if (!alive || !*alive) {
+                return;
+            }
+            if (auto inst = scene_mgr->get_instance(id); inst && inst->is_active) {
+                play_snapshot       = {};
+                step_state          = StepState::NONE;
+                preview_camera      = entt::null;
+                pending_camera_sync = true;
+            }
+        });
+    }
 
-    // create canvas frames for GameView
+    // bind layout manager and play-step events
+    app.bind<AppEvent::UPDATE_PRE, &SceneView::update_pre>(*this);
+    app.bind<AppEvent::UPDATE, &SceneView::update>(*this);
+    app.bind<AppEvent::UPDATE_POST, &SceneView::update_post>(*this);
+
+    // create canvas frames for SceneView
     canvas.init(app.get_graphics_descriptor().frames);
+}
+
+bool SceneView::is_using_editor_camera(const AppContext& context) const
+{
+    auto            scripting = context.services.try_get<ScriptLayer*>();
+    auto            world     = context.services.try_get<World*>();
+    SimulationState sim_state = scripting ? scripting->get_simulation_state() : SimulationState::EDIT;
+
+    if (world && preview_camera != entt::null &&
+        world->registry.valid(preview_camera) &&
+        world->registry.any_of<Camera>(preview_camera) &&
+        world->registry.any_of<TransformWorld>(preview_camera)) {
+        return false;
+    }
+
+    if (sim_state != SimulationState::EDIT && world) {
+        if (find_primary_scene_camera(*world) != entt::null) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+bool SceneView::resolve_active_camera(
+    const AppContext&         context,
+    Camera&                   out_camera,
+    Matrix4x4&                out_world,
+    Entity*                   out_entity,
+    Optional<CameraExposure>* out_exposure) const
+{
+    auto            scripting = context.services.try_get<ScriptLayer*>();
+    auto            world     = context.services.try_get<World*>();
+    SimulationState sim_state = scripting ? scripting->get_simulation_state() : SimulationState::EDIT;
+
+    Entity resolved = entt::null;
+    if (world && preview_camera != entt::null &&
+        world->registry.valid(preview_camera) &&
+        world->registry.any_of<Camera>(preview_camera) &&
+        world->registry.any_of<TransformWorld>(preview_camera)) {
+        resolved = preview_camera;
+    } else if (sim_state != SimulationState::EDIT && world) {
+        resolved = find_primary_scene_camera(*world);
+    }
+
+    if (resolved != entt::null && world) {
+        out_camera = world->registry.get<Camera>(resolved);
+        out_world  = world->registry.get<TransformWorld>(resolved).xform;
+        if (out_entity) {
+            *out_entity = resolved;
+        }
+        if (out_exposure) {
+            if (auto exp = world->registry.try_get<CameraExposure>(resolved)) {
+                *out_exposure = *exp;
+            } else {
+                *out_exposure = std::nullopt;
+            }
+        }
+        return true;
+    }
+
+    out_camera = editor_camera.camera;
+    out_world  = editor_camera.world_matrix();
+    if (out_entity) {
+        *out_entity = entt::null;
+    }
+    if (out_exposure) {
+        *out_exposure = std::nullopt;
+    }
+    return true;
+}
+
+void SceneView::update_active_camera_projection(AppContext& context, float aspect)
+{
+    if (aspect <= 0.0f) {
+        return;
+    }
+
+    editor_camera.update_projection(aspect);
+
+    auto world = context.services.try_get<World*>();
+    if (!world) {
+        return;
+    }
+
+    if (preview_camera != entt::null &&
+        (!world->registry.valid(preview_camera) || !world->registry.any_of<Camera>(preview_camera))) {
+        preview_camera = entt::null;
+    }
+
+    auto cam_view = world->registry.view<Camera>();
+    for (Entity cam_ent : cam_view) {
+        recompute_camera_projection(cam_view.get<Camera>(cam_ent), aspect);
+    }
+}
+
+bool SceneView::start_play_mode(AppContext& context)
+{
+    auto clock     = context.services.try_get<FrameTimeContext*>();
+    auto scripting = context.services.try_get<ScriptLayer*>();
+    if (!scripting) {
+        if (clock) {
+            clock->paused = false;
+        }
+        return false;
+    }
+
+    SimulationState sim_state = scripting->get_simulation_state();
+    step_state                = StepState::NONE;
+
+    if (sim_state == SimulationState::PLAY) {
+        return true;
+    }
+
+    if (sim_state == SimulationState::EDIT) {
+        finish_gizmo_drag(context);
+        if (auto truth = context.services.try_get<EditorTruth*>()) {
+            truth->cancel_modify();
+        }
+        play_snapshot = capture_play_snapshot(context, preview_camera);
+    }
+
+    if (clock) {
+        clock->paused = false;
+    }
+    scripting->set_simulation_state(SimulationState::PLAY);
+    return true;
+}
+
+bool SceneView::pause_play_mode(AppContext& context)
+{
+    auto clock     = context.services.try_get<FrameTimeContext*>();
+    auto scripting = context.services.try_get<ScriptLayer*>();
+
+    step_state = StepState::NONE;
+    if (clock) {
+        clock->paused = true;
+    }
+    if (scripting) {
+        scripting->set_simulation_state(SimulationState::PAUSED);
+        return true;
+    }
+    return false;
+}
+
+bool SceneView::step_play_frame(AppContext& context)
+{
+    auto clock     = context.services.try_get<FrameTimeContext*>();
+    auto scripting = context.services.try_get<ScriptLayer*>();
+    if (!scripting || scripting->get_simulation_state() != SimulationState::PAUSED) {
+        return false;
+    }
+
+    if (in_update_pass) {
+        // defer unpause until UPDATE_POST so the stepped frame runs a full PRE -> UPDATE -> POST cycle
+        step_state = StepState::REQUESTED;
+    } else {
+        step_state = StepState::ARMED;
+        if (clock) {
+            clock->paused = false;
+        }
+        scripting->set_simulation_state(SimulationState::PLAY);
+    }
+    return true;
+}
+
+bool SceneView::stop_play_mode(AppContext& context)
+{
+    auto clock     = context.services.try_get<FrameTimeContext*>();
+    auto scripting = context.services.try_get<ScriptLayer*>();
+
+    finish_gizmo_drag(context);
+    step_state = StepState::NONE;
+
+    if (play_snapshot.active) {
+        Entity restored_preview = entt::null;
+        (void)restore_play_snapshot(context, play_snapshot, &restored_preview);
+        preview_camera = restored_preview;
+        play_snapshot  = {};
+    }
+
+    if (clock) {
+        clock->total_time = 0.0f;
+        clock->paused     = false;
+    }
+    if (scripting) {
+        scripting->reset();
+        scripting->set_simulation_state(SimulationState::EDIT);
+        return true;
+    }
+    return false;
+}
+
+void SceneView::update_pre(AppContext&)
+{
+    if (step_state == StepState::ARMED) {
+        step_state = StepState::EXECUTING;
+    }
+}
+
+void SceneView::update_post(AppContext& context)
+{
+    auto clock     = context.services.try_get<FrameTimeContext*>();
+    auto scripting = context.services.try_get<ScriptLayer*>();
+
+    if (step_state == StepState::EXECUTING) {
+        step_state = StepState::NONE;
+        if (clock) {
+            clock->paused = true;
+        }
+        if (scripting) {
+            scripting->set_simulation_state(SimulationState::PAUSED);
+        }
+    } else if (step_state == StepState::REQUESTED) {
+        step_state = StepState::ARMED;
+        if (clock) {
+            clock->paused = false;
+        }
+        if (scripting) {
+            scripting->set_simulation_state(SimulationState::PLAY);
+        }
+    }
+}
+
+void SceneView::sync_editor_camera_from_scene(const World& world)
+{
+    if (!pending_camera_sync) {
+        return;
+    }
+    pending_camera_sync = false;
+
+    Entity cam_ent = find_primary_scene_camera(world);
+    if (cam_ent != entt::null) {
+        const auto& tw = world.registry.get<TransformWorld>(cam_ent);
+        editor_camera.set_from_world_matrix(tw.xform);
+        const auto& cam          = world.registry.get<Camera>(cam_ent);
+        editor_camera.camera.fov = cam.fov;
+    }
+}
+
+void SceneView::update_editor_camera(AppContext& context, bool mmb_down)
+{
+    if (!is_using_editor_camera(context)) {
+        return;
+    }
+
+    auto input = context.services.try_get<InputManager*>();
+    auto clock = context.services.try_get<FrameTimeContext*>();
+    if (!input) {
+        return;
+    }
+
+    float dt = (clock && clock->delta_time > 0.0f) ? clock->delta_time : (1.0f / 60.0f);
+
+    if (camera_capturing) {
+        Vector2 look_delta = input->get_axis_2d(InputAxis2D::LOOK);
+        editor_camera.yaw -= look_delta.x * editor_camera.look_sensitivity;
+        editor_camera.pitch = std::clamp(editor_camera.pitch - look_delta.y * editor_camera.look_sensitivity, -89.0f, 89.0f);
+
+        Vector2 move_2d   = input->get_axis_2d(InputAxis2D::MOVE);
+        float   elevation = input->get_axis(InputAxis::ELEVATION);
+        Vector3 move_dir  = editor_camera.forward() * move_2d.y + editor_camera.right() * move_2d.x + Vector3(0.0f, 1.0f, 0.0f) * elevation;
+        if (glm::dot(move_dir, move_dir) > 1e-6f) {
+            float speed = editor_camera.move_speed;
+            if (input->is_action_down(InputAction::SPRINT)) {
+                speed *= editor_camera.boost_multiplier;
+            }
+            editor_camera.position += glm::normalize(move_dir) * speed * dt;
+        }
+    } else if (viewport_dragging && mmb_down) {
+        Vector2 pan_delta = input->get_axis_2d(InputAxis2D::LOOK);
+        if (glm::dot(pan_delta, pan_delta) > 1e-6f) {
+            editor_camera.position -= editor_camera.right() * (pan_delta.x * editor_camera.pan_speed);
+            editor_camera.position += editor_camera.up() * (pan_delta.y * editor_camera.pan_speed);
+        }
+    }
+
+    if (canvas.is_hovered() && !is_overlay_interacting()) {
+        float zoom = input->get_axis(InputAxis::ZOOM);
+        if (std::abs(zoom) > 1e-4f) {
+            editor_camera.position += editor_camera.forward() * (zoom * editor_camera.zoom_speed);
+        }
+    }
+}
+
+void SceneView::render_camera_picker_modal(AppContext& context)
+{
+    if (open_camera_picker) {
+        ui::open_modal(LYRA_CAMERA_MODAL_NAME);
+        open_camera_picker = false;
+    }
+
+    if (!show_camera_picker) {
+        return;
+    }
+
+    auto world = context.services.try_get<World*>();
+    ui::modal(LYRA_CAMERA_MODAL_NAME, &show_camera_picker, [&]() {
+        bool is_editor_cam = (preview_camera == entt::null);
+        ui::button(LYRA_ICON_CAMERA " Editor Camera", [&]() {
+            preview_camera     = entt::null;
+            show_camera_picker = false;
+            ui::close_modal();
+        },
+            is_editor_cam ? ui::ButtonRole::Primary : ui::ButtonRole::Standard);
+
+        if (world) {
+            auto cam_view = world->registry.view<Camera, TransformWorld>();
+            bool has_any  = false;
+            for (Entity cam_ent : cam_view) {
+                if (!has_any) {
+                    ui::separator();
+                    ui::label("Scene Cameras", ui::StatusRole::Muted);
+                    has_any = true;
+                }
+                String label    = String(LYRA_ICON_CAMERA) + " " + get_camera_display_name(*world, cam_ent);
+                bool   selected = (preview_camera == cam_ent);
+                ui::button(label.c_str(), [&, cam_ent]() {
+                    preview_camera     = cam_ent;
+                    show_camera_picker = false;
+                    ui::close_modal();
+                },
+                    selected ? ui::ButtonRole::Primary : ui::ButtonRole::Standard);
+            }
+        }
+
+        ui::separator();
+        ui::row(ui::Alignment::End, [&]() {
+            ui::button("Close", [&]() {
+                show_camera_picker = false;
+                ui::close_modal();
+            });
+        });
+    });
 }
 
 void SceneView::render_toolbar(AppContext& context, bool)
 {
-    auto            clock     = context.services.get<FrameTimeContext*>();
+    auto            world     = context.services.try_get<World*>();
     auto            scene_mgr = context.services.try_get<SceneManager*>();
     auto            scripting = context.services.try_get<ScriptLayer*>();
     SimulationState sim_state = scripting ? scripting->get_simulation_state() : SimulationState::EDIT;
@@ -95,33 +578,66 @@ void SceneView::render_toolbar(AppContext& context, bool)
             gizmo_snap.snap_enabled = val;
         });
 
+        ui::separator();
+
+        // viewport camera selector (left-click picker modal, right-click flyout menu)
+        String active_cam_label = String(LYRA_ICON_CAMERA) + " ";
+        if (world && preview_camera != entt::null && world->registry.valid(preview_camera) && world->registry.any_of<Camera>(preview_camera)) {
+            active_cam_label += get_camera_display_name(*world, preview_camera);
+        } else if (sim_state != SimulationState::EDIT && world) {
+            Entity play_cam = find_primary_scene_camera(*world);
+            active_cam_label += (play_cam != entt::null) ? get_camera_display_name(*world, play_cam) : "Editor Camera";
+        } else {
+            active_cam_label += "Editor Camera";
+        }
+
+        ui::button(active_cam_label.c_str(), [&]() {
+            show_camera_picker = true;
+            open_camera_picker = true;
+        },
+            preview_camera != entt::null ? ui::ButtonRole::Primary : ui::ButtonRole::Standard);
+        ui::tooltip("Viewport Camera (Click or Right-Click to switch)");
+        ui::item_context_menu([&]() {
+            ui::menu_check_item("Editor Camera", preview_camera == entt::null, [&](const bool&) {
+                preview_camera = entt::null;
+            });
+            if (world) {
+                auto cam_view = world->registry.view<Camera, TransformWorld>();
+                bool added    = false;
+                for (Entity cam_ent : cam_view) {
+                    if (!added) {
+                        ui::separator();
+                        added = true;
+                    }
+                    String cam_name = get_camera_display_name(*world, cam_ent);
+                    ui::menu_check_item(cam_name.c_str(), preview_camera == cam_ent, [&, cam_ent](const bool&) {
+                        preview_camera = cam_ent;
+                    });
+                }
+            }
+        });
+
         ui::spacer();
 
         ui::icon_button(LYRA_ICON_PLAY, [&]() {
-            clock->paused = false;
-            if (auto scripting = context.services.try_get<ScriptLayer*>()) {
-                scripting->set_simulation_state(SimulationState::PLAY);
-            }
+            (void)start_play_mode(context);
         },
-            "Play", is_play ? ui::ButtonRole::Success : ui::ButtonRole::Standard);
+            is_paused ? "Resume" : "Play", is_play ? ui::ButtonRole::Success : ui::ButtonRole::Standard);
 
         ui::icon_button(LYRA_ICON_PAUSE, [&]() {
-            clock->paused = true;
-            if (auto scripting = context.services.try_get<ScriptLayer*>()) {
-                scripting->set_simulation_state(SimulationState::PAUSED);
-            }
+            (void)pause_play_mode(context);
         },
-            "Pause", is_paused ? ui::ButtonRole::Warning : ui::ButtonRole::Standard);
+            "Pause", is_play || is_paused, is_paused ? ui::ButtonRole::Warning : ui::ButtonRole::Standard);
+
+        ui::icon_button(LYRA_ICON_NAV_FORWARD, [&]() {
+            (void)step_play_frame(context);
+        },
+            "Step Frame", is_paused, ui::ButtonRole::Standard);
 
         ui::icon_button(LYRA_ICON_RESTART, [&]() {
-            clock->total_time = 0.0f;
-            clock->paused     = false;
-            if (auto scripting = context.services.try_get<ScriptLayer*>()) {
-                scripting->reset();
-                scripting->set_simulation_state(SimulationState::EDIT);
-            }
+            (void)stop_play_mode(context);
         },
-            "Restart", ui::ButtonRole::Standard);
+            "Stop (Restore Scene)", is_play || is_paused || play_snapshot.active, ui::ButtonRole::Standard);
         ui::spacer();
     });
 }
@@ -144,6 +660,8 @@ void SceneView::handle_shortcuts(AppContext& context)
         gizmo_operation = ui::gizmo::Operation::Scale;
     } else if (ui::is_key_pressed(KeyButton::Q)) {
         gizmo_mode = (gizmo_mode == ui::gizmo::Mode::Local) ? ui::gizmo::Mode::World : ui::gizmo::Mode::Local;
+    } else if (ui::is_key_pressed(KeyButton::F)) {
+        (void)focus_camera_on_selection(context);
     }
 }
 
@@ -216,14 +734,12 @@ void SceneView::handle_gizmo(AppContext& context)
         return;
     }
 
-    auto cam_view = world->registry.view<Camera, TransformWorld>();
-    if (cam_view.begin() == cam_view.end()) {
+    Camera    cam_comp{};
+    Matrix4x4 cam_world_xform(1.0f);
+    if (!resolve_active_camera(context, cam_comp, cam_world_xform)) {
         finish_gizmo_drag(context);
         return;
     }
-    auto  cam_entity = *cam_view.begin();
-    auto& cam_comp   = cam_view.get<Camera>(cam_entity);
-    auto& cam_world  = cam_view.get<TransformWorld>(cam_entity);
 
     Vector2 screen_pos = canvas.get_screen_pos();
     Vector2 extent     = canvas.get_extent();
@@ -251,7 +767,7 @@ void SceneView::handle_gizmo(AppContext& context)
     ui::gizmo::set_rect(screen_pos, extent);
     ui::gizmo::set_orthographic(cam_comp.type == ProjectionType::ORTHOGRAPHIC);
 
-    Matrix4x4 view_matrix = glm::inverse(cam_world.xform);
+    Matrix4x4 view_matrix = glm::inverse(cam_world_xform);
     Matrix4x4 proj_matrix = cam_comp.projection;
 
     // use primary entity transform for single selection, or centroid-anchored pivot for multi-selection
@@ -355,13 +871,12 @@ void SceneView::handle_picking(AppContext& context)
         return;
     }
 
-    auto cam_view = world->registry.view<Camera, TransformWorld>();
-    if (cam_view.begin() == cam_view.end()) {
+    Camera    cam_comp{};
+    Matrix4x4 cam_world_xform(1.0f);
+    Entity    cam_entity = entt::null;
+    if (!resolve_active_camera(context, cam_comp, cam_world_xform, &cam_entity)) {
         return;
     }
-    auto  cam_entity = *cam_view.begin();
-    auto& cam_comp   = cam_view.get<Camera>(cam_entity);
-    auto& cam_world  = cam_view.get<TransformWorld>(cam_entity);
 
     Vector2 screen_pos = canvas.get_screen_pos();
     Vector2 extent     = canvas.get_extent();
@@ -379,7 +894,7 @@ void SceneView::handle_picking(AppContext& context)
     float ndc_x = (rel_x / extent.x) * 2.0f - 1.0f;
     float ndc_y = 1.0f - (rel_y / extent.y) * 2.0f;
 
-    Matrix4x4 view_matrix = glm::inverse(cam_world.xform);
+    Matrix4x4 view_matrix = glm::inverse(cam_world_xform);
     Matrix4x4 inv_vp      = glm::inverse(cam_comp.projection * view_matrix);
 
     Vector4 p_near_h = inv_vp * Vector4(ndc_x, ndc_y, 0.0f, 1.0f);
@@ -390,7 +905,7 @@ void SceneView::handle_picking(AppContext& context)
     if (std::abs(p_far_h.w) < 1e-6f) return;
     Vector3 p_far = Vector3(p_far_h) / p_far_h.w;
 
-    Vector3 ray_origin = (cam_comp.type == ProjectionType::PERSPECTIVE) ? Vector3(cam_world.xform[3]) : p_near;
+    Vector3 ray_origin = (cam_comp.type == ProjectionType::PERSPECTIVE) ? Vector3(cam_world_xform[3]) : p_near;
     Vector3 ray_dir    = glm::normalize(p_far - ray_origin);
     Ray3D   ray(ray_origin, ray_dir);
 
@@ -399,7 +914,7 @@ void SceneView::handle_picking(AppContext& context)
 
     auto xform_view = world->registry.view<TransformWorld>();
     for (auto entity : xform_view) {
-        if (entity == cam_entity) {
+        if (cam_entity != entt::null && entity == cam_entity) {
             continue;
         }
 
@@ -477,10 +992,22 @@ void SceneView::handle_picking(AppContext& context)
 
 void SceneView::update(AppContext& context)
 {
+    in_update_pass = true;
+
+    if (auto world = context.services.try_get<World*>()) {
+        if (auto tree = context.services.try_get<SceneTree*>()) {
+            if (pending_camera_sync) {
+                tree->update();
+            }
+        }
+        sync_editor_camera_from_scene(*world);
+    }
+
     auto  vis    = context.services.try_get<EditorPanelVisibility*>();
     bool* p_open = vis ? &vis->show_scene : nullptr;
     if (p_open && !*p_open) {
         finish_gizmo_drag(context);
+        in_update_pass = false;
         return;
     }
 
@@ -492,6 +1019,7 @@ void SceneView::update(AppContext& context)
         bool            playing   = (sim_state == SimulationState::PLAY);
 
         render_toolbar(context, playing);
+        render_camera_picker_modal(context);
         handle_shortcuts(context);
 
         canvas.update(context);
@@ -571,7 +1099,12 @@ void SceneView::update(AppContext& context)
         keyboard_nav_active = camera_capturing || playing;
 
         viewport_active = mouse_nav_active || keyboard_nav_active;
+
+        // update dedicated editor camera from viewport input (never mutates scene Camera entities)
+        update_editor_camera(context, mmb_down);
     });
+
+    in_update_pass = false;
 }
 
 void SceneView::render_default(GPUCommandBuffer command)

@@ -183,6 +183,23 @@ void lyra::render_editor_menubar(AppContext& context)
                     ui::command::execute("entity.create_icosphere");
                 });
             });
+
+            ui::separator();
+
+            ui::menu_item(LYRA_ICON_CAMERA " Focus Selected", "F", [&]() {
+                ui::command::execute("view.focus_selected");
+            },
+                is_command_enabled("view.focus_selected"));
+
+            ui::menu_item(LYRA_ICON_CAMERA " Align Camera to View", [&]() {
+                ui::command::execute("view.align_camera_to_view");
+            },
+                is_command_enabled("view.align_camera_to_view"));
+
+            ui::menu_item(LYRA_ICON_CAMERA " Align View to Selected", [&]() {
+                ui::command::execute("view.align_view_to_selected");
+            },
+                is_command_enabled("view.align_view_to_selected"));
         });
 
         if (auto ams = context.services.try_get<AssetServer>()) {

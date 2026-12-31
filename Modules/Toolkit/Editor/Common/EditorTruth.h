@@ -108,6 +108,7 @@ namespace lyra
         TruthID id_of(Entity entity);
         TruthID find_id(Entity entity) const;
         Entity  entity_of(TruthID id) const;
+        void    rebind_entity(TruthID id, Entity entity);
 
         // --- Snapshot capture ---
 

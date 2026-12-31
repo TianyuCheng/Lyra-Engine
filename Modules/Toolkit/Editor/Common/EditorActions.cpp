@@ -9,6 +9,7 @@
 #include <Lyra/Components.hpp>
 
 #include "EditorActions.h"
+#include "Panels/SceneView.h"
 #include "Panels/HierarchyView.h"
 
 using namespace lyra;
@@ -68,10 +69,11 @@ static bool restore_fallback_component(World& world, Entity entity, const Compon
     return true;
 }
 
-static EntityClipboardNode capture_subtree(const World& world, Entity entity, const ScriptLayer* scripting)
+static EntityClipboardNode capture_subtree(const World& world, Entity entity, const ScriptLayer* scripting, EditorTruth* truth = nullptr)
 {
     EntityClipboardNode node;
-    node.name = get_entity_display_name(world, entity);
+    node.truth_id = truth ? truth->id_of(entity) : INVALID_TRUTH_ID;
+    node.name     = get_entity_display_name(world, entity);
 
     if (scripting) {
         for (const auto& desc : scripting->get_components()) {
@@ -94,6 +96,9 @@ static EntityClipboardNode capture_subtree(const World& world, Entity entity, co
     // fallback snapshots if ScriptLayer is absent
     capture_fallback_component<TransformLocal>(world, entity, "TransformLocal", node.components);
     capture_fallback_component<Camera>(world, entity, "Camera", node.components);
+    capture_fallback_component<CameraExposure>(world, entity, "CameraExposure", node.components);
+    capture_fallback_component<FlyCamera>(world, entity, "FlyCamera", node.components);
+    capture_fallback_component<OrbitCamera>(world, entity, "OrbitCamera", node.components);
     capture_fallback_component<PointLight>(world, entity, "PointLight", node.components);
     capture_fallback_component<SpotLight>(world, entity, "SpotLight", node.components);
     capture_fallback_component<DirectionalLight>(world, entity, "DirectionalLight", node.components);
@@ -103,7 +108,7 @@ static EntityClipboardNode capture_subtree(const World& world, Entity entity, co
     if (auto children = world.registry.try_get<Children>(entity)) {
         for (auto child : children->nodes) {
             if (child.entity != entt::null && world.registry.valid(child.entity)) {
-                node.children.push_back(capture_subtree(world, child.entity, scripting));
+                node.children.push_back(capture_subtree(world, child.entity, scripting, truth));
             }
         }
     }
@@ -117,7 +122,8 @@ static Entity instantiate_subtree(
     SceneNode                  parent,
     SceneManager*              scene_mgr,
     const ScriptLayer*         scripting,
-    bool                       make_unique_name)
+    bool                       make_unique_name,
+    EditorTruth*               truth = nullptr)
 {
     String name = clip.name.empty() ? String("Node") : clip.name;
     if (make_unique_name) {
@@ -125,6 +131,9 @@ static Entity instantiate_subtree(
     }
 
     Entity entity = world.create(name);
+    if (truth && clip.truth_id != INVALID_TRUTH_ID) {
+        truth->rebind_entity(clip.truth_id, entity);
+    }
 
     for (const auto& comp : clip.components) {
         if (!comp.data) {
@@ -140,6 +149,9 @@ static Entity instantiate_subtree(
 
         if (restore_fallback_component<TransformLocal>(world, entity, comp, "TransformLocal")) continue;
         if (restore_fallback_component<Camera>(world, entity, comp, "Camera")) continue;
+        if (restore_fallback_component<CameraExposure>(world, entity, comp, "CameraExposure")) continue;
+        if (restore_fallback_component<FlyCamera>(world, entity, comp, "FlyCamera")) continue;
+        if (restore_fallback_component<OrbitCamera>(world, entity, comp, "OrbitCamera")) continue;
         if (restore_fallback_component<PointLight>(world, entity, comp, "PointLight")) continue;
         if (restore_fallback_component<SpotLight>(world, entity, comp, "SpotLight")) continue;
         if (restore_fallback_component<DirectionalLight>(world, entity, comp, "DirectionalLight")) continue;
@@ -156,7 +168,7 @@ static Entity instantiate_subtree(
     }
 
     for (const auto& child_clip : clip.children) {
-        instantiate_subtree(world, child_clip, SceneNode(entity), scene_mgr, scripting, false);
+        instantiate_subtree(world, child_clip, SceneNode(entity), scene_mgr, scripting, false, truth);
     }
 
     return entity;
@@ -353,6 +365,77 @@ static void accumulate_entity_world_bounds(
             accumulate_entity_world_bounds(world, ams, child.entity, out_min, out_max, has_any);
         }
     }
+}
+
+static bool frame_world_bounds(AppContext& context, const Vector3& bounds_min, const Vector3& bounds_max, Entity exclude_camera = entt::null)
+{
+    Vector3 center = (bounds_min + bounds_max) * 0.5f;
+    float   radius = glm::length(bounds_max - bounds_min) * 0.5f;
+
+    auto scene_view = context.services.try_get<SceneView*>();
+    if (scene_view && scene_view->is_using_editor_camera(context)) {
+        auto&   ed_cam   = scene_view->get_editor_camera();
+        float   half_fov = glm::radians(std::clamp(ed_cam.camera.fov, 10.0f, 150.0f) * 0.5f);
+        float   dist     = std::max((radius / std::max(std::sin(half_fov), 0.1f)) * 1.25f, 2.5f);
+        Vector3 forward  = ed_cam.forward();
+        if (glm::length(forward) < 1e-4f) {
+            forward = Vector3(0.0f, 0.0f, -1.0f);
+        }
+        ed_cam.look_at(center - forward * dist, center);
+        return true;
+    }
+
+    auto world = context.services.try_get<World*>();
+    if (!world) {
+        return false;
+    }
+
+    Entity cam_entity = entt::null;
+    if (scene_view) {
+        Entity preview = scene_view->get_preview_camera();
+        if (preview != entt::null && world->registry.valid(preview) &&
+            world->registry.any_of<Camera>(preview) &&
+            world->registry.any_of<TransformWorld>(preview) &&
+            world->registry.any_of<TransformLocal>(preview)) {
+            cam_entity = preview;
+        }
+    }
+    if (cam_entity == entt::null) {
+        auto cam_view = world->registry.view<Camera, TransformWorld, TransformLocal>();
+        if (cam_view.begin() != cam_view.end()) {
+            cam_entity = *cam_view.begin();
+        }
+    }
+    if (cam_entity == entt::null || cam_entity == exclude_camera) {
+        return false;
+    }
+
+    float dist      = std::max(radius * 2.5f, 2.5f);
+    auto& cam_world = world->registry.get<TransformWorld>(cam_entity);
+    auto& cam_local = world->registry.get<TransformLocal>(cam_entity);
+
+    Vector3 forward = -Vector3(cam_world.xform[2]);
+    if (glm::length(forward) < 1e-4f) {
+        forward = Vector3(0.0f, 0.0f, -1.0f);
+    } else {
+        forward = glm::normalize(forward);
+    }
+
+    Vector3   new_cam_pos = center - forward * dist;
+    Matrix4x4 new_world   = cam_world.xform;
+    new_world[3]          = Vector4(new_cam_pos, 1.0f);
+
+    if (auto parent = world->registry.try_get<Parent>(cam_entity); parent && parent->node.entity != entt::null && world->registry.valid(parent->node.entity)) {
+        auto&     parent_world = world->registry.get<TransformWorld>(parent->node.entity);
+        Matrix4x4 local_mat    = glm::inverse(parent_world.xform) * new_world;
+        decompose_transform(local_mat, cam_local.position, cam_local.rotation, cam_local.scale);
+    } else {
+        decompose_transform(new_world, cam_local.position, cam_local.rotation, cam_local.scale);
+    }
+
+    cam_world.xform = new_world;
+    cam_local.flags.set(TransformFlag::LOCAL_DIRTY);
+    return true;
 }
 
 // -----------------------------------------------------------------------------
@@ -1195,16 +1278,6 @@ bool lyra::focus_camera_on_entity(AppContext& context, Entity entity)
         return false;
     }
 
-    auto cam_view = world->registry.view<Camera, TransformWorld, TransformLocal>();
-    if (cam_view.begin() == cam_view.end()) {
-        return false;
-    }
-
-    Entity cam_entity = *cam_view.begin();
-    if (cam_entity == entity) {
-        return false;
-    }
-
     Vector3 bounds_min(0.0f);
     Vector3 bounds_max(0.0f);
     bool    has_bounds = false;
@@ -1213,25 +1286,81 @@ bool lyra::focus_camera_on_entity(AppContext& context, Entity entity)
         return false;
     }
 
-    Vector3 center = (bounds_min + bounds_max) * 0.5f;
-    float   radius = glm::length(bounds_max - bounds_min) * 0.5f;
-    float   dist   = std::max(radius * 2.5f, 2.5f);
+    return frame_world_bounds(context, bounds_min, bounds_max, entity);
+}
 
-    auto& cam_world = cam_view.get<TransformWorld>(cam_entity);
-    auto& cam_local = cam_view.get<TransformLocal>(cam_entity);
-
-    Vector3 forward = -Vector3(cam_world.xform[2]);
-    if (glm::length(forward) < 1e-4f) {
-        forward = Vector3(0.0f, 0.0f, -1.0f);
-    } else {
-        forward = glm::normalize(forward);
+bool lyra::focus_camera_on_selection(AppContext& context)
+{
+    auto world = context.services.try_get<World*>();
+    auto ams   = context.services.try_get<AssetServer*>();
+    if (!world) {
+        return false;
     }
 
-    Vector3   new_cam_pos = center - forward * dist;
-    Matrix4x4 new_world   = cam_world.xform;
-    new_world[3]          = Vector4(new_cam_pos, 1.0f);
+    Vector<Entity> targets = get_selected_entities(context);
+    if (targets.empty()) {
+        return false;
+    }
 
-    if (auto parent = world->registry.try_get<Parent>(cam_entity); parent && parent->node.entity != entt::null && world->registry.valid(parent->node.entity)) {
+    Vector3 bounds_min(0.0f);
+    Vector3 bounds_max(0.0f);
+    bool    has_bounds = false;
+    for (Entity entity : targets) {
+        accumulate_entity_world_bounds(*world, ams, entity, bounds_min, bounds_max, has_bounds);
+    }
+    if (!has_bounds) {
+        return false;
+    }
+
+    Entity exclude = (targets.size() == 1) ? targets[0] : entt::null;
+    return frame_world_bounds(context, bounds_min, bounds_max, exclude);
+}
+
+bool lyra::align_camera_to_view(AppContext& context)
+{
+    auto world      = context.services.try_get<World*>();
+    auto scene_view = context.services.try_get<SceneView*>();
+    auto scene_mgr  = context.services.try_get<SceneManager*>();
+    auto truth      = context.services.try_get<EditorTruth*>();
+    if (!world || !scene_view) {
+        return false;
+    }
+
+    // prefer selected camera, then previewed camera, then first scene camera
+    Entity target_cam = entt::null;
+    Entity selected   = get_selected_entity(context);
+    if (selected != entt::null && world->registry.valid(selected) &&
+        world->registry.any_of<Camera>(selected) &&
+        world->registry.any_of<TransformLocal>(selected) &&
+        world->registry.any_of<TransformWorld>(selected)) {
+        target_cam = selected;
+    } else if (Entity preview = scene_view->get_preview_camera();
+        preview != entt::null && world->registry.valid(preview) &&
+        world->registry.any_of<Camera>(preview) &&
+        world->registry.any_of<TransformLocal>(preview) &&
+        world->registry.any_of<TransformWorld>(preview)) {
+        target_cam = preview;
+    } else {
+        auto cam_view = world->registry.view<Camera, TransformLocal, TransformWorld>();
+        if (cam_view.begin() != cam_view.end()) {
+            target_cam = *cam_view.begin();
+        }
+    }
+
+    if (target_cam == entt::null) {
+        return false;
+    }
+
+    if (truth) {
+        truth->begin_modify(*world, target_cam, "Align Camera to View");
+    }
+
+    Matrix4x4 new_world = scene_view->get_editor_camera().world_matrix();
+    auto&     cam_local = world->registry.get<TransformLocal>(target_cam);
+    auto&     cam_world = world->registry.get<TransformWorld>(target_cam);
+
+    if (auto parent = world->registry.try_get<Parent>(target_cam);
+        parent && parent->node.entity != entt::null && world->registry.valid(parent->node.entity)) {
         auto&     parent_world = world->registry.get<TransformWorld>(parent->node.entity);
         Matrix4x4 local_mat    = glm::inverse(parent_world.xform) * new_world;
         decompose_transform(local_mat, cam_local.position, cam_local.rotation, cam_local.scale);
@@ -1241,6 +1370,172 @@ bool lyra::focus_camera_on_entity(AppContext& context, Entity entity)
 
     cam_world.xform = new_world;
     cam_local.flags.set(TransformFlag::LOCAL_DIRTY);
+
+    if (truth) {
+        truth->end_modify(*world, target_cam);
+    } else if (scene_mgr) {
+        scene_mgr->set_dirty(true);
+    }
+    return true;
+}
+
+bool lyra::align_view_to_selected(AppContext& context)
+{
+    auto world      = context.services.try_get<World*>();
+    auto scene_view = context.services.try_get<SceneView*>();
+    if (!world || !scene_view) {
+        return false;
+    }
+
+    Entity selected = get_selected_entity(context);
+    if (selected == entt::null || !world->registry.valid(selected) || !world->registry.any_of<TransformWorld>(selected)) {
+        return false;
+    }
+
+    const auto& tw = world->registry.get<TransformWorld>(selected);
+    scene_view->get_editor_camera().set_from_world_matrix(tw.xform);
+    scene_view->set_preview_camera(entt::null);
+    return true;
+}
+
+// -----------------------------------------------------------------------------
+// Play-Mode Scene Snapshot Helpers
+// -----------------------------------------------------------------------------
+
+ScenePlaySnapshot lyra::capture_play_snapshot(AppContext& context, Entity preview_camera)
+{
+    ScenePlaySnapshot snapshot{};
+    auto              world     = context.services.try_get<World*>();
+    auto              scene_mgr = context.services.try_get<SceneManager*>();
+    auto              scripting = context.services.try_get<ScriptLayer*>();
+    auto              truth     = context.services.try_get<EditorTruth*>();
+    if (!world) {
+        return snapshot;
+    }
+
+    snapshot.active    = true;
+    snapshot.was_dirty = scene_mgr ? scene_mgr->is_dirty() : false;
+
+    SceneNode active_root = resolve_active_root(context);
+    if (active_root.entity != entt::null) {
+        if (auto children = world->registry.try_get<Children>(active_root.entity)) {
+            snapshot.root_children.reserve(children->nodes.size());
+            for (auto child : children->nodes) {
+                if (child.entity != entt::null && world->registry.valid(child.entity)) {
+                    snapshot.root_children.push_back(capture_subtree(*world, child.entity, scripting, truth));
+                }
+            }
+        }
+    }
+
+    // also capture any top-level entities outside active_root so Stop restores the exact world state
+    for (auto entity : world->registry.view<entt::entity>()) {
+        if (entity == active_root.entity) {
+            continue;
+        }
+        if (!world->registry.any_of<Parent>(entity)) {
+            snapshot.orphan_roots.push_back(capture_subtree(*world, entity, scripting, truth));
+        }
+    }
+
+    if (truth) {
+        for (Entity sel_ent : get_selected_entities(context)) {
+            TruthID id = truth->find_id(sel_ent);
+            if (id != INVALID_TRUTH_ID) {
+                snapshot.selected_truth_ids.push_back(id);
+            }
+        }
+        if (preview_camera != entt::null && world->registry.valid(preview_camera)) {
+            snapshot.preview_camera_truth_id = truth->find_id(preview_camera);
+        }
+    }
+
+    return snapshot;
+}
+
+bool lyra::restore_play_snapshot(AppContext& context, const ScenePlaySnapshot& snapshot, Entity* out_preview_camera)
+{
+    if (!snapshot.active) {
+        return false;
+    }
+
+    auto world     = context.services.try_get<World*>();
+    auto scene_mgr = context.services.try_get<SceneManager*>();
+    auto scripting = context.services.try_get<ScriptLayer*>();
+    auto truth     = context.services.try_get<EditorTruth*>();
+    if (!world) {
+        return false;
+    }
+
+    SceneNode active_root = resolve_active_root(context);
+
+    // destroy all current children of active_root
+    if (active_root.entity != entt::null) {
+        if (auto children = world->registry.try_get<Children>(active_root.entity)) {
+            auto nodes_copy = children->nodes;
+            for (auto child : nodes_copy) {
+                if (child.entity != entt::null && world->registry.valid(child.entity)) {
+                    world->destroy_tree(child);
+                }
+            }
+        }
+    }
+
+    // destroy any remaining rootless entities (including runtime-spawned entities)
+    Vector<Entity> orphans_to_destroy;
+    for (auto entity : world->registry.view<entt::entity>()) {
+        if (entity == active_root.entity) {
+            continue;
+        }
+        if (!world->registry.any_of<Parent>(entity)) {
+            orphans_to_destroy.push_back(entity);
+        }
+    }
+    for (Entity entity : orphans_to_destroy) {
+        if (world->registry.valid(entity)) {
+            world->destroy_tree(SceneNode(entity));
+        }
+    }
+
+    // re-instantiate captured subtrees in original sibling order and rebind TruthIDs
+    for (const auto& node : snapshot.root_children) {
+        (void)instantiate_subtree(*world, node, active_root, scene_mgr, scripting, false, truth);
+    }
+    for (const auto& node : snapshot.orphan_roots) {
+        (void)instantiate_subtree(*world, node, SceneNode{}, scene_mgr, scripting, false, truth);
+    }
+
+    if (auto tree = context.services.try_get<SceneTree*>()) {
+        tree->update();
+    }
+
+    // restore pre-Play selection and preview camera using rebound TruthIDs
+    Vector<Entity> restored_selection;
+    if (truth) {
+        for (TruthID id : snapshot.selected_truth_ids) {
+            Entity e = truth->entity_of(id);
+            if (e != entt::null && world->registry.valid(e)) {
+                restored_selection.push_back(e);
+            }
+        }
+    }
+    select_entities(context, restored_selection);
+
+    if (out_preview_camera) {
+        Entity restored_cam = entt::null;
+        if (truth && snapshot.preview_camera_truth_id != INVALID_TRUTH_ID) {
+            Entity candidate = truth->entity_of(snapshot.preview_camera_truth_id);
+            if (candidate != entt::null && world->registry.valid(candidate) && world->registry.any_of<Camera>(candidate)) {
+                restored_cam = candidate;
+            }
+        }
+        *out_preview_camera = restored_cam;
+    }
+
+    if (scene_mgr) {
+        scene_mgr->set_dirty(snapshot.was_dirty);
+    }
+
     return true;
 }
 

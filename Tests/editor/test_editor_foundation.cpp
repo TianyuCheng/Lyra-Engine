@@ -144,14 +144,10 @@ TEST_CASE("editor::headless::scene_view_ray_picking_syncs_selection")
     EditorTestHarness harness;
     REQUIRE(harness.step(3));
 
-    // place camera at (0, 0, 5) looking down -Z and spawn a cube at origin
-    auto& world    = harness.world();
-    auto  cam_view = world.registry.view<Camera, TransformLocal>();
-    REQUIRE(cam_view.begin() != cam_view.end());
-    auto& cam_xform    = cam_view.get<TransformLocal>(*cam_view.begin());
-    cam_xform.position = Vector3(0.0f, 0.0f, 5.0f);
-    cam_xform.rotation = Quaternion(1.0f, 0.0f, 0.0f, 0.0f);
-    cam_xform.flags.set(TransformFlag::LOCAL_DIRTY);
+    // place editor camera at (0, 0, 5) looking down -Z and spawn a cube at origin
+    auto& scene_view = harness.editor().scene;
+    scene_view.set_preview_camera(entt::null);
+    scene_view.get_editor_camera().set_pose(Vector3(0.0f, 0.0f, 5.0f), 0.0f, 0.0f);
 
     SpawnParams params{};
     params.name     = "PickTarget";

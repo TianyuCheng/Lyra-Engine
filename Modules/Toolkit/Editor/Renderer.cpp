@@ -78,20 +78,6 @@ void EditorRenderer::update(AppContext& context)
     // update all transforms in the hierarchy
     hierarchy->update();
 
-    // ensure camera_node is valid across scene loads and clears
-    if (camera_node.entity == entt::null || !world->registry.valid(camera_node.entity) || !world->registry.any_of<Camera>(camera_node.entity)) {
-        auto view = world->registry.view<Camera, TransformWorld>();
-        if (view.begin() != view.end()) {
-            camera_node = SceneNode(*view.begin());
-        } else {
-            camera_node = SceneNode{};
-        }
-    }
-
-    if (camera_node.entity == entt::null || !world->registry.valid(camera_node.entity) || !world->registry.any_of<Camera>(camera_node.entity)) {
-        return;
-    }
-
     // update camera uniform buffer
     auto backbuffer = scene->get_backbuffer();
     if (backbuffer.extent.width == 0 || backbuffer.extent.height == 0) {
@@ -127,16 +113,7 @@ void EditorRenderer::update(AppContext& context)
     }
 
     auto aspect = (float)backbuffer.extent.width / (float)backbuffer.extent.height;
-
-    // update camera projection parameters
-    auto& cam  = world->get_component<Camera>(camera_node);
-    cam.aspect = aspect;
-    if (cam.type == ProjectionType::PERSPECTIVE) {
-        cam.projection = glm::perspective(glm::radians(cam.fov), cam.aspect, cam.near_plane, cam.far_plane);
-    } else {
-        float half_size = cam.size * 0.5f;
-        cam.projection  = glm::ortho(-half_size * cam.aspect, half_size * cam.aspect, -half_size, half_size, cam.near_plane, cam.far_plane);
-    }
+    scene->update_active_camera_projection(context, aspect);
 }
 
 void EditorRenderer::render(const GPUSurfaceTexture& swapchain, AppContext& context, GPUCommandBuffer command)
@@ -178,20 +155,22 @@ void EditorRenderer::render(const GPUSurfaceTexture& swapchain, AppContext& cont
     auto swapchain_target      = builder.import(imported_swapchain);
 
     // check if scene viewport and active renderer are ready to render
-    auto scene_backbuffer = scene_view ? scene_view->get_backbuffer() : Backbuffer{};
-    bool can_render_scene = render_manager != nullptr &&
-                            render_manager->has_active_renderer() &&
-                            scene_view != nullptr &&
-                            render_world != nullptr &&
-                            scene_backbuffer.texture.valid() &&
-                            depth_texture.handle.valid() &&
-                            scene_backbuffer.extent.width > 0 &&
-                            scene_backbuffer.extent.height > 0 &&
-                            world != nullptr &&
-                            camera_node.entity != entt::null &&
-                            world->registry.valid(camera_node.entity) &&
-                            world->registry.any_of<Camera>(camera_node.entity) &&
-                            world->registry.any_of<TransformWorld>(camera_node.entity);
+    auto                     scene_backbuffer = scene_view ? scene_view->get_backbuffer() : Backbuffer{};
+    Camera                   active_camera{};
+    Matrix4x4                active_world(1.0f);
+    Optional<CameraExposure> active_exposure{};
+    bool                     has_active_camera = scene_view != nullptr &&
+                                                 scene_view->resolve_active_camera(context, active_camera, active_world, nullptr, &active_exposure);
+    bool                     can_render_scene  = render_manager != nullptr &&
+                                                 render_manager->has_active_renderer() &&
+                                                 scene_view != nullptr &&
+                                                 render_world != nullptr &&
+                                                 scene_backbuffer.texture.valid() &&
+                                                 depth_texture.handle.valid() &&
+                                                 scene_backbuffer.extent.width > 0 &&
+                                                 scene_backbuffer.extent.height > 0 &&
+                                                 world != nullptr &&
+                                                 has_active_camera;
 
     FrameGraphHandle<FrameGraphTexture> final_scene_color{};
 
@@ -199,7 +178,7 @@ void EditorRenderer::render(const GPUSurfaceTexture& swapchain, AppContext& cont
         if (!scene_view_id.valid()) {
             scene_view_id = render_world->create_view();
         }
-        render_world->extract_view(scene_view_id, *world, camera_node.entity, scene_backbuffer.extent);
+        render_world->extract_view(scene_view_id, active_camera, active_world, scene_backbuffer.extent, active_exposure);
         const RenderView* extracted_view = render_world->get_view(scene_view_id);
         const RenderView& view           = extracted_view ? *extracted_view : render_world->get_view();
 

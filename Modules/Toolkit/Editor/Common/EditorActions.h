@@ -87,9 +87,23 @@ namespace lyra
      */
     struct EntityClipboardNode
     {
+        TruthID                     truth_id = INVALID_TRUTH_ID;
         String                      name;
         Vector<ComponentSnapshot>   components;
         Vector<EntityClipboardNode> children;
+    };
+
+    /**
+     * @brief Full scene snapshot captured on Play entry and restored on Stop.
+     */
+    struct ScenePlaySnapshot
+    {
+        bool                        active                  = false;
+        bool                        was_dirty               = false;
+        Vector<EntityClipboardNode> root_children           = {};
+        Vector<EntityClipboardNode> orphan_roots            = {};
+        Vector<TruthID>             selected_truth_ids      = {};
+        TruthID                     preview_camera_truth_id = INVALID_TRUTH_ID;
     };
 
     /**
@@ -157,6 +171,14 @@ namespace lyra
     bool can_reparent_entity(AppContext& context, Entity entity, SceneNode new_parent);
     bool reparent_entities_action(AppContext& context, View<Entity> entities, SceneNode new_parent, Optional<usize> insert_index = std::nullopt);
     bool focus_camera_on_entity(AppContext& context, Entity entity);
+    bool focus_camera_on_selection(AppContext& context);
+    bool align_camera_to_view(AppContext& context);
+    bool align_view_to_selected(AppContext& context);
+
+    // --- play-mode scene snapshot helpers ---
+
+    ScenePlaySnapshot capture_play_snapshot(AppContext& context, Entity preview_camera = entt::null);
+    bool              restore_play_snapshot(AppContext& context, const ScenePlaySnapshot& snapshot, Entity* out_preview_camera = nullptr);
 
     // --- shared scene open / reload helpers ---
 
