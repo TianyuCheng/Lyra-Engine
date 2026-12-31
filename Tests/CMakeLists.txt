@@ -34,6 +34,8 @@ add_dependencies(lyra-app-tests lyra-editor lyra-player lyra-slang)
 
 # Headless editor integration tests (MockWindow + MockGPU, full EditorApp & panel workflows)
 lyra_sample(editor-tests)
+target_include_directories(lyra-editor-tests PRIVATE editor)
+lyra_bindgen(editor-tests MODULE EditorFixtures HEADERS editor/TargetLink.h)
 target_sources(lyra-editor-tests PRIVATE
   editor/main.cpp
   editor/EditorTestHarness.h

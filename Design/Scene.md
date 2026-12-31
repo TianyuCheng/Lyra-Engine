@@ -145,3 +145,17 @@ void construct_scene()
     (void)final_cam_pos;
 }
 ```
+
+## Editor Play and Stop
+
+`PlaySession` owns the transition between editing and simulation. The viewport supplies its preview camera and requests transitions. The session captures authored components, hierarchy order and scene instances in preorder. On Stop it detaches persistent subtrees before removing runtime objects, restores the recorded sibling order, and rebinds editor identities. It resolves component references after all destination entities exist. A generated descriptor remaps direct `Entity` and `SceneNode` fields. Components that store handles inside containers or other objects need a custom remapper.
+
+A raw EnTT entity is local to the current world state. Editor tools that retain a selection or refer to an object after Stop should store its `TruthID` and resolve it through `EditorTruth::entity_of`. A surviving persistent entity keeps its live component values. Its references to recreated entities still need remapping.
+
+### Choosing a simulation world
+
+The editor currently runs simulation in the bound world. `SceneLayer` owns a world, a tree bound to that registry and a scene manager bound to both. It also updates its own manager every frame. Replacing only the world in the service table would leave hierarchy observers, scene loading and update callbacks attached to the authored registry.
+
+A separate simulation world would keep authored handles stable and allow Stop to discard the runtime registry. It would require a second tree, manager and runtime component pools during Play, plus an explicit policy for transferring persistent state. It would still need to copy authored data on entry. Adopt that design if tools require raw handles to survive Play or if reconstruction dominates the interaction budget. The switch should move the entire scene context together and reconnect registry observers before scripts or rendering run.
+
+The headless regression `editor::play_session::large_scene_history_and_snapshot_lifetime` exercises three cycles with 5,000 actors, lights, bone palettes and a cross-entity reference. It checks undo and redo after each Stop. `retained_snapshot_bytes()` estimates the storage held by the snapshot, including container capacities and registered dynamic payloads. Allocator overhead, transient reconstruction maps and the live registry are outside that estimate. Measure process peak memory separately with the test running in isolation.

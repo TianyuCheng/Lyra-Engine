@@ -2,6 +2,7 @@
 
 #include <Lyra/Components.hpp>
 
+#include "TargetLink.h"
 #include "EditorTestHarness.h"
 
 using namespace lyra;
@@ -490,7 +491,7 @@ TEST_CASE("editor::viewport::play_mode_save_guard_and_additive_scene_ownership")
     REQUIRE(scripting != nullptr);
 
     // 1. Save a base scene and an additive scene to disk
-    Entity hero                                      = create_empty_entity(ctx);
+    Entity hero = create_empty_entity(ctx);
     world.set_name(SceneNode(hero), "BaseHero");
     world.get_component<TransformLocal>(hero).position = Vector3(1.0f, 2.0f, 3.0f);
     REQUIRE(sm.save(Path("app://PlayBase.scene")).has_value());
@@ -695,7 +696,7 @@ TEST_CASE("editor::play_session::ownership_interleaved_additive_root_edits_and_e
 
     // Build base scene: active_root has [SibBefore, InterleavedAddRoot, SibAfter] and NestedAddRoot under SibBefore
     REQUIRE(sm.create("PlaySessionBase", SceneTemplate::EMPTY) != INVALID_SCENE_INSTANCE);
-    Entity active_root = sm.get_active()->root.entity;
+    Entity active_root                                        = sm.get_active()->root.entity;
     world.get_component<TransformLocal>(active_root).position = Vector3(1.0f, 2.0f, 3.0f);
 
     Entity sib_before = create_empty_entity(ctx, SceneNode(active_root));
@@ -716,21 +717,18 @@ TEST_CASE("editor::play_session::ownership_interleaved_additive_root_edits_and_e
     world.reparent(SceneNode(nested_root), SceneNode(sib_before));
     REQUIRE(harness.step(2));
 
-    // Attach a custom cross-entity reference component and register a remapper on PlaySession (B5)
-    struct TargetLink
-    {
-        Entity target = entt::null;
-    };
     world.registry.emplace<TargetLink>(sib_before, TargetLink{.target = sib_after});
-    // Snapshot/restore TargetLink via custom remapper + verify across Play/Stop
-    Entity captured_link_target = sib_after;
-    session.register_entity_remapper([&](World& w, Entity e, const PlaySession::EntityRemapFn& remap) {
-        if (w.get_component<NodeName>(e).name == "SibBefore") {
-            Entity new_target = remap(captured_link_target);
-            w.registry.emplace_or_replace<TargetLink>(e, TargetLink{.target = new_target});
-            captured_link_target = new_target;
-        }
-    });
+    Entity persistent = world.create("Persistent");
+    world.registry.emplace<DontDestroyOnLoad>(persistent);
+    world.add_child(SceneNode(active_root), SceneNode(persistent));
+    Entity last = world.create("Last");
+    world.add_child(SceneNode(active_root), SceneNode(last));
+    Entity nested = world.create("NestedPersistent");
+    world.registry.emplace<DontDestroyOnLoad>(nested);
+    world.add_child(SceneNode(sib_before), SceneNode(nested));
+    Entity persistent_child = world.create("PersistentChild");
+    world.add_child(SceneNode(nested), SceneNode(persistent_child));
+    world.registry.emplace<TargetLink>(persistent_child, TargetLink{.target = sib_after});
 
     // Run 3 Play/Stop cycles verifying active-root edits, interleaved order, nested additive uniqueness, removed additive restoration, and entity remapping
     for (int cycle = 0; cycle < 3; ++cycle) {
@@ -755,7 +753,13 @@ TEST_CASE("editor::play_session::ownership_interleaved_additive_root_edits_and_e
         CHECK(world.registry.valid(r_inter->root.entity));
 
         const auto& root_kids = world.get_component<Children>(active_root).nodes;
-        REQUIRE_EQ(root_kids.size(), 3u);
+        REQUIRE_EQ(root_kids.size(), 5u);
+        CHECK_EQ(root_kids[3].entity, persistent);
+        CHECK_EQ(world.get_component<NodeName>(root_kids[4].entity).name, "Last");
+        REQUIRE(world.registry.valid(nested));
+        REQUIRE(world.registry.valid(persistent_child));
+        CHECK_EQ(world.get_component<TargetLink>(persistent_child).target, root_kids[2].entity);
+        CHECK_EQ(world.get_component<Parent>(nested).node.entity, root_kids[0].entity);
         CHECK_EQ(world.get_component<NodeName>(root_kids[0].entity).name, "SibBefore");
         CHECK_EQ(root_kids[1].entity, r_inter->root.entity);
         CHECK_EQ(world.get_component<NodeName>(root_kids[2].entity).name, "SibAfter");
@@ -777,5 +781,58 @@ TEST_CASE("editor::play_session::ownership_interleaved_additive_root_edits_and_e
         // 4. Cross-entity reference remapped to the newly restored SibAfter entity
         REQUIRE(world.registry.any_of<TargetLink>(root_kids[0].entity));
         CHECK_EQ(world.registry.get<TargetLink>(root_kids[0].entity).target, root_kids[2].entity);
+    }
+}
+
+TEST_CASE("editor::play_session::large_scene_history_and_snapshot_lifetime")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+    auto& world   = harness.world();
+    auto& ctx     = harness.context();
+    auto& session = harness.editor().play_session;
+    auto& truth   = harness.editor().truth;
+    auto  root    = harness.scene_manager().get_active()->root;
+    auto  tree    = ctx.services.get<SceneTree*>();
+    tree->begin_batch();
+    Entity first = entt::null;
+    Entity last  = entt::null;
+    for (int i = 0; i < 5000; ++i) {
+        last = world.create("Actor");
+        world.add_child(root, SceneNode(last));
+        world.registry.emplace<PointLight>(last);
+        if (i % 100 == 0) world.registry.emplace<SkinnedMesh>(last).bone_matrices.resize(128);
+        if (i == 0) first = last;
+    }
+    tree->end_batch();
+    world.registry.emplace<TargetLink>(first, TargetLink{.target = last});
+    auto first_id = truth.id_of(first);
+    auto last_id  = truth.id_of(last);
+    truth.begin_modify_component(world, first, "PointLight", nullptr, "Edit light");
+    auto original                                    = world.get_component<PointLight>(first).intensity;
+    world.get_component<PointLight>(first).intensity = original + 1;
+    truth.end_modify(world, first);
+    const auto history = truth.undo_count();
+    for (int i = 0; i < 3; ++i) {
+        REQUIRE(session.start(ctx));
+        auto bytes = session.retained_snapshot_bytes();
+        CHECK_GE(bytes, 5000u * sizeof(TransformLocal));
+        CHECK_LT(bytes, 64u * 1024 * 1024);
+        world.get_component<PointLight>(truth.entity_of(first_id)).intensity = -1;
+        REQUIRE(session.stop(ctx));
+        MESSAGE("5000 actors, start ms ", session.get_last_start_ms(), ", stop ms ", session.get_last_stop_ms(), ", snapshot bytes ", bytes);
+        CHECK_LT(session.get_last_start_ms(), 2000.);
+        CHECK_LT(session.get_last_stop_ms(), 2000.);
+        CHECK_EQ(session.retained_snapshot_bytes(), 0u);
+        CHECK_EQ(truth.undo_count(), history);
+        first = truth.entity_of(first_id);
+        REQUIRE(world.registry.valid(first));
+        REQUIRE(world.registry.valid(truth.entity_of(last_id)));
+        REQUIRE(world.any_of<TargetLink>(first));
+        CHECK_EQ(world.get_component<TargetLink>(first).target, truth.entity_of(last_id));
+        CHECK_EQ(world.get_component<PointLight>(first).intensity, original + 1);
+        REQUIRE(truth.undo(ctx));
+        CHECK_EQ(world.get_component<PointLight>(first).intensity, original);
+        REQUIRE(truth.redo(ctx));
     }
 }

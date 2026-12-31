@@ -1,5 +1,3 @@
-#include <chrono>
-
 #include <Lyra/Scene.hpp>
 #include <Lyra/Runtime.hpp>
 #include <Lyra/Scripting.hpp>
@@ -41,9 +39,10 @@ static void capture_fallback_comp(const World& world, Entity entity, CString typ
     }
     if (auto comp = world.registry.try_get<T>(entity)) {
         out.push_back(ComponentSnapshot{
-            .type_name = type_name,
-            .data      = make_ref<T>(*comp),
-            .disabled  = world.registry.any_of<Disabled<T>>(entity),
+            .type_name     = type_name,
+            .data          = make_ref<T>(*comp),
+            .disabled      = world.registry.any_of<Disabled<T>>(entity),
+            .payload_bytes = snapshot_bytes(*comp),
         });
     }
 }
@@ -74,10 +73,12 @@ static Vector<ComponentSnapshot> capture_entity_components(const World& world, E
             if (desc.has_component(world, SceneNode(entity))) {
                 if (auto data = desc.snapshot(world, SceneNode(entity))) {
                     bool disabled = desc.is_disabled ? desc.is_disabled(world, SceneNode(entity)) : false;
+                    auto bytes    = desc.payload_bytes(data);
                     comps.push_back(ComponentSnapshot{
-                        .type_name = desc.name,
-                        .data      = std::move(data),
-                        .disabled  = disabled,
+                        .type_name     = desc.name,
+                        .data          = std::move(data),
+                        .disabled      = disabled,
+                        .payload_bytes = bytes,
                     });
                 }
             }
@@ -225,6 +226,19 @@ bool PlaySession::is_paused(const AppContext& context) const
     return scripting && scripting->get_simulation_state() == SimulationState::PAUSED;
 }
 
+usize PlaySession::retained_snapshot_bytes() const
+{
+    usize bytes = snapshot.entities.capacity() * sizeof(PlayEntityRecord) + snapshot.scene_instances.capacity() * sizeof(SceneInstance) + snapshot.selected_truth_ids.capacity() * sizeof(TruthID);
+    for (const auto& inst : snapshot.scene_instances)
+        bytes += inst.name.capacity() + inst.path.native().capacity() * sizeof(Path::value_type);
+    for (const auto& rec : snapshot.entities) {
+        bytes += rec.name.capacity() + rec.components.capacity() * sizeof(ComponentSnapshot);
+        for (const auto& comp : rec.components)
+            bytes += comp.type_name.capacity() + comp.payload_bytes;
+    }
+    return bytes;
+}
+
 bool PlaySession::start(AppContext& context, Entity preview_camera)
 {
     auto clock     = context.services.try_get<FrameTimeContext*>();
@@ -304,7 +318,7 @@ bool PlaySession::stop(AppContext& context, Entity* out_preview_camera)
     step_state = StepState::NONE;
 
     if (snapshot.active) {
-        auto t0      = std::chrono::steady_clock::now();
+        auto t0 = std::chrono::steady_clock::now();
         (void)restore(context, snapshot, out_preview_camera, &custom_remappers);
         auto t1      = std::chrono::steady_clock::now();
         last_stop_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
@@ -382,14 +396,11 @@ PlayWorldSnapshot PlaySession::capture(AppContext& context, Entity preview_camer
         }
     }
 
-    // Single-pass pre-order traversal: captures every non-persistent entity EXACTLY ONCE
+    // Single-pass pre-order traversal: captures every entity once
     // with its parent, exact sibling position, owning SceneInstanceID, and components (B5).
     HashSet<Entity> visited;
-    auto            visit_subtree = [&](auto& self, Entity entity, Entity parent_entity, bool is_active_root) -> void {
+    auto            visit_subtree = [&](auto& self, Entity entity, Entity parent_entity, bool is_active_root, SceneInstanceID owner = INVALID_SCENE_INSTANCE) -> void {
         if (entity == entt::null || !world->registry.valid(entity)) {
-            return;
-        }
-        if (!is_active_root && world->registry.any_of<DontDestroyOnLoad>(entity)) {
             return;
         }
         if (!visited.insert(entity).second) {
@@ -402,19 +413,22 @@ PlayWorldSnapshot PlaySession::capture(AppContext& context, Entity preview_camer
         rec.truth_id        = truth ? truth->id_of(entity) : INVALID_TRUTH_ID;
         rec.is_active_root  = is_active_root;
         if (auto it = root_to_instance.find(entity); it != root_to_instance.end()) {
-            rec.owning_instance_id = it->second;
+            owner = it->second;
         }
+        rec.owning_instance_id = owner;
         if (auto nn = world->registry.try_get<NodeName>(entity)) {
             rec.name = nn->name;
         } else {
             rec.name = "Entity";
         }
+        // Keep a fallback copy if Play explicitly destroys a persistent entity.
+        rec.persistent = !is_active_root && world->registry.any_of<DontDestroyOnLoad>(entity);
         rec.components = capture_entity_components(*world, entity, scripting);
         snap.entities.push_back(std::move(rec));
 
         if (auto children = world->registry.try_get<Children>(entity)) {
             for (auto child : children->nodes) {
-                self(self, child.entity, entity, false);
+                self(self, child.entity, entity, false, owner);
             }
         }
     };
@@ -435,9 +449,9 @@ PlayWorldSnapshot PlaySession::capture(AppContext& context, Entity preview_camer
         }
     }
 
-    // 3. Any remaining non-persistent top-level entities outside managed scene roots
+    // 3. Any remaining top-level entities outside managed scene roots
     for (auto entity : world->registry.view<entt::entity>()) {
-        if (visited.contains(entity) || world->registry.any_of<DontDestroyOnLoad>(entity)) {
+        if (visited.contains(entity)) {
             continue;
         }
         if (!world->registry.any_of<Parent>(entity)) {
@@ -479,6 +493,21 @@ bool PlaySession::restore(
         return false;
     }
 
+    if (tree) tree->begin_batch();
+
+    // Unlink persistent roots before unloading or recursively destroying their parents.
+    Vector<Entity> survivors;
+    for (auto e : world->registry.view<DontDestroyOnLoad, Parent>()) {
+        Entity parent = world->registry.get<Parent>(e).node.entity;
+        while (world->registry.valid(parent) && !world->registry.any_of<DontDestroyOnLoad>(parent)) {
+            auto next = world->registry.try_get<Parent>(parent);
+            parent    = next ? next->node.entity : entt::null;
+        }
+        if (!world->registry.valid(parent)) survivors.push_back(e);
+    }
+    for (auto e : survivors)
+        world->del_child(world->registry.get<Parent>(e).node, SceneNode(e));
+
     // 1. Unload any additive scenes spawned during Play so SceneManager retains no dangling instances (R2).
     if (scene_mgr) {
         HashSet<SceneInstanceID> pre_play_ids;
@@ -497,14 +526,12 @@ bool PlaySession::restore(
         active_root = SceneNode(snap.active_root_entity);
     }
 
-    if (tree) {
-        tree->begin_batch();
-    }
-
     // 2. Destroy all non-persistent children under active_root (preserving DontDestroyOnLoad)
     if (active_root.entity != entt::null && world->registry.valid(active_root.entity)) {
         if (auto children = world->registry.try_get<Children>(active_root.entity)) {
-            auto nodes_copy = children->nodes;
+            // Detach the sibling list once so destroy_tree does not shift it for each child.
+            auto nodes_copy = std::move(children->nodes);
+            children->nodes.clear();
             for (auto child : nodes_copy) {
                 if (child.entity != entt::null && world->registry.valid(child.entity) &&
                     !world->registry.any_of<DontDestroyOnLoad>(child.entity)) {
@@ -549,8 +576,14 @@ bool PlaySession::restore(
             restore_entity_components(*world, restored, rec.components, scripting, true);
         } else {
             String name = rec.name.empty() ? String("Node") : rec.name;
-            restored    = world->create(name);
-            restore_entity_components(*world, restored, rec.components, scripting, false);
+            // Surviving persistent roots and their live descendants keep runtime state.
+            if (world->registry.valid(rec.original_entity)) {
+                restored = rec.original_entity;
+            } else {
+                restored = world->create(name);
+                if (rec.persistent) world->registry.emplace<DontDestroyOnLoad>(restored);
+                restore_entity_components(*world, restored, rec.components, scripting, false);
+            }
 
             if (rec.original_parent != entt::null) {
                 auto pit = old_to_new.find(rec.original_parent);
