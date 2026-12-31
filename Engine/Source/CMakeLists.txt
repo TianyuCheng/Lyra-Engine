@@ -89,6 +89,7 @@ target_sources(lyra-engine PRIVATE
   # assets
   Assets/AMSServer.cpp
   Assets/AMSServerImpl.cpp
+  Assets/AMSDuplication.cpp
   Assets/AMSRegistry.cpp
   Assets/AMSWatcher.cpp
   Assets/AMSUtils.cpp

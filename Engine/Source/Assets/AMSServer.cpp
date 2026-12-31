@@ -152,6 +152,11 @@ Result<void> AssetServer::move_asset(AssetID guid, const Path& destination_path)
     return impl->move_asset(guid, destination_path);
 }
 
+Result<void> AssetServer::duplicate_asset(const Path& source_path, const Path& destination_path)
+{
+    return impl->duplicate_asset(source_path, destination_path);
+}
+
 void AssetServer::set_watching(bool enable)
 {
     impl->set_watching(enable);
@@ -195,4 +200,9 @@ void AssetServer::set_on_asset_reloaded(AssetReloadCallback callback)
 void AssetServer::set_on_filesystem_changed(FileSystemChangeCallback callback)
 {
     impl->set_on_filesystem_changed(std::move(callback));
+}
+
+uint64_t AssetServer::get_revision() const
+{
+    return impl->get_revision();
 }

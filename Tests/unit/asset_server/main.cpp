@@ -5,6 +5,11 @@
 #include "helper.h"
 #include <Lyra/Assets/AMSPreview.h>
 #include <Lyra/Assets/AMSRegistry.h>
+#include <Lyra/Assets/AMSDuplication.h>
+#include <Lyra/Assets/Format/ModelAsset.h>
+#include <Lyra/Assets/Format/MeshAsset.h>
+#include <Lyra/Assets/Format/MaterialAsset.h>
+#include <Lyra/Assets/Format/SceneAsset.h>
 #include <Lyra/JobSystem/JobSystem.h>
 
 using namespace lyra;
@@ -1328,6 +1333,293 @@ TEST_CASE("ams::failed_load_purge_and_retry")
     ams.unload_asset(*h3);
     ams.unload_asset(*h4);
     ams.purge();
+    JobScheduler::shutdown();
+    fs::remove_all(temp_dir);
+}
+
+TEST_CASE("ams::duplication_transaction_b1_b2_b3_b4_m1_d1")
+{
+    JobScheduler::init();
+
+    auto temp_dir   = fs::temp_directory_path() / "lyra_ams_dup_tx_test";
+    auto assets_dir = temp_dir / "Assets";
+    auto caches_dir = temp_dir / "Caches";
+    fs::remove_all(temp_dir);
+    fs::create_directories(assets_dir);
+    fs::create_directories(caches_dir);
+
+    auto reg_file = temp_dir / "Assets.toml";
+
+    FileLoader loader(FSLoader::NATIVE);
+    REQUIRE(loader.mount("app://", caches_dir.c_str(), 1).has_value());
+    REQUIRE(loader.mount("app://", assets_dir.c_str(), 0).has_value());
+
+    AMSDescriptor desc{};
+    desc.registry        = reg_file.c_str();
+    desc.loader          = &loader;
+    desc.app.assets_path = assets_dir.c_str();
+    desc.app.caches_path = caches_dir.c_str();
+
+    AssetServer ams(desc);
+    ams.register_asset<DummyAsset>();
+    ams.register_asset<ModelAsset>();
+    ams.register_asset<ModelAsset, ModelAsset::gltf>();
+    ams.register_asset<MeshAsset>();
+    ams.register_asset<MaterialAsset>();
+    ams.register_asset<SceneAsset>();
+
+    // 1. B1: Real glTF duplication allocates independent sub-assets; deleting copy keeps original intact
+    {
+        // Minimal valid glTF 2.0 with 1 triangle mesh, 1 material, and embedded base64 buffer (36B pos + 6B idx = 44B)
+        // Positions: (0,0,0), (1,0,0), (0,1,0); Indices (u16): 0, 1, 2
+        static const char* k_min_gltf = R"({
+            "asset": { "version": "2.0" },
+            "scene": 0,
+            "scenes": [{ "nodes": [0] }],
+            "nodes": [{ "name": "TriNode", "mesh": 0 }],
+            "materials": [{ "name": "TriMat", "pbrMetallicRoughness": { "baseColorFactor": [1, 0, 0, 1] } }],
+            "meshes": [{
+                "name": "TriMesh",
+                "primitives": [{ "attributes": { "POSITION": 0 }, "indices": 1, "material": 0 }]
+            }],
+            "buffers": [{
+                "byteLength": 44,
+                "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAABAAIAAAA="
+            }],
+            "bufferViews": [
+                { "buffer": 0, "byteOffset": 0, "byteLength": 36, "target": 34962 },
+                { "buffer": 0, "byteOffset": 36, "byteLength": 6, "target": 34963 }
+            ],
+            "accessors": [
+                { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0] },
+                { "bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR", "min": [0], "max": [2] }
+            ]
+        })";
+
+        Path orig_gltf = assets_dir / "OrigTri.gltf";
+        {
+            std::ofstream f(orig_gltf);
+            f << k_min_gltf;
+        }
+        auto imp_orig = ams.import_asset(Path("app://OrigTri.gltf"), true).get();
+        REQUIRE(imp_orig.has_value());
+        AssetID orig_model_guid = *imp_orig;
+        REQUIRE_NE(orig_model_guid, 0ull);
+
+        Path orig_imp_path = Path(orig_gltf.string() + ".import");
+        REQUIRE(fs::exists(orig_imp_path));
+        JSON orig_meta;
+        {
+            std::ifstream f(orig_imp_path);
+            orig_meta = JSON::parse(f);
+        }
+        REQUIRE(orig_meta.contains("dependencies"));
+        REQUIRE_FALSE(orig_meta["dependencies"].empty());
+
+        AssetID orig_mesh_guid = 0;
+        Path    orig_mesh_cache;
+        for (const auto& d : orig_meta["dependencies"]) {
+            if (d.is_object() && d.contains("name") && d["name"].get<String>().starts_with("mesh/")) {
+                orig_mesh_guid  = d["guid"].get<AssetID>();
+                orig_mesh_cache = caches_dir / d["path"].get<String>();
+            }
+        }
+        REQUIRE_NE(orig_mesh_guid, 0ull);
+        REQUIRE(fs::exists(orig_mesh_cache));
+
+        // Duplicate the glTF model
+        Path copy_gltf = assets_dir / "CopyTri.gltf";
+        REQUIRE(ams.duplicate_asset(orig_gltf, copy_gltf).has_value());
+
+        AssetID copy_model_guid = ams.get_guid("app://CopyTri.gltf");
+        CHECK_NE(copy_model_guid, 0ull);
+        CHECK_NE(copy_model_guid, orig_model_guid);
+
+        JSON copy_meta;
+        {
+            std::ifstream f(Path(copy_gltf.string() + ".import"));
+            copy_meta = JSON::parse(f);
+        }
+        AssetID copy_mesh_guid = 0;
+        Path    copy_mesh_cache;
+        for (const auto& d : copy_meta["dependencies"]) {
+            if (d.is_object() && d.contains("name") && d["name"].get<String>().starts_with("mesh/")) {
+                copy_mesh_guid  = d["guid"].get<AssetID>();
+                copy_mesh_cache = caches_dir / d["path"].get<String>();
+            }
+        }
+        REQUIRE_NE(copy_mesh_guid, 0ull);
+        CHECK_NE(copy_mesh_guid, orig_mesh_guid);
+        CHECK_NE(copy_mesh_cache, orig_mesh_cache);
+        CHECK(fs::exists(copy_mesh_cache));
+        CHECK(fs::exists(orig_mesh_cache));
+
+        // Reimport & delete the copy -> original model & sub-asset caches MUST remain intact!
+        REQUIRE(ams.import_asset(Path("app://CopyTri.gltf"), true).get().has_value());
+        REQUIRE(ams.delete_asset(copy_gltf).has_value());
+        CHECK_FALSE(fs::exists(copy_mesh_cache));
+        CHECK(fs::exists(orig_mesh_cache));
+        CHECK_EQ(ams.get_guid("app://OrigTri.gltf"), orig_model_guid);
+        CHECK_FALSE(ams.get_path(orig_mesh_guid).empty());
+    }
+
+    // 2. M1: Cookable asset preserves custom user import settings across duplication AND forced recook
+    {
+        Path dummy_src = assets_dir / "UserSettings.dummy";
+        {
+            std::ofstream f(dummy_src);
+            f << "dummy-data";
+        }
+        REQUIRE(ams.import_asset(Path("app://UserSettings.dummy"), true).get().has_value());
+
+        Path src_imp = Path(dummy_src.string() + ".import");
+        {
+            JSON meta;
+            {
+                std::ifstream f(src_imp);
+                meta = JSON::parse(f);
+            }
+            meta["z_up"]           = false;
+            meta["rotation_y"]     = 90.0f;
+            meta["custom_profile"] = "high_precision";
+            std::ofstream out(src_imp, std::ios::trunc);
+            out << meta.dump(2);
+        }
+
+        Path dummy_copy = assets_dir / "UserSettings_Copy.dummy";
+        REQUIRE(ams.duplicate_asset(dummy_src, dummy_copy).has_value());
+
+        // Force recook on the copy and confirm user settings survive cooking
+        REQUIRE(ams.import_asset(Path("app://UserSettings_Copy.dummy"), true).get().has_value());
+        JSON cooked_meta;
+        {
+            std::ifstream f(Path(dummy_copy.string() + ".import"));
+            cooked_meta = JSON::parse(f);
+        }
+        CHECK_EQ(cooked_meta.value("z_up", true), false);
+        CHECK_EQ(cooked_meta.value("rotation_y", 0.0f), doctest::Approx(90.0f));
+        CHECK_EQ(cooked_meta.value("custom_profile", String("")), "high_precision");
+    }
+
+    // 3. B3: Typed USDA reference remapping rewrites ONLY typed references, never names/comments/unrelated numbers
+    {
+        Path scene_file = assets_dir / "TypedRef.scene";
+        constexpr AssetID old_mat_guid = 9876543210123ULL;
+        constexpr AssetID new_mat_guid = 1234567890987ULL;
+        {
+            std::ofstream f(scene_file);
+            f << "#usda 1.0\n"
+              << "# Comment mentioning " << old_mat_guid << " must stay untouched\n"
+              << "def Xform \"Node_" << old_mat_guid << "\"\n"
+              << "{\n"
+              << "    custom string lyra:name = \"Prop_" << old_mat_guid << "\"\n"
+              << "    custom string lyra:material = \"" << old_mat_guid << "\"\n"
+              << "    custom string lyra:point_light = \"0 0 0 1 1 1 0 -1 0 10 " << old_mat_guid << " 0\"\n"
+              << "}\n";
+        }
+        HashMap<AssetID, AssetID> remap{{old_mat_guid, new_mat_guid}};
+        REQUIRE(AssetDuplicationTransaction::rewrite_typed_asset_references(scene_file, remap));
+
+        std::ifstream in(scene_file);
+        String        content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        CHECK_NE(content.find("custom string lyra:material = \"" + std::to_string(new_mat_guid) + "\""), String::npos);
+        CHECK_NE(content.find("# Comment mentioning " + std::to_string(old_mat_guid)), String::npos);
+        CHECK_NE(content.find("custom string lyra:name = \"Prop_" + std::to_string(old_mat_guid) + "\""), String::npos);
+        CHECK_NE(content.find("custom string lyra:point_light = \"0 0 0 1 1 1 0 -1 0 10 " + std::to_string(old_mat_guid) + " 0\""), String::npos);
+    }
+
+    // 4. B4: Sidecar-less registry-only linked assets register duplicate GUIDs and survive project reopen
+    {
+        Path no_sc_dir = assets_dir / "NoSidecarPack";
+        fs::create_directories(no_sc_dir);
+
+        constexpr AssetID mat_guid   = 0x6600000000000001ULL;
+        constexpr AssetID scene_guid = 0x6600000000000002ULL;
+
+        MaterialAsset mat{};
+        mat.shader_id = "lyra:Standard";
+        REQUIRE(ams.save_asset(mat, (no_sc_dir / "Solo.material").string().c_str()).has_value());
+        ams.register_asset_entry(mat_guid, Path("app://NoSidecarPack/Solo.material"), MaterialAsset::type);
+
+        {
+            std::ofstream f(no_sc_dir / "Solo.scene");
+            f << "#usda 1.0\n"
+              << "def Xform \"Root\" {\n"
+              << "    custom string lyra:material = \"" << mat_guid << "\"\n"
+              << "}\n";
+        }
+        ams.register_asset_entry(scene_guid, Path("app://NoSidecarPack/Solo.scene"), SceneAsset::type, {mat_guid});
+        REQUIRE_FALSE(fs::exists(no_sc_dir / "Solo.material.import"));
+        REQUIRE_FALSE(fs::exists(no_sc_dir / "Solo.scene.import"));
+
+        Path no_sc_copy = assets_dir / "NoSidecarPack_Copy";
+        REQUIRE(ams.duplicate_asset(no_sc_dir, no_sc_copy).has_value());
+
+        AssetID dup_mat_guid   = ams.get_guid("app://NoSidecarPack_Copy/Solo.material");
+        AssetID dup_scene_guid = ams.get_guid("app://NoSidecarPack_Copy/Solo.scene");
+        CHECK_NE(dup_mat_guid, 0ull);
+        CHECK_NE(dup_scene_guid, 0ull);
+        CHECK_NE(dup_mat_guid, mat_guid);
+        CHECK_NE(dup_scene_guid, scene_guid);
+
+        // Verify reopening registry from Assets.toml resolves both duplicated sidecar-less GUIDs
+        AssetRegistry reopened;
+        REQUIRE(reopened.load(reg_file.c_str()).has_value());
+        CHECK_EQ(reopened.get_guid("app://NoSidecarPack_Copy/Solo.material"), dup_mat_guid);
+        CHECK_EQ(reopened.get_guid("app://NoSidecarPack_Copy/Solo.scene"), dup_scene_guid);
+
+        std::ifstream sf(no_sc_copy / "Solo.scene");
+        String        sc((std::istreambuf_iterator<char>(sf)), std::istreambuf_iterator<char>());
+        CHECK_NE(sc.find(std::to_string(dup_mat_guid)), String::npos);
+    }
+
+    // 5. B2 & D1: Independent planning + phase failure injection with active queued cook leaves zero artifacts
+    {
+        Path tx_src = assets_dir / "TxRollbackPack";
+        fs::create_directories(tx_src);
+        {
+            std::ofstream f1(tx_src / "First.dummy");
+            f1 << "first";
+            std::ofstream f2(tx_src / "Second.dummy");
+            f2 << "second";
+        }
+        REQUIRE(ams.import_asset(Path("app://TxRollbackPack/First.dummy"), true).get().has_value());
+        REQUIRE(ams.import_asset(Path("app://TxRollbackPack/Second.dummy"), true).get().has_value());
+
+        // Independent plan() does NOT touch filesystem
+        Path tx_plan_dst = assets_dir / "TxPlanOnly";
+        {
+            AssetDuplicationTransaction plan_tx(ams);
+            REQUIRE(plan_tx.plan(tx_src, tx_plan_dst).has_value());
+            CHECK_EQ(plan_tx.get_plan().files.size(), 2u);
+            CHECK_FALSE(fs::exists(tx_plan_dst));
+        }
+
+        // Inject failure on 2nd item during COOK while 1st item's async cook is already queued (B2)
+        Path tx_fail_dst = assets_dir / "TxCookFail";
+        int  cook_calls  = 0;
+        DuplicationHooks hooks{};
+        hooks.fail_at = [&](DuplicationPhase phase, const Path&) -> Result<void> {
+            if (phase == DuplicationPhase::COOK) {
+                ++cook_calls;
+                if (cook_calls == 2) {
+                    return make_unexpected("Injected cook failure on second file");
+                }
+            }
+            return {};
+        };
+
+        AssetDuplicationTransaction fail_tx(ams, std::move(hooks));
+        auto                        exec_res = fail_tx.execute(tx_src, tx_fail_dst);
+        CHECK_FALSE(exec_res.has_value());
+        JobScheduler::wait_idle();
+
+        // After all workers finish, ZERO destination files or registry entries may remain
+        CHECK_FALSE(fs::exists(tx_fail_dst));
+        CHECK_EQ(ams.get_guid("app://TxCookFail/First.dummy"), 0ull);
+        CHECK_EQ(ams.get_guid("app://TxCookFail/Second.dummy"), 0ull);
+    }
+
     JobScheduler::shutdown();
     fs::remove_all(temp_dir);
 }

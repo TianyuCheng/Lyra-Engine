@@ -1,5 +1,8 @@
+#include <algorithm>
+#include <cctype>
 #include <ctime>
 #include <fstream>
+#include <iterator>
 
 #include <absl/strings/ascii.h>
 #include <Lyra/Utilities/Sync.h>
@@ -12,6 +15,7 @@
 #include <Lyra/Utilities/Function.h>
 #include <Lyra/JobSystem/JobSystem.h>
 #include <Lyra/Assets/AMSServerImpl.h>
+#include <Lyra/Assets/AMSDuplication.h>
 #include <Lyra/Assets/Format/MeshAsset.h>
 #include <Lyra/Assets/Format/ModelAsset.h>
 #include <Lyra/Assets/Format/MaterialAsset.h>
@@ -614,6 +618,7 @@ void AssetServer::Impl::register_asset_entry(AssetID guid, const Path& path, Ass
     with_lock(registry_mutex, [&] {
         registry.update(guid, vp.to_string(), type_id, dependencies, cooked_path.generic_string());
     });
+    revision.fetch_add(1, std::memory_order_release);
 }
 
 Ref<const void> AssetServer::Impl::get_asset(AssetTypeID type_id, RawAssetHandle handle)
@@ -858,6 +863,7 @@ void AssetServer::Impl::commit_cooked_asset(const Path& import_path, const Path&
 
         registry.update(guid, rel_path.generic_string(), type_id, dependency_guids, cooked_path);
     });
+    revision.fetch_add(1, std::memory_order_release);
 
     for (AssetID orphan_id : orphaned_guids) {
         unload_record(orphan_id);
@@ -897,17 +903,25 @@ AssetID AssetServer::Impl::cook_asset_task(AssetCookerAPI* cooker, const Path& s
             return 0;
         }
 
-        JSON metadata;
+        JSON metadata = JSON::object();
+        // Preserve user import settings and dependency mappings from any existing .import sidecar
+        // while clearing generated cooker output keys so re-imports never discard user settings (M1).
+        auto prev_meta = load_json_file(import_path);
+        if (prev_meta && prev_meta->is_object()) {
+            metadata = *prev_meta;
+            static constexpr const char* k_generated_keys[] = {
+                "guid", "version", "type", "time", "mtime", "path", "thumbnail",
+                "sh9", "shader_id", "shader_name", "shader_module", "shader_type",
+                "params_size", "params",
+            };
+            for (const char* k : k_generated_keys) {
+                metadata.erase(k);
+            }
+        }
         metadata["guid"]    = guid;
         metadata["version"] = "1";
         metadata["type"]    = to_string(type_id);
         metadata["time"]    = get_timestamp();
-
-        // if import_path already exists, read existing dependencies into metadata so cooker can reuse them
-        auto prev_meta = load_json_file(import_path);
-        if (prev_meta && prev_meta->contains("dependencies")) {
-            metadata["dependencies"] = (*prev_meta)["dependencies"];
-        }
 
         VFSPath vp          = VFSPath::parse(rel_path.generic_string());
         OSPath  caches_path = get_caches_path(descriptor, vp.scheme);
@@ -1173,6 +1187,7 @@ Result<void> AssetServer::Impl::delete_asset(const Path& path)
     }
 
     flush();
+    revision.fetch_add(1, std::memory_order_release);
     if (!success) {
         return make_unexpected("Failed to delete asset: " + path.string());
     }
@@ -1342,10 +1357,22 @@ Result<void> AssetServer::Impl::move_asset(const Path& source_path, const Path& 
     }
 
     if (success) {
+        revision.fetch_add(1, std::memory_order_release);
         flush();
         return {};
     }
     return make_unexpected("Failed to move asset from " + src_full.string() + " to " + dst_full.string());
+}
+
+bool AssetServer::Impl::duplicate_single_asset(const Path& src_full, const Path& dst_full, const Path& dst_rel)
+{
+    return duplicate_asset(src_full, dst_full).has_value();
+}
+
+Result<void> AssetServer::Impl::duplicate_asset(const Path& source_path, const Path& destination_path)
+{
+    AssetDuplicationTransaction tx(*this);
+    return tx.execute(source_path, destination_path);
 }
 
 Result<void> AssetServer::Impl::move_asset(AssetID guid, const Path& destination_path)
@@ -1648,6 +1675,7 @@ void AssetServer::Impl::handle_watch_events(const Vector<AssetWatchEvent>& event
             queued_fs_events.push_back(e);
         }
     });
+    revision.fetch_add(1, std::memory_order_release);
 }
 
 Result<void> AssetServer::Impl::save_asset(AssetTypeID type_id, const void* asset, OSPath path)
@@ -1673,5 +1701,6 @@ Result<void> AssetServer::Impl::save_asset(AssetTypeID type_id, const void* asse
     if (!saver.save(asset, path)) {
         return make_unexpected("Failed to save asset to {}", to_string(path));
     }
+    revision.fetch_add(1, std::memory_order_release);
     return {};
 }

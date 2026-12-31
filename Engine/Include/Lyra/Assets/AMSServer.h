@@ -317,6 +317,14 @@ namespace lyra
         auto move_asset(AssetID guid, const Path& destination_path) -> Result<void>;
 
         /**
+         * @brief Duplicate an asset file or managed asset directory with fresh unique GUIDs.
+         * @param source_path Path to source asset or directory.
+         * @param destination_path Path to destination file or directory (must not exist).
+         * @return Result<void> indicating success or error.
+         */
+        auto duplicate_asset(const Path& source_path, const Path& destination_path) -> Result<void>;
+
+        /**
          * @brief Hot-reload an asset that is currently loaded in memory.
          */
         void reload_asset(AssetID guid);
@@ -377,6 +385,11 @@ namespace lyra
          */
         void set_on_filesystem_changed(FileSystemChangeCallback callback);
 
+        /**
+         * @brief Monotonically increasing revision bumped on registry/filesystem mutations.
+         */
+        auto get_revision() const -> uint64_t;
+
     private:
         void register_loader_api(AssetTypeID type_id, StringView type_name, AssetLoaderAPI loader, AssetConfigContext context);
         void register_cooker_api(AssetTypeID type_id, StringView type_name, AssetCookerAPI cooker, AssetConfigContext context);
@@ -390,6 +403,7 @@ namespace lyra
         auto save_asset(AssetTypeID type_id, const void* asset, OSPath path) -> Result<void>;
 
     private:
+        friend struct AssetDuplicationTransaction;
         struct Impl;
         Own<Impl> impl;
     };

@@ -103,6 +103,7 @@ namespace lyra
         auto delete_asset(AssetID guid) -> Result<void>;
         auto move_asset(const Path& source_path, const Path& destination_path) -> Result<void>;
         auto move_asset(AssetID guid, const Path& destination_path) -> Result<void>;
+        auto duplicate_asset(const Path& source_path, const Path& destination_path) -> Result<void>;
         void set_watching(bool enable);
         bool is_watching() const;
         auto get_pipeline_stats() const -> AssetPipelineStats;
@@ -112,6 +113,7 @@ namespace lyra
         auto preview(const PreviewScene& scene, JSON& metadata) -> Future<Path>;
         void set_on_asset_reloaded(AssetReloadCallback callback);
         void set_on_filesystem_changed(FileSystemChangeCallback callback);
+        auto get_revision() const -> uint64_t { return revision.load(std::memory_order_acquire); }
 
         void handle_watch_events(const Vector<AssetWatchEvent>& events);
         void handle_watch_rename(const AssetWatchEvent& evt);
@@ -138,6 +140,7 @@ namespace lyra
         auto resolve_destination_path(const Path& src_full, const Path& destination) const -> std::pair<Path, Path>;
         bool move_directory_assets(const Path& src_full, const Path& src_rel, const Path& dst_full, const Path& dst_rel);
         bool move_single_asset(const Path& src_full, const Path& src_rel, const Path& dst_full, const Path& dst_rel);
+        bool duplicate_single_asset(const Path& src_full, const Path& dst_full, const Path& dst_rel);
 
         AssetServer*                              owner = nullptr;
         AMSDescriptor                             descriptor;
@@ -150,6 +153,7 @@ namespace lyra
 
         Own<AssetWatcher>        watcher;
         Atomic<bool>             shutting_down   = false;
+        Atomic<uint64_t>         revision        = 1;
         Atomic<uint>             pending_cooks   = 0;
         Atomic<uint>             completed_cooks = 0;
         Atomic<uint>             failed_cooks    = 0;
