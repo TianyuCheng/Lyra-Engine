@@ -7,6 +7,7 @@
 
 #include <Lyra/Utilities/GUID.h>
 #include <Lyra/Utilities/Hash.h>
+#include <Lyra/Utilities/UUID.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Pointer.h>
@@ -74,6 +75,16 @@ namespace lyra
     };
 
     /**
+     * @brief Optional host-supplied hooks for inspecting non-primitive reflected component fields
+     *        (e.g. typed asset references) without coupling UISystem to domain subsystems.
+     */
+    struct InspectHooks
+    {
+        void* user                                                                                   = nullptr;
+        bool (*edit_reference)(void* user, CString label, GUID& id, UUID type_id, CString type_name) = nullptr;
+    };
+
+    /**
      * @brief Reflected component inspection metadata and authoring callbacks.
      */
     struct ComponentDescriptor
@@ -100,8 +111,8 @@ namespace lyra
         void (*restore)(World& world, SceneNode node, ComponentData state)    = nullptr;
 
         // inspection UI
-        bool (*inspect)(World& world, SceneNode node)        = nullptr;
-        bool (*inspect_fields)(World& world, SceneNode node) = nullptr;
+        bool (*inspect)(World& world, SceneNode node, const InspectHooks* hooks)        = nullptr;
+        bool (*inspect_fields)(World& world, SceneNode node, const InspectHooks* hooks) = nullptr;
     };
 
     /**

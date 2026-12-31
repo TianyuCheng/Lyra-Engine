@@ -448,3 +448,11 @@ void lyra::ui::dropdown(CString label, CString current_item, const CString* item
         ImGui::EndCombo();
     }
 }
+
+void lyra::ui::field(CString label, ActionRef content)
+{
+    begin_property_row(label);
+    ImGui::PushID(label);
+    content();
+    ImGui::PopID();
+}

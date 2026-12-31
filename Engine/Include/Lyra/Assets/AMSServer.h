@@ -36,6 +36,16 @@ namespace lyra
         bool   watching        = false;
     };
 
+    /**
+     * @brief Lightweight read-only summary of an asset entry in the AssetRegistry.
+     */
+    struct AssetRegistryInfo
+    {
+        AssetID     guid = 0;
+        AssetTypeID type = 0;
+        String      path;
+    };
+
     using AssetReloadCallback      = Function<void(AssetID, AssetTypeID)>;
     using FileSystemChangeCallback = Function<void()>;
 
@@ -260,6 +270,11 @@ namespace lyra
          * @brief Get the virtual asset path associated with a GUID.
          */
         auto get_path(AssetID guid) const -> String;
+
+        /**
+         * @brief List all registered assets, optionally filtered by AssetTypeID.
+         */
+        auto list_assets(Optional<AssetTypeID> type_filter = std::nullopt) const -> Vector<AssetRegistryInfo>;
 
         /**
          * @brief Register or update an asset entry in the registry.

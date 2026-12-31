@@ -588,6 +588,24 @@ String AssetServer::Impl::get_path(AssetID guid) const
     });
 }
 
+Vector<AssetRegistryInfo> AssetServer::Impl::list_assets(Optional<AssetTypeID> type_filter) const
+{
+    return with_shared_lock(registry_mutex, [&]() -> Vector<AssetRegistryInfo> {
+        Vector<AssetRegistryInfo> out;
+        for (const auto& entry : registry.get_entries()) {
+            if (type_filter.has_value() && entry.type != *type_filter) {
+                continue;
+            }
+            out.push_back(AssetRegistryInfo{
+                .guid = entry.guid,
+                .type = entry.type,
+                .path = String(registry.get_path(entry.guid)),
+            });
+        }
+        return out;
+    });
+}
+
 void AssetServer::Impl::register_asset_entry(AssetID guid, const Path& path, AssetTypeID type_id, const Vector<AssetID>& dependencies, const Path& cooked_path)
 {
     VFSPath vp = VFSPath::parse(path.generic_string());

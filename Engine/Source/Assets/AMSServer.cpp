@@ -72,6 +72,11 @@ String AssetServer::get_path(AssetID guid) const
     return impl->get_path(guid);
 }
 
+Vector<AssetRegistryInfo> AssetServer::list_assets(Optional<AssetTypeID> type_filter) const
+{
+    return impl->list_assets(type_filter);
+}
+
 void AssetServer::register_asset_entry(AssetID guid, const Path& path, AssetTypeID type_id, const Vector<AssetID>& dependencies, const Path& cooked_path)
 {
     impl->register_asset_entry(guid, path, type_id, dependencies, cooked_path);

@@ -1,19 +1,32 @@
+#include <fstream>
+
 #include <Lyra/Scene.hpp>
+#include <Lyra/Assets.hpp>
 #include <Lyra/Runtime.hpp>
 #include <Lyra/UISystem.hpp>
 #include <Lyra/Rendering.hpp>
 #include <Lyra/Scripting.hpp>
 #include <Lyra/Components.hpp>
+#include <Lyra/FileSystem.hpp>
 #include <Lyra/Utilities/Logger.h>
 
 #include "HierarchyView.h"
 #include "InspectorView.h"
+#include "AssetBrowserView.h"
 #include "Common/EditorTruth.h"
 #include "Common/EditorActions.h"
 
 #define LYRA_INSPECTOR_WINDOW_NAME (LYRA_ICON_INSPECTOR " Inspector")
 
 using namespace lyra;
+
+struct ComponentSlotHookContext
+{
+    AppContext*    context = nullptr;
+    InspectorView* view    = nullptr;
+    Entity         entity  = entt::null;
+    StringView     comp_name;
+};
 
 static String to_lower_copy(StringView text)
 {
@@ -22,6 +35,18 @@ static String to_lower_copy(StringView text)
         return static_cast<char>(std::tolower(c));
     });
     return out;
+}
+
+static bool edit_component_reference_hook(void* user, CString label, GUID& id, UUID type_id, CString type_name)
+{
+    auto hook = static_cast<ComponentSlotHookContext*>(user);
+    if (!hook || !hook->context || !hook->view) {
+        return false;
+    }
+
+    String slot_key = "ent:" + std::to_string(static_cast<uint>(hook->entity)) + ":" +
+                      String(hook->comp_name) + ":" + String(label ? label : "ref");
+    return draw_asset_slot(*hook->context, hook->view->get_asset_picker(), slot_key, label, id, type_id, type_name);
 }
 
 static const ComponentDescriptor* find_component_descriptor(const ScriptLayer* scripting, StringView type_name)
@@ -48,6 +73,109 @@ static CString component_title(const ComponentDescriptor& desc)
 static CString component_icon(const ComponentDescriptor& desc)
 {
     return (desc.icon && desc.icon[0] != '\0') ? desc.icon : LYRA_ICON_NODE;
+}
+
+static bool is_standard_pbr_param(StringView key)
+{
+    return key == "base_color" || key == "emissive" || key == "metallic" ||
+           key == "roughness" || key == "clear_coat" || key == "clear_coat_roughness" ||
+           key == "occlusion" || key == "alpha_cutoff" || key == "normal_scale";
+}
+
+static bool is_standard_pbr_texture(StringView key)
+{
+    return key == "albedo_map" || key == "normal_map" || key == "metallic_roughness_map" ||
+           key == "emissive_map" || key == "occlusion_map";
+}
+
+static bool read_text_file(const Path& file_path, String& out_text)
+{
+    std::ifstream f(file_path);
+    if (!f.is_open()) {
+        return false;
+    }
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    out_text = ss.str();
+    return true;
+}
+
+static bool write_text_file(const Path& file_path, StringView text)
+{
+    std::ofstream f(file_path, std::ios::trunc);
+    if (!f.is_open()) {
+        return false;
+    }
+    f << text;
+    return f.good();
+}
+
+static bool draw_json_object_fields(JSON& obj, StringView key_prefix, bool read_only)
+{
+    if (!obj.is_object()) {
+        return false;
+    }
+
+    Vector<String> keys;
+    keys.reserve(obj.size());
+    for (auto it = obj.begin(); it != obj.end(); ++it) {
+        keys.push_back(it.key());
+    }
+    std::sort(keys.begin(), keys.end());
+
+    bool changed = false;
+    for (const auto& key : keys) {
+        if (key == "guid" || key == "type" || key == "dependencies" || key == "thumbnail" || key == "source_hash" || key == "cooked_path") {
+            continue;
+        }
+
+        auto&  val        = obj[key];
+        String field_name = key_prefix.empty() ? key : (String(key_prefix) + "." + key);
+
+        if (val.is_boolean()) {
+            bool b = val.get<bool>();
+            ui::disabled(read_only, [&]() {
+                ui::toggle(field_name.c_str(), b, [&](const bool& nv) {
+                    val     = nv;
+                    changed = true;
+                });
+            });
+        } else if (val.is_number_integer()) {
+            int i = val.get<int>();
+            ui::disabled(read_only, [&]() {
+                ui::integer(field_name.c_str(), i, [&]() {
+                    val     = i;
+                    changed = true;
+                });
+            });
+        } else if (val.is_number_float()) {
+            float f = val.get<float>();
+            ui::disabled(read_only, [&]() {
+                ui::number(field_name.c_str(), f, [&]() {
+                    val     = f;
+                    changed = true;
+                });
+            });
+        } else if (val.is_string()) {
+            String s = val.get<String>();
+            char   buf[256];
+            memset(buf, 0, sizeof(buf));
+            strncpy_s(buf, sizeof(buf), s.c_str(), sizeof(buf) - 1);
+            ui::disabled(read_only, [&]() {
+                ui::text(field_name.c_str(), buf, sizeof(buf), [&]() {
+                    if (s != buf) {
+                        val     = String(buf);
+                        changed = true;
+                    }
+                });
+            });
+        } else if (val.is_object()) {
+            if (draw_json_object_fields(val, field_name, read_only)) {
+                changed = true;
+            }
+        }
+    }
+    return changed;
 }
 
 static void draw_related_system_item(ScriptLayer& scripting, const RelatedSystem& item)
@@ -100,6 +228,10 @@ static void draw_related_systems(ScriptLayer& scripting, World& world, SceneNode
     });
 }
 
+// -----------------------------------------------------------------------------
+// InspectorView Lifecycle
+// -----------------------------------------------------------------------------
+
 InspectorView::InspectorView()
 {
     // do nothing
@@ -122,16 +254,41 @@ void InspectorView::update(AppContext& context)
         return;
     }
 
+    auto selection = context.services.try_get<HierarchyView::Selection*>();
+    auto browser   = context.services.try_get<AssetBrowserView*>();
+
+    // synchronize focus between Hierarchy/Scene entity selection and AssetBrowserView file selection
+    if (selection && selection->node.entity != last_selected_entity) {
+        last_selected_entity = selection->node.entity;
+        if (selection->node.entity != entt::null) {
+            clear_inspected_asset();
+        }
+    }
+    if (browser && browser->get_selection_version() != last_asset_selection_version) {
+        last_asset_selection_version = browser->get_selection_version();
+        if (auto sel_path = browser->get_selected_asset_path()) {
+            (void)inspect_asset(context, *sel_path, browser->get_selected_asset_vpath());
+        }
+    }
+
     ui::workspace::dock_default(LYRA_INSPECTOR_WINDOW_NAME, ui::Area::Right);
 
     ui::panel(LYRA_INSPECTOR_WINDOW_NAME, p_open, [&]() {
-        auto world     = context.services.try_get<World*>();
-        auto selection = context.services.try_get<HierarchyView::Selection*>();
-        if (world && selection) {
-            draw_inspector(context, *world, selection->node);
+        if (is_inspecting_asset()) {
+            draw_asset_inspector(context);
+        } else {
+            auto world = context.services.try_get<World*>();
+            if (world && selection) {
+                draw_inspector(context, *world, selection->node);
+            }
         }
+        render_asset_picker_modal(context, asset_picker);
     });
 }
+
+// -----------------------------------------------------------------------------
+// Component Authoring Actions
+// -----------------------------------------------------------------------------
 
 bool InspectorView::add_component(AppContext& context, SceneNode node, StringView type_name)
 {
@@ -378,6 +535,850 @@ bool InspectorView::has_copied_component(StringView type_name) const
 {
     return component_clipboard.data != nullptr && component_clipboard.type_name == type_name;
 }
+
+// -----------------------------------------------------------------------------
+// Live Asset Inspector Mode
+// -----------------------------------------------------------------------------
+
+bool InspectorView::inspect_asset(AppContext& context, const Path& file_path, StringView vpath)
+{
+    std::error_code ec;
+    if (file_path.empty() || !fs::exists(file_path, ec) || !fs::is_regular_file(file_path, ec)) {
+        return false;
+    }
+
+    InspectedAssetState next{};
+    next.file_path = file_path;
+    next.vpath     = String(vpath);
+
+    auto browser = context.services.try_get<AssetBrowserView*>();
+    if (next.vpath.empty() && browser) {
+        Path rel_app = fs::relative(file_path, browser->get_app_root(), ec);
+        if (!ec && !rel_app.empty() && *rel_app.begin() != "..") {
+            next.vpath = VFSPath(vfs::SchemeApp, rel_app.generic_string()).to_string();
+        } else if (!browser->get_sys_root().empty()) {
+            ec.clear();
+            Path rel_sys = fs::relative(file_path, browser->get_sys_root(), ec);
+            if (!ec && !rel_sys.empty() && *rel_sys.begin() != "..") {
+                next.vpath = VFSPath(vfs::SchemeSys, rel_sys.generic_string()).to_string();
+            }
+        }
+    }
+
+    VFSPath parsed_vp = VFSPath::parse(next.vpath);
+    next.read_only    = parsed_vp.is_valid() && parsed_vp.scheme == vfs::SchemeSys;
+
+    auto ams = context.services.try_get<AssetServer*>();
+    if (ams && !next.vpath.empty()) {
+        next.guid = ams->get_guid(next.vpath.c_str());
+    }
+
+    String ext = to_lower_copy(file_path.extension().string());
+
+    if (ext == ".mat" || ext == ".material") {
+        next.kind    = InspectedAssetKind::MATERIAL;
+        bool loaded  = false;
+        auto floader = context.services.try_get<FileLoader*>();
+        // read directly from the file first so open/revert always reflects current disk bytes synchronously
+        if (floader && !next.vpath.empty()) {
+            auto api = MaterialAsset::loader();
+            if (api.load && api.unload) {
+                if (void* raw = api.load(floader, next.vpath.c_str())) {
+                    next.material = *static_cast<const MaterialAsset*>(raw);
+                    api.unload(raw);
+                    loaded = true;
+                }
+            }
+        }
+        if (!loaded && ams && !next.vpath.empty()) {
+            if (auto res = ams->load_asset<MaterialAsset>(next.vpath.c_str()); res && res->valid()) {
+                next.guid = res->guid;
+                if (auto pinned = ams->get_asset(*res)) {
+                    next.material = *pinned;
+                    loaded        = true;
+                }
+            }
+        }
+        if (next.guid == 0 && !next.vpath.empty()) {
+            next.guid = deterministic_guid(0, next.vpath);
+        }
+        // ensure RenderWorld has an entry ready for live parameter/texture updates
+        if (auto rw = context.services.try_get<RenderWorld*>(); rw && next.guid != 0) {
+            rw->register_material(next.guid, next.material);
+        }
+    } else if (ext == ".matshader") {
+        next.kind = InspectedAssetKind::MATERIAL_SHADER;
+        MaterialValidationOptions opts{};
+        opts.fs_loader  = context.services.try_get<FileLoader*>();
+        next.validation = MaterialShaderAsset::validate_file(file_path, opts, &next.matshader);
+    } else if (ext == ".pipeline") {
+        next.kind = InspectedAssetKind::PIPELINE;
+        String text;
+        if (read_text_file(file_path, text)) {
+            next.pipeline = PipelineAsset::deserialize_toml(text);
+        }
+    } else if (ext == ".import") {
+        next.kind        = InspectedAssetKind::IMPORT_META;
+        next.import_path = file_path;
+    } else {
+        next.kind = InspectedAssetKind::GENERIC;
+    }
+
+    // load direct or sidecar .import metadata JSON if present
+    if (next.kind == InspectedAssetKind::IMPORT_META) {
+        next.import_path = file_path;
+    } else {
+        Path sidecar = Path(file_path.string() + ".import");
+        if (fs::exists(sidecar, ec) && fs::is_regular_file(sidecar, ec)) {
+            next.import_path = sidecar;
+        }
+    }
+
+    if (!next.import_path.empty()) {
+        try {
+            std::ifstream f(next.import_path);
+            if (f.is_open()) {
+                next.import_json = JSON::parse(f);
+                next.has_import  = next.import_json.is_object();
+            }
+        } catch (...) {
+            next.has_import = false;
+        }
+    }
+
+    inspected_asset = std::move(next);
+    return true;
+}
+
+void InspectorView::clear_inspected_asset()
+{
+    inspected_asset = {};
+}
+
+bool InspectorView::set_inspected_material_param(AppContext& context, StringView key, const MaterialParamValue& value)
+{
+    if (inspected_asset.kind != InspectedAssetKind::MATERIAL) {
+        return false;
+    }
+
+    auto& mat = inspected_asset.material;
+    mat.set(key, value);
+
+    // mirror into transitional PBR fields
+    if (key == "base_color") {
+        if (auto v = std::get_if<Vector4>(&value)) mat.base_color_factor = *v;
+    } else if (key == "emissive") {
+        if (auto v3 = std::get_if<Vector3>(&value)) {
+            mat.emissive_factor = *v3;
+        } else if (auto v4 = std::get_if<Vector4>(&value)) {
+            mat.emissive_factor = Vector3(*v4);
+        }
+    } else if (key == "metallic") {
+        if (auto v = std::get_if<float>(&value)) mat.metallic_factor = *v;
+    } else if (key == "roughness") {
+        if (auto v = std::get_if<float>(&value)) mat.roughness_factor = *v;
+    } else if (key == "clear_coat") {
+        if (auto v = std::get_if<float>(&value)) mat.clear_coat_factor = *v;
+    } else if (key == "clear_coat_roughness") {
+        if (auto v = std::get_if<float>(&value)) mat.clear_coat_roughness = *v;
+    } else if (key == "occlusion") {
+        if (auto v = std::get_if<float>(&value)) mat.occlusion_strength = *v;
+    } else if (key == "alpha_cutoff") {
+        if (auto v = std::get_if<float>(&value)) mat.alpha_cutoff = *v;
+    } else if (key == "normal_scale") {
+        if (auto v = std::get_if<float>(&value)) mat.normal_scale = *v;
+    }
+
+    inspected_asset.dirty = true;
+
+    if (auto rw = context.services.try_get<RenderWorld*>(); rw && inspected_asset.guid != 0) {
+        if (!rw->set_material_param(inspected_asset.guid, key, value)) {
+            rw->register_material(inspected_asset.guid, mat);
+            (void)rw->set_material_param(inspected_asset.guid, key, value);
+        }
+    }
+    return true;
+}
+
+bool InspectorView::set_inspected_material_texture(AppContext& context, StringView key, TextureAssetHandle texture)
+{
+    if (inspected_asset.kind != InspectedAssetKind::MATERIAL) {
+        return false;
+    }
+
+    auto& mat = inspected_asset.material;
+    mat.set_texture(key, texture);
+
+    if (key == "albedo_map") {
+        mat.albedo_map = texture;
+    } else if (key == "normal_map") {
+        mat.normal_map = texture;
+    } else if (key == "metallic_roughness_map") {
+        mat.metallic_roughness_map = texture;
+    } else if (key == "emissive_map") {
+        mat.emissive_map = texture;
+    } else if (key == "occlusion_map") {
+        mat.occlusion_map = texture;
+    }
+
+    inspected_asset.dirty = true;
+
+    if (auto rw = context.services.try_get<RenderWorld*>(); rw && inspected_asset.guid != 0) {
+        rw->register_material(inspected_asset.guid, mat);
+        (void)rw->set_material_texture(inspected_asset.guid, key, texture);
+    }
+    return true;
+}
+
+void InspectorView::sync_material_to_render_world(AppContext& context)
+{
+    if (inspected_asset.kind != InspectedAssetKind::MATERIAL || inspected_asset.guid == 0) {
+        return;
+    }
+    if (auto rw = context.services.try_get<RenderWorld*>()) {
+        rw->register_material(inspected_asset.guid, inspected_asset.material);
+    }
+}
+
+bool InspectorView::save_import_metadata(AppContext& context, bool trigger_reimport)
+{
+    if (!inspected_asset.has_import || inspected_asset.import_path.empty() || inspected_asset.read_only) {
+        return false;
+    }
+
+    if (!write_text_file(inspected_asset.import_path, inspected_asset.import_json.dump(2))) {
+        inspected_asset.status_notice = "Failed to save .import metadata";
+        return false;
+    }
+
+    inspected_asset.import_dirty = false;
+    if (inspected_asset.kind == InspectedAssetKind::IMPORT_META) {
+        inspected_asset.dirty = false;
+    }
+    inspected_asset.status_notice = "Saved .import metadata";
+
+    if (trigger_reimport) {
+        if (auto ams = context.services.try_get<AssetServer*>()) {
+            Path source_path = inspected_asset.import_path;
+            source_path.replace_extension(""); // strip .import
+            if (fs::exists(source_path) && ams->has_cooker_for(source_path)) {
+                auto [full_path, rel_path] = ams->resolve_asset_path(source_path);
+                if (!rel_path.empty()) {
+                    (void)ams->import_asset(rel_path, true);
+                    inspected_asset.status_notice = "Saved & queued re-import";
+                }
+            }
+        }
+    }
+    return true;
+}
+
+bool InspectorView::save_inspected_asset(AppContext& context)
+{
+    if (!is_inspecting_asset() || inspected_asset.read_only || inspected_asset.file_path.empty()) {
+        return false;
+    }
+
+    auto   ams = context.services.try_get<AssetServer*>();
+    String path_str(inspected_asset.file_path.string());
+
+    switch (inspected_asset.kind) {
+        case InspectedAssetKind::MATERIAL:
+        {
+            bool ok = false;
+            if (ams) {
+                auto res = ams->save_asset(inspected_asset.material, path_str.c_str());
+                ok       = res.has_value();
+            }
+            if (!ok) {
+                auto saver = MaterialAsset::saver();
+                if (saver.save) {
+                    ok = saver.save(&inspected_asset.material, path_str.c_str());
+                }
+            }
+            if (!ok) {
+                inspected_asset.status_notice = "Failed to save material";
+                return false;
+            }
+            sync_material_to_render_world(context);
+            if (ams && inspected_asset.guid != 0) {
+                ams->reload_asset(inspected_asset.guid);
+            }
+            inspected_asset.dirty         = false;
+            inspected_asset.status_notice = "Material saved";
+            return true;
+        }
+        case InspectedAssetKind::MATERIAL_SHADER:
+        {
+            bool ok = false;
+            if (ams) {
+                auto res = ams->save_asset(inspected_asset.matshader, path_str.c_str());
+                ok       = res.has_value();
+            }
+            if (!ok) {
+                auto saver = MaterialShaderAsset::saver();
+                if (saver.save) {
+                    ok = saver.save(&inspected_asset.matshader, path_str.c_str());
+                }
+            }
+            if (!ok) {
+                inspected_asset.status_notice = "Failed to save .matshader";
+                return false;
+            }
+            MaterialValidationOptions opts{};
+            opts.fs_loader                = context.services.try_get<FileLoader*>();
+            inspected_asset.validation    = MaterialShaderAsset::validate_file(inspected_asset.file_path, opts);
+            inspected_asset.dirty         = false;
+            inspected_asset.status_notice = "Material shader saved";
+            return true;
+        }
+        case InspectedAssetKind::PIPELINE:
+        {
+            String toml_text = inspected_asset.pipeline.serialize_toml();
+            if (!write_text_file(inspected_asset.file_path, toml_text)) {
+                inspected_asset.status_notice = "Failed to save .pipeline";
+                return false;
+            }
+            inspected_asset.dirty         = false;
+            inspected_asset.status_notice = "Pipeline saved";
+            return true;
+        }
+        case InspectedAssetKind::IMPORT_META:
+            return save_import_metadata(context, false);
+        case InspectedAssetKind::GENERIC:
+            if (inspected_asset.has_import && inspected_asset.import_dirty) {
+                return save_import_metadata(context, false);
+            }
+            return false;
+        case InspectedAssetKind::NONE:
+        default:
+            return false;
+    }
+}
+
+bool InspectorView::revert_inspected_asset(AppContext& context)
+{
+    if (!is_inspecting_asset() || inspected_asset.file_path.empty()) {
+        return false;
+    }
+    Path   path  = inspected_asset.file_path;
+    String vpath = inspected_asset.vpath;
+    return inspect_asset(context, path, vpath);
+}
+
+const MaterialAsset* InspectorView::get_inspected_material() const
+{
+    return (inspected_asset.kind == InspectedAssetKind::MATERIAL) ? &inspected_asset.material : nullptr;
+}
+
+const MaterialShaderAsset* InspectorView::get_inspected_matshader() const
+{
+    return (inspected_asset.kind == InspectedAssetKind::MATERIAL_SHADER) ? &inspected_asset.matshader : nullptr;
+}
+
+const PipelineAsset* InspectorView::get_inspected_pipeline() const
+{
+    return (inspected_asset.kind == InspectedAssetKind::PIPELINE) ? &inspected_asset.pipeline : nullptr;
+}
+
+// -----------------------------------------------------------------------------
+// Asset Inspector Rendering
+// -----------------------------------------------------------------------------
+
+void InspectorView::draw_asset_inspector(AppContext& context)
+{
+    String title = inspected_asset.file_path.filename().string();
+    if (inspected_asset.dirty || inspected_asset.import_dirty) {
+        title += " *";
+    }
+
+    ui::row([&]() {
+        ui::label(LYRA_ICON_FILE);
+        ui::label(title.c_str());
+        ui::spacer();
+        if (inspected_asset.read_only) {
+            ui::badge("Read-Only", ui::StatusRole::Muted);
+        }
+        ui::button("Close", [&]() {
+            clear_inspected_asset();
+        },
+            ui::ButtonRole::Ghost);
+    });
+
+    if (!inspected_asset.vpath.empty()) {
+        ui::label(inspected_asset.vpath.c_str(), ui::StatusRole::Muted);
+    }
+
+    if (!inspected_asset.read_only && inspected_asset.kind != InspectedAssetKind::GENERIC) {
+        ui::row([&]() {
+            ui::disabled(!inspected_asset.dirty && !inspected_asset.import_dirty, [&]() {
+                ui::button(LYRA_ICON_SAVE " Save", [&]() {
+                    (void)save_inspected_asset(context);
+                },
+                    ui::ButtonRole::Primary);
+                ui::button(LYRA_ICON_REFRESH " Revert", [&]() {
+                    (void)revert_inspected_asset(context);
+                });
+            });
+        });
+    }
+
+    if (!inspected_asset.status_notice.empty()) {
+        ui::label(inspected_asset.status_notice.c_str(), ui::StatusRole::Info);
+    }
+
+    ui::separator();
+
+    switch (inspected_asset.kind) {
+        case InspectedAssetKind::MATERIAL:
+            draw_material_inspector(context);
+            break;
+        case InspectedAssetKind::MATERIAL_SHADER:
+            draw_matshader_inspector(context);
+            break;
+        case InspectedAssetKind::PIPELINE:
+            draw_pipeline_inspector(context);
+            break;
+        case InspectedAssetKind::IMPORT_META:
+            draw_import_metadata_section(context, true);
+            break;
+        case InspectedAssetKind::GENERIC:
+            ui::label("Generic asset file", ui::StatusRole::Muted);
+            break;
+        case InspectedAssetKind::NONE:
+        default:
+            break;
+    }
+
+    if (inspected_asset.kind != InspectedAssetKind::IMPORT_META && inspected_asset.has_import) {
+        draw_import_metadata_section(context, false);
+    }
+}
+
+void InspectorView::draw_material_inspector(AppContext& context)
+{
+    auto& mat       = inspected_asset.material;
+    bool  read_only = inspected_asset.read_only;
+
+    ui::section("Shader", LYRA_ICON_SETTINGS, [&]() {
+        ui::properties([&]() {
+            char shader_buf[128];
+            memset(shader_buf, 0, sizeof(shader_buf));
+            strncpy_s(shader_buf, sizeof(shader_buf), mat.shader_id.c_str(), sizeof(shader_buf) - 1);
+            ui::disabled(read_only, [&]() {
+                ui::text("Shader ID", shader_buf, sizeof(shader_buf), [&]() {
+                    if (mat.shader_id != shader_buf) {
+                        mat.shader_id         = shader_buf;
+                        inspected_asset.dirty = true;
+                        sync_material_to_render_world(context);
+                    }
+                });
+            });
+
+            char custom_buf[256];
+            memset(custom_buf, 0, sizeof(custom_buf));
+            strncpy_s(custom_buf, sizeof(custom_buf), mat.custom_shader_path.c_str(), sizeof(custom_buf) - 1);
+            ui::disabled(read_only, [&]() {
+                ui::text("Custom Shader", custom_buf, sizeof(custom_buf), [&]() {
+                    if (mat.custom_shader_path != custom_buf) {
+                        mat.custom_shader_path = custom_buf;
+                        inspected_asset.dirty  = true;
+                        sync_material_to_render_world(context);
+                    }
+                });
+            });
+        });
+
+        if (!read_only) {
+            constexpr CString presets[] = {"lyra:Standard", "lyra:Unlit", "lyra:Clearcoat", "lyra:Subsurface", "lyra:Toon"};
+            ui::row([&]() {
+                for (CString preset : presets) {
+                    bool active = (mat.shader_id == preset);
+                    ui::button(preset + 5, [&, preset]() {
+                        mat.shader_id         = preset;
+                        inspected_asset.dirty = true;
+                        sync_material_to_render_world(context);
+                    },
+                        active ? ui::ButtonRole::Primary : ui::ButtonRole::Ghost);
+                }
+            });
+        }
+    });
+
+    ui::section("Surface Parameters", LYRA_ICON_SCENE, [&]() {
+        ui::disabled(read_only, [&]() {
+            ui::properties([&]() {
+                ui::ColorConfig rgba_cfg;
+                rgba_cfg.alpha = true;
+                ui::color("Base Color", mat.base_color_factor, [&]() {
+                    (void)set_inspected_material_param(context, "base_color", mat.base_color_factor);
+                },
+                    rgba_cfg);
+
+                ui::ColorConfig hdr_cfg;
+                hdr_cfg.hdr = true;
+                ui::color("Emissive", mat.emissive_factor, [&]() {
+                    (void)set_inspected_material_param(context, "emissive", mat.emissive_factor);
+                },
+                    hdr_cfg);
+
+                ui::ScalarConfig unit_cfg{0.01f, 0.0f, 1.0f, 0.0f};
+                ui::number("Metallic", mat.metallic_factor, [&]() {
+                    (void)set_inspected_material_param(context, "metallic", mat.metallic_factor);
+                },
+                    unit_cfg);
+
+                ui::number("Roughness", mat.roughness_factor, [&]() {
+                    (void)set_inspected_material_param(context, "roughness", mat.roughness_factor);
+                },
+                    unit_cfg);
+
+                ui::number("Clear Coat", mat.clear_coat_factor, [&]() {
+                    (void)set_inspected_material_param(context, "clear_coat", mat.clear_coat_factor);
+                },
+                    unit_cfg);
+
+                ui::number("Clear Coat Roughness", mat.clear_coat_roughness, [&]() {
+                    (void)set_inspected_material_param(context, "clear_coat_roughness", mat.clear_coat_roughness);
+                },
+                    unit_cfg);
+
+                ui::number("Occlusion", mat.occlusion_strength, [&]() {
+                    (void)set_inspected_material_param(context, "occlusion", mat.occlusion_strength);
+                },
+                    unit_cfg);
+
+                ui::ScalarConfig normal_cfg{0.02f, 0.0f, 4.0f, 1.0f};
+                ui::number("Normal Scale", mat.normal_scale, [&]() {
+                    (void)set_inspected_material_param(context, "normal_scale", mat.normal_scale);
+                },
+                    normal_cfg);
+
+                ui::number("Alpha Cutoff", mat.alpha_cutoff, [&]() {
+                    (void)set_inspected_material_param(context, "alpha_cutoff", mat.alpha_cutoff);
+                },
+                    unit_cfg);
+            });
+        });
+    });
+
+    ui::section("Textures", LYRA_ICON_FILE, [&]() {
+        ui::disabled(read_only, [&]() {
+            ui::properties([&]() {
+                auto draw_tex_slot = [&](CString label, CString key, TextureAssetHandle& handle) {
+                    GUID   guid     = handle.guid;
+                    String slot_key = String("mat_tex:") + key;
+                    if (draw_asset_slot(context, asset_picker, slot_key, label, guid, TextureAsset::type, "TextureAssetHandle")) {
+                        handle = TextureAssetHandle(guid);
+                        (void)set_inspected_material_texture(context, key, handle);
+                    }
+                };
+
+                draw_tex_slot("Albedo Map", "albedo_map", mat.albedo_map);
+                draw_tex_slot("Normal Map", "normal_map", mat.normal_map);
+                draw_tex_slot("Metallic Roughness", "metallic_roughness_map", mat.metallic_roughness_map);
+                draw_tex_slot("Emissive Map", "emissive_map", mat.emissive_map);
+                draw_tex_slot("Occlusion Map", "occlusion_map", mat.occlusion_map);
+
+                Vector<String> custom_tex_keys;
+                for (const auto& [k, _] : mat.textures) {
+                    if (!is_standard_pbr_texture(k)) {
+                        custom_tex_keys.push_back(k);
+                    }
+                }
+                std::sort(custom_tex_keys.begin(), custom_tex_keys.end());
+                for (const auto& k : custom_tex_keys) {
+                    GUID   guid     = mat.textures[k].guid;
+                    String slot_key = "mat_custom_tex:" + k;
+                    if (draw_asset_slot(context, asset_picker, slot_key, k.c_str(), guid, TextureAsset::type, "TextureAssetHandle")) {
+                        (void)set_inspected_material_texture(context, k, TextureAssetHandle(guid));
+                    }
+                }
+            });
+        });
+    });
+
+    // dynamic custom shader parameters beyond standard PBR keys
+    Vector<String> custom_param_keys;
+    for (const auto& [k, _] : mat.params) {
+        if (!is_standard_pbr_param(k)) {
+            custom_param_keys.push_back(k);
+        }
+    }
+    if (!custom_param_keys.empty()) {
+        std::sort(custom_param_keys.begin(), custom_param_keys.end());
+        ui::section("Custom Parameters", LYRA_ICON_SETTINGS, [&]() {
+            ui::disabled(read_only, [&]() {
+                ui::properties([&]() {
+                    for (const auto& key : custom_param_keys) {
+                        auto& val = mat.params[key];
+                        std::visit([&](auto& v) {
+                            using T = std::decay_t<decltype(v)>;
+                            if constexpr (std::is_same_v<T, bool>) {
+                                ui::toggle(key.c_str(), v, [&](const bool&) {
+                                    (void)set_inspected_material_param(context, key, v);
+                                });
+                            } else if constexpr (std::is_same_v<T, int>) {
+                                ui::integer(key.c_str(), v, [&]() {
+                                    (void)set_inspected_material_param(context, key, v);
+                                });
+                            } else if constexpr (std::is_same_v<T, uint>) {
+                                int iv = static_cast<int>(v);
+                                ui::integer(key.c_str(), iv, [&]() {
+                                    v = static_cast<uint>(std::max(0, iv));
+                                    (void)set_inspected_material_param(context, key, v);
+                                });
+                            } else if constexpr (std::is_same_v<T, float>) {
+                                ui::number(key.c_str(), v, [&]() {
+                                    (void)set_inspected_material_param(context, key, v);
+                                });
+                            } else if constexpr (std::is_same_v<T, Vector2>) {
+                                ui::vec2(key.c_str(), v, [&]() {
+                                    (void)set_inspected_material_param(context, key, v);
+                                });
+                            } else if constexpr (std::is_same_v<T, Vector3>) {
+                                ui::vec3(key.c_str(), v, [&]() {
+                                    (void)set_inspected_material_param(context, key, v);
+                                });
+                            } else if constexpr (std::is_same_v<T, Vector4>) {
+                                ui::ColorConfig cfg;
+                                cfg.alpha = true;
+                                ui::color(key.c_str(), v, [&]() {
+                                    (void)set_inspected_material_param(context, key, v);
+                                },
+                                    cfg);
+                            }
+                        },
+                            val);
+                    }
+                });
+            });
+        });
+    }
+
+    ui::section("Pipeline State", LYRA_ICON_SETTINGS, [&]() {
+        ui::disabled(read_only, [&]() {
+            ui::properties([&]() {
+                ui::enumeration<MaterialBlendMode>("Blend Mode", mat.blend_mode, [&](const MaterialBlendMode&) {
+                    inspected_asset.dirty = true;
+                    sync_material_to_render_world(context);
+                });
+                ui::enumeration<GPUCullMode>("Cull Mode", mat.cull_mode, [&](const GPUCullMode&) {
+                    inspected_asset.dirty = true;
+                    sync_material_to_render_world(context);
+                });
+                ui::toggle("Depth Write", mat.depth_write, [&](const bool&) {
+                    inspected_asset.dirty = true;
+                    sync_material_to_render_world(context);
+                });
+                ui::toggle("Depth Test", mat.depth_test, [&](const bool&) {
+                    inspected_asset.dirty = true;
+                    sync_material_to_render_world(context);
+                });
+            });
+        });
+    });
+}
+
+void InspectorView::draw_matshader_inspector(AppContext& context)
+{
+    auto& shader    = inspected_asset.matshader;
+    bool  read_only = inspected_asset.read_only;
+
+    ui::section("Material Shader", LYRA_ICON_SETTINGS, [&]() {
+        ui::disabled(read_only, [&]() {
+            ui::properties([&]() {
+                auto text_prop = [&](CString label, String& target) {
+                    char buf[256];
+                    memset(buf, 0, sizeof(buf));
+                    strncpy_s(buf, sizeof(buf), target.c_str(), sizeof(buf) - 1);
+                    ui::text(label, buf, sizeof(buf), [&]() {
+                        if (target != buf) {
+                            target                = buf;
+                            inspected_asset.dirty = true;
+                        }
+                    });
+                };
+
+                text_prop("Shader ID", shader.shader_id);
+                text_prop("Display Name", shader.shader_name);
+                text_prop("Slang Module", shader.shader_module);
+                text_prop("Shader Type", shader.shader_type);
+
+                ui::enumeration<MaterialDomain>("Domain", shader.domain, [&](const MaterialDomain&) {
+                    inspected_asset.dirty = true;
+                });
+                ui::enumeration<MaterialBlendMode>("Blend Mode", shader.blend_mode, [&](const MaterialBlendMode&) {
+                    inspected_asset.dirty = true;
+                });
+                ui::enumeration<GPUCullMode>("Cull Mode", shader.cull_mode, [&](const GPUCullMode&) {
+                    inspected_asset.dirty = true;
+                });
+                ui::toggle("Depth Write", shader.depth_write, [&](const bool&) {
+                    inspected_asset.dirty = true;
+                });
+                ui::toggle("Depth Test", shader.depth_test, [&](const bool&) {
+                    inspected_asset.dirty = true;
+                });
+            });
+        });
+    });
+
+    ui::section("Validation", LYRA_ICON_INFO, [&]() {
+        ui::row([&]() {
+            if (inspected_asset.validation.ok()) {
+                ui::badge("Valid", ui::StatusRole::Success);
+            } else {
+                ui::badge("Errors", ui::StatusRole::Error);
+            }
+            ui::spacer();
+            ui::button(LYRA_ICON_REFRESH " Validate", [&]() {
+                MaterialValidationOptions opts{};
+                opts.fs_loader             = context.services.try_get<FileLoader*>();
+                opts.compiler              = context.services.try_get<Compiler*>();
+                inspected_asset.validation = MaterialShaderAsset::validate_file(inspected_asset.file_path, opts);
+            });
+        });
+
+        for (const auto& diag : inspected_asset.validation.diagnostics) {
+            auto role = (diag.severity == MaterialValidationSeverity::ERROR) ? ui::StatusRole::Error : ui::StatusRole::Warning;
+            ui::label(diag.message.c_str(), role);
+        }
+    });
+}
+
+void InspectorView::draw_pipeline_inspector(AppContext&)
+{
+    auto& pipe      = inspected_asset.pipeline;
+    bool  read_only = inspected_asset.read_only;
+
+    ui::section("Pipeline Configuration", LYRA_ICON_SETTINGS, [&]() {
+        ui::disabled(read_only, [&]() {
+            ui::properties([&]() {
+                ui::enumeration<PipelineType>("Type", pipe.pipeline_type, [&](const PipelineType&) {
+                    inspected_asset.dirty = true;
+                });
+
+                auto text_prop = [&](CString label, String& target) {
+                    char buf[256];
+                    memset(buf, 0, sizeof(buf));
+                    strncpy_s(buf, sizeof(buf), target.c_str(), sizeof(buf) - 1);
+                    ui::text(label, buf, sizeof(buf), [&]() {
+                        if (target != buf) {
+                            target                = buf;
+                            inspected_asset.dirty = true;
+                        }
+                    });
+                };
+
+                text_prop("Shader Module", pipe.shader.module);
+                if (pipe.pipeline_type == PipelineType::RENDER) {
+                    text_prop("Vertex Entry", pipe.shader.vertex_entry);
+                    text_prop("Fragment Entry", pipe.shader.fragment_entry);
+                } else {
+                    text_prop("Compute Entry", pipe.shader.compute_entry);
+                }
+            });
+        });
+    });
+
+    if (pipe.pipeline_type == PipelineType::RENDER) {
+        ui::section("Raster & Depth State", LYRA_ICON_SETTINGS, [&]() {
+            ui::disabled(read_only, [&]() {
+                ui::properties([&]() {
+                    ui::enumeration<GPUPrimitiveTopology>("Topology", pipe.primitive.topology, [&](const GPUPrimitiveTopology&) {
+                        inspected_asset.dirty = true;
+                    });
+                    ui::enumeration<GPUFrontFace>("Front Face", pipe.primitive.front_face, [&](const GPUFrontFace&) {
+                        inspected_asset.dirty = true;
+                    });
+                    ui::enumeration<GPUCullMode>("Cull Mode", pipe.primitive.cull_mode, [&](const GPUCullMode&) {
+                        inspected_asset.dirty = true;
+                    });
+
+                    bool has_depth = pipe.depth_stencil.has_value();
+                    ui::toggle("Depth Stencil", has_depth, [&](const bool& enabled) {
+                        if (enabled && !pipe.depth_stencil.has_value()) {
+                            pipe.depth_stencil = GPUDepthStencilState{};
+                        } else if (!enabled) {
+                            pipe.depth_stencil.reset();
+                        }
+                        inspected_asset.dirty = true;
+                    });
+
+                    if (pipe.depth_stencil.has_value()) {
+                        ui::toggle("Depth Write", pipe.depth_stencil->depth_write_enabled, [&](const bool&) {
+                            inspected_asset.dirty = true;
+                        });
+                        ui::enumeration<GPUCompareFunction>("Depth Compare", pipe.depth_stencil->depth_compare, [&](const GPUCompareFunction&) {
+                            inspected_asset.dirty = true;
+                        });
+                    }
+                });
+            });
+        });
+
+        ui::section("Color Targets", LYRA_ICON_SCENE, [&]() {
+            String summary = std::to_string(pipe.targets.size()) + " target(s)";
+            ui::label(summary.c_str(), ui::StatusRole::Muted);
+            for (usize i = 0; i < pipe.targets.size(); ++i) {
+                String line = "Target " + std::to_string(i) + ": " + String(enum_to_string(pipe.targets[i].format));
+                ui::label(line.c_str());
+            }
+        });
+    }
+}
+
+void InspectorView::draw_import_metadata_section(AppContext& context, bool standalone)
+{
+    if (!inspected_asset.has_import || !inspected_asset.import_json.is_object()) {
+        if (standalone) {
+            ui::label("Unable to parse .import JSON metadata", ui::StatusRole::Error);
+        }
+        return;
+    }
+
+    auto& j         = inspected_asset.import_json;
+    bool  read_only = inspected_asset.read_only;
+
+    ui::section("Import Metadata", LYRA_ICON_IMPORT, [&]() {
+        if (j.contains("guid")) {
+            String guid_line = "GUID: " + j["guid"].dump();
+            ui::label(guid_line.c_str(), ui::StatusRole::Muted);
+        }
+        if (j.contains("type") && j["type"].is_string()) {
+            String type_line = "Type: " + j["type"].get<String>();
+            ui::label(type_line.c_str(), ui::StatusRole::Muted);
+        }
+        if (j.contains("dependencies") && j["dependencies"].is_array()) {
+            String dep_line = "Dependencies: " + std::to_string(j["dependencies"].size());
+            ui::label(dep_line.c_str(), ui::StatusRole::Muted);
+        }
+
+        ui::properties([&]() {
+            if (draw_json_object_fields(j, "", read_only)) {
+                inspected_asset.import_dirty = true;
+                if (standalone) {
+                    inspected_asset.dirty = true;
+                }
+            }
+        });
+
+        if (!read_only) {
+            ui::separator();
+            ui::row([&]() {
+                ui::button(LYRA_ICON_IMPORT " Save & Re-import", [&]() {
+                    (void)save_import_metadata(context, true);
+                },
+                    ui::ButtonRole::Primary);
+            });
+        }
+    });
+}
+
+// -----------------------------------------------------------------------------
+// Entity Inspector Rendering
+// -----------------------------------------------------------------------------
 
 void InspectorView::flush_pending_edit(AppContext& context, World& world)
 {
@@ -640,6 +1641,17 @@ void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode 
             bool is_disabled = comp.is_disabled ? comp.is_disabled(world, node) : false;
             bool changed     = false;
 
+            ComponentSlotHookContext hook_ctx{
+                .context   = &context,
+                .view      = this,
+                .entity    = node.entity,
+                .comp_name = comp.name,
+            };
+            InspectHooks hooks{
+                .user           = &hook_ctx,
+                .edit_reference = &edit_component_reference_hook,
+            };
+
             auto comp_menu = [&]() {
                 if (comp.reset_component) {
                     ui::menu_item(LYRA_ICON_REFRESH " Reset to Defaults", [&]() {
@@ -677,7 +1689,7 @@ void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode 
                         },
                         comp_menu,
                         [&]() {
-                            changed = comp.inspect_fields(world, node);
+                            changed = comp.inspect_fields(world, node, &hooks);
                         });
                 } else {
                     ui::section(
@@ -685,11 +1697,11 @@ void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode 
                         component_icon(comp),
                         comp_menu,
                         [&]() {
-                            changed = comp.inspect_fields(world, node);
+                            changed = comp.inspect_fields(world, node, &hooks);
                         });
                 }
             } else {
-                changed = comp.inspect(world, node);
+                changed = comp.inspect(world, node, &hooks);
             }
 
             if (changed) {

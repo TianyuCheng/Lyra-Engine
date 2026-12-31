@@ -292,7 +292,8 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
             }
         }
 
-        ss << "    inline bool inspect_fields__" << comp.name << "(World& world, SceneNode node)\n    {\n";
+        ss << "    inline bool inspect_fields__" << comp.name << "(World& world, SceneNode node, const InspectHooks* hooks = nullptr)\n    {\n";
+        ss << "        (void)hooks;\n";
         ss << "        if (!world.any_of<" << comp.name << ">(node)) return false;\n";
         if (!has_visible_fields) {
             ss << "        ui::label(\"No editable properties\", ui::StatusRole::Muted);\n";
@@ -379,8 +380,18 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
                     ss << indent << "    using FieldType = std::decay_t<decltype(val)>;\n";
                     ss << indent << "    if constexpr (std::is_enum_v<FieldType>) {\n";
                     ss << indent << "        ui::enumeration<FieldType>(\"" << label << "\", val, [&](const FieldType&) { changed = true; });\n";
-                    ss << indent << "    } else if constexpr (requires { val.valid(); }) {\n";
-                    ss << indent << "        ui::label(val.valid() ? \"" << label << ": Bound\" : \"" << label << ": None\");\n";
+                    ss << indent << "    } else if constexpr (requires { val.guid; val.valid(); }) {\n";
+                    ss << indent << "        if (hooks && hooks->edit_reference) {\n";
+                    ss << indent << "            UUID ref_type{};\n";
+                    ss << indent << "            if constexpr (requires { FieldType::type; }) {\n";
+                    ss << indent << "                ref_type = FieldType::type;\n";
+                    ss << indent << "            }\n";
+                    ss << indent << "            if (hooks->edit_reference(hooks->user, \"" << label << "\", val.guid, ref_type, \"" << field.type << "\")) {\n";
+                    ss << indent << "                changed = true;\n";
+                    ss << indent << "            }\n";
+                    ss << indent << "        } else {\n";
+                    ss << indent << "            ui::label(val.valid() ? \"" << label << ": Bound\" : \"" << label << ": None\");\n";
+                    ss << indent << "        }\n";
                     ss << indent << "    }\n";
                     ss << indent << "}(component." << field.name << ");\n";
                 }
@@ -395,11 +406,11 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
             ss << "    }\n\n";
         }
 
-        ss << "    inline bool inspect__" << comp.name << "(World& world, SceneNode node)\n    {\n";
+        ss << "    inline bool inspect__" << comp.name << "(World& world, SceneNode node, const InspectHooks* hooks = nullptr)\n    {\n";
         ss << "        if (!world.any_of<" << comp.name << ">(node)) return false;\n";
         ss << "        bool changed = false;\n";
         ss << "        ui::section(\"" << title << "\", " << icon << ", [&]() {\n";
-        ss << "            changed = inspect_fields__" << comp.name << "(world, node);\n";
+        ss << "            changed = inspect_fields__" << comp.name << "(world, node, hooks);\n";
         ss << "        });\n";
         ss << "        return changed;\n";
         ss << "    }\n\n";
@@ -494,8 +505,8 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
             ss << "                    }\n";
             ss << "                }\n";
             ss << "            },\n";
-            ss << "            .inspect        = [](World& world, SceneNode node) -> bool { return inspect__" << comp.name << "(world, node); },\n";
-            ss << "            .inspect_fields = [](World& world, SceneNode node) -> bool { return inspect_fields__" << comp.name << "(world, node); },\n";
+            ss << "            .inspect        = [](World& world, SceneNode node, const InspectHooks* hooks) -> bool { return inspect__" << comp.name << "(world, node, hooks); },\n";
+            ss << "            .inspect_fields = [](World& world, SceneNode node, const InspectHooks* hooks) -> bool { return inspect_fields__" << comp.name << "(world, node, hooks); },\n";
             ss << "        }";
             if (i + 1 < module.components.size()) ss << ",";
             ss << "\n";

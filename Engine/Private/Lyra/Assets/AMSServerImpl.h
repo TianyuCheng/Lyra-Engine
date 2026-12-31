@@ -87,6 +87,7 @@ namespace lyra
         void shutdown();
         auto get_guid(FSPath path) const -> AssetID;
         auto get_path(AssetID guid) const -> String;
+        auto list_assets(Optional<AssetTypeID> type_filter) const -> Vector<AssetRegistryInfo>;
         void register_asset_entry(AssetID guid, const Path& path, AssetTypeID type_id, const Vector<AssetID>& dependencies, const Path& cooked_path);
         auto get_asset(AssetTypeID type_id, RawAssetHandle handle) -> Ref<const void>;
         auto load_asset(AssetTypeID type_id, FSPath path) -> Result<RawAssetHandle>;

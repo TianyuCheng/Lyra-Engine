@@ -48,6 +48,9 @@ namespace lyra::ui
     // standardized property sheet (pre-calculated label auto-fit on wide views, adaptive stacked layout on narrow views)
     void properties(ActionRef content, float min_widget_width = 120.0f);
 
+    // custom widget row aligned inside ui::properties(...)
+    void field(CString label, ActionRef content);
+
     // vector inputs
     void vec3(CString label, Vector3& value, const VectorConfig& config = {});
     void vec3(CString label, Vector3& value, ActionRef on_change, const VectorConfig& config = {});

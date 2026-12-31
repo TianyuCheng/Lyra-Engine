@@ -17,6 +17,8 @@ target_sources(lyra-editor PRIVATE
   Common/Colors.h
   Common/EditorActions.h
   Common/EditorActions.cpp
+  Common/EditorAssetSlot.h
+  Common/EditorAssetSlot.cpp
   Common/EditorCommands.h
   Common/EditorCommands.cpp
   Common/EditorLayout.h

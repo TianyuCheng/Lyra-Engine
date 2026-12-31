@@ -85,6 +85,118 @@ StringView AssetBrowserView::get_current_scheme() const
     return (active_domain == AssetBrowserDomain::Sys) ? vfs::SchemeSys : vfs::SchemeApp;
 }
 
+Optional<Path> AssetBrowserView::get_selected_asset_path() const
+{
+    if (selection.size() != 1) {
+        return std::nullopt;
+    }
+
+    Path            candidate = curr / selection.items[0];
+    std::error_code ec;
+    if (fs::exists(candidate, ec) && fs::is_regular_file(candidate, ec)) {
+        return candidate;
+    }
+    return std::nullopt;
+}
+
+String AssetBrowserView::get_selected_asset_vpath() const
+{
+    auto selected = get_selected_asset_path();
+    if (!selected) {
+        return {};
+    }
+
+    std::error_code ec;
+    Path            rel = fs::relative(*selected, root, ec);
+    String          sub = (!ec && !rel.empty() && *rel.begin() != "..")
+                              ? rel.generic_string()
+                              : selected->filename().generic_string();
+    return VFSPath(get_current_scheme(), sub).to_string();
+}
+
+bool AssetBrowserView::select_asset_file(const Path& file_path)
+{
+    std::error_code ec;
+    if (file_path.empty() || !fs::exists(file_path, ec) || !fs::is_regular_file(file_path, ec)) {
+        return false;
+    }
+
+    AssetBrowserDomain target_domain = active_domain;
+    Path               rel_app       = fs::relative(file_path, app_root, ec);
+    if (!ec && !rel_app.empty() && *rel_app.begin() != "..") {
+        target_domain = AssetBrowserDomain::App;
+    } else if (!sys_root.empty()) {
+        ec.clear();
+        Path rel_sys = fs::relative(file_path, sys_root, ec);
+        if (!ec && !rel_sys.empty() && *rel_sys.begin() != "..") {
+            target_domain = AssetBrowserDomain::Sys;
+        }
+    }
+
+    Path parent_dir = file_path.parent_path();
+    navigate_to(parent_dir, target_domain, true);
+    perform_update_directory(parent_dir, true);
+    selection.select_only(file_path.filename().string());
+    ++selection_version;
+    return true;
+}
+
+bool AssetBrowserView::locate_asset(StringView vpath_or_rel)
+{
+    if (vpath_or_rel.empty()) {
+        return false;
+    }
+
+    VFSPath            vp = VFSPath::parse(vpath_or_rel);
+    Path               target_path;
+    AssetBrowserDomain target_domain = AssetBrowserDomain::App;
+
+    if (vp.is_valid()) {
+        if (vp.scheme == vfs::SchemeSys && !sys_root.empty()) {
+            target_domain = AssetBrowserDomain::Sys;
+            target_path   = sys_root / Path(vp.path);
+        } else {
+            target_domain = AssetBrowserDomain::App;
+            target_path   = app_root / Path(vp.path);
+        }
+    } else {
+        Path raw(vpath_or_rel);
+        if (raw.is_absolute()) {
+            return select_asset_file(raw);
+        }
+        target_path = app_root / raw;
+    }
+
+    std::error_code ec;
+    if (!fs::exists(target_path, ec) || !fs::is_regular_file(target_path, ec)) {
+        return false;
+    }
+
+    Path parent_dir = target_path.parent_path();
+    navigate_to(parent_dir, target_domain, true);
+    perform_update_directory(parent_dir, true);
+    selection.select_only(target_path.filename().string());
+    ++selection_version;
+    return true;
+}
+
+std::pair<GUITextureHandle, Vector2> AssetBrowserView::get_asset_thumbnail(StringView vpath) const
+{
+    if (vpath.empty()) {
+        return {GUITextureHandle{}, Vector2(0.0f, 0.0f)};
+    }
+
+    VFSPath vp   = VFSPath::parse(vpath);
+    Path    p    = vp.is_valid() ? Path(vp.path) : Path(vpath);
+    String  name = p.filename().string();
+    auto    it   = thumbnails.find(name);
+    if (it != thumbnails.end() && it->second.valid) {
+        return {it->second.gui_texture.texid,
+            Vector2(static_cast<float>(it->second.texture.width), static_cast<float>(it->second.texture.height))};
+    }
+    return {GUITextureHandle{}, Vector2(0.0f, 0.0f)};
+}
+
 AssetBrowserView::~AssetBrowserView()
 {
     if (ams) ams->set_on_filesystem_changed({});
@@ -592,6 +704,7 @@ void AssetBrowserView::show_item(AppContext& context, StringView name, bool is_f
             selection.toggle(name);
         else
             selection.select_only(name);
+        ++selection_version;
     };
 
     Path item_path = curr / name;
@@ -643,6 +756,10 @@ void AssetBrowserView::show_item(AppContext& context, StringView name, bool is_f
             });
         } else if (ext == ".scene") {
             ui::drag_drop_source("LYRA_ASSET_SCENE", vpath.c_str(), vpath.size() + 1, [&]() {
+                ui::label(name.data());
+            });
+        } else {
+            ui::drag_drop_source("LYRA_ASSET_FILE", vpath.c_str(), vpath.size() + 1, [&]() {
                 ui::label(name.data());
             });
         }

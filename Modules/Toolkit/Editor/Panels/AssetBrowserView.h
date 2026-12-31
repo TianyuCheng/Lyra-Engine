@@ -39,6 +39,14 @@ namespace lyra
         auto get_app_root() const -> const Path& { return app_root; }
         auto get_sys_root() const -> const Path& { return sys_root; }
 
+        // asset selection, locate & thumbnail queries
+        auto  get_selected_asset_path() const -> Optional<Path>;
+        auto  get_selected_asset_vpath() const -> String;
+        ulong get_selection_version() const { return selection_version; }
+        bool  select_asset_file(const Path& file_path);
+        bool  locate_asset(StringView vpath_or_rel);
+        auto  get_asset_thumbnail(StringView vpath) const -> std::pair<GUITextureHandle, Vector2>;
+
         bool did_consume_delete_key() const { return consumed_delete_key; }
 
         void bind(Application& app);
@@ -144,6 +152,7 @@ namespace lyra
         float              notification_timer      = 0.0f;
 
         SelectionModel selection;
+        ulong          selection_version    = 0;
         bool           is_marquee_selecting = false;
         Vector2        marquee_start_pos    = {0.0f, 0.0f};
         Vector<String> initial_selection    = {};

@@ -1,9 +1,14 @@
+#include <fstream>
+
 #include <doctest/doctest.h>
 
+#include <Lyra/Assets.hpp>
+#include <Lyra/Rendering.hpp>
 #include <Lyra/Scripting.hpp>
 #include <Lyra/Components.hpp>
 
 #include "EditorTestHarness.h"
+#include "Common/EditorAssetSlot.h"
 
 using namespace lyra;
 using namespace lyra::testing;
@@ -193,4 +198,200 @@ TEST_CASE("editor::inspector::copy_and_paste_component_values")
     CHECK_NE(world.get_component<PointLight>(dst).intensity, doctest::Approx(321.5f));
     CHECK_FALSE(world.any_of<Disabled<PointLight>>(dst));
     REQUIRE(harness.step(2));
+}
+
+TEST_CASE("editor::inspector::asset_slot_picker_type_filter_locate_and_undo")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx       = harness.context();
+    auto& world     = harness.world();
+    auto& inspector = harness.editor().inspector;
+    auto& browser   = harness.editor().files;
+    auto& ams       = harness.asset_server();
+
+    // create a standalone material file in the temp project Assets folder
+    Path          mat_os_path = harness.project().get_assets_root() / "custom_slot.material";
+    MaterialAsset sample_mat{};
+    sample_mat.shader_id        = "lyra:Standard";
+    sample_mat.roughness_factor = 0.42f;
+    REQUIRE(ams.save_asset(sample_mat, mat_os_path.string().c_str()).has_value());
+
+    constexpr AssetID mat_guid = 0xAA00000000000011ULL;
+    constexpr AssetID tex_guid = 0xBB00000000000022ULL;
+    ams.register_asset_entry(mat_guid, Path("app://custom_slot.material"), MaterialAsset::type);
+    ams.register_asset_entry(tex_guid, Path("app://dummy_albedo.png"), TextureAsset::type);
+
+    // 1. AssetServer::list_assets filters strictly by AssetTypeID
+    auto listed_mats = ams.list_assets(MaterialAsset::type);
+    bool found_mat   = false;
+    for (const auto& entry : listed_mats) {
+        CHECK_EQ(entry.type, MaterialAsset::type);
+        if (entry.guid == mat_guid) {
+            found_mat = true;
+        }
+    }
+    CHECK(found_mat);
+
+    // 2. collect_compatible_assets includes procedural meshes for MeshAsset and rejects mismatched types
+    auto mesh_entries  = collect_compatible_assets(ctx, MeshAsset::type);
+    bool has_proc_cube = false;
+    for (const auto& e : mesh_entries) {
+        if (e.guid == PROCEDURAL_CUBE_GUID) {
+            has_proc_cube = true;
+        }
+        CHECK_NE(e.guid, mat_guid);
+        CHECK_NE(e.guid, tex_guid);
+    }
+    CHECK(has_proc_cube);
+
+    // 3. resolve_asset_guid_for_type accepts matching extension/type and rejects mismatched type
+    auto resolved_mat = resolve_asset_guid_for_type(ctx, "app://custom_slot.material", MaterialAsset::type);
+    REQUIRE(resolved_mat.has_value());
+    CHECK_EQ(*resolved_mat, mat_guid);
+    CHECK_FALSE(resolve_asset_guid_for_type(ctx, "app://custom_slot.material", TextureAsset::type).has_value());
+
+    // 4. BindGen InspectHooks routes Mesh::material through EditorAssetSlot with Undo support
+    Entity cube = create_primitive_entity(ctx, PrimitiveMeshKind::CUBE);
+    REQUIRE((cube != entt::null));
+    REQUIRE(harness.step(2));
+
+    AssetID orig_mat_guid = world.get_component<Mesh>(cube).material.guid;
+    String  slot_key      = "ent:" + std::to_string(static_cast<uint>(cube)) + ":Mesh:Material";
+    harness.scene_manager().set_dirty(false);
+
+    inspector.get_asset_picker().open_for_slot(slot_key, "Material", orig_mat_guid, MaterialAsset::type, "Material");
+    inspector.get_asset_picker().submit_result(mat_guid);
+    REQUIRE(harness.step(2));
+
+    CHECK_EQ(world.get_component<Mesh>(cube).material.guid, mat_guid);
+    CHECK(harness.scene_manager().is_dirty());
+
+    CHECK(ui::command::execute("edit.undo"));
+    REQUIRE(harness.step(1));
+    CHECK_EQ(world.get_component<Mesh>(cube).material.guid, orig_mat_guid);
+
+    // 5. AssetBrowserView::locate_asset selects the file cleanly
+    CHECK(browser.locate_asset("app://custom_slot.material"));
+    auto selected_path = browser.get_selected_asset_path();
+    REQUIRE(selected_path.has_value());
+    CHECK_EQ(selected_path->filename().string(), "custom_slot.material");
+}
+
+TEST_CASE("editor::inspector::live_material_asset_inspector_and_render_world")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx       = harness.context();
+    auto& inspector = harness.editor().inspector;
+    auto& browser   = harness.editor().files;
+    auto& ams       = harness.asset_server();
+
+    Path          mat_path = harness.project().get_assets_root() / "hero.material";
+    MaterialAsset initial_mat{};
+    initial_mat.shader_id         = "lyra:Standard";
+    initial_mat.base_color_factor = Vector4(0.5f, 0.5f, 0.5f, 1.0f);
+    initial_mat.roughness_factor  = 0.8f;
+    REQUIRE(ams.save_asset(initial_mat, mat_path.string().c_str()).has_value());
+
+    constexpr AssetID mat_guid = 0xCC00000000000033ULL;
+    ams.register_asset_entry(mat_guid, Path("app://hero.material"), MaterialAsset::type);
+
+    // selecting the material file in AssetBrowserView switches InspectorView into Material Asset mode
+    REQUIRE(browser.select_asset_file(mat_path));
+    REQUIRE(harness.step(2));
+    REQUIRE(inspector.is_inspecting_asset());
+    CHECK_EQ(inspector.get_inspected_asset_kind(), InspectedAssetKind::MATERIAL);
+    REQUIRE(inspector.get_inspected_material() != nullptr);
+    CHECK_EQ(inspector.get_inspected_material()->roughness_factor, doctest::Approx(0.8f));
+
+    // live-edit parameters & texture slot (syncs to RenderWorld::set_material_param / set_material_texture)
+    CHECK(inspector.set_inspected_material_param(ctx, "roughness", 0.25f));
+    CHECK(inspector.set_inspected_material_param(ctx, "base_color", Vector4(0.9f, 0.2f, 0.1f, 1.0f)));
+    CHECK(inspector.set_inspected_material_texture(ctx, "albedo_map", TextureAssetHandle(0x123456ULL)));
+    CHECK(inspector.is_inspected_asset_dirty());
+    REQUIRE(harness.step(2));
+
+    // save & revert round-trip verifies disk persistence
+    REQUIRE(inspector.save_inspected_asset(ctx));
+    CHECK_FALSE(inspector.is_inspected_asset_dirty());
+
+    CHECK(inspector.set_inspected_material_param(ctx, "roughness", 0.99f));
+    CHECK(inspector.is_inspected_asset_dirty());
+    REQUIRE(inspector.revert_inspected_asset(ctx));
+    CHECK_FALSE(inspector.is_inspected_asset_dirty());
+    REQUIRE(inspector.get_inspected_material() != nullptr);
+    CHECK_EQ(inspector.get_inspected_material()->roughness_factor, doctest::Approx(0.25f));
+    CHECK_EQ(inspector.get_inspected_material()->base_color_factor.x, doctest::Approx(0.9f));
+    CHECK_EQ(inspector.get_inspected_material()->albedo_map.guid, 0x123456ULL);
+
+    // selecting an entity in Hierarchy switches InspectorView back to Entity mode
+    Entity cube = create_primitive_entity(ctx, PrimitiveMeshKind::CUBE);
+    REQUIRE((cube != entt::null));
+    REQUIRE(harness.step(2));
+    CHECK_FALSE(inspector.is_inspecting_asset());
+}
+
+TEST_CASE("editor::inspector::matshader_pipeline_and_import_asset_inspectors")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx       = harness.context();
+    auto& inspector = harness.editor().inspector;
+    Path  assets    = harness.project().get_assets_root();
+
+    // 1. .matshader inspection + save
+    Path matshader_path = assets / "custom.matshader";
+    {
+        std::ofstream f(matshader_path);
+        f << "#usda 1.0\n(\n    defaultPrim = \"CustomTest\"\n)\n"
+             "def MaterialShader \"CustomTest\"\n{\n"
+             "    uniform token  info:id           = \"game:CustomTest\"\n"
+             "    uniform string lyra:shaderModule = \"sys://Shaders/Shading/Standard.slang\"\n"
+             "    uniform string lyra:shaderType   = \"StandardMaterial\"\n"
+             "    uniform string lyra:domain       = \"surface\"\n"
+             "    uniform string lyra:blendMode    = \"opaque\"\n"
+             "    uniform string lyra:cullMode     = \"back\"\n"
+             "    uniform bool   lyra:depthWrite   = true\n"
+             "    uniform bool   lyra:depthTest    = true\n"
+             "}\n";
+    }
+    REQUIRE(inspector.inspect_asset(ctx, matshader_path, "app://custom.matshader"));
+    CHECK_EQ(inspector.get_inspected_asset_kind(), InspectedAssetKind::MATERIAL_SHADER);
+    REQUIRE(inspector.get_inspected_matshader() != nullptr);
+    CHECK_EQ(inspector.get_inspected_matshader()->shader_id, "game:CustomTest");
+    REQUIRE(harness.step(2));
+    CHECK(inspector.save_inspected_asset(ctx));
+
+    // 2. .pipeline inspection + save round-trip
+    Path          pipeline_path = assets / "custom.pipeline";
+    PipelineAsset sample_pipe{};
+    sample_pipe.pipeline_type         = PipelineType::RENDER;
+    sample_pipe.shader.module         = "sys://Shaders/Forward.slang";
+    sample_pipe.shader.vertex_entry   = "vsmain";
+    sample_pipe.shader.fragment_entry = "fsmain";
+    {
+        std::ofstream f(pipeline_path);
+        f << sample_pipe.serialize_toml();
+    }
+    REQUIRE(inspector.inspect_asset(ctx, pipeline_path, "app://custom.pipeline"));
+    CHECK_EQ(inspector.get_inspected_asset_kind(), InspectedAssetKind::PIPELINE);
+    REQUIRE(inspector.get_inspected_pipeline() != nullptr);
+    CHECK_EQ(inspector.get_inspected_pipeline()->shader.module, "sys://Shaders/Forward.slang");
+    REQUIRE(harness.step(2));
+    CHECK(inspector.save_inspected_asset(ctx));
+
+    // 3. .import metadata inspection + save
+    Path import_path = assets / "albedo.png.import";
+    {
+        std::ofstream f(import_path);
+        f << "{\"guid\": 12345, \"type\": \"TextureAsset\", \"srgb\": true, \"mipmaps\": true}\n";
+    }
+    REQUIRE(inspector.inspect_asset(ctx, import_path, "app://albedo.png.import"));
+    CHECK_EQ(inspector.get_inspected_asset_kind(), InspectedAssetKind::IMPORT_META);
+    REQUIRE(harness.step(2));
+    CHECK(inspector.save_inspected_asset(ctx));
 }
