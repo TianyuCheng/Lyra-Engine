@@ -13,6 +13,7 @@
 
 #include "SceneView.h"
 #include "HierarchyView.h"
+#include "Common/EditorTruth.h"
 
 #define LYRA_SCENE_WINDOW_NAME (LYRA_ICON_SCENE " Scene")
 
@@ -141,6 +142,26 @@ void SceneView::handle_shortcuts(AppContext& context)
     }
 }
 
+void SceneView::finish_gizmo_drag(AppContext& context)
+{
+    if (!gizmo_dragging) {
+        return;
+    }
+
+    auto world = context.services.try_get<World*>();
+    auto truth = context.services.try_get<EditorTruth*>();
+    if (truth) {
+        if (world && gizmo_drag_entity != entt::null && world->registry.valid(gizmo_drag_entity)) {
+            truth->end_modify(*world, gizmo_drag_entity);
+        } else {
+            truth->cancel_modify();
+        }
+    }
+
+    gizmo_dragging    = false;
+    gizmo_drag_entity = entt::null;
+}
+
 void SceneView::handle_gizmo(AppContext& context)
 {
     gizmo_drawn = false;
@@ -148,23 +169,28 @@ void SceneView::handle_gizmo(AppContext& context)
     auto world     = context.services.try_get<World*>();
     auto selection = context.services.try_get<HierarchyView::Selection*>();
     auto scene_mgr = context.services.try_get<SceneManager*>();
+    auto truth     = context.services.try_get<EditorTruth*>();
     if (!world || !selection) {
+        finish_gizmo_drag(context);
         return;
     }
 
     ui::gizmo::begin_frame();
 
     if (selection->node.entity == entt::null || !world->registry.valid(selection->node.entity)) {
+        finish_gizmo_drag(context);
         return;
     }
 
     auto entity = selection->node.entity;
     if (!world->registry.any_of<TransformWorld>(entity) || !world->registry.any_of<TransformLocal>(entity)) {
+        finish_gizmo_drag(context);
         return;
     }
 
     auto cam_view = world->registry.view<Camera, TransformWorld>();
     if (cam_view.begin() == cam_view.end()) {
+        finish_gizmo_drag(context);
         return;
     }
     auto  cam_entity = *cam_view.begin();
@@ -174,7 +200,12 @@ void SceneView::handle_gizmo(AppContext& context)
     Vector2 screen_pos = canvas.get_screen_pos();
     Vector2 extent     = canvas.get_extent();
     if (extent.x <= 0.0f || extent.y <= 0.0f) {
+        finish_gizmo_drag(context);
         return;
+    }
+
+    if (gizmo_dragging && gizmo_drag_entity != entity) {
+        finish_gizmo_drag(context);
     }
 
     ui::gizmo::set_drawlist(nullptr);
@@ -218,6 +249,18 @@ void SceneView::handle_gizmo(AppContext& context)
         snap_ptr);
 
     if (manipulated && ui::gizmo::is_using()) {
+        if (!gizmo_dragging) {
+            if (truth) {
+                String label = "Transform";
+                if (auto name_comp = world->registry.try_get<NodeName>(entity)) {
+                    label += " " + name_comp->name;
+                }
+                truth->begin_modify(*world, entity, std::move(label));
+            }
+            gizmo_dragging    = true;
+            gizmo_drag_entity = entity;
+        }
+
         auto parent_comp = world->registry.try_get<Parent>(entity);
         if (parent_comp && parent_comp->node.entity != entt::null && world->registry.valid(parent_comp->node.entity)) {
             auto&     parent_world = world->registry.get<TransformWorld>(parent_comp->node);
@@ -234,6 +277,8 @@ void SceneView::handle_gizmo(AppContext& context)
         if (scene_mgr) {
             scene_mgr->set_dirty(true);
         }
+    } else if (gizmo_dragging && !ui::gizmo::is_using()) {
+        finish_gizmo_drag(context);
     }
 }
 
@@ -411,7 +456,13 @@ void SceneView::update(AppContext& context)
                     params.name = model_path.stem().string();
                     auto node   = scene_mgr->spawn(*model_handle, params);
                     if (node.entity != entt::null) {
-                        scene_mgr->set_dirty(true);
+                        if (auto truth = context.services.try_get<EditorTruth*>()) {
+                            if (auto world = context.services.try_get<World*>()) {
+                                truth->record_create_subtree(*world, node.entity, "Spawn " + params.name);
+                            }
+                        } else {
+                            scene_mgr->set_dirty(true);
+                        }
                         spawned = true;
                     }
                 }

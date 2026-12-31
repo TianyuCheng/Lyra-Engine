@@ -19,6 +19,9 @@ EditorApp::~EditorApp()
 
 void EditorApp::bind(Application& app)
 {
+    app.get_services().add<EditorTruth*>(&truth);
+    truth.bind(app.get_context());
+
     app.bind(ui_layer);
     app.bind(layout);
     app.bind(console);

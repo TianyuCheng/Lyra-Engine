@@ -6,6 +6,7 @@
 
 // local imports
 #include "HierarchyView.h"
+#include "Common/EditorTruth.h"
 #include "Common/EditorCommands.h"
 
 #define LYRA_TREE_VIEW_WINDOW_NAME (LYRA_ICON_TREE " Hierarchy")
@@ -28,8 +29,29 @@ struct NodeRenderContext
     bool&                     show_rename_modal;
     Entity&                   entity_to_delete_children;
     SceneManager*             scene_mgr;
+    EditorTruth*              truth;
     HierarchyView::Selection& selection;
 };
+
+static String get_entity_display_name(const World& world, Entity entity)
+{
+    if (auto name_comp = world.registry.try_get<NodeName>(entity)) {
+        return name_comp->name;
+    }
+    return "Entity";
+}
+
+static void record_created_entity(EditorTruth* truth, SceneManager* scene_mgr, const World& world, Entity entity, String label)
+{
+    if (entity == entt::null) {
+        return;
+    }
+    if (truth) {
+        truth->record_create_subtree(world, entity, std::move(label));
+    } else if (scene_mgr) {
+        scene_mgr->set_dirty(true);
+    }
+}
 
 static Entity duplicate_entity(World& world, Entity src, Entity new_parent, SceneManager* scene_mgr)
 {
@@ -161,14 +183,14 @@ static void render_node(
                     String name  = ctx.scene_mgr ? ctx.scene_mgr->resolve_unique_name(SceneNode(entity), "ChildNode") : "ChildNode";
                     auto   child = world.create(name);
                     world.add_child(SceneNode(entity), child);
-                    if (ctx.scene_mgr) ctx.scene_mgr->set_dirty(true);
+                    record_created_entity(ctx.truth, ctx.scene_mgr, world, child, "Create " + name);
                 });
                 ui::menu_item(LYRA_ICON_CAMERA " Camera", [&]() {
                     String name = ctx.scene_mgr ? ctx.scene_mgr->resolve_unique_name(SceneNode(entity), "Camera") : "Camera";
                     auto   cam  = world.create(name);
                     world.add_component<Camera>(cam);
                     world.add_child(SceneNode(entity), cam);
-                    if (ctx.scene_mgr) ctx.scene_mgr->set_dirty(true);
+                    record_created_entity(ctx.truth, ctx.scene_mgr, world, cam, "Create " + name);
                 });
                 ui::menu(LYRA_ICON_LIGHT " Light", [&]() {
                     ui::menu_item(LYRA_ICON_SUN " Sun", [&]() {
@@ -177,28 +199,28 @@ static void render_node(
                         world.add_component<DirectionalLight>(sun);
                         world.add_component<Sun>(sun);
                         world.add_child(SceneNode(entity), sun);
-                        if (ctx.scene_mgr) ctx.scene_mgr->set_dirty(true);
+                        record_created_entity(ctx.truth, ctx.scene_mgr, world, sun, "Create " + name);
                     });
                     ui::menu_item(LYRA_ICON_DIRECTIONAL_LIGHT " Directional Light", [&]() {
                         String name  = ctx.scene_mgr ? ctx.scene_mgr->resolve_unique_name(SceneNode(entity), "DirectionalLight") : "DirectionalLight";
                         auto   light = world.create(name);
                         world.add_component<DirectionalLight>(light);
                         world.add_child(SceneNode(entity), light);
-                        if (ctx.scene_mgr) ctx.scene_mgr->set_dirty(true);
+                        record_created_entity(ctx.truth, ctx.scene_mgr, world, light, "Create " + name);
                     });
                     ui::menu_item(LYRA_ICON_LIGHT " Point Light", [&]() {
                         String name  = ctx.scene_mgr ? ctx.scene_mgr->resolve_unique_name(SceneNode(entity), "PointLight") : "PointLight";
                         auto   light = world.create(name);
                         world.add_component<PointLight>(light);
                         world.add_child(SceneNode(entity), light);
-                        if (ctx.scene_mgr) ctx.scene_mgr->set_dirty(true);
+                        record_created_entity(ctx.truth, ctx.scene_mgr, world, light, "Create " + name);
                     });
                     ui::menu_item(LYRA_ICON_LIGHT " Spot Light", [&]() {
                         String name  = ctx.scene_mgr ? ctx.scene_mgr->resolve_unique_name(SceneNode(entity), "SpotLight") : "SpotLight";
                         auto   light = world.create(name);
                         world.add_component<SpotLight>(light);
                         world.add_child(SceneNode(entity), light);
-                        if (ctx.scene_mgr) ctx.scene_mgr->set_dirty(true);
+                        record_created_entity(ctx.truth, ctx.scene_mgr, world, light, "Create " + name);
                     });
                 });
                 ui::menu(LYRA_ICON_MESH " 3D Object", [&]() {
@@ -207,7 +229,8 @@ static void render_node(
                             SpawnParams params;
                             params.parent   = SceneNode(entity);
                             params.position = Vector3(0.0f, 0.5f, 0.0f);
-                            ctx.scene_mgr->spawn_cube(params);
+                            auto node       = ctx.scene_mgr->spawn_cube(params);
+                            record_created_entity(ctx.truth, ctx.scene_mgr, world, node.entity, "Create Cube");
                         }
                     });
                     ui::menu_item(LYRA_ICON_MESH " Sphere", [&]() {
@@ -215,7 +238,8 @@ static void render_node(
                             SpawnParams params;
                             params.parent   = SceneNode(entity);
                             params.position = Vector3(0.0f, 0.5f, 0.0f);
-                            ctx.scene_mgr->spawn_sphere(params);
+                            auto node       = ctx.scene_mgr->spawn_sphere(params);
+                            record_created_entity(ctx.truth, ctx.scene_mgr, world, node.entity, "Create Sphere");
                         }
                     });
                     ui::menu_item(LYRA_ICON_MESH " Plane", [&]() {
@@ -223,7 +247,8 @@ static void render_node(
                             SpawnParams params;
                             params.parent   = SceneNode(entity);
                             params.position = Vector3(0.0f, 0.0f, 0.0f);
-                            ctx.scene_mgr->spawn_plane(params);
+                            auto node       = ctx.scene_mgr->spawn_plane(params);
+                            record_created_entity(ctx.truth, ctx.scene_mgr, world, node.entity, "Create Plane");
                         }
                     });
                     ui::menu_item(LYRA_ICON_MESH " Cylinder", [&]() {
@@ -231,7 +256,8 @@ static void render_node(
                             SpawnParams params;
                             params.parent   = SceneNode(entity);
                             params.position = Vector3(0.0f, 0.5f, 0.0f);
-                            ctx.scene_mgr->spawn_cylinder(params);
+                            auto node       = ctx.scene_mgr->spawn_cylinder(params);
+                            record_created_entity(ctx.truth, ctx.scene_mgr, world, node.entity, "Create Cylinder");
                         }
                     });
                     ui::menu_item(LYRA_ICON_MESH " Icosphere", [&]() {
@@ -239,7 +265,8 @@ static void render_node(
                             SpawnParams params;
                             params.parent   = SceneNode(entity);
                             params.position = Vector3(0.0f, 0.5f, 0.0f);
-                            ctx.scene_mgr->spawn_icosphere(params);
+                            auto node       = ctx.scene_mgr->spawn_icosphere(params);
+                            record_created_entity(ctx.truth, ctx.scene_mgr, world, node.entity, "Create Icosphere");
                         }
                     });
                 });
@@ -269,6 +296,9 @@ static void render_node(
             bool has_parent = world.any_of<Parent>(entity);
             if (has_parent) {
                 ui::menu_item(LYRA_ICON_TREE " Unparent to Root", [&]() {
+                    if (ctx.truth) {
+                        ctx.truth->begin_modify(world, entity, "Unparent " + get_entity_display_name(world, entity));
+                    }
                     if (auto old_p = world.registry.try_get<Parent>(entity)) {
                         world.del_child(old_p->node, SceneNode(entity));
                     }
@@ -278,6 +308,10 @@ static void render_node(
                                 world.add_child(active->root, SceneNode(entity));
                             }
                         }
+                    }
+                    if (ctx.truth) {
+                        ctx.truth->end_modify(world, entity);
+                    } else if (ctx.scene_mgr) {
                         ctx.scene_mgr->set_dirty(true);
                     }
                 });
@@ -323,7 +357,7 @@ static void render_node(
                     params.name   = model_path.stem().string();
                     auto node     = ctx.scene_mgr->spawn(*model_handle, params);
                     if (node.entity != entt::null) {
-                        ctx.scene_mgr->set_dirty(true);
+                        record_created_entity(ctx.truth, ctx.scene_mgr, world, node.entity, "Spawn " + params.name);
                         spawned = true;
                     }
                 }
@@ -382,6 +416,7 @@ void HierarchyView::update(AppContext& context)
     ui::workspace::dock_default(LYRA_TREE_VIEW_WINDOW_NAME, ui::Area::Left);
 
     auto scene_mgr = context.services.try_get<SceneManager>();
+    auto truth     = context.services.try_get<EditorTruth*>();
 
     ui::panel(LYRA_TREE_VIEW_WINDOW_NAME, [&]() {
         // scene header bar with active scene name and dirty status
@@ -406,12 +441,10 @@ void HierarchyView::update(AppContext& context)
                     }
                     String name   = scene_mgr ? scene_mgr->resolve_unique_name(target_parent, "GameObject") : "GameObject";
                     auto   entity = world.create(name);
-                    if (scene_mgr) {
-                        if (target_parent.entity != entt::null) {
-                            world.add_child(target_parent, SceneNode(entity));
-                        }
-                        scene_mgr->set_dirty(true);
+                    if (target_parent.entity != entt::null) {
+                        world.add_child(target_parent, SceneNode(entity));
                     }
+                    record_created_entity(truth, scene_mgr, world, entity, "Create " + name);
                 }
             },
                 "Add Entity");
@@ -457,6 +490,7 @@ void HierarchyView::update(AppContext& context)
                     show_rename_modal,
                     entity_to_delete_children,
                     scene_mgr,
+                    truth,
                     current_selection};
 
                 const auto active                  = scene_mgr ? scene_mgr->get_active() : nullptr;
@@ -506,7 +540,7 @@ void HierarchyView::update(AppContext& context)
                                 params.name = model_path.stem().string();
                                 auto node   = scene_mgr->spawn(*model_handle, params);
                                 if (node.entity != entt::null) {
-                                    scene_mgr->set_dirty(true);
+                                    record_created_entity(truth, scene_mgr, world, node.entity, "Spawn " + params.name);
                                     spawned = true;
                                 }
                             }
@@ -539,7 +573,7 @@ void HierarchyView::update(AppContext& context)
                         if (root.entity != entt::null) {
                             world.add_child(root, SceneNode(entity));
                         }
-                        if (scene_mgr) scene_mgr->set_dirty(true);
+                        record_created_entity(truth, scene_mgr, world, entity, "Create " + name);
                     }
                 });
                 ui::menu_item(LYRA_ICON_CAMERA " Camera", [&]() {
@@ -552,7 +586,7 @@ void HierarchyView::update(AppContext& context)
                         if (root.entity != entt::null) {
                             world.add_child(root, SceneNode(cam));
                         }
-                        if (scene_mgr) scene_mgr->set_dirty(true);
+                        record_created_entity(truth, scene_mgr, world, cam, "Create " + name);
                     }
                 });
                 ui::menu(LYRA_ICON_LIGHT " Light", [&]() {
@@ -567,7 +601,7 @@ void HierarchyView::update(AppContext& context)
                             if (root.entity != entt::null) {
                                 world.add_child(root, SceneNode(sun));
                             }
-                            if (scene_mgr) scene_mgr->set_dirty(true);
+                            record_created_entity(truth, scene_mgr, world, sun, "Create " + name);
                         }
                     });
                     ui::menu_item(LYRA_ICON_DIRECTIONAL_LIGHT " Directional Light", [&]() {
@@ -580,7 +614,7 @@ void HierarchyView::update(AppContext& context)
                             if (root.entity != entt::null) {
                                 world.add_child(root, SceneNode(light));
                             }
-                            if (scene_mgr) scene_mgr->set_dirty(true);
+                            record_created_entity(truth, scene_mgr, world, light, "Create " + name);
                         }
                     });
                     ui::menu_item(LYRA_ICON_LIGHT " Point Light", [&]() {
@@ -593,7 +627,7 @@ void HierarchyView::update(AppContext& context)
                             if (root.entity != entt::null) {
                                 world.add_child(root, SceneNode(light));
                             }
-                            if (scene_mgr) scene_mgr->set_dirty(true);
+                            record_created_entity(truth, scene_mgr, world, light, "Create " + name);
                         }
                     });
                     ui::menu_item(LYRA_ICON_LIGHT " Spot Light", [&]() {
@@ -606,7 +640,7 @@ void HierarchyView::update(AppContext& context)
                             if (root.entity != entt::null) {
                                 world.add_child(root, SceneNode(light));
                             }
-                            if (scene_mgr) scene_mgr->set_dirty(true);
+                            record_created_entity(truth, scene_mgr, world, light, "Create " + name);
                         }
                     });
                 });
@@ -616,7 +650,10 @@ void HierarchyView::update(AppContext& context)
                             SpawnParams params;
                             params.parent   = get_active_root();
                             params.position = Vector3(0.0f, 0.5f, 0.0f);
-                            scene_mgr->spawn_cube(params);
+                            auto node       = scene_mgr->spawn_cube(params);
+                            if (auto world_ptr = context.services.try_get<World*>()) {
+                                record_created_entity(truth, scene_mgr, *world_ptr, node.entity, "Create Cube");
+                            }
                         }
                     });
                     ui::menu_item(LYRA_ICON_MESH " Sphere", [&]() {
@@ -624,7 +661,10 @@ void HierarchyView::update(AppContext& context)
                             SpawnParams params;
                             params.parent   = get_active_root();
                             params.position = Vector3(0.0f, 0.5f, 0.0f);
-                            scene_mgr->spawn_sphere(params);
+                            auto node       = scene_mgr->spawn_sphere(params);
+                            if (auto world_ptr = context.services.try_get<World*>()) {
+                                record_created_entity(truth, scene_mgr, *world_ptr, node.entity, "Create Sphere");
+                            }
                         }
                     });
                     ui::menu_item(LYRA_ICON_MESH " Plane", [&]() {
@@ -632,7 +672,10 @@ void HierarchyView::update(AppContext& context)
                             SpawnParams params;
                             params.parent   = get_active_root();
                             params.position = Vector3(0.0f, 0.0f, 0.0f);
-                            scene_mgr->spawn_plane(params);
+                            auto node       = scene_mgr->spawn_plane(params);
+                            if (auto world_ptr = context.services.try_get<World*>()) {
+                                record_created_entity(truth, scene_mgr, *world_ptr, node.entity, "Create Plane");
+                            }
                         }
                     });
                     ui::menu_item(LYRA_ICON_MESH " Cylinder", [&]() {
@@ -640,7 +683,10 @@ void HierarchyView::update(AppContext& context)
                             SpawnParams params;
                             params.parent   = get_active_root();
                             params.position = Vector3(0.0f, 0.5f, 0.0f);
-                            scene_mgr->spawn_cylinder(params);
+                            auto node       = scene_mgr->spawn_cylinder(params);
+                            if (auto world_ptr = context.services.try_get<World*>()) {
+                                record_created_entity(truth, scene_mgr, *world_ptr, node.entity, "Create Cylinder");
+                            }
                         }
                     });
                     ui::menu_item(LYRA_ICON_MESH " Icosphere", [&]() {
@@ -648,7 +694,10 @@ void HierarchyView::update(AppContext& context)
                             SpawnParams params;
                             params.parent   = get_active_root();
                             params.position = Vector3(0.0f, 0.5f, 0.0f);
-                            scene_mgr->spawn_icosphere(params);
+                            auto node       = scene_mgr->spawn_icosphere(params);
+                            if (auto world_ptr = context.services.try_get<World*>()) {
+                                record_created_entity(truth, scene_mgr, *world_ptr, node.entity, "Create Icosphere");
+                            }
                         }
                     });
                 });
@@ -670,16 +719,18 @@ void HierarchyView::update(AppContext& context)
                         if (scene_mgr) {
                             if (const auto active = scene_mgr->get_active()) {
                                 if (active->root.entity != entt::null) {
-                                    if (auto children = world.registry.try_get<Children>(active->root.entity)) {
+                                    if (truth) {
+                                        truth->destroy_children_recorded(world, active->root.entity, "Clear Scene");
+                                    } else if (auto children = world.registry.try_get<Children>(active->root.entity)) {
                                         auto nodes = children->nodes;
                                         for (auto child : nodes) {
                                             world.destroy_tree(child);
                                         }
                                         world.registry.remove<Children>(active->root.entity);
+                                        scene_mgr->set_dirty(true);
                                     }
                                 }
                             }
-                            scene_mgr->set_dirty(true);
                         }
                         selected_node          = SceneTree::INVALID_NODE;
                         current_selection.node = SceneNode{};
@@ -724,35 +775,38 @@ void HierarchyView::update(AppContext& context)
         }
 
         if (show_rename_modal) {
-            ui::modal(LYRA_ICON_RENAME " Rename Node", &show_rename_modal, [&]() {
-                ui::label("New name:");
-                ui::text_field("##rename_node_field", rename_buffer, sizeof(rename_buffer), [&]() {
-                    if (entity_to_rename != entt::null && rename_buffer[0] != '\0') {
-                        if (auto world_ptr = context.services.try_get<World*>()) {
-                            world_ptr->set_name(SceneNode(entity_to_rename), rename_buffer);
-                            if (scene_mgr) scene_mgr->set_dirty(true);
+            auto apply_rename = [&]() {
+                if (entity_to_rename != entt::null && rename_buffer[0] != '\0') {
+                    if (auto world_ptr = context.services.try_get<World*>()) {
+                        auto&  world    = *world_ptr;
+                        String old_name = get_entity_display_name(world, entity_to_rename);
+                        if (old_name != rename_buffer) {
+                            if (truth) {
+                                truth->begin_modify(world, entity_to_rename, "Rename " + old_name);
+                            }
+                            world.set_name(SceneNode(entity_to_rename), rename_buffer);
+                            if (truth) {
+                                truth->end_modify(world, entity_to_rename);
+                            } else if (scene_mgr) {
+                                scene_mgr->set_dirty(true);
+                            }
                         }
                     }
-                    show_rename_modal = false;
-                    ui::close_modal();
-                });
+                }
+                show_rename_modal = false;
+                ui::close_modal();
+            };
+
+            ui::modal(LYRA_ICON_RENAME " Rename Node", &show_rename_modal, [&]() {
+                ui::label("New name:");
+                ui::text_field("##rename_node_field", rename_buffer, sizeof(rename_buffer), apply_rename);
                 ui::separator();
                 ui::row(ui::Alignment::End, [&]() {
                     ui::button("Cancel", [&]() {
                         show_rename_modal = false;
                         ui::close_modal();
                     });
-                    ui::button("Rename", [&]() {
-                        if (entity_to_rename != entt::null && rename_buffer[0] != '\0') {
-                            if (auto world_ptr = context.services.try_get<World*>()) {
-                                world_ptr->set_name(SceneNode(entity_to_rename), rename_buffer);
-                                if (scene_mgr) scene_mgr->set_dirty(true);
-                            }
-                        }
-                        show_rename_modal = false;
-                        ui::close_modal();
-                    },
-                        ui::ButtonRole::Primary);
+                    ui::button("Rename", apply_rename, ui::ButtonRole::Primary);
                 });
             });
         }
@@ -760,8 +814,9 @@ void HierarchyView::update(AppContext& context)
         // process deferred duplicate
         if (entity_to_duplicate != entt::null) {
             if (auto world_ptr = context.services.try_get<World*>()) {
-                auto new_entity = duplicate_entity(*world_ptr, entity_to_duplicate, entt::null, scene_mgr);
-                if (scene_mgr) scene_mgr->set_dirty(true);
+                auto   new_entity = duplicate_entity(*world_ptr, entity_to_duplicate, entt::null, scene_mgr);
+                String new_name   = get_entity_display_name(*world_ptr, new_entity);
+                record_created_entity(truth, scene_mgr, *world_ptr, new_entity, "Duplicate " + new_name);
                 selected_node          = SceneTree::INVALID_NODE;
                 current_selection.node = SceneNode(new_entity);
             }
@@ -772,14 +827,18 @@ void HierarchyView::update(AppContext& context)
         if (entity_to_delete_children != entt::null) {
             if (auto world_ptr = context.services.try_get<World*>()) {
                 auto& world = *world_ptr;
-                if (auto children = world.registry.try_get<Children>(entity_to_delete_children)) {
-                    auto nodes = children->nodes;
-                    for (auto child : nodes) {
-                        world.destroy_tree(child);
+                if (truth) {
+                    truth->destroy_children_recorded(world, entity_to_delete_children, "Delete Children");
+                } else {
+                    if (auto children = world.registry.try_get<Children>(entity_to_delete_children)) {
+                        auto nodes = children->nodes;
+                        for (auto child : nodes) {
+                            world.destroy_tree(child);
+                        }
+                        world.registry.remove<Children>(entity_to_delete_children);
                     }
-                    world.registry.remove<Children>(entity_to_delete_children);
+                    if (scene_mgr) scene_mgr->set_dirty(true);
                 }
-                if (scene_mgr) scene_mgr->set_dirty(true);
             }
             entity_to_delete_children = entt::null;
         }
@@ -787,11 +846,16 @@ void HierarchyView::update(AppContext& context)
         // process deferred deletion
         if (entity_to_delete != entt::null) {
             if (auto world_ptr = context.services.try_get<World*>()) {
-                auto& world = *world_ptr;
-                world.destroy_tree(SceneNode(entity_to_delete));
+                auto&  world = *world_ptr;
+                String name  = get_entity_display_name(world, entity_to_delete);
+                if (truth) {
+                    truth->destroy_subtree_recorded(world, entity_to_delete, "Delete " + name);
+                } else {
+                    world.destroy_tree(SceneNode(entity_to_delete));
+                    if (scene_mgr) scene_mgr->set_dirty(true);
+                }
                 selected_node          = SceneTree::INVALID_NODE;
                 current_selection.node = SceneNode{};
-                if (scene_mgr) scene_mgr->set_dirty(true);
             }
             entity_to_delete = entt::null;
         }

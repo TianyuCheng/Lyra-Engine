@@ -1,3 +1,4 @@
+#include "EditorTruth.h"
 #include "EditorMenuBar.h"
 #include <Lyra/Assets.hpp>
 #include "EditorCommands.h"
@@ -30,6 +31,28 @@ void lyra::render_editor_menubar(AppContext& context)
 
             ui::menu_item("Load Additive...", [&]() {
                 ui::command::execute("scene.load_additive");
+            });
+        });
+
+        ui::menu("Edit", [&]() {
+            auto truth = context.services.try_get<EditorTruth*>();
+
+            String undo_text = "Undo";
+            if (truth && truth->can_undo() && !truth->undo_label().empty()) {
+                undo_text += " ";
+                undo_text += truth->undo_label();
+            }
+            ui::menu_item(undo_text.c_str(), LYRA_EDITOR_MOD_LABEL "+Z", [&]() {
+                ui::command::execute("edit.undo");
+            });
+
+            String redo_text = "Redo";
+            if (truth && truth->can_redo() && !truth->redo_label().empty()) {
+                redo_text += " ";
+                redo_text += truth->redo_label();
+            }
+            ui::menu_item(redo_text.c_str(), LYRA_EDITOR_MOD_LABEL "+Shift+Z", [&]() {
+                ui::command::execute("edit.redo");
             });
         });
 

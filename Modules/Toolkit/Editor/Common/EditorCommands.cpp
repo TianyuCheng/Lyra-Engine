@@ -1,3 +1,4 @@
+#include "EditorTruth.h"
 #include <Lyra/Scene.hpp>
 #include <Lyra/Assets.hpp>
 #include "EditorCommands.h"
@@ -129,6 +130,8 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
             if (!scene_mgr->get_active_path().empty()) {
                 if (auto res = scene_mgr->save_active(); !res) {
                     ui::dialog::alert("Save Failed", "Failed to save active scene:\n" + scene_mgr->get_active_path().string() + "\n\n" + res.error(), ui::StatusRole::Error);
+                } else if (auto truth = context.services.try_get<EditorTruth*>()) {
+                    truth->mark_saved();
                 }
                 reset_input_states();
             } else {
@@ -167,6 +170,8 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
                 }
                 if (auto res = scene_mgr->save(Path(*vpath)); !res) {
                     ui::dialog::alert("Save Failed", "Failed to save scene to:\n" + *vpath + "\n\n" + res.error(), ui::StatusRole::Error);
+                } else if (auto truth = context.services.try_get<EditorTruth*>()) {
+                    truth->mark_saved();
                 }
             }
         },
@@ -205,7 +210,44 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         },
     });
 
-    // 2. assets commands
+    // 2. edit commands (undo / redo)
+    add_command({
+        .id       = "edit.undo",
+        .category = "Edit",
+        .title    = "Undo",
+        .icon     = LYRA_ICON_RELOAD,
+        .shortcut = LYRA_EDITOR_MOD_LABEL "+Z",
+        .chord    = ButtonChord::key(KeyButton::Z, ModifierKey::CTRL),
+        .action   = [&context]() {
+            if (auto truth = context.services.try_get<EditorTruth*>()) {
+                truth->undo(context);
+            }
+        },
+        .is_enabled = [&context]() {
+            auto truth = context.services.try_get<EditorTruth*>();
+            return truth && truth->is_edit_mode() && truth->can_undo();
+        },
+    });
+
+    add_command({
+        .id       = "edit.redo",
+        .category = "Edit",
+        .title    = "Redo",
+        .icon     = LYRA_ICON_RELOAD,
+        .shortcut = LYRA_EDITOR_MOD_LABEL "+Shift+Z",
+        .chord    = ButtonChord::key(KeyButton::Z, ModifierKey::CTRL | ModifierKey::SHIFT),
+        .action   = [&context]() {
+            if (auto truth = context.services.try_get<EditorTruth*>()) {
+                truth->redo(context);
+            }
+        },
+        .is_enabled = [&context]() {
+            auto truth = context.services.try_get<EditorTruth*>();
+            return truth && truth->is_edit_mode() && truth->can_redo();
+        },
+    });
+
+    // 3. assets commands
     add_command({
         .id       = "assets.reimport_all",
         .category = "Assets",
@@ -301,12 +343,20 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
     });
 
     // 5. entity creation commands
+    auto record_entity_create = [&context](World& world, Entity entity, const String& name) {
+        if (auto truth = context.services.try_get<EditorTruth*>()) {
+            truth->record_create_subtree(world, entity, "Create " + name);
+        } else if (auto scene_mgr = context.services.try_get<SceneManager>()) {
+            scene_mgr->set_dirty(true);
+        }
+    };
+
     add_command({
         .id       = "entity.create_empty",
         .category = "Entity",
         .title    = "Create Empty Child",
         .icon     = LYRA_ICON_NODE,
-        .action   = [&context]() {
+        .action   = [&context, record_entity_create]() {
             auto scene_mgr = context.services.try_get<SceneManager>();
             if (auto world = context.services.try_get<World*>()) {
                 auto sel    = context.services.try_get<HierarchyView::Selection*>();
@@ -316,7 +366,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
                 if (parent.entity != entt::null) {
                     world->add_child(parent, child);
                 }
-                if (scene_mgr) scene_mgr->set_dirty(true);
+                record_entity_create(*world, child, name);
             }
         },
     });
@@ -326,7 +376,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         .category = "Entity",
         .title    = "Create Camera",
         .icon     = LYRA_ICON_CAMERA,
-        .action   = [&context]() {
+        .action   = [&context, record_entity_create]() {
             auto scene_mgr = context.services.try_get<SceneManager>();
             if (auto world = context.services.try_get<World*>()) {
                 auto sel    = context.services.try_get<HierarchyView::Selection*>();
@@ -337,7 +387,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
                 if (parent.entity != entt::null) {
                     world->add_child(parent, cam);
                 }
-                if (scene_mgr) scene_mgr->set_dirty(true);
+                record_entity_create(*world, cam, name);
             }
         },
     });
@@ -347,7 +397,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         .category = "Entity",
         .title    = "Create Directional Light",
         .icon     = LYRA_ICON_DIRECTIONAL_LIGHT,
-        .action   = [&context]() {
+        .action   = [&context, record_entity_create]() {
             auto scene_mgr = context.services.try_get<SceneManager>();
             if (auto world = context.services.try_get<World*>()) {
                 auto sel    = context.services.try_get<HierarchyView::Selection*>();
@@ -358,7 +408,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
                 if (parent.entity != entt::null) {
                     world->add_child(parent, light);
                 }
-                if (scene_mgr) scene_mgr->set_dirty(true);
+                record_entity_create(*world, light, name);
             }
         },
     });
@@ -368,7 +418,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         .category = "Entity",
         .title    = "Create Sun",
         .icon     = LYRA_ICON_SUN,
-        .action   = [&context]() {
+        .action   = [&context, record_entity_create]() {
             auto scene_mgr = context.services.try_get<SceneManager>();
             if (auto world = context.services.try_get<World*>()) {
                 auto sel    = context.services.try_get<HierarchyView::Selection*>();
@@ -380,7 +430,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
                 if (parent.entity != entt::null) {
                     world->add_child(parent, sun);
                 }
-                if (scene_mgr) scene_mgr->set_dirty(true);
+                record_entity_create(*world, sun, name);
             }
         },
     });
@@ -390,7 +440,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         .category = "Entity",
         .title    = "Create Point Light",
         .icon     = LYRA_ICON_LIGHT,
-        .action   = [&context]() {
+        .action   = [&context, record_entity_create]() {
             auto scene_mgr = context.services.try_get<SceneManager>();
             if (auto world = context.services.try_get<World*>()) {
                 auto sel    = context.services.try_get<HierarchyView::Selection*>();
@@ -401,7 +451,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
                 if (parent.entity != entt::null) {
                     world->add_child(parent, light);
                 }
-                if (scene_mgr) scene_mgr->set_dirty(true);
+                record_entity_create(*world, light, name);
             }
         },
     });

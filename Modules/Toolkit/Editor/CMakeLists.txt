@@ -21,6 +21,8 @@ target_sources(lyra-editor PRIVATE
   Common/EditorLayout.cpp
   Common/EditorMenuBar.h
   Common/EditorMenuBar.cpp
+  Common/EditorTruth.h
+  Common/EditorTruth.cpp
   Common/SelectionModel.h
   Common/SelectionModel.cpp
   Common/ViewportCanvas.h

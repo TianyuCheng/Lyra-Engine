@@ -18,7 +18,17 @@ namespace lyra
         void update(AppContext& context);
 
     private:
+        struct PendingEdit
+        {
+            bool   active = false;
+            Entity entity = entt::null;
+            String component_name;
+        };
+
         void draw_inspector(AppContext& context, World& world, SceneNode node);
+        void flush_pending_edit(AppContext& context, World& world);
+
+        PendingEdit pending_edit;
     };
 } // namespace lyra
 

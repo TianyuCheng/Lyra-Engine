@@ -9,12 +9,18 @@
 #include <Lyra/Utilities/Hash.h>
 #include <Lyra/Utilities/Stdint.h>
 #include <Lyra/Utilities/String.h>
+#include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/BitFlags.h>
 
 namespace lyra
 {
-    using ScriptID    = GUID;
-    using ComponentID = GUID;
+    struct World;
+    struct SceneNode;
+    struct ScriptContext;
+
+    using ScriptID      = GUID;
+    using ComponentID   = GUID;
+    using ComponentData = Ref<const void>;
 
     /**
      * @brief System execution flags.
@@ -67,20 +73,18 @@ namespace lyra
         uint                   query_count = 0;
     };
 
-    struct ScriptContext;
-    struct World;
-    struct SceneNode;
-
     /**
      * @brief Reflected component inspection metadata and callbacks.
      */
     struct ComponentDescriptor
     {
-        CString name                                        = nullptr;
-        CString category                                    = nullptr;
-        CString icon                                        = nullptr;
-        bool (*has_component)(World& world, SceneNode node) = nullptr;
-        void (*inspect)(World& world, SceneNode node)       = nullptr;
+        CString name                                                          = nullptr;
+        CString category                                                      = nullptr;
+        CString icon                                                          = nullptr;
+        bool (*has_component)(const World& world, SceneNode node)             = nullptr;
+        bool (*inspect)(World& world, SceneNode node)                         = nullptr;
+        auto (*snapshot)(const World& world, SceneNode node) -> ComponentData = nullptr;
+        void (*restore)(World& world, SceneNode node, ComponentData state)    = nullptr;
     };
 
     /**

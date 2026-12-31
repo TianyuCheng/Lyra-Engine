@@ -8,6 +8,7 @@
 
 #include "Renderer.h"
 #include "Panels/SceneView.h"
+#include "Common/EditorTruth.h"
 #include "Panels/ConsoleView.h"
 #include "Common/EditorLayout.h"
 #include "Panels/HierarchyView.h"
@@ -20,6 +21,7 @@ namespace lyra
     {
     public:
         UILayer          ui_layer;
+        EditorTruth      truth;
         EditorLayout     layout{EditorLayoutDescriptor{.layout = {.bottom = 0.35f}}};
         ConsoleView      console{4096};
         AssetBrowserView files;

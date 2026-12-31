@@ -1,0 +1,721 @@
+#include <Lyra/Scene.hpp>
+#include <Lyra/Runtime.hpp>
+#include <Lyra/Scripting.hpp>
+#include <Lyra/Components.hpp>
+
+#include "EditorTruth.h"
+#include "Panels/HierarchyView.h"
+
+using namespace lyra;
+
+static usize find_sibling_index(const World& world, Entity parent, Entity child)
+{
+    auto children = world.registry.try_get<Children>(parent);
+    if (!children) {
+        return 0;
+    }
+
+    for (usize i = 0; i < children->nodes.size(); ++i) {
+        if (children->nodes[i].entity == child) {
+            return i;
+        }
+    }
+    return children->nodes.size();
+}
+
+static void insert_child_at(World& world, Entity parent, Entity child, usize index)
+{
+    world.registry.emplace_or_replace<Parent>(child, SceneNode(parent));
+    auto& nodes = world.registry.get_or_emplace<Children>(parent).nodes;
+
+    // avoid duplicates if already attached
+    nodes.remove(SceneNode(child));
+
+    if (index >= nodes.size()) {
+        nodes.push_back(SceneNode(child));
+    } else {
+        nodes.insert(nodes.begin() + static_cast<std::ptrdiff_t>(index), SceneNode(child));
+    }
+}
+
+static void unlink_from_parent(World& world, Entity entity)
+{
+    auto parent = world.registry.try_get<Parent>(entity);
+    if (!parent) {
+        return;
+    }
+
+    Entity parent_entity = parent->node.entity;
+    world.registry.remove<Parent>(entity);
+
+    if (parent_entity != entt::null && world.registry.valid(parent_entity)) {
+        if (auto children = world.registry.try_get<Children>(parent_entity)) {
+            children->nodes.remove(SceneNode(entity));
+        }
+    }
+}
+
+static void mark_transform_dirty(World& world, Entity entity)
+{
+    if (auto xform = world.registry.try_get<TransformLocal>(entity)) {
+        xform->flags.set(TransformFlag::LOCAL_DIRTY);
+    }
+}
+
+static void restore_component(World& world, SceneNode node, const ComponentSnapshot& snap, const ComponentDescriptor* desc)
+{
+    if (!snap.data) {
+        return;
+    }
+
+    if (desc && desc->restore) {
+        desc->restore(world, node, snap.data);
+        return;
+    }
+
+    if (snap.type_name == "TransformLocal") {
+        world.add_component<TransformLocal>(node, *static_cast<const TransformLocal*>(snap.data.get()));
+    }
+}
+
+EditorTruth::EditorTruth(usize max_history)
+    : max_history(max_history > 0 ? max_history : 1)
+{
+}
+
+EditorTruth::~EditorTruth()
+{
+    if (alive_token) {
+        *alive_token = false;
+    }
+}
+
+void EditorTruth::bind(AppContext& context)
+{
+    bound_scene_mgr = context.services.try_get<SceneManager*>();
+    bound_scripting = context.services.try_get<ScriptLayer*>();
+
+    if (bound_scene_mgr) {
+        auto alive = alive_token;
+        bound_scene_mgr->on_loaded([this, alive](SceneInstanceID id) {
+            if (!alive || !*alive || !bound_scene_mgr) {
+                return;
+            }
+            if (auto inst = bound_scene_mgr->get_instance(id); inst && inst->is_active) {
+                reset();
+            }
+        });
+    }
+}
+
+void EditorTruth::reset()
+{
+    truth_to_entity.clear();
+    entity_to_truth.clear();
+    history.clear();
+    cursor            = 0;
+    saved_cursor      = 0;
+    transaction_depth = 0;
+    active_transaction.reset();
+    pending_modify.reset();
+}
+
+void EditorTruth::mark_saved()
+{
+    saved_cursor = cursor;
+    sync_dirty_flag();
+}
+
+TruthID EditorTruth::id_of(Entity entity)
+{
+    if (entity == entt::null) {
+        return INVALID_TRUTH_ID;
+    }
+
+    auto it = entity_to_truth.find(entity);
+    if (it != entity_to_truth.end()) {
+        return it->second;
+    }
+
+    TruthID id              = next_id++;
+    entity_to_truth[entity] = id;
+    truth_to_entity[id]     = entity;
+    return id;
+}
+
+TruthID EditorTruth::find_id(Entity entity) const
+{
+    auto it = entity_to_truth.find(entity);
+    return (it != entity_to_truth.end()) ? it->second : INVALID_TRUTH_ID;
+}
+
+Entity EditorTruth::entity_of(TruthID id) const
+{
+    if (id == INVALID_TRUTH_ID) {
+        return entt::null;
+    }
+    auto it = truth_to_entity.find(id);
+    return (it != truth_to_entity.end()) ? it->second : entt::null;
+}
+
+EntitySnapshot EditorTruth::capture_entity(const World& world, Entity entity, const ScriptLayer* scripting)
+{
+    EntitySnapshot snap;
+    if (entity == entt::null || !world.registry.valid(entity)) {
+        return snap;
+    }
+
+    snap.id = id_of(entity);
+
+    if (auto parent = world.registry.try_get<Parent>(entity)) {
+        if (parent->node.entity != entt::null && world.registry.valid(parent->node.entity)) {
+            snap.parent        = id_of(parent->node.entity);
+            snap.sibling_index = find_sibling_index(world, parent->node.entity, entity);
+        }
+    }
+
+    if (auto name_comp = world.registry.try_get<NodeName>(entity)) {
+        snap.name = name_comp->name;
+    }
+
+    bool has_transform_snap = false;
+
+    auto layer = resolve_scripting(scripting);
+    if (layer) {
+        for (const auto& desc : layer->get_components()) {
+            if (!desc.name || !desc.has_component || !desc.snapshot) {
+                continue;
+            }
+            if (desc.has_component(world, SceneNode(entity))) {
+                if (auto data = desc.snapshot(world, SceneNode(entity))) {
+                    if (StringView(desc.name) == "TransformLocal") {
+                        has_transform_snap = true;
+                    }
+                    snap.components.push_back(ComponentSnapshot{
+                        .type_name = desc.name,
+                        .data      = std::move(data),
+                    });
+                }
+            }
+        }
+    }
+
+    if (!has_transform_snap && world.any_of<TransformLocal>(SceneNode(entity))) {
+        snap.components.push_back(ComponentSnapshot{
+            .type_name = "TransformLocal",
+            .data      = make_ref<TransformLocal>(world.get_component<TransformLocal>(SceneNode(entity))),
+        });
+    }
+
+    return snap;
+}
+
+void EditorTruth::record_create_subtree(const World& world, Entity root, String label, const ScriptLayer* scripting)
+{
+    if (root == entt::null || !world.registry.valid(root)) {
+        return;
+    }
+
+    TruthTransaction tx;
+    tx.label = std::move(label);
+    collect_create_ops(world, root, scripting, tx.ops);
+    commit(std::move(tx));
+}
+
+void EditorTruth::destroy_subtree_recorded(World& world, Entity root, String label, const ScriptLayer* scripting)
+{
+    if (root == entt::null || !world.registry.valid(root)) {
+        return;
+    }
+
+    TruthTransaction tx;
+    tx.label = std::move(label);
+    collect_destroy_ops(world, root, scripting, tx.ops);
+
+    unlink_from_parent(world, root);
+    for (const auto& op : tx.ops) {
+        destroy_entity_by_id(world, op.before.id);
+    }
+
+    commit(std::move(tx));
+}
+
+void EditorTruth::destroy_children_recorded(World& world, Entity parent, String label, const ScriptLayer* scripting)
+{
+    if (parent == entt::null || !world.registry.valid(parent)) {
+        return;
+    }
+
+    auto children = world.registry.try_get<Children>(parent);
+    if (!children || children->nodes.empty()) {
+        return;
+    }
+
+    auto nodes = children->nodes;
+
+    TruthTransaction tx;
+    tx.label = std::move(label);
+
+    for (auto child : nodes) {
+        if (child.entity != entt::null && world.registry.valid(child.entity)) {
+            collect_destroy_ops(world, child.entity, scripting, tx.ops);
+        }
+    }
+
+    if (tx.ops.empty()) {
+        return;
+    }
+
+    for (const auto& op : tx.ops) {
+        destroy_entity_by_id(world, op.before.id);
+    }
+    world.registry.remove<Children>(parent);
+
+    commit(std::move(tx));
+}
+
+void EditorTruth::begin_modify(const World& world, Entity entity, String label, const ScriptLayer* scripting)
+{
+    if (entity == entt::null || !world.registry.valid(entity)) {
+        return;
+    }
+
+    pending_modify = PendingModify{
+        .label  = std::move(label),
+        .before = capture_entity(world, entity, scripting),
+    };
+}
+
+void EditorTruth::begin_modify_component(
+    const World&       world,
+    Entity             entity,
+    StringView         component_name,
+    ComponentData      before_component,
+    String             label,
+    const ScriptLayer* scripting)
+{
+    if (entity == entt::null || !world.registry.valid(entity)) {
+        return;
+    }
+
+    EntitySnapshot before = capture_entity(world, entity, scripting);
+    if (before_component) {
+        bool replaced = false;
+        for (auto& comp : before.components) {
+            if (comp.type_name == component_name) {
+                comp.data = before_component;
+                replaced  = true;
+                break;
+            }
+        }
+        if (!replaced) {
+            before.components.push_back(ComponentSnapshot{
+                .type_name = String(component_name),
+                .data      = std::move(before_component),
+            });
+        }
+    }
+
+    pending_modify = PendingModify{
+        .label  = std::move(label),
+        .before = std::move(before),
+    };
+}
+
+void EditorTruth::end_modify(const World& world, Entity entity, const ScriptLayer* scripting)
+{
+    if (!pending_modify.has_value()) {
+        return;
+    }
+
+    auto pending = std::move(*pending_modify);
+    pending_modify.reset();
+
+    if (entity == entt::null || !world.registry.valid(entity)) {
+        return;
+    }
+
+    TruthTransaction tx;
+    tx.label = std::move(pending.label);
+    tx.ops.push_back(TruthOp{
+        .kind   = TruthOpKind::MODIFY_ENTITY,
+        .before = std::move(pending.before),
+        .after  = capture_entity(world, entity, scripting),
+    });
+    commit(std::move(tx));
+}
+
+void EditorTruth::cancel_modify()
+{
+    pending_modify.reset();
+}
+
+void EditorTruth::begin_transaction(String label)
+{
+    if (transaction_depth == 0) {
+        active_transaction = TruthTransaction{
+            .label = std::move(label),
+            .ops   = {},
+        };
+    }
+    ++transaction_depth;
+}
+
+void EditorTruth::end_transaction()
+{
+    if (transaction_depth == 0) {
+        return;
+    }
+
+    --transaction_depth;
+    if (transaction_depth == 0 && active_transaction.has_value()) {
+        auto tx = std::move(*active_transaction);
+        active_transaction.reset();
+        commit(std::move(tx));
+    }
+}
+
+void EditorTruth::commit(TruthTransaction transaction)
+{
+    if (transaction.ops.empty() || !is_edit_mode()) {
+        return;
+    }
+
+    if (transaction_depth > 0 && active_transaction.has_value()) {
+        for (auto& op : transaction.ops) {
+            active_transaction->ops.push_back(std::move(op));
+        }
+        return;
+    }
+
+    if (cursor < history.size()) {
+        if (saved_cursor.has_value() && *saved_cursor > cursor) {
+            saved_cursor = std::nullopt;
+        }
+        history.resize(cursor);
+    }
+
+    history.push_back(std::move(transaction));
+    ++cursor;
+
+    if (history.size() > max_history) {
+        usize overflow = history.size() - max_history;
+        history.erase(history.begin(), history.begin() + static_cast<std::ptrdiff_t>(overflow));
+        cursor = (cursor > overflow) ? (cursor - overflow) : 0;
+        if (saved_cursor.has_value()) {
+            if (*saved_cursor >= overflow) {
+                *saved_cursor -= overflow;
+            } else {
+                saved_cursor = std::nullopt;
+            }
+        }
+    }
+
+    sync_dirty_flag();
+}
+
+bool EditorTruth::undo(World& world, SceneTree* hierarchy, const ScriptLayer* scripting)
+{
+    if (!can_undo()) {
+        return false;
+    }
+
+    pending_modify.reset();
+    transaction_depth = 0;
+    active_transaction.reset();
+    --cursor;
+    const auto& tx = history[cursor];
+
+    for (auto it = tx.ops.rbegin(); it != tx.ops.rend(); ++it) {
+        const auto& op = *it;
+        switch (op.kind) {
+            case TruthOpKind::CREATE_ENTITY:
+                destroy_entity_by_id(world, op.after.id);
+                break;
+            case TruthOpKind::DESTROY_ENTITY:
+                recreate_entity(world, op.before, scripting);
+                break;
+            case TruthOpKind::MODIFY_ENTITY:
+                apply_entity_snapshot(world, op.before, scripting);
+                break;
+        }
+    }
+
+    if (hierarchy) {
+        hierarchy->update();
+    }
+
+    sync_dirty_flag();
+    return true;
+}
+
+bool EditorTruth::redo(World& world, SceneTree* hierarchy, const ScriptLayer* scripting)
+{
+    if (!can_redo()) {
+        return false;
+    }
+
+    pending_modify.reset();
+    transaction_depth = 0;
+    active_transaction.reset();
+    const auto& tx = history[cursor];
+    ++cursor;
+
+    for (const auto& op : tx.ops) {
+        switch (op.kind) {
+            case TruthOpKind::CREATE_ENTITY:
+                recreate_entity(world, op.after, scripting);
+                break;
+            case TruthOpKind::DESTROY_ENTITY:
+                destroy_entity_by_id(world, op.before.id);
+                break;
+            case TruthOpKind::MODIFY_ENTITY:
+                apply_entity_snapshot(world, op.after, scripting);
+                break;
+        }
+    }
+
+    if (hierarchy) {
+        hierarchy->update();
+    }
+
+    sync_dirty_flag();
+    return true;
+}
+
+bool EditorTruth::undo(AppContext& context)
+{
+    auto world = context.services.try_get<World*>();
+    if (!world) {
+        return false;
+    }
+
+    auto scripting = context.services.try_get<ScriptLayer*>();
+    if (scripting && scripting->get_simulation_state() != SimulationState::EDIT) {
+        return false;
+    }
+
+    auto hierarchy = context.services.try_get<SceneTree*>();
+    bool ok        = undo(*world, hierarchy, scripting);
+
+    if (ok) {
+        if (auto selection = context.services.try_get<HierarchyView::Selection*>()) {
+            if (selection->node.entity != entt::null && !world->registry.valid(selection->node.entity)) {
+                selection->node = SceneNode{};
+            }
+        }
+    }
+    return ok;
+}
+
+bool EditorTruth::redo(AppContext& context)
+{
+    auto world = context.services.try_get<World*>();
+    if (!world) {
+        return false;
+    }
+
+    auto scripting = context.services.try_get<ScriptLayer*>();
+    if (scripting && scripting->get_simulation_state() != SimulationState::EDIT) {
+        return false;
+    }
+
+    auto hierarchy = context.services.try_get<SceneTree*>();
+    bool ok        = redo(*world, hierarchy, scripting);
+
+    if (ok) {
+        if (auto selection = context.services.try_get<HierarchyView::Selection*>()) {
+            if (selection->node.entity != entt::null && !world->registry.valid(selection->node.entity)) {
+                selection->node = SceneNode{};
+            }
+        }
+    }
+    return ok;
+}
+
+bool EditorTruth::is_edit_mode() const
+{
+    return !bound_scripting || bound_scripting->get_simulation_state() == SimulationState::EDIT;
+}
+
+StringView EditorTruth::undo_label() const
+{
+    if (!can_undo()) {
+        return {};
+    }
+    return history[cursor - 1].label;
+}
+
+StringView EditorTruth::redo_label() const
+{
+    if (!can_redo()) {
+        return {};
+    }
+    return history[cursor].label;
+}
+
+void EditorTruth::set_max_history(usize limit)
+{
+    max_history = (limit > 0) ? limit : 1;
+    if (history.size() > max_history) {
+        usize overflow = history.size() - max_history;
+        history.erase(history.begin(), history.begin() + static_cast<std::ptrdiff_t>(overflow));
+        cursor = (cursor > overflow) ? (cursor - overflow) : 0;
+        if (saved_cursor.has_value()) {
+            if (*saved_cursor >= overflow) {
+                *saved_cursor -= overflow;
+            } else {
+                saved_cursor = std::nullopt;
+            }
+        }
+    }
+}
+
+const ScriptLayer* EditorTruth::resolve_scripting(const ScriptLayer* override_layer) const
+{
+    return override_layer ? override_layer : bound_scripting;
+}
+
+const ComponentDescriptor* EditorTruth::find_descriptor(StringView type_name, const ScriptLayer* scripting) const
+{
+    auto layer = resolve_scripting(scripting);
+    if (!layer) {
+        return nullptr;
+    }
+
+    for (const auto& desc : layer->get_components()) {
+        if (desc.name && StringView(desc.name) == type_name) {
+            return &desc;
+        }
+    }
+    return nullptr;
+}
+
+void EditorTruth::sync_dirty_flag() const
+{
+    if (bound_scene_mgr) {
+        bound_scene_mgr->set_dirty(!is_at_saved_state());
+    }
+}
+
+void EditorTruth::collect_create_ops(const World& world, Entity entity, const ScriptLayer* scripting, Vector<TruthOp>& ops)
+{
+    if (entity == entt::null || !world.registry.valid(entity)) {
+        return;
+    }
+
+    // pre-order: parent before children (forward Redo creates parent first, reverse Undo destroys children first)
+    ops.push_back(TruthOp{
+        .kind  = TruthOpKind::CREATE_ENTITY,
+        .after = capture_entity(world, entity, scripting),
+    });
+
+    if (auto children = world.registry.try_get<Children>(entity)) {
+        for (auto child : children->nodes) {
+            collect_create_ops(world, child.entity, scripting, ops);
+        }
+    }
+}
+
+void EditorTruth::collect_destroy_ops(const World& world, Entity entity, const ScriptLayer* scripting, Vector<TruthOp>& ops)
+{
+    if (entity == entt::null || !world.registry.valid(entity)) {
+        return;
+    }
+
+    // post-order: children before parent (reverse Undo recreates parent first, forward Redo destroys children first)
+    if (auto children = world.registry.try_get<Children>(entity)) {
+        for (auto child : children->nodes) {
+            collect_destroy_ops(world, child.entity, scripting, ops);
+        }
+    }
+
+    ops.push_back(TruthOp{
+        .kind   = TruthOpKind::DESTROY_ENTITY,
+        .before = capture_entity(world, entity, scripting),
+    });
+}
+
+Entity EditorTruth::recreate_entity(World& world, const EntitySnapshot& snap, const ScriptLayer* scripting)
+{
+    Entity entity = world.create(snap.name);
+
+    if (snap.id != INVALID_TRUTH_ID) {
+        auto old_it = truth_to_entity.find(snap.id);
+        if (old_it != truth_to_entity.end()) {
+            entity_to_truth.erase(old_it->second);
+        }
+        truth_to_entity[snap.id] = entity;
+        entity_to_truth[entity]  = snap.id;
+    }
+
+    for (const auto& comp : snap.components) {
+        auto desc = find_descriptor(comp.type_name, scripting);
+        restore_component(world, SceneNode(entity), comp, desc);
+    }
+
+    mark_transform_dirty(world, entity);
+
+    if (snap.parent != INVALID_TRUTH_ID) {
+        Entity parent = entity_of(snap.parent);
+        if (parent != entt::null && world.registry.valid(parent)) {
+            insert_child_at(world, parent, entity, snap.sibling_index);
+        }
+    }
+
+    return entity;
+}
+
+void EditorTruth::destroy_entity_by_id(World& world, TruthID id)
+{
+    Entity entity = entity_of(id);
+    if (entity == entt::null) {
+        return;
+    }
+
+    truth_to_entity.erase(id);
+    entity_to_truth.erase(entity);
+
+    if (!world.registry.valid(entity)) {
+        return;
+    }
+
+    unlink_from_parent(world, entity);
+    world.registry.destroy(entity);
+}
+
+void EditorTruth::apply_entity_snapshot(World& world, const EntitySnapshot& snap, const ScriptLayer* scripting)
+{
+    Entity entity = entity_of(snap.id);
+    if (entity == entt::null || !world.registry.valid(entity)) {
+        return;
+    }
+
+    world.set_name(SceneNode(entity), snap.name);
+
+    TruthID current_parent_id = INVALID_TRUTH_ID;
+    usize   current_sibling   = 0;
+    if (auto parent = world.registry.try_get<Parent>(entity)) {
+        if (parent->node.entity != entt::null && world.registry.valid(parent->node.entity)) {
+            current_parent_id = id_of(parent->node.entity);
+            current_sibling   = find_sibling_index(world, parent->node.entity, entity);
+        }
+    }
+
+    if (current_parent_id != snap.parent || (snap.parent != INVALID_TRUTH_ID && current_sibling != snap.sibling_index)) {
+        unlink_from_parent(world, entity);
+        if (snap.parent != INVALID_TRUTH_ID) {
+            Entity new_parent = entity_of(snap.parent);
+            if (new_parent != entt::null && world.registry.valid(new_parent)) {
+                insert_child_at(world, new_parent, entity, snap.sibling_index);
+            }
+        }
+    }
+
+    for (const auto& comp : snap.components) {
+        auto desc = find_descriptor(comp.type_name, scripting);
+        restore_component(world, SceneNode(entity), comp, desc);
+    }
+
+    mark_transform_dirty(world, entity);
+}

@@ -8,6 +8,7 @@
 
 #include "HierarchyView.h"
 #include "InspectorView.h"
+#include "Common/EditorTruth.h"
 
 #define LYRA_INSPECTOR_WINDOW_NAME (LYRA_ICON_INSPECTOR " Inspector")
 
@@ -100,8 +101,34 @@ void InspectorView::update(AppContext& context)
     });
 }
 
+void InspectorView::flush_pending_edit(AppContext& context, World& world)
+{
+    if (!pending_edit.active) {
+        return;
+    }
+
+    if (auto truth = context.services.try_get<EditorTruth*>()) {
+        if (pending_edit.entity != entt::null && world.registry.valid(pending_edit.entity)) {
+            truth->end_modify(world, pending_edit.entity);
+        } else {
+            truth->cancel_modify();
+        }
+    }
+
+    pending_edit.active = false;
+    pending_edit.entity = entt::null;
+    pending_edit.component_name.clear();
+}
+
 void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode node)
 {
+    if (pending_edit.active) {
+        bool target_changed = (pending_edit.entity != node.entity) || !world.registry.valid(pending_edit.entity);
+        if (target_changed || !ui::is_any_item_active()) {
+            flush_pending_edit(context, world);
+        }
+    }
+
     if (node.entity == entt::null || !world.registry.valid(node.entity)) {
         ui::label("No node selected", ui::StatusRole::Muted);
         ui::separator();
@@ -129,35 +156,62 @@ void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode 
         return;
     }
 
+    auto truth     = context.services.try_get<EditorTruth*>();
+    auto scene_mgr = context.services.try_get<SceneManager*>();
+
     // header section
     {
-        char buffer[256];
+        char   buffer[256];
+        String old_name;
         memset(buffer, 0, sizeof(buffer));
         if (world.any_of<NodeName>(node)) {
-            auto& name = world.get_component<NodeName>(node).name;
-            strncpy_s(buffer, sizeof(buffer), name.c_str(), sizeof(buffer) - 1);
+            old_name = world.get_component<NodeName>(node).name;
+            strncpy_s(buffer, sizeof(buffer), old_name.c_str(), sizeof(buffer) - 1);
         } else {
             snprintf(buffer, sizeof(buffer), "Node %u", static_cast<uint>(node.entity));
+            old_name = buffer;
         }
 
         ui::row([&]() {
             ui::label(LYRA_ICON_SCENE);
             ui::text_field("name", buffer, sizeof(buffer), [&]() {
-                world.set_name(node, buffer);
+                if (old_name != buffer) {
+                    if (truth) {
+                        flush_pending_edit(context, world);
+                        truth->begin_modify(world, node.entity, "Rename " + old_name);
+                    }
+                    world.set_name(node, buffer);
+                    if (truth) {
+                        truth->end_modify(world, node.entity);
+                    } else if (scene_mgr) {
+                        scene_mgr->set_dirty(true);
+                    }
+                }
             });
         });
     }
 
     // components
+    Optional<TransformLocal> pre_xform;
+    if (truth && world.any_of<TransformLocal>(node)) {
+        bool already_tracking = pending_edit.active && pending_edit.entity == node.entity && pending_edit.component_name == "TransformLocal";
+        if (!already_tracking) {
+            pre_xform = world.get_component<TransformLocal>(node);
+        }
+    }
+
+    bool xform_changed = false;
     draw_component<TransformLocal>("Transform", LYRA_ICON_TRANSFORM, world, node, [&](TransformLocal& transform) {
         ui::vec3("Position", transform.position, [&]() {
             transform.flags.set(TransformFlag::LOCAL_DIRTY);
+            xform_changed = true;
         });
 
         Vector3 euler = glm::degrees(glm::eulerAngles(transform.rotation));
         ui::vec3("Rotation", euler, [&]() {
             transform.rotation = Quaternion(glm::radians(euler));
             transform.flags.set(TransformFlag::LOCAL_DIRTY);
+            xform_changed = true;
         });
 
         ui::VectorConfig scale_config;
@@ -167,9 +221,30 @@ void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode 
         scale_config.reset = 1.0f;
         ui::vec3("Scale", transform.scale, [&]() {
             transform.flags.set(TransformFlag::LOCAL_DIRTY);
+            xform_changed = true;
         },
             scale_config);
     });
+
+    if (xform_changed) {
+        if (truth) {
+            bool already_tracking = pending_edit.active && pending_edit.entity == node.entity && pending_edit.component_name == "TransformLocal";
+            if (!already_tracking && pre_xform.has_value()) {
+                flush_pending_edit(context, world);
+                truth->begin_modify_component(world, node.entity, "TransformLocal", make_ref<TransformLocal>(*pre_xform), "Edit Transform");
+                if (ui::is_any_item_active()) {
+                    pending_edit = PendingEdit{true, node.entity, "TransformLocal"};
+                } else {
+                    truth->end_modify(world, node.entity);
+                }
+            }
+            if (scene_mgr) {
+                scene_mgr->set_dirty(true);
+            }
+        } else if (scene_mgr) {
+            scene_mgr->set_dirty(true);
+        }
+    }
 
     // reflected components
     if (auto scripting = context.services.try_get<ScriptLayer*>()) {
@@ -178,7 +253,31 @@ void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode 
                 continue; // transform is drawn directly above with dirty flag handling
             }
             if (comp.has_component && comp.has_component(world, node) && comp.inspect) {
-                comp.inspect(world, node);
+                bool          already_tracking = pending_edit.active && pending_edit.entity == node.entity && pending_edit.component_name == comp.name;
+                ComponentData pre_comp;
+                if (truth && comp.snapshot && !already_tracking) {
+                    pre_comp = comp.snapshot(world, node);
+                }
+
+                bool changed = comp.inspect(world, node);
+                if (changed) {
+                    if (truth) {
+                        if (!already_tracking) {
+                            flush_pending_edit(context, world);
+                            truth->begin_modify_component(world, node.entity, comp.name, std::move(pre_comp), "Edit " + String(comp.name));
+                            if (ui::is_any_item_active()) {
+                                pending_edit = PendingEdit{true, node.entity, comp.name};
+                            } else {
+                                truth->end_modify(world, node.entity);
+                            }
+                        }
+                        if (scene_mgr) {
+                            scene_mgr->set_dirty(true);
+                        }
+                    } else if (scene_mgr) {
+                        scene_mgr->set_dirty(true);
+                    }
+                }
             }
         }
 

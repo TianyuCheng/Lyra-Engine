@@ -4,6 +4,7 @@
 #define LYRA_EDITOR_PANELS_SCENE_VIEW_H
 
 // local imports
+#include <Lyra/Utilities/ECS.h>
 #include <Lyra/Utilities/Function.h>
 #include <Lyra/Runtime/Application.h>
 #include <Lyra/InputSystem/InputFilter.h>
@@ -68,6 +69,7 @@ namespace lyra
 
         void handle_shortcuts(AppContext& context);
         void handle_gizmo(AppContext& context);
+        void finish_gizmo_drag(AppContext& context);
         void handle_picking(AppContext& context);
 
     private:
@@ -75,6 +77,8 @@ namespace lyra
         GizmoCaptureQuery gizmo_hover_query   = nullptr;
         GizmoCaptureQuery gizmo_using_query   = nullptr;
         bool              gizmo_drawn         = false;
+        bool              gizmo_dragging      = false;
+        Entity            gizmo_drag_entity   = entt::null;
         bool              overlay_locked      = false;
         bool              viewport_dragging   = false;
         bool              camera_capturing    = false;
