@@ -200,6 +200,37 @@ void EditorAssetPickerState::close()
     show_modal = false;
 }
 
+void EditorAssetPickerState::invalidate_cache()
+{
+    cached_entries.clear();
+    cached_ams_revision = 0;
+}
+
+const Vector<AssetPickerEntry>& EditorAssetPickerState::get_compatible_assets(AppContext& context, UUID type_id)
+{
+    auto     ams      = context.services.try_get<AssetServer*>();
+    auto     browser  = context.services.try_get<AssetBrowserView*>();
+    uint64_t ams_rev  = ams ? ams->get_revision() : 0;
+    Path     app_root = browser ? browser->get_app_root() : Path{};
+    Path     sys_root = browser ? browser->get_sys_root() : Path{};
+
+    if (cached_ams_revision != ams_rev || cached_app_root != app_root || cached_sys_root != sys_root) {
+        cached_entries.clear();
+        cached_ams_revision = ams_rev;
+        cached_app_root     = app_root;
+        cached_sys_root     = sys_root;
+    }
+
+    auto it = cached_entries.find(type_id);
+    if (it != cached_entries.end()) {
+        return it->second;
+    }
+
+    ++disk_scan_count;
+    auto [inserted, _] = cached_entries.emplace(type_id, collect_compatible_assets(context, type_id));
+    return inserted->second;
+}
+
 // -----------------------------------------------------------------------------
 // Asset Reference Resolution & Picker Helpers
 // -----------------------------------------------------------------------------
@@ -491,8 +522,8 @@ void lyra::render_asset_picker_modal(AppContext& context, EditorAssetPickerState
         },
             picker.current_guid == 0 ? ui::ButtonRole::Primary : ui::ButtonRole::Ghost);
 
-        auto  entries = collect_compatible_assets(context, picker.filter_type);
-        usize shown   = 0;
+        const auto& entries = picker.get_compatible_assets(context, picker.filter_type);
+        usize       shown   = 0;
 
         for (const auto& entry : entries) {
             if (!filter_lower.empty()) {

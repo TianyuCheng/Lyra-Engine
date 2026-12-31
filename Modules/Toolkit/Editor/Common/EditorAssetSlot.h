@@ -5,6 +5,7 @@
 
 #include <Lyra/Utilities/GUID.h>
 #include <Lyra/Utilities/UUID.h>
+#include <Lyra/Utilities/Path.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Pointer.h>
 #include <Lyra/Utilities/Collections.h>
@@ -26,7 +27,7 @@ namespace lyra
     };
 
     /**
-     * @brief Per-panel state for the searchable asset reference picker modal (no global mutable state).
+     * @brief Per-panel state and cached typed asset index for the searchable asset reference picker modal (S1).
      */
     struct EditorAssetPickerState
     {
@@ -39,17 +40,28 @@ namespace lyra
         bool is_open() const { return show_modal; }
         auto get_active_slot_key() const -> StringView { return active_slot_key; }
 
-        bool   open_modal         = false;
-        bool   show_modal         = false;
-        String active_slot_key    = {};
-        String modal_label        = {};
-        UUID   filter_type        = {};
-        String filter_type_name   = {};
-        GUID   current_guid       = 0;
-        bool   has_pending_result = false;
-        String pending_slot_key   = {};
-        GUID   pending_guid       = 0;
-        char   search_buf[128]    = "";
+        // cached typed asset index (invalidated by AssetServer revision or root changes, S1)
+        auto     get_compatible_assets(AppContext& context, UUID type_id = {}) -> const Vector<AssetPickerEntry>&;
+        void     invalidate_cache();
+        uint64_t get_disk_scan_count() const { return disk_scan_count; }
+        void     reset_disk_scan_count() { disk_scan_count = 0; }
+
+        bool                                    open_modal          = false;
+        bool                                    show_modal          = false;
+        String                                  active_slot_key     = {};
+        String                                  modal_label         = {};
+        UUID                                    filter_type         = {};
+        String                                  filter_type_name    = {};
+        GUID                                    current_guid        = 0;
+        bool                                    has_pending_result  = false;
+        String                                  pending_slot_key    = {};
+        GUID                                    pending_guid        = 0;
+        char                                    search_buf[128]     = "";
+        HashMap<UUID, Vector<AssetPickerEntry>> cached_entries      = {};
+        uint64_t                                cached_ams_revision = 0;
+        Path                                    cached_app_root     = {};
+        Path                                    cached_sys_root     = {};
+        uint64_t                                disk_scan_count     = 0;
     };
 
     // --- asset reference resolution & picker helpers ---

@@ -74,11 +74,27 @@ bool EditorApp::on_close_requested()
     if (!bound_context) {
         return true;
     }
-    if (auto scene_mgr = bound_context->services.try_get<SceneManager*>()) {
-        if (scene_mgr->is_dirty()) {
-            return ui::dialog::confirm(
-                "Unsaved Changes",
-                "The active scene has unsaved changes. Discard changes and close the editor?");
+
+    auto  scene_mgr       = bound_context->services.try_get<SceneManager*>();
+    bool  scene_dirty     = scene_mgr && scene_mgr->is_dirty();
+    usize dirty_assets    = inspector.dirty_asset_count();
+    bool  assets_dirty    = dirty_assets > 0;
+
+    if (scene_dirty || assets_dirty) {
+        String msg;
+        if (scene_dirty && assets_dirty) {
+            msg = "The active scene and " + std::to_string(dirty_assets) + " modified asset(s) have unsaved changes. Discard all changes and close the editor?";
+        } else if (scene_dirty) {
+            msg = "The active scene has unsaved changes. Discard changes and close the editor?";
+        } else {
+            msg = std::to_string(dirty_assets) + " modified asset(s) have unsaved changes. Discard changes and close the editor?";
+        }
+
+        if (!ui::dialog::confirm("Unsaved Changes", msg)) {
+            return false;
+        }
+        if (assets_dirty) {
+            inspector.discard_all_dirty_assets(*bound_context);
         }
     }
     return true;

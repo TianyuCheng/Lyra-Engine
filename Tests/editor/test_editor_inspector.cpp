@@ -1,3 +1,4 @@
+#include <chrono>
 #include <fstream>
 
 #include <doctest/doctest.h>
@@ -21,6 +22,42 @@ static const ComponentDescriptor* find_descriptor(const ScriptLayer& scripting, 
         }
     }
     return nullptr;
+}
+
+struct OneShotInspectEnv
+{
+    World*                     world   = nullptr;
+    Entity                     entity  = entt::null;
+    const ComponentDescriptor* desc    = nullptr;
+    bool                       fired   = false;
+    bool                       changed = false;
+};
+
+static OneShotInspectEnv g_one_shot_inspect_env{};
+
+static void run_one_shot_mesh_inspect(AppContext&)
+{
+    if (!g_one_shot_inspect_env.fired && g_one_shot_inspect_env.world && g_one_shot_inspect_env.desc) {
+        InspectHooks hooks{
+            .user           = &g_one_shot_inspect_env,
+            .edit_reference = [](void* user, CString, GUID& guid, UUID, CString) -> bool {
+                auto* st = static_cast<OneShotInspectEnv*>(user);
+                if (!st->fired) {
+                    st->fired = true;
+                    guid      = 0xABCD0001ULL;
+                    return true;
+                }
+                return false;
+            },
+        };
+        bool open = true;
+        ui::panel("NotificationTestHost", &open, [&]() {
+            g_one_shot_inspect_env.changed = g_one_shot_inspect_env.desc->inspect_fields(
+                *g_one_shot_inspect_env.world,
+                SceneNode(g_one_shot_inspect_env.entity),
+                &hooks);
+        });
+    }
 }
 
 TEST_CASE("editor::inspector::component_descriptor_authoring_hooks")
@@ -559,4 +596,478 @@ TEST_CASE("editor::environment::settings_panel_persistence_and_backend")
     // backend switch to active Forward backend succeeds cleanly
     CHECK(env.switch_renderer_backend(ctx, RendererBackend::FORWARD));
     REQUIRE(harness.step(2));
+}
+
+TEST_CASE("editor::inspector::dirty_asset_preserved_across_selection_and_close_guard")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx       = harness.context();
+    auto& inspector = harness.editor().inspector;
+    auto& selection = harness.selection();
+    auto& ams       = harness.asset_server();
+    Path  assets    = harness.project().get_assets_root();
+
+    Path          mat_path = assets / "unsaved_guard.material";
+    MaterialAsset mat_disk{};
+    mat_disk.shader_id        = "lyra:Standard";
+    mat_disk.roughness_factor = 0.8f;
+    REQUIRE(ams.save_asset(mat_disk, mat_path.string().c_str()).has_value());
+
+    REQUIRE(inspector.inspect_asset(ctx, mat_path, "app://unsaved_guard.material"));
+    REQUIRE(inspector.set_inspected_material_param(ctx, "roughness", 0.12f));
+    CHECK(inspector.is_inspected_asset_dirty());
+    CHECK(inspector.has_dirty_assets());
+    CHECK_EQ(inspector.dirty_asset_count(), 1u);
+
+    // 1. Selecting an entity switches inspector mode without discarding the dirty asset document (H5)
+    Entity e = create_empty_entity(ctx);
+    harness.scene_manager().set_dirty(false); // isolate asset dirty guard from scene dirty
+    selection.select_only(e);
+    REQUIRE(harness.step(2));
+    CHECK_FALSE(inspector.is_inspecting_asset());
+    CHECK(inspector.has_dirty_assets());
+    CHECK_EQ(inspector.dirty_asset_count(), 1u);
+
+    // 2. Window close with clean scene + dirty asset triggers unsaved-changes confirm dialog
+    harness.dialogs().clear_recorded();
+    harness.dialogs().push_confirm(false);
+    mockwindow::request_close(harness.window_handle());
+    REQUIRE_EQ(harness.dialogs().recorded.size(), 1);
+    CHECK_EQ(harness.dialogs().recorded[0].kind, "confirm");
+    CHECK(harness.step(1)); // close cancelled -> still running and edits still preserved
+    CHECK(inspector.has_dirty_assets());
+
+    // 3. Re-selecting the asset restores the unsaved roughness value (0.12) rather than wiping from disk (0.8)
+    REQUIRE(inspector.inspect_asset(ctx, mat_path, "app://unsaved_guard.material"));
+    REQUIRE(inspector.get_inspected_material() != nullptr);
+    CHECK_EQ(inspector.get_inspected_material()->roughness_factor, doctest::Approx(0.12f));
+    CHECK(inspector.is_inspected_asset_dirty());
+
+    // 4. Reverting restores disk value (0.8) and clears dirty tracking
+    REQUIRE(inspector.revert_inspected_asset(ctx));
+    REQUIRE(inspector.get_inspected_material() != nullptr);
+    CHECK_EQ(inspector.get_inspected_material()->roughness_factor, doctest::Approx(0.8f));
+    CHECK_FALSE(inspector.has_dirty_assets());
+    CHECK_EQ(inspector.dirty_asset_count(), 0u);
+}
+
+TEST_CASE("editor::inspector::field_level_multi_edit_and_render_invalidation")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx          = harness.context();
+    auto& world        = harness.world();
+    auto& inspector    = harness.editor().inspector;
+    auto  scripting    = ctx.services.try_get<ScriptLayer*>();
+    auto  render_world = ctx.services.try_get<RenderWorld*>();
+    REQUIRE(scripting != nullptr);
+    REQUIRE(render_world != nullptr);
+
+    // 1. C3 regression: Light A (intensity=10, color=Red) and Light B (intensity=20, color=Blue)
+    Entity light_a = create_point_light_entity(ctx);
+    Entity light_b = create_point_light_entity(ctx);
+    REQUIRE((light_a != entt::null));
+    REQUIRE((light_b != entt::null));
+
+    world.get_component<PointLight>(light_a).intensity = 10.0f;
+    world.get_component<PointLight>(light_a).color     = Vector3(1.0f, 0.0f, 0.0f);
+    world.get_component<PointLight>(light_b).intensity = 20.0f;
+    world.get_component<PointLight>(light_b).color     = Vector3(0.0f, 0.0f, 1.0f);
+
+    const ComponentDescriptor* pl_desc = nullptr;
+    for (const auto& c : scripting->get_components()) {
+        if (c.name && StringView(c.name) == "PointLight") {
+            pl_desc = &c;
+            break;
+        }
+    }
+    REQUIRE(pl_desc != nullptr);
+    REQUIRE(pl_desc->fields_equal != nullptr);
+    REQUIRE(pl_desc->copy_field != nullptr);
+    REQUIRE(pl_desc->notify_modified != nullptr);
+
+    auto intensity_idx = inspector.find_component_field_index(*pl_desc, "intensity");
+    auto color_idx     = inspector.find_component_field_index(*pl_desc, "color");
+    REQUIRE(intensity_idx.has_value());
+    REQUIRE(color_idx.has_value());
+
+    // Mixed-value detection per field
+    CHECK_FALSE(pl_desc->fields_equal(world, SceneNode(light_a), SceneNode(light_b), *intensity_idx));
+    CHECK_FALSE(pl_desc->fields_equal(world, SceneNode(light_a), SceneNode(light_b), *color_idx));
+
+    // Edit ONLY intensity on light_a -> 30 and propagate ONLY intensity field to light_b
+    world.get_component<PointLight>(light_a).intensity = 30.0f;
+    Entity targets[]                                   = {light_a, light_b};
+    uint   changed_fields[]                            = {*intensity_idx};
+    REQUIRE(inspector.batch_copy_component_fields(ctx, targets, "PointLight", changed_fields));
+
+    CHECK_EQ(world.get_component<PointLight>(light_a).intensity, doctest::Approx(30.0f));
+    CHECK_EQ(world.get_component<PointLight>(light_b).intensity, doctest::Approx(30.0f));
+    // Unrelated property (color) on Light B MUST remain Blue, NOT overwritten to Red!
+    CHECK_EQ(world.get_component<PointLight>(light_b).color.r, doctest::Approx(0.0f));
+    CHECK_EQ(world.get_component<PointLight>(light_b).color.b, doctest::Approx(1.0f));
+    CHECK(pl_desc->fields_equal(world, SceneNode(light_a), SceneNode(light_b), *intensity_idx));
+    CHECK_FALSE(pl_desc->fields_equal(world, SceneNode(light_a), SceneNode(light_b), *color_idx));
+
+    // Undo restores light_b intensity to 20 while keeping color Blue
+    REQUIRE(ui::command::execute("edit.undo"));
+    CHECK_EQ(world.get_component<PointLight>(light_b).intensity, doctest::Approx(20.0f));
+    CHECK_EQ(world.get_component<PointLight>(light_b).color.b, doctest::Approx(1.0f));
+
+    // 2. H4 regression: reflected Mesh mutation via notify_modified invalidates retained RenderWorld immediately
+    SpawnParams cube_params{};
+    cube_params.name = "NotifyMeshCube";
+    auto cube        = harness.scene_manager().spawn_cube(cube_params);
+    REQUIRE((cube.entity != entt::null));
+    REQUIRE(harness.step(3));
+
+    const ComponentDescriptor* mesh_desc = nullptr;
+    for (const auto& c : scripting->get_components()) {
+        if (c.name && StringView(c.name) == "Mesh") {
+            mesh_desc = &c;
+            break;
+        }
+    }
+    REQUIRE(mesh_desc != nullptr);
+    REQUIRE(mesh_desc->notify_modified != nullptr);
+
+    constexpr AssetID custom_mat_guid = 0xCAFEBABE00000042ULL;
+    MaterialAsset     custom_mat{};
+    custom_mat.shader_id        = "lyra:Standard";
+    custom_mat.roughness_factor = 0.25f;
+    render_world->register_material(custom_mat_guid, custom_mat);
+
+    // Mutate Mesh::material directly (like generated inspect_fields does) and notify via descriptor
+    world.get_component<Mesh>(cube).material = MaterialAssetHandle(custom_mat_guid);
+    mesh_desc->notify_modified(world, cube);
+    REQUIRE(harness.step(2));
+
+    bool saw_updated_mat = false;
+    const uint cube_id   = static_cast<uint>(entt::to_integral(cube.entity));
+    for (const auto& m : render_world->get_scene().meshes) {
+        if (m.instance_id == cube_id && m.material.guid == custom_mat_guid) {
+            saw_updated_mat = true;
+            CHECK_EQ(m.material_params.roughness, doctest::Approx(0.25f));
+            break;
+        }
+    }
+    CHECK(saw_updated_mat);
+}
+
+TEST_CASE("editor::inspector::dirty_asset_survives_rename_and_move")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx       = harness.context();
+    auto& inspector = harness.editor().inspector;
+    auto& selection = harness.selection();
+    auto& ams       = harness.asset_server();
+    Path  assets    = harness.project().get_assets_root();
+
+    Path          orig_path = assets / "MoveDirtyOrig.material";
+    MaterialAsset mat_disk{};
+    mat_disk.shader_id        = "lyra:Standard";
+    mat_disk.roughness_factor = 0.7f;
+    REQUIRE(ams.save_asset(mat_disk, orig_path.string().c_str()).has_value());
+
+    constexpr AssetID mat_guid = 0xBEEF000012340099ULL;
+    {
+        std::ofstream imp(orig_path.string() + ".import");
+        imp << "{\"guid\": " << mat_guid << ", \"type\": \"MaterialAsset\"}\n";
+    }
+    ams.register_asset_entry(mat_guid, Path("app://MoveDirtyOrig.material"), MaterialAsset::type);
+    REQUIRE_EQ(ams.get_guid("app://MoveDirtyOrig.material"), mat_guid);
+
+    // 1. Inspect and make an unsaved edit
+    REQUIRE(inspector.inspect_asset(ctx, orig_path, "app://MoveDirtyOrig.material"));
+    REQUIRE(inspector.set_inspected_material_param(ctx, "roughness", 0.15f));
+    CHECK(inspector.is_inspected_asset_dirty());
+    CHECK_EQ(inspector.dirty_asset_count(), 1u);
+
+    // 2. Switch selection away so the dirty doc stays in cache
+    Entity e = create_empty_entity(ctx);
+    selection.select_only(e);
+    REQUIRE(harness.step(1));
+    CHECK_FALSE(inspector.is_inspecting_asset());
+    CHECK_EQ(inspector.dirty_asset_count(), 1u);
+
+    // 3. Move & rename the asset on disk via AssetServer (R7)
+    Path moved_dir  = assets / "MovedMaterials";
+    Path moved_path = moved_dir / "MoveDirtyRenamed.material";
+    REQUIRE(ams.move_asset(orig_path, moved_path).has_value());
+    REQUIRE_FALSE(fs::exists(orig_path));
+    REQUIRE(fs::exists(moved_path));
+    CHECK_EQ(ams.get_guid("app://MovedMaterials/MoveDirtyRenamed.material"), mat_guid);
+
+    // 4. Inspect moved asset: GUID-keyed cache must restore the unsaved 0.15 roughness instead of reloading 0.7
+    REQUIRE(inspector.inspect_asset(ctx, moved_path, "app://MovedMaterials/MoveDirtyRenamed.material"));
+    REQUIRE(inspector.get_inspected_material() != nullptr);
+    CHECK_EQ(inspector.get_inspected_material()->roughness_factor, doctest::Approx(0.15f));
+    CHECK(inspector.is_inspected_asset_dirty());
+    CHECK_EQ(inspector.dirty_asset_count(), 1u);
+
+    // 5. Saving writes to the moved path and must NOT recreate the old path
+    REQUIRE(inspector.save_inspected_asset(ctx));
+    CHECK_FALSE(inspector.has_dirty_assets());
+    CHECK(fs::exists(moved_path));
+    CHECK_FALSE(fs::exists(orig_path));
+
+    // Re-inspect fresh from disk (no dirty cache entry) to confirm persisted roughness value
+    selection.select_only(e);
+    REQUIRE(harness.step(1));
+    REQUIRE(inspector.inspect_asset(ctx, moved_path, "app://MovedMaterials/MoveDirtyRenamed.material"));
+    REQUIRE(inspector.get_inspected_material() != nullptr);
+    CHECK_FALSE(inspector.is_inspected_asset_dirty());
+    CHECK_EQ(inspector.get_inspected_material()->roughness_factor, doctest::Approx(0.15f));
+}
+
+TEST_CASE("editor::inspector::single_mutation_notification_and_multi_selection_idle_scalability")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx       = harness.context();
+    auto& world     = harness.world();
+    auto& inspector = harness.editor().inspector;
+    auto& selection = harness.selection();
+    auto& truth     = harness.editor().truth;
+    auto  scripting = ctx.services.try_get<ScriptLayer*>();
+    auto  root      = harness.scene_manager().get_active()->root;
+    REQUIRE(scripting != nullptr);
+
+    // 1. 4.2 regression: a single reflected component edit produces exactly ONE EnTT on_update notification
+    struct UpdateCounter
+    {
+        int count = 0;
+        void on_update(entt::registry&, entt::entity)
+        {
+            ++count;
+        }
+    };
+
+    Entity light_a = create_point_light_entity(ctx, root);
+    Entity light_b = create_point_light_entity(ctx, root);
+    world.get_component<PointLight>(light_a).intensity = 50.0f;
+    world.get_component<PointLight>(light_b).intensity = 10.0f;
+
+    auto pl_desc = find_descriptor(*scripting, "PointLight");
+    REQUIRE(pl_desc != nullptr);
+    auto intensity_idx = inspector.find_component_field_index(*pl_desc, "intensity");
+    REQUIRE(intensity_idx.has_value());
+
+    UpdateCounter pl_counter{};
+    world.registry.on_update<PointLight>().connect<&UpdateCounter::on_update>(pl_counter);
+    Entity pair[]   = {light_a, light_b};
+    uint   fields[] = {*intensity_idx};
+    REQUIRE(inspector.batch_copy_component_fields(ctx, pair, "PointLight", fields));
+    world.registry.on_update<PointLight>().disconnect<&UpdateCounter::on_update>(pl_counter);
+    CHECK_EQ(pl_counter.count, 1);
+
+    // Also verify BindGen inspect_fields emits exactly one on_update<Mesh> when a field changes
+    Entity mesh_e = create_empty_entity(ctx, root);
+    world.add_component<Mesh>(SceneNode(mesh_e));
+    auto mesh_desc = find_descriptor(*scripting, "Mesh");
+    REQUIRE(mesh_desc != nullptr);
+    REQUIRE(mesh_desc->inspect_fields != nullptr);
+
+    g_one_shot_inspect_env = OneShotInspectEnv{
+        .world   = &world,
+        .entity  = mesh_e,
+        .desc    = mesh_desc,
+        .fired   = false,
+        .changed = false,
+    };
+    UpdateCounter mesh_counter{};
+    world.registry.on_update<Mesh>().connect<&UpdateCounter::on_update>(mesh_counter);
+    harness.app().bind<AppEvent::UPDATE, &run_one_shot_mesh_inspect>();
+    REQUIRE(harness.step(1));
+    g_one_shot_inspect_env.world = nullptr;
+    world.registry.on_update<Mesh>().disconnect<&UpdateCounter::on_update>(mesh_counter);
+    CHECK(g_one_shot_inspect_env.fired);
+    CHECK(g_one_shot_inspect_env.changed);
+    CHECK_EQ(mesh_counter.count, 1);
+
+    // 2. S2 regression: inspecting 1,000 selected entities for idle frames performs zero history captures and stays fast
+    truth.reset();
+    selection.clear();
+    Vector<Entity> many;
+    many.reserve(1000u);
+    for (usize i = 0; i < 1000u; ++i) {
+        Entity e = world.create("BulkLight");
+        world.add_child(root, SceneNode(e));
+        world.add_component<PointLight>(SceneNode(e), PointLight{.intensity = static_cast<float>(i + 1u)});
+        many.push_back(e);
+    }
+    selection.entities = many;
+    selection.node     = SceneNode(many.front());
+    harness.editor().panel_visibility.show_inspector = true;
+
+    // Warm up 1 frame, then measure 10 idle inspector frames with direct capture instrumentation (M5)
+    REQUIRE(harness.step(1));
+    usize history_before = truth.history_size();
+    truth.reset_metrics();
+
+    auto t0 = std::chrono::steady_clock::now();
+    REQUIRE(harness.step(10));
+    auto   t1 = std::chrono::steady_clock::now();
+    double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+    CHECK_EQ(truth.history_size(), history_before);
+    CHECK_EQ(truth.capture_entity_count(), 0u);
+    CHECK_EQ(truth.copied_payload_bytes(), 0u);
+    CHECK_LT(ms, 3000.0);
+
+    selection.clear();
+    for (Entity e : many) {
+        world.destroy_tree(SceneNode(e));
+    }
+}
+
+TEST_CASE("editor::inspector::dirty_import_metadata_move_standalone_services_and_picker_index")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx          = harness.context();
+    auto& world        = harness.world();
+    auto& ams          = harness.asset_server();
+    auto& truth        = harness.editor().truth;
+    auto  scripting    = ctx.services.try_get<ScriptLayer*>();
+    auto  render_world = ctx.services.try_get<RenderWorld*>();
+    Path  assets       = harness.project().get_assets_root();
+    REQUIRE(scripting != nullptr);
+    REQUIRE(render_world != nullptr);
+
+    // 1. M2 & D2: Standalone AssetDocumentManager (no InspectorView required) tracks material + .import without GUID collision,
+    //             resolves current path on save after move without reopening, and rolls back RenderWorld preview on discard.
+    {
+        AssetDocumentManager docs;
+        Path                 orig_mat = assets / "MetaMoveTest.material";
+        Path                 orig_imp = Path(orig_mat.string() + ".import");
+
+        MaterialAsset mat{};
+        mat.shader_id        = "lyra:Standard";
+        mat.roughness_factor = 0.6f;
+        REQUIRE(ams.save_asset(mat, orig_mat.string().c_str()).has_value());
+
+        constexpr AssetID doc_guid = 0xCAFE000099990001ULL;
+        {
+            std::ofstream f(orig_imp);
+            f << "{\"guid\": " << doc_guid << ", \"type\": \"MaterialAsset\", \"tag\": \"v1\"}\n";
+        }
+        ams.register_asset_entry(doc_guid, Path("app://MetaMoveTest.material"), MaterialAsset::type);
+
+        // Open and dirty BOTH the material document AND its .import metadata document (same GUID, distinct kind keys!)
+        REQUIRE(docs.open(ctx, orig_mat, "app://MetaMoveTest.material"));
+        REQUIRE(docs.set_material_param(ctx, "roughness", 0.22f));
+        CHECK_EQ(docs.dirty_count(), 1u);
+
+        REQUIRE(docs.open(ctx, orig_imp, "app://MetaMoveTest.material"));
+        REQUIRE(docs.set_import_metadata_field("tag", "v2_edited"));
+        CHECK_EQ(docs.dirty_count(), 2u); // MUST NOT collide despite identical GUID!
+
+        // Move the asset on disk while BOTH documents are dirty, then call save_all_dirty() WITHOUT reopening!
+        Path moved_dir = assets / "Relocated";
+        Path moved_mat = moved_dir / "MetaMoveTest_Moved.material";
+        Path moved_imp = Path(moved_mat.string() + ".import");
+        REQUIRE(ams.move_asset(orig_mat, moved_mat).has_value());
+        REQUIRE_FALSE(fs::exists(orig_mat));
+        REQUIRE_FALSE(fs::exists(orig_imp));
+
+        REQUIRE(docs.save_all_dirty(ctx));
+        CHECK_EQ(docs.dirty_count(), 0u);
+        // Old paths MUST NOT be recreated
+        CHECK_FALSE(fs::exists(orig_mat));
+        CHECK_FALSE(fs::exists(orig_imp));
+        REQUIRE(fs::exists(moved_mat));
+        REQUIRE(fs::exists(moved_imp));
+
+        // Verify BOTH moved files contain their respective saved edits
+        {
+            std::ifstream f(moved_imp);
+            JSON          j = JSON::parse(f);
+            CHECK_EQ(j.value("tag", String("")), "v2_edited");
+        }
+        AssetDocumentManager verifier;
+        REQUIRE(verifier.open(ctx, moved_mat, "app://Relocated/MetaMoveTest_Moved.material"));
+        CHECK_EQ(verifier.active().material.roughness_factor, doctest::Approx(0.22f));
+
+        // Preview rollback on discard_all_dirty() without mounting InspectorView
+        REQUIRE(verifier.set_material_param(ctx, "roughness", 0.99f));
+        CHECK_EQ(verifier.active().material.roughness_factor, doctest::Approx(0.99f));
+        verifier.discard_all_dirty(ctx);
+        CHECK_EQ(verifier.active().material.roughness_factor, doctest::Approx(0.22f));
+        CHECK_FALSE(verifier.has_dirty());
+    }
+
+    // 2. D2: Standalone ComponentEditSession coalesces continuous edits without InspectorView
+    {
+        ComponentEditSession session;
+        Entity               e1 = create_point_light_entity(ctx);
+        Entity               e2 = create_point_light_entity(ctx);
+        world.get_component<PointLight>(e1).intensity = 10.0f;
+        world.get_component<PointLight>(e2).intensity = 20.0f;
+        auto pl_desc                                  = find_descriptor(*scripting, "PointLight");
+        REQUIRE(pl_desc != nullptr);
+
+        Entity pair[] = {e1, e2};
+        auto   mixed  = ComponentEditSession::compute_mixed_fields(world, *pl_desc, pair);
+        auto   idx    = harness.editor().inspector.find_component_field_index(*pl_desc, "intensity");
+        REQUIRE(idx.has_value());
+        CHECK(mixed[*idx]);
+
+        usize before_hist = truth.history_size();
+        auto  pre_snap    = pl_desc->snapshot(world, SceneNode(e1));
+        world.get_component<PointLight>(e1).intensity = 55.0f;
+        session.begin_multi(ctx, world, pair, *pl_desc, pre_snap, "Coalesced Multi", true);
+        world.get_component<PointLight>(e2).intensity = 55.0f;
+        // Second drag frame stays coalesced in the same session
+        world.get_component<PointLight>(e1).intensity = 77.0f;
+        world.get_component<PointLight>(e2).intensity = 77.0f;
+        session.begin_multi(ctx, world, pair, *pl_desc, nullptr, "Coalesced Multi", true);
+        session.flush(ctx, world);
+
+        CHECK_EQ(truth.history_size(), before_hist + 1u);
+        REQUIRE(truth.undo(ctx));
+        CHECK_EQ(world.get_component<PointLight>(e1).intensity, doctest::Approx(10.0f));
+        CHECK_EQ(world.get_component<PointLight>(e2).intensity, doctest::Approx(20.0f));
+    }
+
+    // 3. S1: EditorAssetPickerState indexes compatible assets outside draw loop (0 idle scans; invalidates on import/move)
+    {
+        auto& picker = harness.editor().inspector.get_asset_picker();
+        picker.invalidate_cache();
+        picker.reset_disk_scan_count();
+
+        const auto& initial_list = picker.get_compatible_assets(ctx, MaterialAsset::type);
+        CHECK_EQ(picker.get_disk_scan_count(), 1u);
+        (void)initial_list;
+
+        // 5 idle repeated queries trigger ZERO additional directory walks
+        for (int i = 0; i < 5; ++i) {
+            (void)picker.get_compatible_assets(ctx, MaterialAsset::type);
+        }
+        CHECK_EQ(picker.get_disk_scan_count(), 1u);
+
+        // Creating/saving a new material bumps AssetServer revision -> picker refreshes once and includes the new asset
+        Path          fresh_mat = assets / "FreshIndexed.material";
+        MaterialAsset m{};
+        m.shader_id = "lyra:Standard";
+        REQUIRE(ams.save_asset(m, fresh_mat.string().c_str()).has_value());
+
+        const auto& refreshed = picker.get_compatible_assets(ctx, MaterialAsset::type);
+        CHECK_EQ(picker.get_disk_scan_count(), 2u);
+        bool found_fresh = false;
+        for (const auto& entry : refreshed) {
+            if (entry.display_name == "FreshIndexed.material") {
+                found_fresh = true;
+                break;
+            }
+        }
+        CHECK(found_fresh);
+    }
 }

@@ -22,11 +22,33 @@ using namespace lyra;
 
 struct ComponentSlotHookContext
 {
-    AppContext*    context = nullptr;
-    InspectorView* view    = nullptr;
-    Entity         entity  = entt::null;
-    StringView     comp_name;
+    AppContext*         context = nullptr;
+    InspectorView*      view    = nullptr;
+    Entity              entity  = entt::null;
+    StringView          comp_name;
+    const Vector<bool>* mixed_fields   = nullptr;
+    Vector<uint>*       changed_fields = nullptr;
 };
+
+static bool is_field_mixed_hook(void* user, uint field_index)
+{
+    auto ctx = static_cast<ComponentSlotHookContext*>(user);
+    if (!ctx || !ctx->mixed_fields || field_index >= ctx->mixed_fields->size()) {
+        return false;
+    }
+    return (*ctx->mixed_fields)[field_index];
+}
+
+static void on_field_changed_hook(void* user, uint field_index)
+{
+    auto ctx = static_cast<ComponentSlotHookContext*>(user);
+    if (!ctx || !ctx->changed_fields) {
+        return;
+    }
+    if (std::find(ctx->changed_fields->begin(), ctx->changed_fields->end(), field_index) == ctx->changed_fields->end()) {
+        ctx->changed_fields->push_back(field_index);
+    }
+}
 
 static String to_lower_copy(StringView text)
 {
@@ -260,6 +282,8 @@ InspectorView::InspectorView()
 void InspectorView::bind(Application& app)
 {
     app.get_services().add<InspectorView*>(this);
+    app.get_services().add<AssetDocumentManager*>(&asset_docs);
+    app.get_services().add<ComponentEditSession*>(&edit_session);
     app.bind<AppEvent::UPDATE, &InspectorView::update>(*this);
 }
 
@@ -888,349 +912,154 @@ bool InspectorView::batch_set_component_disabled(AppContext& context, View<Entit
     return any_changed;
 }
 
-// -----------------------------------------------------------------------------
-// Live Asset Inspector Mode
-// -----------------------------------------------------------------------------
-
-bool InspectorView::inspect_asset(AppContext& context, const Path& file_path, StringView vpath)
+Optional<uint> InspectorView::find_component_field_index(const ComponentDescriptor& desc, StringView field_name) const
 {
-    std::error_code ec;
-    if (file_path.empty() || !fs::exists(file_path, ec) || !fs::is_regular_file(file_path, ec)) {
+    if (!desc.field_name) {
+        return std::nullopt;
+    }
+    for (uint i = 0; i < desc.field_count; ++i) {
+        CString name = desc.field_name(i);
+        if (name && StringView(name) == field_name) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+bool InspectorView::batch_copy_component_fields(AppContext& context, View<Entity> targets, StringView type_name, View<uint> field_indices)
+{
+    auto world     = context.services.try_get<World*>();
+    auto scripting = context.services.try_get<ScriptLayer*>();
+    auto truth     = context.services.try_get<EditorTruth*>();
+    auto scene_mgr = context.services.try_get<SceneManager*>();
+    if (!world || !scripting || targets.size() < 2 || field_indices.empty()) {
         return false;
     }
 
-    InspectedAssetState next{};
-    next.file_path = file_path;
-    next.vpath     = String(vpath);
+    auto comp = find_component_descriptor(scripting, type_name);
+    if (!comp || !comp->copy_field) {
+        return false;
+    }
 
-    auto browser = context.services.try_get<AssetBrowserView*>();
-    if (next.vpath.empty() && browser) {
-        Path rel_app = fs::relative(file_path, browser->get_app_root(), ec);
-        if (!ec && !rel_app.empty() && *rel_app.begin() != "..") {
-            next.vpath = VFSPath(vfs::SchemeApp, rel_app.generic_string()).to_string();
-        } else if (!browser->get_sys_root().empty()) {
-            ec.clear();
-            Path rel_sys = fs::relative(file_path, browser->get_sys_root(), ec);
-            if (!ec && !rel_sys.empty() && *rel_sys.begin() != "..") {
-                next.vpath = VFSPath(vfs::SchemeSys, rel_sys.generic_string()).to_string();
+    Entity primary = targets[0];
+    if (primary == entt::null || !world->registry.valid(primary)) {
+        return false;
+    }
+
+    ScopedTransaction tx(truth, "Batch Edit " + String(component_title(*comp)));
+    bool              any_copied = false;
+    for (usize i = 1; i < targets.size(); ++i) {
+        Entity dst = targets[i];
+        if (dst == entt::null || !world->registry.valid(dst)) {
+            continue;
+        }
+        if (truth) {
+            truth->begin_modify(*world, dst, "Batch Edit");
+        }
+        bool target_copied = false;
+        for (uint field_idx : field_indices) {
+            if (comp->copy_field(*world, SceneNode(primary), SceneNode(dst), field_idx)) {
+                target_copied = true;
             }
         }
-    }
-
-    VFSPath parsed_vp = VFSPath::parse(next.vpath);
-    next.read_only    = parsed_vp.is_valid() && parsed_vp.scheme == vfs::SchemeSys;
-
-    auto ams = context.services.try_get<AssetServer*>();
-    if (ams && !next.vpath.empty()) {
-        next.guid = ams->get_guid(next.vpath.c_str());
-    }
-
-    String ext = to_lower_copy(file_path.extension().string());
-
-    if (ext == ".mat" || ext == ".material") {
-        next.kind    = InspectedAssetKind::MATERIAL;
-        bool loaded  = false;
-        auto floader = context.services.try_get<FileLoader*>();
-        // read directly from the file first so open/revert always reflects current disk bytes synchronously
-        if (floader && !next.vpath.empty()) {
-            auto api = MaterialAsset::loader();
-            if (api.load && api.unload) {
-                if (void* raw = api.load(floader, next.vpath.c_str())) {
-                    next.material = *static_cast<const MaterialAsset*>(raw);
-                    api.unload(raw);
-                    loaded = true;
-                }
+        if (truth) {
+            if (target_copied) {
+                truth->end_modify(*world, dst);
+            } else {
+                truth->cancel_modify();
             }
         }
-        if (!loaded && ams && !next.vpath.empty()) {
-            if (auto res = ams->load_asset<MaterialAsset>(next.vpath.c_str()); res && res->valid()) {
-                next.guid = res->guid;
-                if (auto pinned = ams->get_asset(*res)) {
-                    next.material = *pinned;
-                    loaded        = true;
-                }
-            }
-        }
-        if (next.guid == 0 && !next.vpath.empty()) {
-            next.guid = deterministic_guid(0, next.vpath);
-        }
-        // ensure RenderWorld has an entry ready for live parameter/texture updates
-        if (auto rw = context.services.try_get<RenderWorld*>(); rw && next.guid != 0) {
-            rw->register_material(next.guid, next.material);
-        }
-    } else if (ext == ".matshader") {
-        next.kind = InspectedAssetKind::MATERIAL_SHADER;
-        MaterialValidationOptions opts{};
-        opts.fs_loader  = context.services.try_get<FileLoader*>();
-        next.validation = MaterialShaderAsset::validate_file(file_path, opts, &next.matshader);
-    } else if (ext == ".pipeline") {
-        next.kind = InspectedAssetKind::PIPELINE;
-        String text;
-        if (read_text_file(file_path, text)) {
-            next.pipeline = PipelineAsset::deserialize_toml(text);
-        }
-    } else if (ext == ".import") {
-        next.kind        = InspectedAssetKind::IMPORT_META;
-        next.import_path = file_path;
-    } else {
-        next.kind = InspectedAssetKind::GENERIC;
+        any_copied |= target_copied;
     }
 
-    // load direct or sidecar .import metadata JSON if present
-    if (next.kind == InspectedAssetKind::IMPORT_META) {
-        next.import_path = file_path;
-    } else {
-        Path sidecar = Path(file_path.string() + ".import");
-        if (fs::exists(sidecar, ec) && fs::is_regular_file(sidecar, ec)) {
-            next.import_path = sidecar;
-        }
+    if (any_copied && scene_mgr) {
+        scene_mgr->set_dirty(true);
     }
+    return any_copied;
+}
+// -----------------------------------------------------------------------------
 
-    if (!next.import_path.empty()) {
-        try {
-            std::ifstream f(next.import_path);
-            if (f.is_open()) {
-                next.import_json = JSON::parse(f);
-                next.has_import  = next.import_json.is_object();
-            }
-        } catch (...) {
-            next.has_import = false;
-        }
-    }
+void InspectorView::sync_active_dirty_doc()
+{
+    asset_docs.sync_active_dirty_doc();
+}
 
-    inspected_asset = std::move(next);
-    return true;
+bool InspectorView::has_dirty_assets() const
+{
+    return asset_docs.has_dirty();
+}
+
+usize InspectorView::dirty_asset_count() const
+{
+    return asset_docs.dirty_count();
+}
+
+bool InspectorView::inspect_asset(AppContext& context, const Path& file_path, StringView vpath)
+{
+    return asset_docs.open(context, file_path, vpath);
 }
 
 void InspectorView::clear_inspected_asset()
 {
-    inspected_asset = {};
+    asset_docs.clear_active();
 }
 
 bool InspectorView::set_inspected_material_param(AppContext& context, StringView key, const MaterialParamValue& value)
 {
-    if (inspected_asset.kind != InspectedAssetKind::MATERIAL) {
-        return false;
-    }
-
-    auto& mat = inspected_asset.material;
-    mat.set(key, value);
-
-    // mirror into transitional PBR fields
-    if (key == "base_color") {
-        if (auto v = std::get_if<Vector4>(&value)) mat.base_color_factor = *v;
-    } else if (key == "emissive") {
-        if (auto v3 = std::get_if<Vector3>(&value)) {
-            mat.emissive_factor = *v3;
-        } else if (auto v4 = std::get_if<Vector4>(&value)) {
-            mat.emissive_factor = Vector3(*v4);
-        }
-    } else if (key == "metallic") {
-        if (auto v = std::get_if<float>(&value)) mat.metallic_factor = *v;
-    } else if (key == "roughness") {
-        if (auto v = std::get_if<float>(&value)) mat.roughness_factor = *v;
-    } else if (key == "clear_coat") {
-        if (auto v = std::get_if<float>(&value)) mat.clear_coat_factor = *v;
-    } else if (key == "clear_coat_roughness") {
-        if (auto v = std::get_if<float>(&value)) mat.clear_coat_roughness = *v;
-    } else if (key == "occlusion") {
-        if (auto v = std::get_if<float>(&value)) mat.occlusion_strength = *v;
-    } else if (key == "alpha_cutoff") {
-        if (auto v = std::get_if<float>(&value)) mat.alpha_cutoff = *v;
-    } else if (key == "normal_scale") {
-        if (auto v = std::get_if<float>(&value)) mat.normal_scale = *v;
-    }
-
-    inspected_asset.dirty = true;
-
-    if (auto rw = context.services.try_get<RenderWorld*>(); rw && inspected_asset.guid != 0) {
-        if (!rw->set_material_param(inspected_asset.guid, key, value)) {
-            rw->register_material(inspected_asset.guid, mat);
-            (void)rw->set_material_param(inspected_asset.guid, key, value);
-        }
-    }
-    return true;
+    return asset_docs.set_material_param(context, key, value);
 }
 
 bool InspectorView::set_inspected_material_texture(AppContext& context, StringView key, TextureAssetHandle texture)
 {
-    if (inspected_asset.kind != InspectedAssetKind::MATERIAL) {
-        return false;
-    }
-
-    auto& mat = inspected_asset.material;
-    mat.set_texture(key, texture);
-
-    if (key == "albedo_map") {
-        mat.albedo_map = texture;
-    } else if (key == "normal_map") {
-        mat.normal_map = texture;
-    } else if (key == "metallic_roughness_map") {
-        mat.metallic_roughness_map = texture;
-    } else if (key == "emissive_map") {
-        mat.emissive_map = texture;
-    } else if (key == "occlusion_map") {
-        mat.occlusion_map = texture;
-    }
-
-    inspected_asset.dirty = true;
-
-    if (auto rw = context.services.try_get<RenderWorld*>(); rw && inspected_asset.guid != 0) {
-        rw->register_material(inspected_asset.guid, mat);
-        (void)rw->set_material_texture(inspected_asset.guid, key, texture);
-    }
-    return true;
+    return asset_docs.set_material_texture(context, key, texture);
 }
 
 void InspectorView::sync_material_to_render_world(AppContext& context)
 {
-    if (inspected_asset.kind != InspectedAssetKind::MATERIAL || inspected_asset.guid == 0) {
-        return;
-    }
-    if (auto rw = context.services.try_get<RenderWorld*>()) {
-        rw->register_material(inspected_asset.guid, inspected_asset.material);
-    }
+    asset_docs.sync_material_to_render_world(context);
 }
 
 bool InspectorView::save_import_metadata(AppContext& context, bool trigger_reimport)
 {
-    if (!inspected_asset.has_import || inspected_asset.import_path.empty() || inspected_asset.read_only) {
-        return false;
-    }
-
-    if (!write_text_file(inspected_asset.import_path, inspected_asset.import_json.dump(2))) {
-        inspected_asset.status_notice = "Failed to save .import metadata";
-        return false;
-    }
-
-    inspected_asset.import_dirty = false;
-    if (inspected_asset.kind == InspectedAssetKind::IMPORT_META) {
-        inspected_asset.dirty = false;
-    }
-    inspected_asset.status_notice = "Saved .import metadata";
-
-    if (trigger_reimport) {
-        if (auto ams = context.services.try_get<AssetServer*>()) {
-            Path source_path = inspected_asset.import_path;
-            source_path.replace_extension(""); // strip .import
-            if (fs::exists(source_path) && ams->has_cooker_for(source_path)) {
-                auto [full_path, rel_path] = ams->resolve_asset_path(source_path);
-                if (!rel_path.empty()) {
-                    (void)ams->import_asset(rel_path, true);
-                    inspected_asset.status_notice = "Saved & queued re-import";
-                }
-            }
-        }
-    }
-    return true;
+    return asset_docs.save_import_metadata(context, trigger_reimport);
 }
 
 bool InspectorView::save_inspected_asset(AppContext& context)
 {
-    if (!is_inspecting_asset() || inspected_asset.read_only || inspected_asset.file_path.empty()) {
-        return false;
-    }
-
-    auto   ams = context.services.try_get<AssetServer*>();
-    String path_str(inspected_asset.file_path.string());
-
-    switch (inspected_asset.kind) {
-        case InspectedAssetKind::MATERIAL:
-        {
-            bool ok = false;
-            if (ams) {
-                auto res = ams->save_asset(inspected_asset.material, path_str.c_str());
-                ok       = res.has_value();
-            }
-            if (!ok) {
-                auto saver = MaterialAsset::saver();
-                if (saver.save) {
-                    ok = saver.save(&inspected_asset.material, path_str.c_str());
-                }
-            }
-            if (!ok) {
-                inspected_asset.status_notice = "Failed to save material";
-                return false;
-            }
-            sync_material_to_render_world(context);
-            if (ams && inspected_asset.guid != 0) {
-                ams->reload_asset(inspected_asset.guid);
-            }
-            inspected_asset.dirty         = false;
-            inspected_asset.status_notice = "Material saved";
-            return true;
-        }
-        case InspectedAssetKind::MATERIAL_SHADER:
-        {
-            bool ok = false;
-            if (ams) {
-                auto res = ams->save_asset(inspected_asset.matshader, path_str.c_str());
-                ok       = res.has_value();
-            }
-            if (!ok) {
-                auto saver = MaterialShaderAsset::saver();
-                if (saver.save) {
-                    ok = saver.save(&inspected_asset.matshader, path_str.c_str());
-                }
-            }
-            if (!ok) {
-                inspected_asset.status_notice = "Failed to save .matshader";
-                return false;
-            }
-            MaterialValidationOptions opts{};
-            opts.fs_loader                = context.services.try_get<FileLoader*>();
-            inspected_asset.validation    = MaterialShaderAsset::validate_file(inspected_asset.file_path, opts);
-            inspected_asset.dirty         = false;
-            inspected_asset.status_notice = "Material shader saved";
-            return true;
-        }
-        case InspectedAssetKind::PIPELINE:
-        {
-            String toml_text = inspected_asset.pipeline.serialize_toml();
-            if (!write_text_file(inspected_asset.file_path, toml_text)) {
-                inspected_asset.status_notice = "Failed to save .pipeline";
-                return false;
-            }
-            inspected_asset.dirty         = false;
-            inspected_asset.status_notice = "Pipeline saved";
-            return true;
-        }
-        case InspectedAssetKind::IMPORT_META:
-            return save_import_metadata(context, false);
-        case InspectedAssetKind::GENERIC:
-            if (inspected_asset.has_import && inspected_asset.import_dirty) {
-                return save_import_metadata(context, false);
-            }
-            return false;
-        case InspectedAssetKind::NONE:
-        default:
-            return false;
-    }
+    return asset_docs.save_active(context);
 }
 
 bool InspectorView::revert_inspected_asset(AppContext& context)
 {
-    if (!is_inspecting_asset() || inspected_asset.file_path.empty()) {
-        return false;
-    }
-    Path   path  = inspected_asset.file_path;
-    String vpath = inspected_asset.vpath;
-    return inspect_asset(context, path, vpath);
+    return asset_docs.revert_active(context);
+}
+
+bool InspectorView::save_all_dirty_assets(AppContext& context)
+{
+    return asset_docs.save_all_dirty(context);
+}
+
+void InspectorView::discard_all_dirty_assets(AppContext& context)
+{
+    asset_docs.discard_all_dirty(context);
 }
 
 const MaterialAsset* InspectorView::get_inspected_material() const
 {
-    return (inspected_asset.kind == InspectedAssetKind::MATERIAL) ? &inspected_asset.material : nullptr;
+    const auto& doc = asset_docs.active();
+    return (doc.kind == InspectedAssetKind::MATERIAL) ? &doc.material : nullptr;
 }
 
 const MaterialShaderAsset* InspectorView::get_inspected_matshader() const
 {
-    return (inspected_asset.kind == InspectedAssetKind::MATERIAL_SHADER) ? &inspected_asset.matshader : nullptr;
+    const auto& doc = asset_docs.active();
+    return (doc.kind == InspectedAssetKind::MATERIAL_SHADER) ? &doc.matshader : nullptr;
 }
 
 const PipelineAsset* InspectorView::get_inspected_pipeline() const
 {
-    return (inspected_asset.kind == InspectedAssetKind::PIPELINE) ? &inspected_asset.pipeline : nullptr;
+    const auto& doc = asset_docs.active();
+    return (doc.kind == InspectedAssetKind::PIPELINE) ? &doc.pipeline : nullptr;
 }
 
 // -----------------------------------------------------------------------------
@@ -1239,7 +1068,8 @@ const PipelineAsset* InspectorView::get_inspected_pipeline() const
 
 void InspectorView::draw_asset_inspector(AppContext& context)
 {
-    String title = inspected_asset.file_path.filename().string();
+    auto&  inspected_asset = asset_docs.active();
+    String title           = inspected_asset.file_path.filename().string();
     if (inspected_asset.dirty || inspected_asset.import_dirty) {
         title += " *";
     }
@@ -1313,7 +1143,8 @@ void InspectorView::draw_asset_inspector(AppContext& context)
 
 void InspectorView::draw_material_inspector(AppContext& context)
 {
-    auto& mat       = inspected_asset.material;
+    auto& inspected_asset = asset_docs.active();
+    auto& mat             = inspected_asset.material;
     bool  read_only = inspected_asset.read_only;
 
     ui::section("Shader", LYRA_ICON_SETTINGS, [&]() {
@@ -1538,7 +1369,8 @@ void InspectorView::draw_material_inspector(AppContext& context)
 
 void InspectorView::draw_matshader_inspector(AppContext& context)
 {
-    auto& shader    = inspected_asset.matshader;
+    auto& inspected_asset = asset_docs.active();
+    auto& shader          = inspected_asset.matshader;
     bool  read_only = inspected_asset.read_only;
 
     ui::section("Material Shader", LYRA_ICON_SETTINGS, [&]() {
@@ -1605,7 +1437,8 @@ void InspectorView::draw_matshader_inspector(AppContext& context)
 
 void InspectorView::draw_pipeline_inspector(AppContext&)
 {
-    auto& pipe      = inspected_asset.pipeline;
+    auto& inspected_asset = asset_docs.active();
+    auto& pipe            = inspected_asset.pipeline;
     bool  read_only = inspected_asset.read_only;
 
     ui::section("Pipeline Configuration", LYRA_ICON_SETTINGS, [&]() {
@@ -1687,6 +1520,7 @@ void InspectorView::draw_pipeline_inspector(AppContext&)
 
 void InspectorView::draw_import_metadata_section(AppContext& context, bool standalone)
 {
+    auto& inspected_asset = asset_docs.active();
     if (!inspected_asset.has_import || !inspected_asset.import_json.is_object()) {
         if (standalone) {
             ui::label("Unable to parse .import JSON metadata", ui::StatusRole::Error);
@@ -1738,21 +1572,7 @@ void InspectorView::draw_import_metadata_section(AppContext& context, bool stand
 
 void InspectorView::flush_pending_edit(AppContext& context, World& world)
 {
-    if (!pending_edit.active) {
-        return;
-    }
-
-    if (auto truth = context.services.try_get<EditorTruth*>()) {
-        if (pending_edit.entity != entt::null && world.registry.valid(pending_edit.entity)) {
-            truth->end_modify(world, pending_edit.entity);
-        } else {
-            truth->cancel_modify();
-        }
-    }
-
-    pending_edit.active = false;
-    pending_edit.entity = entt::null;
-    pending_edit.component_name.clear();
+    edit_session.flush(context, world);
 }
 
 void InspectorView::draw_add_component_picker(AppContext& context, World& world, ScriptLayer& scripting, View<Entity> targets)
@@ -1845,7 +1665,21 @@ void InspectorView::draw_add_component_picker(AppContext& context, World& world,
 
 void InspectorView::draw_multi_inspector(AppContext& context, World& world, View<Entity> targets)
 {
-    flush_pending_edit(context, world);
+    if (edit_session.get_pending_single().active) {
+        flush_pending_edit(context, world);
+    }
+    if (edit_session.get_pending_multi().active) {
+        const auto& pm           = edit_session.get_pending_multi();
+        bool        same_targets = (pm.targets.size() == targets.size());
+        for (usize i = 0; same_targets && i < targets.size(); ++i) {
+            if (pm.targets[i] != targets[i]) {
+                same_targets = false;
+            }
+        }
+        if (!same_targets || !ui::is_any_item_active()) {
+            flush_pending_edit(context, world);
+        }
+    }
 
     auto truth     = context.services.try_get<EditorTruth*>();
     auto scene_mgr = context.services.try_get<SceneManager*>();
@@ -1953,21 +1787,31 @@ void InspectorView::draw_multi_inspector(AppContext& context, World& world, View
             }
             bool mixed_disabled = any_disabled && !all_disabled;
 
+            Vector<bool> mixed_fields = ComponentEditSession::compute_mixed_fields(world, *comp, targets);
+
+            bool already_tracking_multi = edit_session.is_tracking_multi(targets, comp->name);
+            // S2: Avoid capturing full EntitySnapshots on idle frames; only capture a single component
+            // snapshot for targets[0], and defer full before-state capture until a field actually changes.
             ComponentData pre_primary;
-            if (truth && comp->snapshot) {
+            if (truth && !already_tracking_multi && comp->snapshot) {
                 pre_primary = comp->snapshot(world, SceneNode(targets[0]));
             }
 
             bool                     changed = false;
+            Vector<uint>             changed_fields;
             ComponentSlotHookContext hook_ctx{
-                .context   = &context,
-                .view      = this,
-                .entity    = targets[0],
-                .comp_name = comp->name,
+                .context        = &context,
+                .view           = this,
+                .entity         = targets[0],
+                .comp_name      = comp->name,
+                .mixed_fields   = &mixed_fields,
+                .changed_fields = &changed_fields,
             };
             InspectHooks hooks{
-                .user           = &hook_ctx,
-                .edit_reference = &edit_component_reference_hook,
+                .user             = &hook_ctx,
+                .edit_reference   = &edit_component_reference_hook,
+                .is_field_mixed   = &is_field_mixed_hook,
+                .on_field_changed = &on_field_changed_hook,
             };
 
             auto comp_menu = [&]() {
@@ -2011,21 +1855,32 @@ void InspectorView::draw_multi_inspector(AppContext& context, World& world, View
                 changed = comp->inspect(world, SceneNode(targets[0]), &hooks);
             }
 
-            if (changed && comp->snapshot && comp->restore) {
-                ComponentData post_primary = comp->snapshot(world, SceneNode(targets[0]));
-                if (truth) {
-                    ScopedTransaction tx(truth, "Batch Edit " + String(component_title(*comp)));
-                    truth->begin_modify_component(world, targets[0], comp->name, std::move(pre_primary), "Batch Edit");
-                    truth->end_modify(world, targets[0]);
+            if (changed) {
+                // Capture before-snapshots lazily on edit start (BEFORE propagating to targets[1..N-1], S2).
+                if (truth && !already_tracking_multi) {
+                    edit_session.begin_multi(
+                        context,
+                        world,
+                        targets,
+                        *comp,
+                        std::move(pre_primary),
+                        "Batch Edit " + String(component_title(*comp)),
+                        true);
+                }
+
+                // Propagate ONLY the modified field(s) to targets[1..N-1]; never overwrite unrelated fields (C3).
+                if (comp->copy_field && !changed_fields.empty()) {
                     for (usize i = 1; i < targets.size(); ++i) {
-                        truth->begin_modify(world, targets[i], "Batch Edit");
-                        comp->restore(world, SceneNode(targets[i]), post_primary);
-                        truth->end_modify(world, targets[i]);
+                        for (uint field_idx : changed_fields) {
+                            (void)comp->copy_field(world, SceneNode(targets[0]), SceneNode(targets[i]), field_idx);
+                        }
                     }
-                } else {
-                    for (usize i = 1; i < targets.size(); ++i) {
-                        comp->restore(world, SceneNode(targets[i]), post_primary);
-                    }
+                } else if (!comp->inspect_fields && comp->notify_modified) {
+                    comp->notify_modified(world, SceneNode(targets[0]));
+                }
+
+                if (truth && !already_tracking_multi && !ui::is_any_item_active()) {
+                    flush_pending_edit(context, world);
                 }
                 if (scene_mgr) {
                     scene_mgr->set_dirty(true);
@@ -2046,8 +1901,9 @@ void InspectorView::draw_multi_inspector(AppContext& context, World& world, View
 
 void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode node)
 {
-    if (pending_edit.active) {
-        bool target_changed = (pending_edit.entity != node.entity) || !world.registry.valid(pending_edit.entity);
+    if (edit_session.get_pending_single().active) {
+        Entity tracked        = edit_session.get_pending_single().entity;
+        bool   target_changed = (tracked != node.entity) || !world.registry.valid(tracked);
         if (target_changed || !ui::is_any_item_active()) {
             flush_pending_edit(context, world);
         }
@@ -2110,7 +1966,7 @@ void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode 
     if (world.any_of<TransformLocal>(node)) {
         Optional<TransformLocal> pre_xform;
         if (truth) {
-            bool already_tracking = pending_edit.active && pending_edit.entity == node.entity && pending_edit.component_name == "TransformLocal";
+            bool already_tracking = edit_session.is_tracking_single(node.entity, "TransformLocal");
             if (!already_tracking) {
                 pre_xform = world.get_component<TransformLocal>(node);
             }
@@ -2160,20 +2016,15 @@ void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode 
         });
 
         if (xform_changed) {
-            if (truth) {
-                bool already_tracking = pending_edit.active && pending_edit.entity == node.entity && pending_edit.component_name == "TransformLocal";
-                if (!already_tracking && pre_xform.has_value()) {
-                    flush_pending_edit(context, world);
-                    truth->begin_modify_component(world, node.entity, "TransformLocal", make_ref<TransformLocal>(*pre_xform), "Edit Transform");
-                    if (ui::is_any_item_active()) {
-                        pending_edit = PendingEdit{true, node.entity, "TransformLocal"};
-                    } else {
-                        truth->end_modify(world, node.entity);
-                    }
-                }
-                if (scene_mgr) {
-                    scene_mgr->set_dirty(true);
-                }
+            if (pre_xform.has_value()) {
+                edit_session.begin_single(
+                    context,
+                    world,
+                    node.entity,
+                    "TransformLocal",
+                    make_ref<TransformLocal>(*pre_xform),
+                    "Edit Transform",
+                    ui::is_any_item_active());
             } else if (scene_mgr) {
                 scene_mgr->set_dirty(true);
             }
@@ -2197,7 +2048,7 @@ void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode 
                 continue;
             }
 
-            bool          already_tracking = pending_edit.active && pending_edit.entity == node.entity && pending_edit.component_name == comp.name;
+            bool          already_tracking = edit_session.is_tracking_single(node.entity, comp.name);
             ComponentData pre_comp;
             if (truth && comp.snapshot && !already_tracking) {
                 pre_comp = comp.snapshot(world, node);
@@ -2270,22 +2121,18 @@ void InspectorView::draw_inspector(AppContext& context, World& world, SceneNode 
             }
 
             if (changed) {
-                if (truth) {
-                    if (!already_tracking) {
-                        flush_pending_edit(context, world);
-                        truth->begin_modify_component(world, node.entity, comp.name, std::move(pre_comp), "Edit " + String(comp.name));
-                        if (ui::is_any_item_active()) {
-                            pending_edit = PendingEdit{true, node.entity, comp.name};
-                        } else {
-                            truth->end_modify(world, node.entity);
-                        }
-                    }
-                    if (scene_mgr) {
-                        scene_mgr->set_dirty(true);
-                    }
-                } else if (scene_mgr) {
-                    scene_mgr->set_dirty(true);
+                // inspect_fields already issues registry.patch<T>(); only notify here for custom inspect fallbacks (4.2).
+                if (!comp.inspect_fields && comp.notify_modified) {
+                    comp.notify_modified(world, node);
                 }
+                edit_session.begin_single(
+                    context,
+                    world,
+                    node.entity,
+                    comp.name,
+                    std::move(pre_comp),
+                    "Edit " + String(comp.name),
+                    ui::is_any_item_active());
             }
         }
 

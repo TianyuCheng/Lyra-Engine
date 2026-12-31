@@ -14,7 +14,11 @@ target_sources(lyra-editor PRIVATE
   Renderer.h
   Renderer.cpp
 
+  Common/AssetDocumentManager.h
+  Common/AssetDocumentManager.cpp
   Common/Colors.h
+  Common/ComponentEditSession.h
+  Common/ComponentEditSession.cpp
   Common/EditorActions.h
   Common/EditorActions.cpp
   Common/EditorAssetSlot.h

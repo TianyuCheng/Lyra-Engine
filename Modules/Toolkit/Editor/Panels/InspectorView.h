@@ -13,23 +13,13 @@
 #include <Lyra/Assets/Format/PipelineAsset.h>
 #include <Lyra/Assets/Format/MaterialShaderAsset.h>
 
+#include "Common/EditorTruth.h"
 #include "Common/EditorAssetSlot.h"
+#include "Common/AssetDocumentManager.h"
+#include "Common/ComponentEditSession.h"
 
 namespace lyra
 {
-    /**
-     * @brief Active asset format being edited in InspectorView's Asset Inspector mode.
-     */
-    enum struct InspectedAssetKind : ubyte
-    {
-        NONE,
-        MATERIAL,
-        MATERIAL_SHADER,
-        PIPELINE,
-        IMPORT_META,
-        GENERIC,
-    };
-
     struct InspectorView
     {
     public:
@@ -60,19 +50,25 @@ namespace lyra
         bool batch_remove_component(AppContext& context, View<Entity> targets, StringView type_name);
         bool batch_reset_component(AppContext& context, View<Entity> targets, StringView type_name);
         bool batch_set_component_disabled(AppContext& context, View<Entity> targets, StringView type_name, bool disabled);
+        bool batch_copy_component_fields(AppContext& context, View<Entity> targets, StringView type_name, View<uint> field_indices);
+        auto find_component_field_index(const ComponentDescriptor& desc, StringView field_name) const -> Optional<uint>;
 
         // component value clipboard
         bool copy_component(AppContext& context, SceneNode node, StringView type_name);
         bool paste_component(AppContext& context, SceneNode node, StringView type_name);
         bool has_copied_component(StringView type_name) const;
 
-        // asset inspector mode & live material editing
+        // asset inspector mode & live material editing (backed by AssetDocumentManager)
         bool inspect_asset(AppContext& context, const Path& file_path, StringView vpath = "");
         void clear_inspected_asset();
-        bool is_inspecting_asset() const { return inspected_asset.kind != InspectedAssetKind::NONE; }
-        auto get_inspected_asset_kind() const -> InspectedAssetKind { return inspected_asset.kind; }
-        auto get_inspected_asset_path() const -> const Path& { return inspected_asset.file_path; }
-        bool is_inspected_asset_dirty() const { return inspected_asset.dirty; }
+        bool is_inspecting_asset() const { return asset_docs.is_open(); }
+        auto get_inspected_asset_kind() const -> InspectedAssetKind { return asset_docs.active().kind; }
+        auto get_inspected_asset_path() const -> const Path& { return asset_docs.active().file_path; }
+        bool is_inspected_asset_dirty() const { return asset_docs.is_active_dirty(); }
+        bool has_dirty_assets() const;
+        auto dirty_asset_count() const -> usize;
+        bool save_all_dirty_assets(AppContext& context);
+        void discard_all_dirty_assets(AppContext& context);
 
         bool set_inspected_material_param(AppContext& context, StringView key, const MaterialParamValue& value);
         bool set_inspected_material_texture(AppContext& context, StringView key, TextureAssetHandle texture);
@@ -83,39 +79,16 @@ namespace lyra
         auto get_inspected_matshader() const -> const MaterialShaderAsset*;
         auto get_inspected_pipeline() const -> const PipelineAsset*;
         auto get_asset_picker() -> EditorAssetPickerState& { return asset_picker; }
+        auto get_document_manager() -> AssetDocumentManager& { return asset_docs; }
+        auto get_document_manager() const -> const AssetDocumentManager& { return asset_docs; }
+        auto get_edit_session() -> ComponentEditSession& { return edit_session; }
 
     private:
-        struct PendingEdit
-        {
-            bool   active = false;
-            Entity entity = entt::null;
-            String component_name;
-        };
-
         struct ComponentClipboard
         {
             String        type_name;
             ComponentData data;
             bool          disabled = false;
-        };
-
-        struct InspectedAssetState
-        {
-            InspectedAssetKind       kind          = InspectedAssetKind::NONE;
-            Path                     file_path     = {};
-            String                   vpath         = {};
-            AssetID                  guid          = 0;
-            bool                     read_only     = false;
-            bool                     dirty         = false;
-            MaterialAsset            material      = {};
-            MaterialShaderAsset      matshader     = {};
-            MaterialValidationResult validation    = {};
-            PipelineAsset            pipeline      = {};
-            Path                     import_path   = {};
-            JSON                     import_json   = {};
-            bool                     has_import    = false;
-            bool                     import_dirty  = false;
-            String                   status_notice = {};
         };
 
         void draw_lock_button(AppContext& context);
@@ -131,11 +104,12 @@ namespace lyra
         void draw_import_metadata_section(AppContext& context, bool standalone);
         void sync_material_to_render_world(AppContext& context);
         bool save_import_metadata(AppContext& context, bool trigger_reimport);
+        void sync_active_dirty_doc();
 
-        PendingEdit            pending_edit;
+        ComponentEditSession   edit_session;
         ComponentClipboard     component_clipboard;
         EditorAssetPickerState asset_picker;
-        InspectedAssetState    inspected_asset;
+        AssetDocumentManager   asset_docs;
         bool                   locked                       = false;
         bool                   locked_on_asset              = false;
         Vector<Entity>         locked_entities              = {};
