@@ -284,13 +284,65 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
             }
         }
 
-        bool has_visible_fields = false;
+        using FieldT = typename decltype(comp.fields)::value_type;
+        std::vector<const FieldT*> visible_fields;
         for (const auto& field : comp.fields) {
             if (!field.hidden) {
-                has_visible_fields = true;
-                break;
+                visible_fields.push_back(&field);
             }
         }
+        bool has_visible_fields = !visible_fields.empty();
+
+        ss << "    inline CString field_name__" << comp.name << "(uint field_index)\n    {\n";
+        ss << "        switch (field_index) {\n";
+        for (size_t fi = 0; fi < visible_fields.size(); ++fi) {
+            ss << "            case " << fi << "u: return \"" << visible_fields[fi]->name << "\";\n";
+        }
+        ss << "            default: return nullptr;\n";
+        ss << "        }\n";
+        ss << "    }\n\n";
+
+        ss << "    inline bool fields_equal__" << comp.name << "(const World& world, SceneNode a, SceneNode b, uint field_index)\n    {\n";
+        ss << "        if (!world.any_of<" << comp.name << ">(a) || !world.any_of<" << comp.name << ">(b)) return false;\n";
+        ss << "        const auto& ca = world.get_component<" << comp.name << ">(a);\n";
+        ss << "        const auto& cb = world.get_component<" << comp.name << ">(b);\n";
+        ss << "        (void)ca; (void)cb;\n";
+        ss << "        switch (field_index) {\n";
+        for (size_t fi = 0; fi < visible_fields.size(); ++fi) {
+            const auto& f = *visible_fields[fi];
+            ss << "            case " << fi << "u:\n";
+            ss << "                return [](const auto& x, const auto& y) -> bool {\n";
+            ss << "                    if constexpr (requires { x == y; }) { return static_cast<bool>(x == y); }\n";
+            ss << "                    else { return true; }\n";
+            ss << "                }(ca." << f.name << ", cb." << f.name << ");\n";
+        }
+        ss << "            default: return true;\n";
+        ss << "        }\n";
+        ss << "    }\n\n";
+
+        ss << "    inline bool copy_field__" << comp.name << "(World& world, SceneNode src, SceneNode dst, uint field_index)\n    {\n";
+        ss << "        if (!world.any_of<" << comp.name << ">(src) || !world.any_of<" << comp.name << ">(dst)) return false;\n";
+        ss << "        const auto& cs = world.get_component<" << comp.name << ">(src);\n";
+        ss << "        auto&       cd = world.get_component<" << comp.name << ">(dst);\n";
+        ss << "        (void)cs; (void)cd;\n";
+        ss << "        bool copied = false;\n";
+        ss << "        switch (field_index) {\n";
+        for (size_t fi = 0; fi < visible_fields.size(); ++fi) {
+            const auto& f = *visible_fields[fi];
+            ss << "            case " << fi << "u:\n";
+            ss << "                copied = [](const auto& s, auto& d) -> bool {\n";
+            ss << "                    if constexpr (std::is_copy_assignable_v<std::decay_t<decltype(d)>>) { d = s; return true; }\n";
+            ss << "                    else { return false; }\n";
+            ss << "                }(cs." << f.name << ", cd." << f.name << ");\n";
+            ss << "                break;\n";
+        }
+        ss << "            default: return false;\n";
+        ss << "        }\n";
+        ss << "        if (copied) {\n";
+        ss << "            world.registry.patch<" << comp.name << ">(dst.entity, [](" << comp.name << "&) {});\n";
+        ss << "        }\n";
+        ss << "        return copied;\n";
+        ss << "    }\n\n";
 
         ss << "    inline bool inspect_fields__" << comp.name << "(World& world, SceneNode node, const InspectHooks* hooks = nullptr)\n    {\n";
         ss << "        (void)hooks;\n";
@@ -302,10 +354,17 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
         } else {
             ss << "        auto& component = world.get_component<" << comp.name << ">(node);\n";
             ss << "        bool  changed   = false;\n";
+            ss << "        auto  mark_field = [&](uint idx) {\n";
+            ss << "            changed = true;\n";
+            ss << "            if (hooks && hooks->on_field_changed) hooks->on_field_changed(hooks->user, idx);\n";
+            ss << "        };\n";
+            ss << "        auto  field_label = [&](uint idx, CString base, CString mixed_lbl) -> CString {\n";
+            ss << "            return (hooks && hooks->is_field_mixed && hooks->is_field_mixed(hooks->user, idx)) ? mixed_lbl : base;\n";
+            ss << "        };\n";
             ss << "        ui::properties([&]() {\n";
 
-            for (const auto& field : comp.fields) {
-                if (field.hidden) continue;
+            for (size_t fi = 0; fi < visible_fields.size(); ++fi) {
+                const auto& field = *visible_fields[fi];
 
                 std::string indent = "            ";
                 if (!field.condition.empty()) {
@@ -313,10 +372,12 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
                     indent = "                ";
                 }
 
-                std::string label = field.label.empty() ? to_display_label(field.name) : field.label;
+                std::string label      = field.label.empty() ? to_display_label(field.name) : field.label;
+                std::string lbl_expr   = "field_label(" + std::to_string(fi) + "u, \"" + label + "\", \"" + label + " (—)\")";
+                std::string mark_expr  = "mark_field(" + std::to_string(fi) + "u)";
 
                 if (ends_with(field.type, "bool") || field.drawer == "toggle") {
-                    ss << indent << "ui::toggle(\"" << label << "\", component." << field.name << ", [&](const bool&) { changed = true; });\n";
+                    ss << indent << "ui::toggle(" << lbl_expr << ", component." << field.name << ", [&](const bool&) { " << mark_expr << "; });\n";
                 } else if (ends_with(field.type, "float") || ends_with(field.type, "double")) {
                     std::string speed   = field.speed.empty() ? "0.1f" : field.speed;
                     std::string min_v   = field.min_val.empty() ? "0.0f" : field.min_val;
@@ -330,20 +391,20 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
                     if (!field.reset_val.empty()) {
                         ss << indent << field.name << "_cfg.reset = " << reset_v << ";\n";
                     }
-                    ss << indent << "ui::number(\"" << label << "\", component." << field.name << ", [&]() { changed = true; }, " << field.name << "_cfg);\n";
+                    ss << indent << "ui::number(" << lbl_expr << ", component." << field.name << ", [&]() { " << mark_expr << "; }, " << field.name << "_cfg);\n";
                 } else if (ends_with(field.type, "int") || ends_with(field.type, "uint") ||
                            ends_with(field.type, "uint32_t") || ends_with(field.type, "int32_t")) {
                     std::string speed = field.speed.empty() ? "1" : field.speed;
                     std::string min_v = field.min_val.empty() ? "0" : field.min_val;
                     std::string max_v = field.max_val.empty() ? "0" : field.max_val;
-                    ss << indent << "ui::integer(\"" << label << "\", (int&)component." << field.name << ", [&]() { changed = true; }, "
+                    ss << indent << "ui::integer(" << lbl_expr << ", (int&)component." << field.name << ", [&]() { " << mark_expr << "; }, "
                        << speed << ", " << min_v << ", " << max_v << ");\n";
                 } else if (field.drawer == "color" || field.drawer == "color_picker" ||
                            to_lower_snake(field.name) == "color" || ends_with(field.type, "Color") || to_lower_snake(label) == "color") {
                     if (field.drawer == "color_picker") {
-                        ss << indent << "ui::color_picker(\"" << label << "\", component." << field.name << ", [&]() { changed = true; });\n";
+                        ss << indent << "ui::color_picker(" << lbl_expr << ", component." << field.name << ", [&]() { " << mark_expr << "; });\n";
                     } else {
-                        ss << indent << "ui::color(\"" << label << "\", component." << field.name << ", [&]() { changed = true; });\n";
+                        ss << indent << "ui::color(" << lbl_expr << ", component." << field.name << ", [&]() { " << mark_expr << "; });\n";
                     }
                 } else if (ends_with(field.type, "Vector3")) {
                     std::string speed = field.speed.empty() ? "0.1f" : field.speed;
@@ -356,7 +417,7 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
                     if (!field.reset_val.empty()) {
                         ss << indent << field.name << "_cfg.reset = " << field.reset_val << ";\n";
                     }
-                    ss << indent << "ui::vec3(\"" << label << "\", component." << field.name << ", [&]() { changed = true; }, " << field.name << "_cfg);\n";
+                    ss << indent << "ui::vec3(" << lbl_expr << ", component." << field.name << ", [&]() { " << mark_expr << "; }, " << field.name << "_cfg);\n";
                 } else if (ends_with(field.type, "Vector2")) {
                     std::string speed = field.speed.empty() ? "0.1f" : field.speed;
                     std::string min_v = field.min_val.empty() ? "0.0f" : field.min_val;
@@ -368,26 +429,26 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
                     if (!field.reset_val.empty()) {
                         ss << indent << field.name << "_cfg.reset = " << field.reset_val << ";\n";
                     }
-                    ss << indent << "ui::vec2(\"" << label << "\", component." << field.name << ", [&]() { changed = true; }, " << field.name << "_cfg);\n";
+                    ss << indent << "ui::vec2(" << lbl_expr << ", component." << field.name << ", [&]() { " << mark_expr << "; }, " << field.name << "_cfg);\n";
                 } else if (ends_with(field.type, "Quaternion") || field.drawer == "euler") {
                     ss << indent << "Vector3 " << field.name << "_euler = glm::degrees(glm::eulerAngles(component." << field.name << "));\n";
-                    ss << indent << "ui::vec3(\"" << label << "\", " << field.name << "_euler, [&]() {\n";
+                    ss << indent << "ui::vec3(" << lbl_expr << ", " << field.name << "_euler, [&]() {\n";
                     ss << indent << "    component." << field.name << " = Quaternion(glm::radians(" << field.name << "_euler));\n";
-                    ss << indent << "    changed = true;\n";
+                    ss << indent << "    " << mark_expr << ";\n";
                     ss << indent << "});\n";
                 } else {
                     ss << indent << "[&](auto& val) {\n";
                     ss << indent << "    using FieldType = std::decay_t<decltype(val)>;\n";
                     ss << indent << "    if constexpr (std::is_enum_v<FieldType>) {\n";
-                    ss << indent << "        ui::enumeration<FieldType>(\"" << label << "\", val, [&](const FieldType&) { changed = true; });\n";
+                    ss << indent << "        ui::enumeration<FieldType>(" << lbl_expr << ", val, [&](const FieldType&) { " << mark_expr << "; });\n";
                     ss << indent << "    } else if constexpr (requires { val.guid; val.valid(); }) {\n";
                     ss << indent << "        if (hooks && hooks->edit_reference) {\n";
                     ss << indent << "            UUID ref_type{};\n";
                     ss << indent << "            if constexpr (requires { FieldType::type; }) {\n";
                     ss << indent << "                ref_type = FieldType::type;\n";
                     ss << indent << "            }\n";
-                    ss << indent << "            if (hooks->edit_reference(hooks->user, \"" << label << "\", val.guid, ref_type, \"" << field.type << "\")) {\n";
-                    ss << indent << "                changed = true;\n";
+                    ss << indent << "            if (hooks->edit_reference(hooks->user, " << lbl_expr << ", val.guid, ref_type, \"" << field.type << "\")) {\n";
+                    ss << indent << "                " << mark_expr << ";\n";
                     ss << indent << "            }\n";
                     ss << indent << "        } else {\n";
                     ss << indent << "            ui::label(val.valid() ? \"" << label << ": Bound\" : \"" << label << ": None\");\n";
@@ -402,6 +463,9 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
             }
 
             ss << "        });\n";
+            ss << "        if (changed) {\n";
+            ss << "            world.registry.patch<" << comp.name << ">(node.entity, [](" << comp.name << "&) {});\n";
+            ss << "        }\n";
             ss << "        return changed;\n";
             ss << "    }\n\n";
         }
@@ -436,6 +500,10 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
                 }
             }
             std::string title = to_display_title(comp.name);
+            size_t      vis_count = 0;
+            for (const auto& f : comp.fields) {
+                if (!f.hidden) ++vis_count;
+            }
             ss << "        {\n";
             ss << "            .name          = \"" << comp.name << "\",\n";
             ss << "            .display_name  = \"" << title << "\",\n";
@@ -505,6 +573,33 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
             ss << "                    }\n";
             ss << "                }\n";
             ss << "            },\n";
+            ss << "            .notify_modified = [](World& world, SceneNode node) {\n";
+            ss << "                if (world.any_of<" << comp.name << ">(node)) {\n";
+            ss << "                    world.registry.patch<" << comp.name << ">(node.entity, [](" << comp.name << "&) {});\n";
+            ss << "                }\n";
+            ss << "            },\n";
+            ss << "            .component_size = sizeof(" << comp.name << "),\n";
+            ss << "            .remap_entities = [](World& world, SceneNode node, SceneNode (*remap)(void*, SceneNode), void* user) {\n";
+            ss << "                if (!remap || !world.any_of<" << comp.name << ">(node)) return;\n";
+            ss << "                auto& c = world.get_component<" << comp.name << ">(node);\n";
+            ss << "                (void)c;\n";
+            ss << "                auto remap_field = [&](auto& val) {\n";
+            ss << "                    using FT = std::decay_t<decltype(val)>;\n";
+            ss << "                    if constexpr (std::is_same_v<FT, SceneNode>) {\n";
+            ss << "                        if (val.entity != entt::null) val = remap(user, val);\n";
+            ss << "                    } else if constexpr (std::is_same_v<FT, Entity>) {\n";
+            ss << "                        if (val != entt::null) val = remap(user, SceneNode(val)).entity;\n";
+            ss << "                    }\n";
+            ss << "                };\n";
+            ss << "                (void)remap_field;\n";
+            for (const auto& f : comp.fields) {
+                ss << "                remap_field(c." << f.name << ");\n";
+            }
+            ss << "            },\n";
+            ss << "            .field_count    = " << vis_count << "u,\n";
+            ss << "            .field_name     = [](uint idx) -> CString { return field_name__" << comp.name << "(idx); },\n";
+            ss << "            .fields_equal   = [](const World& world, SceneNode a, SceneNode b, uint idx) -> bool { return fields_equal__" << comp.name << "(world, a, b, idx); },\n";
+            ss << "            .copy_field     = [](World& world, SceneNode src, SceneNode dst, uint idx) -> bool { return copy_field__" << comp.name << "(world, src, dst, idx); },\n";
             ss << "            .inspect        = [](World& world, SceneNode node, const InspectHooks* hooks) -> bool { return inspect__" << comp.name << "(world, node, hooks); },\n";
             ss << "            .inspect_fields = [](World& world, SceneNode node, const InspectHooks* hooks) -> bool { return inspect_fields__" << comp.name << "(world, node, hooks); },\n";
             ss << "        }";

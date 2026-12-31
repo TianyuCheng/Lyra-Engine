@@ -82,6 +82,8 @@ namespace lyra
     {
         void* user                                                                                   = nullptr;
         bool (*edit_reference)(void* user, CString label, GUID& id, UUID type_id, CString type_name) = nullptr;
+        bool (*is_field_mixed)(void* user, uint field_index)                                         = nullptr;
+        void (*on_field_changed)(void* user, uint field_index)                                       = nullptr;
     };
 
     /**
@@ -109,6 +111,15 @@ namespace lyra
         // snapshot & restore (undo / redo / clipboard)
         auto (*snapshot)(const World& world, SceneNode node) -> ComponentData = nullptr;
         void (*restore)(World& world, SceneNode node, ComponentData state)    = nullptr;
+
+        // mutation notification, payload accounting & field-level reflection (multi-object editing / deltas)
+        void (*notify_modified)(World& world, SceneNode node)                                           = nullptr;
+        usize component_size                                                                            = 0;
+        void (*remap_entities)(World& world, SceneNode node, SceneNode (*remap)(void*, SceneNode), void* user) = nullptr;
+        uint field_count                                                                                = 0;
+        auto (*field_name)(uint field_index) -> CString                                                 = nullptr;
+        bool (*fields_equal)(const World& world, SceneNode a, SceneNode b, uint field_index)            = nullptr;
+        bool (*copy_field)(World& world, SceneNode src, SceneNode dst, uint field_index)                = nullptr;
 
         // inspection UI
         bool (*inspect)(World& world, SceneNode node, const InspectHooks* hooks)        = nullptr;
