@@ -85,6 +85,11 @@ void EditorApp::update(AppContext& context)
 
     // global shortcuts and command palette modal
     ui::command::dispatch_shortcuts();
+    if (!ui::is_text_input_active() && !ui::is_modal_active() && !ui::command::is_palette_open()) {
+        if (ui::is_key_down(KeyButton::CTRL) && !ui::is_key_down(KeyButton::SHIFT) && !ui::is_key_down(KeyButton::ALT) && ui::is_key_pressed(KeyButton::Y)) {
+            ui::command::execute("edit.redo");
+        }
+    }
     ui::command::palette();
     render_editor_modals(context);
 }

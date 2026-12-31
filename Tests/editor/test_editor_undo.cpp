@@ -68,6 +68,16 @@ TEST_CASE("editor::undo::commands_shortcuts_and_dirty_sync")
     CHECK(harness.scene_manager().is_dirty());
     CHECK(truth.can_undo());
     CHECK_FALSE(truth.can_redo());
+
+    // undo and redo via alternate Ctrl+Y shortcut alias
+    harness.press_chord(KeyButton::Z, ModifierKey::CTRL);
+    REQUIRE(harness.step(2));
+    CHECK((find_entity_by_name(harness.world(), "PointLight") == entt::null));
+
+    harness.press_chord(KeyButton::Y, ModifierKey::CTRL);
+    REQUIRE(harness.step(2));
+    CHECK((find_entity_by_name(harness.world(), "PointLight") != entt::null));
+    CHECK(harness.scene_manager().is_dirty());
 }
 
 TEST_CASE("editor::undo::reflected_component_and_selection_safety")
