@@ -10,6 +10,7 @@
 #include <Lyra/InputSystem/InputFilter.h>
 #include <Lyra/UISystem/Widgets/UIGizmo.h>
 
+#include "Common/EditorTruth.h"
 #include "Common/ViewportCanvas.h"
 
 namespace lyra
@@ -73,19 +74,25 @@ namespace lyra
         void handle_picking(AppContext& context);
 
     private:
-        ViewportCanvas    canvas;
-        GizmoCaptureQuery gizmo_hover_query   = nullptr;
-        GizmoCaptureQuery gizmo_using_query   = nullptr;
-        bool              gizmo_drawn         = false;
-        bool              gizmo_dragging      = false;
-        Entity            gizmo_drag_entity   = entt::null;
-        bool              overlay_locked      = false;
-        bool              viewport_dragging   = false;
-        bool              camera_capturing    = false;
-        Vector2           captured_cursor_pos = Vector2(0.0f);
-        bool              viewport_active     = false;
-        bool              mouse_nav_active    = false;
-        bool              keyboard_nav_active = false;
+        struct GizmoDragSnapshot
+        {
+            Entity         entity = entt::null;
+            EntitySnapshot before;
+        };
+
+        ViewportCanvas            canvas;
+        GizmoCaptureQuery         gizmo_hover_query   = nullptr;
+        GizmoCaptureQuery         gizmo_using_query   = nullptr;
+        bool                      gizmo_drawn         = false;
+        bool                      gizmo_dragging      = false;
+        Vector<GizmoDragSnapshot> gizmo_drag_entries  = {};
+        bool                      overlay_locked      = false;
+        bool                      viewport_dragging   = false;
+        bool                      camera_capturing    = false;
+        Vector2                   captured_cursor_pos = Vector2(0.0f);
+        bool                      viewport_active     = false;
+        bool                      mouse_nav_active    = false;
+        bool                      keyboard_nav_active = false;
 
         ui::gizmo::Operation    gizmo_operation = ui::gizmo::Operation::Translate;
         ui::gizmo::Mode         gizmo_mode      = ui::gizmo::Mode::Local;

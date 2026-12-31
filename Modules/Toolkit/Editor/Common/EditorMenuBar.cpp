@@ -131,6 +131,11 @@ void lyra::render_editor_menubar(AppContext& context)
 
             ui::separator();
 
+            ui::menu_item("Select All", LYRA_EDITOR_MOD_LABEL "+A", [&]() {
+                ui::command::execute("edit.select_all");
+            },
+                is_command_enabled("edit.select_all"));
+
             ui::menu_item("Deselect", "Esc", [&]() {
                 ui::command::execute("edit.deselect");
             },

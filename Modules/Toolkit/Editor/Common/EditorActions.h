@@ -83,7 +83,7 @@ namespace lyra
     };
 
     /**
-     * @brief Recursive snapshot node used by editor entity Cut/Copy/Paste and Duplicate actions.
+     * @brief Recursive snapshot node used by editor entity Cut/Copy/Paste actions.
      */
     struct EntityClipboardNode
     {
@@ -93,40 +93,44 @@ namespace lyra
     };
 
     /**
-     * @brief Editor-local entity clipboard storing a deep snapshot of a copied or cut entity subtree.
+     * @brief Editor-local entity clipboard storing deep snapshots of copied or cut entity subtrees.
      */
     struct EditorClipboard
     {
     public:
-        void set(EntityClipboardNode node, Entity source = entt::null)
+        void set(Vector<EntityClipboardNode> nodes, Vector<Entity> sources = {})
         {
-            root          = std::move(node);
-            source_entity = source;
+            roots           = std::move(nodes);
+            source_entities = std::move(sources);
         }
 
         void clear()
         {
-            root.reset();
-            source_entity = entt::null;
+            roots.clear();
+            source_entities.clear();
         }
 
-        bool has_data() const { return root.has_value(); }
-        auto get_root() const -> const Optional<EntityClipboardNode>& { return root; }
-        auto get_source_entity() const -> Entity { return source_entity; }
+        bool has_data() const { return !roots.empty(); }
+        auto get_roots() const -> const Vector<EntityClipboardNode>& { return roots; }
+        auto get_source_entities() const -> const Vector<Entity>& { return source_entities; }
 
     private:
-        Optional<EntityClipboardNode> root;
-        Entity                        source_entity = entt::null;
+        Vector<EntityClipboardNode> roots;
+        Vector<Entity>              source_entities;
     };
 
     // --- selection & parent resolution helpers ---
 
-    SceneNode resolve_active_root(AppContext& context);
-    SceneNode resolve_target_parent(AppContext& context, SceneNode explicit_parent = {});
-    Entity    get_selected_entity(AppContext& context);
-    bool      is_editable_entity(AppContext& context, Entity entity);
-    void      select_entity(AppContext& context, Entity entity);
-    void      clear_selection(AppContext& context);
+    SceneNode      resolve_active_root(AppContext& context);
+    SceneNode      resolve_target_parent(AppContext& context, SceneNode explicit_parent = {});
+    Entity         get_selected_entity(AppContext& context);
+    Vector<Entity> get_selected_entities(AppContext& context);
+    Vector<Entity> filter_top_level_entities(const World& world, View<Entity> entities);
+    bool           is_editable_entity(AppContext& context, Entity entity);
+    void           select_entity(AppContext& context, Entity entity);
+    void           select_entities(AppContext& context, View<Entity> entities);
+    void           select_all_entities(AppContext& context);
+    void           clear_selection(AppContext& context);
 
     // --- shared entity creation & model spawning helpers ---
 
@@ -139,13 +143,20 @@ namespace lyra
     Entity create_primitive_entity(AppContext& context, PrimitiveMeshKind kind, SceneNode parent = {});
     Entity spawn_model_asset(AppContext& context, StringView asset_path, SceneNode parent = {});
 
-    // --- shared entity edit actions ---
+    // --- shared entity edit actions (multi-selection aware) ---
 
     Entity duplicate_entity_action(AppContext& context, Entity entity = entt::null);
     bool   delete_entity_action(AppContext& context, Entity entity = entt::null);
     bool   copy_entity_action(AppContext& context, Entity entity = entt::null);
     bool   cut_entity_action(AppContext& context, Entity entity = entt::null);
     Entity paste_entity_action(AppContext& context);
+
+    // --- hierarchy reparenting, reordering & camera focus ---
+
+    bool is_ancestor_of(const World& world, Entity potential_ancestor, Entity node);
+    bool can_reparent_entity(AppContext& context, Entity entity, SceneNode new_parent);
+    bool reparent_entities_action(AppContext& context, View<Entity> entities, SceneNode new_parent, Optional<usize> insert_index = std::nullopt);
+    bool focus_camera_on_entity(AppContext& context, Entity entity);
 
     // --- shared scene open / reload helpers ---
 

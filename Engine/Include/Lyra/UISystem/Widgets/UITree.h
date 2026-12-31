@@ -18,6 +18,7 @@ namespace lyra::ui
         OpenOnDoubleClick = 1 << 3,
         Framed            = 1 << 4,
         SpanFullWidth     = 1 << 5,
+        ForceClose        = 1 << 6,
     };
 
     ENABLE_BIT_FLAGS(TreeNodeFlag);

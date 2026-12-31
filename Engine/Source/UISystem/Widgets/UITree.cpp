@@ -9,6 +9,8 @@ static TreeItemResponse draw_tree_node_internal(const TreeItemDescriptor& desc, 
     // handle imperative/declarative opening flags
     if (desc.flags.contains(TreeNodeFlag::ForceOpen)) {
         ImGui::SetNextItemOpen(true, ImGuiCond_Always);
+    } else if (desc.flags.contains(TreeNodeFlag::ForceClose)) {
+        ImGui::SetNextItemOpen(false, ImGuiCond_Always);
     }
 
     ImGuiTreeNodeFlags im_flags = ImGuiTreeNodeFlags_OpenOnArrow;

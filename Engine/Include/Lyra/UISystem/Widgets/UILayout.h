@@ -30,6 +30,7 @@ namespace lyra::ui
     void scroll_area(CString id, ActionRef content);
     void scroll_area(CString id, float reserve_bottom, ActionRef content);
     void scroll_to_bottom();
+    void scroll_to_here(float center_ratio = 0.5f);
 
     // dynamic flexible spacer (spring): pushes subsequent items in a row to the far right
     void spacer();

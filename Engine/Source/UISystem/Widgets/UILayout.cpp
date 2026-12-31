@@ -128,6 +128,11 @@ void lyra::ui::scroll_to_bottom()
     ImGui::SetScrollHereY(1.0f);
 }
 
+void lyra::ui::scroll_to_here(float center_ratio)
+{
+    ImGui::SetScrollHereY(center_ratio);
+}
+
 void lyra::ui::spacer()
 {
     if (g_layout_stack.empty() || !g_layout_stack.top().in_row) return;

@@ -44,6 +44,7 @@ target_sources(lyra-editor-tests PRIVATE
   editor/test_editor_renderer_and_assets.cpp
   editor/test_editor_undo.cpp
   editor/test_editor_inspector.cpp
+  editor/test_editor_hierarchy.cpp
 )
 target_link_libraries(lyra-editor-tests PRIVATE doctest::doctest lyra::editor)
 target_compile_definitions(lyra-editor-tests PRIVATE LYRA_SOURCE_DIR="${PROJECT_SOURCE_DIR}")

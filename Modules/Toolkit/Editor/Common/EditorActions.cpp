@@ -4,6 +4,7 @@
 #include <Lyra/Assets.hpp>
 #include <Lyra/Runtime.hpp>
 #include <Lyra/UISystem.hpp>
+#include <Lyra/Rendering.hpp>
 #include <Lyra/Scripting.hpp>
 #include <Lyra/Components.hpp>
 
@@ -90,7 +91,7 @@ static EntityClipboardNode capture_subtree(const World& world, Entity entity, co
         }
     }
 
-    // fallback snapshots for built-in components if ScriptLayer is absent or omits any
+    // fallback snapshots if ScriptLayer is absent
     capture_fallback_component<TransformLocal>(world, entity, "TransformLocal", node.components);
     capture_fallback_component<Camera>(world, entity, "Camera", node.components);
     capture_fallback_component<PointLight>(world, entity, "PointLight", node.components);
@@ -161,6 +162,61 @@ static Entity instantiate_subtree(
     return entity;
 }
 
+static Entity clone_entity_subtree(
+    World&             world,
+    Entity             src,
+    SceneNode          parent,
+    SceneManager*      scene_mgr,
+    const ScriptLayer* scripting,
+    bool               make_unique_name)
+{
+    String base_name = get_entity_display_name(world, src);
+    String name      = make_unique_name
+                           ? (scene_mgr ? scene_mgr->resolve_unique_name(parent, base_name) : (base_name + " (Copy)"))
+                           : base_name;
+
+    Entity dst = world.create(name);
+
+    bool cloned_transform = false;
+    if (scripting) {
+        for (const auto& desc : scripting->get_components()) {
+            if (!desc.clone_component) {
+                continue;
+            }
+            if (desc.clone_component(world, SceneNode(src), SceneNode(dst))) {
+                if (desc.name && StringView(desc.name) == "TransformLocal") {
+                    cloned_transform = true;
+                }
+            }
+        }
+    }
+
+    if (!cloned_transform) {
+        if (auto t = world.registry.try_get<TransformLocal>(src)) {
+            world.registry.emplace_or_replace<TransformLocal>(dst, *t);
+        }
+    }
+
+    if (auto xform = world.registry.try_get<TransformLocal>(dst)) {
+        xform->flags.set(TransformFlag::LOCAL_DIRTY);
+    }
+
+    if (parent.entity != entt::null && world.registry.valid(parent.entity)) {
+        world.add_child(parent, SceneNode(dst));
+    }
+
+    if (auto children = world.registry.try_get<Children>(src)) {
+        auto child_nodes = children->nodes;
+        for (auto child : child_nodes) {
+            if (child.entity != entt::null && world.registry.valid(child.entity)) {
+                clone_entity_subtree(world, child.entity, SceneNode(dst), scene_mgr, scripting, false);
+            }
+        }
+    }
+
+    return dst;
+}
+
 static void finalize_created_entity(AppContext& context, World& world, Entity entity, String label)
 {
     if (entity == entt::null || !world.registry.valid(entity)) {
@@ -188,6 +244,115 @@ static SceneNode resolve_sibling_parent(AppContext& context, const World& world,
         return root;
     }
     return SceneNode{};
+}
+
+static void collect_editable_subtree(const World& world, Entity root, Vector<Entity>& out)
+{
+    if (auto children = world.registry.try_get<Children>(root)) {
+        for (auto child : children->nodes) {
+            if (child.entity != entt::null && world.registry.valid(child.entity)) {
+                out.push_back(child.entity);
+                collect_editable_subtree(world, child.entity, out);
+            }
+        }
+    }
+}
+
+static Vector<Entity> resolve_action_targets(AppContext& context, Entity explicit_entity)
+{
+    auto world = context.services.try_get<World*>();
+    if (!world) {
+        return {};
+    }
+
+    if (explicit_entity != entt::null) {
+        if (is_editable_entity(context, explicit_entity)) {
+            return {explicit_entity};
+        }
+        return {};
+    }
+
+    Vector<Entity> selected = get_selected_entities(context);
+    return filter_top_level_entities(*world, selected);
+}
+
+static usize find_child_index(const World& world, Entity parent, Entity child)
+{
+    auto children = world.registry.try_get<Children>(parent);
+    if (!children) {
+        return 0;
+    }
+    for (usize i = 0; i < children->nodes.size(); ++i) {
+        if (children->nodes[i].entity == child) {
+            return i;
+        }
+    }
+    return children->nodes.size();
+}
+
+static void accumulate_entity_world_bounds(
+    const World& world,
+    AssetServer* ams,
+    Entity       entity,
+    Vector3&     out_min,
+    Vector3&     out_max,
+    bool&        has_any)
+{
+    if (entity == entt::null || !world.registry.valid(entity)) {
+        return;
+    }
+
+    if (auto tw = world.registry.try_get<TransformWorld>(entity)) {
+        Bounds3D local_box(Vector3(-0.5f), Vector3(0.5f));
+        if (auto mesh_comp = world.registry.try_get<Mesh>(entity)) {
+            const MeshAsset*     asset = nullptr;
+            Ref<const MeshAsset> asset_pin;
+            if (const auto proc = find_procedural_mesh(mesh_comp->mesh.guid)) {
+                asset = proc;
+            } else if (ams && mesh_comp->mesh.valid()) {
+                asset_pin = ams->get_asset(mesh_comp->mesh);
+                if (!asset_pin) {
+                    (void)ams->load_asset<MeshAsset>(mesh_comp->mesh.guid);
+                    asset_pin = ams->get_asset(mesh_comp->mesh);
+                }
+                asset = asset_pin.get();
+            }
+            if (asset) {
+                Vector3 ext = asset->max_bounds - asset->min_bounds;
+                if (ext.x > 1e-4f || ext.y > 1e-4f || ext.z > 1e-4f) {
+                    local_box = Bounds3D(asset->min_bounds, asset->max_bounds);
+                }
+            }
+        }
+
+        const Vector3 corners[8] = {
+            {local_box.min.x, local_box.min.y, local_box.min.z},
+            {local_box.max.x, local_box.min.y, local_box.min.z},
+            {local_box.min.x, local_box.max.y, local_box.min.z},
+            {local_box.max.x, local_box.max.y, local_box.min.z},
+            {local_box.min.x, local_box.min.y, local_box.max.z},
+            {local_box.max.x, local_box.min.y, local_box.max.z},
+            {local_box.min.x, local_box.max.y, local_box.max.z},
+            {local_box.max.x, local_box.max.y, local_box.max.z},
+        };
+        for (const auto& c : corners) {
+            Vector3 wp = Vector3(tw->xform * Vector4(c, 1.0f));
+            if (!has_any) {
+                out_min = wp;
+                out_max = wp;
+                has_any = true;
+            } else {
+                out_min = glm::min(out_min, wp);
+                out_max = glm::max(out_max, wp);
+            }
+        }
+    }
+
+    if (auto children = world.registry.try_get<Children>(entity)) {
+        for (auto child : children->nodes) {
+            accumulate_entity_world_bounds(world, ams, child.entity, out_min, out_max, has_any);
+        }
+    }
 }
 
 // -----------------------------------------------------------------------------
@@ -348,10 +513,9 @@ SceneNode lyra::resolve_target_parent(AppContext& context, SceneNode explicit_pa
         return explicit_parent;
     }
 
-    if (auto sel = context.services.try_get<HierarchyView::Selection*>()) {
-        if (sel->node.entity != entt::null && world->registry.valid(sel->node.entity)) {
-            return sel->node;
-        }
+    Entity primary = get_selected_entity(context);
+    if (primary != entt::null) {
+        return SceneNode(primary);
     }
 
     return resolve_active_root(context);
@@ -364,10 +528,60 @@ Entity lyra::get_selected_entity(AppContext& context)
     if (!world || !sel) {
         return entt::null;
     }
-    if (sel->node.entity != entt::null && world->registry.valid(sel->node.entity)) {
-        return sel->node.entity;
+    sel->sync_with_world(*world);
+    return sel->node.entity;
+}
+
+Vector<Entity> lyra::get_selected_entities(AppContext& context)
+{
+    Vector<Entity> out;
+    auto           world = context.services.try_get<World*>();
+    auto           sel   = context.services.try_get<HierarchyView::Selection*>();
+    if (!world || !sel) {
+        return out;
     }
-    return entt::null;
+
+    sel->sync_with_world(*world);
+    out.reserve(sel->entities.size());
+    for (Entity e : sel->entities) {
+        if (is_editable_entity(context, e)) {
+            out.push_back(e);
+        }
+    }
+    return out;
+}
+
+Vector<Entity> lyra::filter_top_level_entities(const World& world, View<Entity> entities)
+{
+    Vector<Entity> out;
+    out.reserve(entities.size());
+
+    auto in_set = [&](Entity candidate) -> bool {
+        return std::find(entities.begin(), entities.end(), candidate) != entities.end();
+    };
+
+    for (Entity e : entities) {
+        if (e == entt::null || !world.registry.valid(e)) {
+            continue;
+        }
+        bool   has_selected_ancestor = false;
+        Entity cursor                = e;
+        while (auto parent = world.registry.try_get<Parent>(cursor)) {
+            Entity p = parent->node.entity;
+            if (p == entt::null || !world.registry.valid(p) || p == cursor) {
+                break;
+            }
+            if (in_set(p)) {
+                has_selected_ancestor = true;
+                break;
+            }
+            cursor = p;
+        }
+        if (!has_selected_ancestor && std::find(out.begin(), out.end(), e) == out.end()) {
+            out.push_back(e);
+        }
+    }
+    return out;
 }
 
 bool lyra::is_editable_entity(AppContext& context, Entity entity)
@@ -386,8 +600,44 @@ bool lyra::is_editable_entity(AppContext& context, Entity entity)
 void lyra::select_entity(AppContext& context, Entity entity)
 {
     if (auto sel = context.services.try_get<HierarchyView::Selection*>()) {
-        sel->node = (entity != entt::null) ? SceneNode(entity) : SceneNode{};
+        if (entity != entt::null) {
+            sel->select_only(entity);
+        } else {
+            sel->clear();
+        }
     }
+}
+
+void lyra::select_entities(AppContext& context, View<Entity> entities)
+{
+    if (auto sel = context.services.try_get<HierarchyView::Selection*>()) {
+        sel->select_many(entities);
+    }
+}
+
+void lyra::select_all_entities(AppContext& context)
+{
+    auto world = context.services.try_get<World*>();
+    auto sel   = context.services.try_get<HierarchyView::Selection*>();
+    if (!world || !sel) {
+        return;
+    }
+
+    Vector<Entity> all;
+    SceneNode      root = resolve_active_root(context);
+    if (root.entity != entt::null) {
+        collect_editable_subtree(*world, root.entity, all);
+    } else if (auto tree = context.services.try_get<SceneTree*>()) {
+        for (auto root_idx : *tree) {
+            Entity e = tree->at(root_idx).entity;
+            if (is_editable_entity(context, e)) {
+                all.push_back(e);
+                collect_editable_subtree(*world, e, all);
+            }
+        }
+    }
+
+    sel->select_many(all);
 }
 
 void lyra::clear_selection(AppContext& context)
@@ -602,7 +852,7 @@ Entity lyra::spawn_model_asset(AppContext& context, StringView asset_path, Scene
 }
 
 // -----------------------------------------------------------------------------
-// Shared Entity Edit Actions
+// Shared Entity Edit Actions (Multi-Selection Aware)
 // -----------------------------------------------------------------------------
 
 Entity lyra::duplicate_entity_action(AppContext& context, Entity entity)
@@ -610,21 +860,39 @@ Entity lyra::duplicate_entity_action(AppContext& context, Entity entity)
     auto world     = context.services.try_get<World*>();
     auto scene_mgr = context.services.try_get<SceneManager*>();
     auto scripting = context.services.try_get<ScriptLayer*>();
+    auto truth     = context.services.try_get<EditorTruth*>();
     if (!world) {
         return entt::null;
     }
 
-    Entity target = (entity != entt::null) ? entity : get_selected_entity(context);
-    if (!is_editable_entity(context, target)) {
+    Vector<Entity> targets = resolve_action_targets(context, entity);
+    if (targets.empty()) {
         return entt::null;
     }
 
-    SceneNode           parent = resolve_sibling_parent(context, *world, target);
-    EntityClipboardNode clip   = capture_subtree(*world, target, scripting);
-    Entity              clone  = instantiate_subtree(*world, clip, parent, scene_mgr, scripting, true);
-    String              name   = get_entity_display_name(*world, clone);
-    finalize_created_entity(context, *world, clone, "Duplicate " + name);
-    return clone;
+    String tx_label = (targets.size() == 1)
+                          ? ("Duplicate " + get_entity_display_name(*world, targets[0]))
+                          : ("Duplicate " + std::to_string(targets.size()) + " Entities");
+
+    Vector<Entity> clones;
+    clones.reserve(targets.size());
+    {
+        ScopedTransaction scope(truth, tx_label);
+        for (Entity target : targets) {
+            SceneNode parent = resolve_sibling_parent(context, *world, target);
+            Entity    clone  = clone_entity_subtree(*world, target, parent, scene_mgr, scripting, true);
+            String    name   = get_entity_display_name(*world, clone);
+            if (truth) {
+                truth->record_create_subtree(*world, clone, "Duplicate " + name);
+            } else if (scene_mgr) {
+                scene_mgr->set_dirty(true);
+            }
+            clones.push_back(clone);
+        }
+    }
+
+    select_entities(context, clones);
+    return clones.empty() ? entt::null : clones.back();
 }
 
 bool lyra::delete_entity_action(AppContext& context, Entity entity)
@@ -636,23 +904,32 @@ bool lyra::delete_entity_action(AppContext& context, Entity entity)
         return false;
     }
 
-    Entity target = (entity != entt::null) ? entity : get_selected_entity(context);
-    if (!is_editable_entity(context, target)) {
+    Vector<Entity> targets = resolve_action_targets(context, entity);
+    if (targets.empty()) {
         return false;
     }
 
-    String name = get_entity_display_name(*world, target);
-    if (truth) {
-        truth->destroy_subtree_recorded(*world, target, "Delete " + name);
-    } else {
-        world->destroy_tree(SceneNode(target));
-        if (scene_mgr) {
-            scene_mgr->set_dirty(true);
+    String tx_label = (targets.size() == 1)
+                          ? ("Delete " + get_entity_display_name(*world, targets[0]))
+                          : ("Delete " + std::to_string(targets.size()) + " Entities");
+
+    {
+        ScopedTransaction scope(truth, tx_label);
+        for (Entity target : targets) {
+            String name = get_entity_display_name(*world, target);
+            if (truth) {
+                truth->destroy_subtree_recorded(*world, target, "Delete " + name);
+            } else {
+                world->destroy_tree(SceneNode(target));
+                if (scene_mgr) {
+                    scene_mgr->set_dirty(true);
+                }
+            }
         }
     }
 
-    if (get_selected_entity(context) == target || !world->registry.valid(get_selected_entity(context))) {
-        clear_selection(context);
+    if (auto sel = context.services.try_get<HierarchyView::Selection*>()) {
+        sel->sync_with_world(*world);
     }
     return true;
 }
@@ -666,12 +943,17 @@ bool lyra::copy_entity_action(AppContext& context, Entity entity)
         return false;
     }
 
-    Entity target = (entity != entt::null) ? entity : get_selected_entity(context);
-    if (!is_editable_entity(context, target)) {
+    Vector<Entity> targets = resolve_action_targets(context, entity);
+    if (targets.empty()) {
         return false;
     }
 
-    clipboard->set(capture_subtree(*world, target, scripting), target);
+    Vector<EntityClipboardNode> nodes;
+    nodes.reserve(targets.size());
+    for (Entity target : targets) {
+        nodes.push_back(capture_subtree(*world, target, scripting));
+    }
+    clipboard->set(std::move(nodes), std::move(targets));
     return true;
 }
 
@@ -686,20 +968,34 @@ bool lyra::cut_entity_action(AppContext& context, Entity entity)
         return false;
     }
 
-    Entity target = (entity != entt::null) ? entity : get_selected_entity(context);
-    if (!is_editable_entity(context, target)) {
+    Vector<Entity> targets = resolve_action_targets(context, entity);
+    if (targets.empty()) {
         return false;
     }
 
-    String name = get_entity_display_name(*world, target);
-    clipboard->set(capture_subtree(*world, target, scripting), entt::null);
+    Vector<EntityClipboardNode> nodes;
+    nodes.reserve(targets.size());
+    for (Entity target : targets) {
+        nodes.push_back(capture_subtree(*world, target, scripting));
+    }
+    clipboard->set(std::move(nodes));
 
-    if (truth) {
-        truth->destroy_subtree_recorded(*world, target, "Cut " + name);
-    } else {
-        world->destroy_tree(SceneNode(target));
-        if (scene_mgr) {
-            scene_mgr->set_dirty(true);
+    String tx_label = (targets.size() == 1)
+                          ? ("Cut " + get_entity_display_name(*world, targets[0]))
+                          : ("Cut " + std::to_string(targets.size()) + " Entities");
+
+    {
+        ScopedTransaction scope(truth, tx_label);
+        for (Entity target : targets) {
+            String name = get_entity_display_name(*world, target);
+            if (truth) {
+                truth->destroy_subtree_recorded(*world, target, "Cut " + name);
+            } else {
+                world->destroy_tree(SceneNode(target));
+                if (scene_mgr) {
+                    scene_mgr->set_dirty(true);
+                }
+            }
         }
     }
 
@@ -713,23 +1009,239 @@ Entity lyra::paste_entity_action(AppContext& context)
     auto scene_mgr = context.services.try_get<SceneManager*>();
     auto clipboard = context.services.try_get<EditorClipboard*>();
     auto scripting = context.services.try_get<ScriptLayer*>();
+    auto truth     = context.services.try_get<EditorTruth*>();
     if (!world || !clipboard || !clipboard->has_data()) {
         return entt::null;
     }
 
+    const auto& roots   = clipboard->get_roots();
+    const auto& sources = clipboard->get_source_entities();
+
     Entity    selected      = get_selected_entity(context);
-    SceneNode target_parent = {};
-    if (selected != entt::null && selected == clipboard->get_source_entity()) {
-        // pasting immediately after copying the still-selected entity inserts as a sibling
-        target_parent = resolve_sibling_parent(context, *world, selected);
-    } else {
-        target_parent = resolve_target_parent(context);
+    bool      same_as_src   = (selected != entt::null) && (std::find(sources.begin(), sources.end(), selected) != sources.end());
+    SceneNode target_parent = same_as_src ? resolve_sibling_parent(context, *world, selected) : resolve_target_parent(context);
+
+    String tx_label = (roots.size() == 1)
+                          ? ("Paste " + roots[0].name)
+                          : ("Paste " + std::to_string(roots.size()) + " Entities");
+
+    Vector<Entity> pasted_entities;
+    pasted_entities.reserve(roots.size());
+    {
+        ScopedTransaction scope(truth, tx_label);
+        for (const auto& clip : roots) {
+            Entity pasted = instantiate_subtree(*world, clip, target_parent, scene_mgr, scripting, true);
+            String name   = get_entity_display_name(*world, pasted);
+            if (truth) {
+                truth->record_create_subtree(*world, pasted, "Paste " + name);
+            } else if (scene_mgr) {
+                scene_mgr->set_dirty(true);
+            }
+            pasted_entities.push_back(pasted);
+        }
     }
 
-    Entity pasted = instantiate_subtree(*world, *clipboard->get_root(), target_parent, scene_mgr, scripting, true);
-    String name   = get_entity_display_name(*world, pasted);
-    finalize_created_entity(context, *world, pasted, "Paste " + name);
-    return pasted;
+    select_entities(context, pasted_entities);
+    return pasted_entities.empty() ? entt::null : pasted_entities.back();
+}
+
+// -----------------------------------------------------------------------------
+// Hierarchy Reparenting, Reordering & Camera Focus
+// -----------------------------------------------------------------------------
+
+bool lyra::is_ancestor_of(const World& world, Entity potential_ancestor, Entity node)
+{
+    if (potential_ancestor == entt::null || node == entt::null) {
+        return false;
+    }
+    if (potential_ancestor == node) {
+        return true;
+    }
+
+    Entity cursor = node;
+    while (auto parent = world.registry.try_get<Parent>(cursor)) {
+        Entity p = parent->node.entity;
+        if (p == entt::null || !world.registry.valid(p) || p == cursor) {
+            break;
+        }
+        if (p == potential_ancestor) {
+            return true;
+        }
+        cursor = p;
+    }
+    return false;
+}
+
+bool lyra::can_reparent_entity(AppContext& context, Entity entity, SceneNode new_parent)
+{
+    auto world = context.services.try_get<World*>();
+    if (!world || !is_editable_entity(context, entity)) {
+        return false;
+    }
+
+    SceneNode resolved_parent = (new_parent.entity != entt::null) ? new_parent : resolve_active_root(context);
+    if (resolved_parent.entity == entt::null || !world->registry.valid(resolved_parent.entity)) {
+        return false;
+    }
+
+    if (is_ancestor_of(*world, entity, resolved_parent.entity)) {
+        return false;
+    }
+    return true;
+}
+
+bool lyra::reparent_entities_action(AppContext& context, View<Entity> entities, SceneNode new_parent, Optional<usize> insert_index)
+{
+    auto world     = context.services.try_get<World*>();
+    auto scene_mgr = context.services.try_get<SceneManager*>();
+    auto truth     = context.services.try_get<EditorTruth*>();
+    if (!world) {
+        return false;
+    }
+
+    SceneNode target_parent = (new_parent.entity != entt::null) ? new_parent : resolve_active_root(context);
+    if (target_parent.entity == entt::null || !world->registry.valid(target_parent.entity)) {
+        return false;
+    }
+
+    Vector<Entity> top_level = filter_top_level_entities(*world, entities);
+    Vector<Entity> movable;
+    movable.reserve(top_level.size());
+    for (Entity e : top_level) {
+        if (can_reparent_entity(context, e, target_parent)) {
+            movable.push_back(e);
+        }
+    }
+    if (movable.empty()) {
+        return false;
+    }
+
+    // record pre-edit snapshots for undo
+    Vector<std::pair<Entity, EntitySnapshot>> before_snaps;
+    if (truth) {
+        before_snaps.reserve(movable.size());
+        for (Entity e : movable) {
+            before_snaps.emplace_back(e, truth->capture_entity(*world, e));
+        }
+    }
+
+    bool  changed   = false;
+    usize cur_index = insert_index.value_or(SIZE_MAX);
+
+    for (Entity e : movable) {
+        Entity old_parent = entt::null;
+        if (auto p = world->registry.try_get<Parent>(e)) {
+            old_parent = p->node.entity;
+        }
+        usize old_index = (old_parent == target_parent.entity) ? find_child_index(*world, target_parent.entity, e) : SIZE_MAX;
+
+        if (old_parent != target_parent.entity) {
+            world->reparent(SceneNode(e), target_parent);
+            changed = true;
+            if (insert_index.has_value()) {
+                auto& nodes = world->registry.get_or_emplace<Children>(target_parent.entity).nodes;
+                nodes.remove(SceneNode(e));
+                usize clamped = std::min(cur_index, nodes.size());
+                nodes.insert(nodes.begin() + static_cast<std::ptrdiff_t>(clamped), SceneNode(e));
+                cur_index = clamped + 1;
+            }
+        } else if (insert_index.has_value()) {
+            auto& nodes       = world->registry.get_or_emplace<Children>(target_parent.entity).nodes;
+            usize desired     = std::min(cur_index, nodes.size());
+            usize target_slot = (old_index < desired) ? (desired - 1) : desired;
+            if (target_slot != old_index) {
+                nodes.remove(SceneNode(e));
+                target_slot = std::min(target_slot, nodes.size());
+                nodes.insert(nodes.begin() + static_cast<std::ptrdiff_t>(target_slot), SceneNode(e));
+                changed = true;
+            }
+            cur_index = target_slot + 1;
+        }
+
+        if (auto xform = world->registry.try_get<TransformLocal>(e)) {
+            xform->flags.set(TransformFlag::LOCAL_DIRTY);
+        }
+    }
+
+    if (!changed) {
+        return false;
+    }
+
+    if (truth) {
+        TruthTransaction tx;
+        tx.label = (movable.size() == 1)
+                       ? ("Reparent " + get_entity_display_name(*world, movable[0]))
+                       : ("Reparent " + std::to_string(movable.size()) + " Entities");
+        for (auto& [e, before] : before_snaps) {
+            tx.ops.push_back(TruthOp{
+                .kind   = TruthOpKind::MODIFY_ENTITY,
+                .before = std::move(before),
+                .after  = truth->capture_entity(*world, e),
+            });
+        }
+        truth->commit(std::move(tx));
+    } else if (scene_mgr) {
+        scene_mgr->set_dirty(true);
+    }
+
+    return true;
+}
+
+bool lyra::focus_camera_on_entity(AppContext& context, Entity entity)
+{
+    auto world = context.services.try_get<World*>();
+    auto ams   = context.services.try_get<AssetServer*>();
+    if (!world || entity == entt::null || !world->registry.valid(entity)) {
+        return false;
+    }
+
+    auto cam_view = world->registry.view<Camera, TransformWorld, TransformLocal>();
+    if (cam_view.begin() == cam_view.end()) {
+        return false;
+    }
+
+    Entity cam_entity = *cam_view.begin();
+    if (cam_entity == entity) {
+        return false;
+    }
+
+    Vector3 bounds_min(0.0f);
+    Vector3 bounds_max(0.0f);
+    bool    has_bounds = false;
+    accumulate_entity_world_bounds(*world, ams, entity, bounds_min, bounds_max, has_bounds);
+    if (!has_bounds) {
+        return false;
+    }
+
+    Vector3 center = (bounds_min + bounds_max) * 0.5f;
+    float   radius = glm::length(bounds_max - bounds_min) * 0.5f;
+    float   dist   = std::max(radius * 2.5f, 2.5f);
+
+    auto& cam_world = cam_view.get<TransformWorld>(cam_entity);
+    auto& cam_local = cam_view.get<TransformLocal>(cam_entity);
+
+    Vector3 forward = -Vector3(cam_world.xform[2]);
+    if (glm::length(forward) < 1e-4f) {
+        forward = Vector3(0.0f, 0.0f, -1.0f);
+    } else {
+        forward = glm::normalize(forward);
+    }
+
+    Vector3   new_cam_pos = center - forward * dist;
+    Matrix4x4 new_world   = cam_world.xform;
+    new_world[3]          = Vector4(new_cam_pos, 1.0f);
+
+    if (auto parent = world->registry.try_get<Parent>(cam_entity); parent && parent->node.entity != entt::null && world->registry.valid(parent->node.entity)) {
+        auto&     parent_world = world->registry.get<TransformWorld>(parent->node.entity);
+        Matrix4x4 local_mat    = glm::inverse(parent_world.xform) * new_world;
+        decompose_transform(local_mat, cam_local.position, cam_local.rotation, cam_local.scale);
+    } else {
+        decompose_transform(new_world, cam_local.position, cam_local.rotation, cam_local.scale);
+    }
+
+    cam_world.xform = new_world;
+    cam_local.flags.set(TransformFlag::LOCAL_DIRTY);
+    return true;
 }
 
 // -----------------------------------------------------------------------------

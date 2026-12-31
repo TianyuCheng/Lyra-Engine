@@ -439,6 +439,21 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
     });
 
     add_command({
+        .id       = "edit.select_all",
+        .category = "Edit",
+        .title    = "Select All",
+        .icon     = LYRA_ICON_TREE,
+        .shortcut = LYRA_EDITOR_MOD_LABEL "+A",
+        .chord    = ButtonChord::key(KeyButton::A, ModifierKey::CTRL),
+        .action   = [&context]() {
+            select_all_entities(context);
+        },
+        .is_enabled = [&context]() {
+            return !is_camera_capturing(context) && context.services.try_get<World*>() != nullptr;
+        },
+    });
+
+    add_command({
         .id       = "edit.deselect",
         .category = "Edit",
         .title    = "Deselect",

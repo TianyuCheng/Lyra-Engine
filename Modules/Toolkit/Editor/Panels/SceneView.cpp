@@ -155,16 +155,36 @@ void SceneView::finish_gizmo_drag(AppContext& context)
 
     auto world = context.services.try_get<World*>();
     auto truth = context.services.try_get<EditorTruth*>();
-    if (truth) {
-        if (world && gizmo_drag_entity != entt::null && world->registry.valid(gizmo_drag_entity)) {
-            truth->end_modify(*world, gizmo_drag_entity);
+    if (truth && world && !gizmo_drag_entries.empty()) {
+        TruthTransaction tx;
+        if (gizmo_drag_entries.size() == 1) {
+            String label = "Transform";
+            if (world->registry.valid(gizmo_drag_entries[0].entity)) {
+                if (auto name_comp = world->registry.try_get<NodeName>(gizmo_drag_entries[0].entity)) {
+                    label += " " + name_comp->name;
+                }
+            }
+            tx.label = std::move(label);
         } else {
-            truth->cancel_modify();
+            tx.label = "Transform " + std::to_string(gizmo_drag_entries.size()) + " Entities";
+        }
+
+        for (auto& entry : gizmo_drag_entries) {
+            if (entry.entity != entt::null && world->registry.valid(entry.entity)) {
+                tx.ops.push_back(TruthOp{
+                    .kind   = TruthOpKind::MODIFY_ENTITY,
+                    .before = std::move(entry.before),
+                    .after  = truth->capture_entity(*world, entry.entity),
+                });
+            }
+        }
+        if (!tx.ops.empty()) {
+            truth->commit(std::move(tx));
         }
     }
 
-    gizmo_dragging    = false;
-    gizmo_drag_entity = entt::null;
+    gizmo_dragging = false;
+    gizmo_drag_entries.clear();
 }
 
 void SceneView::handle_gizmo(AppContext& context)
@@ -182,13 +202,16 @@ void SceneView::handle_gizmo(AppContext& context)
 
     ui::gizmo::begin_frame();
 
-    if (selection->node.entity == entt::null || !world->registry.valid(selection->node.entity)) {
-        finish_gizmo_drag(context);
-        return;
+    Vector<Entity> selected_entities = filter_top_level_entities(*world, get_selected_entities(context));
+    Vector<Entity> transform_targets;
+    transform_targets.reserve(selected_entities.size());
+    for (Entity e : selected_entities) {
+        if (world->registry.any_of<TransformWorld>(e) && world->registry.any_of<TransformLocal>(e)) {
+            transform_targets.push_back(e);
+        }
     }
 
-    auto entity = selection->node.entity;
-    if (!world->registry.any_of<TransformWorld>(entity) || !world->registry.any_of<TransformLocal>(entity)) {
+    if (transform_targets.empty()) {
         finish_gizmo_drag(context);
         return;
     }
@@ -209,8 +232,19 @@ void SceneView::handle_gizmo(AppContext& context)
         return;
     }
 
-    if (gizmo_dragging && gizmo_drag_entity != entity) {
-        finish_gizmo_drag(context);
+    if (gizmo_dragging) {
+        bool selection_changed = (gizmo_drag_entries.size() != transform_targets.size());
+        if (!selection_changed) {
+            for (usize i = 0; i < transform_targets.size(); ++i) {
+                if (gizmo_drag_entries[i].entity != transform_targets[i]) {
+                    selection_changed = true;
+                    break;
+                }
+            }
+        }
+        if (selection_changed) {
+            finish_gizmo_drag(context);
+        }
     }
 
     ui::gizmo::set_drawlist(nullptr);
@@ -220,9 +254,18 @@ void SceneView::handle_gizmo(AppContext& context)
     Matrix4x4 view_matrix = glm::inverse(cam_world.xform);
     Matrix4x4 proj_matrix = cam_comp.projection;
 
-    auto&     world_transform = world->registry.get<TransformWorld>(entity);
-    auto&     local_transform = world->registry.get<TransformLocal>(entity);
-    Matrix4x4 world_xform     = world_transform.xform;
+    // use primary entity transform for single selection, or centroid-anchored pivot for multi-selection
+    Matrix4x4 gizmo_xform(1.0f);
+    if (transform_targets.size() == 1) {
+        gizmo_xform = world->registry.get<TransformWorld>(transform_targets[0]).xform;
+    } else {
+        Vector3 centroid(0.0f);
+        for (Entity e : transform_targets) {
+            centroid += Vector3(world->registry.get<TransformWorld>(e).xform[3]);
+        }
+        centroid /= static_cast<float>(transform_targets.size());
+        gizmo_xform[3] = Vector4(centroid, 1.0f);
+    }
 
     const float* snap_ptr       = nullptr;
     float        snap_values[3] = {0.0f, 0.0f, 0.0f};
@@ -249,35 +292,44 @@ void SceneView::handle_gizmo(AppContext& context)
         proj_matrix,
         gizmo_operation,
         gizmo_mode,
-        world_xform,
+        gizmo_xform,
         &delta_xform,
         snap_ptr);
 
     if (manipulated && ui::gizmo::is_using()) {
         if (!gizmo_dragging) {
+            gizmo_drag_entries.clear();
             if (truth) {
-                String label = "Transform";
-                if (auto name_comp = world->registry.try_get<NodeName>(entity)) {
-                    label += " " + name_comp->name;
+                gizmo_drag_entries.reserve(transform_targets.size());
+                for (Entity e : transform_targets) {
+                    gizmo_drag_entries.push_back(GizmoDragSnapshot{
+                        .entity = e,
+                        .before = truth->capture_entity(*world, e),
+                    });
                 }
-                truth->begin_modify(*world, entity, std::move(label));
             }
-            gizmo_dragging    = true;
-            gizmo_drag_entity = entity;
+            gizmo_dragging = true;
         }
 
-        auto parent_comp = world->registry.try_get<Parent>(entity);
-        if (parent_comp && parent_comp->node.entity != entt::null && world->registry.valid(parent_comp->node.entity)) {
-            auto&     parent_world = world->registry.get<TransformWorld>(parent_comp->node);
-            Matrix4x4 inv_parent   = glm::inverse(parent_world.xform);
-            Matrix4x4 local_mat    = inv_parent * world_xform;
-            decompose_transform(local_mat, local_transform.position, local_transform.rotation, local_transform.scale);
-        } else {
-            decompose_transform(world_xform, local_transform.position, local_transform.rotation, local_transform.scale);
-        }
+        for (usize i = 0; i < transform_targets.size(); ++i) {
+            Entity    e               = transform_targets[i];
+            auto&     world_transform = world->registry.get<TransformWorld>(e);
+            auto&     local_transform = world->registry.get<TransformLocal>(e);
+            Matrix4x4 new_world       = (transform_targets.size() == 1) ? gizmo_xform : (delta_xform * world_transform.xform);
 
-        world_transform.xform = world_xform;
-        local_transform.flags.set(TransformFlag::LOCAL_DIRTY);
+            auto parent_comp = world->registry.try_get<Parent>(e);
+            if (parent_comp && parent_comp->node.entity != entt::null && world->registry.valid(parent_comp->node.entity)) {
+                auto&     parent_world = world->registry.get<TransformWorld>(parent_comp->node);
+                Matrix4x4 inv_parent   = glm::inverse(parent_world.xform);
+                Matrix4x4 local_mat    = inv_parent * new_world;
+                decompose_transform(local_mat, local_transform.position, local_transform.rotation, local_transform.scale);
+            } else {
+                decompose_transform(new_world, local_transform.position, local_transform.rotation, local_transform.scale);
+            }
+
+            world_transform.xform = new_world;
+            local_transform.flags.set(TransformFlag::LOCAL_DIRTY);
+        }
 
         if (scene_mgr) {
             scene_mgr->set_dirty(true);
@@ -410,9 +462,16 @@ void SceneView::handle_picking(AppContext& context)
     }
 
     if (hit_entity != entt::null) {
-        selection->node = SceneNode(hit_entity);
-    } else {
-        selection->node = SceneNode{};
+        if (ui::is_key_down(KeyButton::CTRL)) {
+            selection->toggle(hit_entity);
+        } else {
+            selection->select_only(hit_entity);
+        }
+        if (auto hierarchy = context.services.try_get<HierarchyView*>()) {
+            hierarchy->reveal_entity(hit_entity);
+        }
+    } else if (!ui::is_key_down(KeyButton::CTRL)) {
+        selection->clear();
     }
 }
 

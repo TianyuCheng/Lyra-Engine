@@ -14,19 +14,32 @@
 
 using namespace lyra;
 
+struct DeferredReparent
+{
+    Vector<Entity>  entities;
+    SceneNode       new_parent;
+    Optional<usize> insert_index;
+};
+
 struct NodeRenderContext
 {
-    World&                    world;
-    SceneTree&                hierarchy;
-    SceneTree::NodeIndex&     selected_node;
-    AppContext&               context;
-    StringView                filter_lower;
-    Entity&                   entity_to_delete;
-    Entity&                   entity_to_duplicate;
-    Entity&                   entity_to_delete_children;
-    SceneManager*             scene_mgr;
-    EditorTruth*              truth;
-    HierarchyView::Selection& selection;
+    World&                      world;
+    SceneTree&                  hierarchy;
+    SceneTree::NodeIndex&       selected_node;
+    AppContext&                 context;
+    StringView                  filter_lower;
+    Entity&                     entity_to_delete;
+    Entity&                     entity_to_duplicate;
+    Entity&                     entity_to_delete_children;
+    Optional<DeferredReparent>& deferred_reparent;
+    SceneManager*               scene_mgr;
+    EditorTruth*                truth;
+    HierarchyView::Selection&   selection;
+    Vector<Entity>&             visible_order;
+    const Vector<Entity>&       prev_visible_order;
+    const Vector<Entity>&       auto_expand_ancestors;
+    Entity&                     pending_reveal_entity;
+    int                         expand_mode; // 0 = none, 1 = expand all, 2 = collapse all
 };
 
 static String to_lower_copy(StringView text)
@@ -46,12 +59,18 @@ static String get_node_label(const World& world, Entity entity)
     return "Node " + std::to_string(static_cast<uint>(entity));
 }
 
-static String get_entity_display_name(const World& world, Entity entity)
+static usize find_sibling_slot(const World& world, Entity parent, Entity child)
 {
-    if (auto name_comp = world.registry.try_get<NodeName>(entity)) {
-        return name_comp->name;
+    auto children = world.registry.try_get<Children>(parent);
+    if (!children) {
+        return 0;
     }
-    return "Entity";
+    for (usize i = 0; i < children->nodes.size(); ++i) {
+        if (children->nodes[i].entity == child) {
+            return i;
+        }
+    }
+    return children->nodes.size();
 }
 
 static bool subtree_matches_lower(const World& world, const SceneTree& hierarchy, SceneTree::NodeIndex node_idx, StringView filter_lower)
@@ -74,6 +93,36 @@ static bool subtree_matches_lower(const World& world, const SceneTree& hierarchy
         child_idx = hierarchy.at(child_idx).next_sibling;
     }
     return false;
+}
+
+static Vector<Entity> collect_ancestors(const World& world, Entity entity)
+{
+    Vector<Entity> out;
+    if (entity == entt::null || !world.registry.valid(entity)) {
+        return out;
+    }
+    Entity cursor = entity;
+    while (auto p = world.registry.try_get<Parent>(cursor)) {
+        Entity pe = p->node.entity;
+        if (pe == entt::null || !world.registry.valid(pe) || pe == cursor) {
+            break;
+        }
+        out.push_back(pe);
+        cursor = pe;
+    }
+    return out;
+}
+
+static Vector<Entity> collect_drag_entities(AppContext& context, Entity dragged_entity)
+{
+    auto sel = context.services.try_get<HierarchyView::Selection*>();
+    if (sel && sel->contains(dragged_entity) && sel->count() > 1) {
+        return get_selected_entities(context);
+    }
+    if (is_editable_entity(context, dragged_entity)) {
+        return {dragged_entity};
+    }
+    return {};
 }
 
 static void render_create_menu(AppContext& context, SceneNode target_parent, CString empty_label)
@@ -133,6 +182,8 @@ static void render_node(const NodeRenderContext& ctx, SceneTree::NodeIndex node_
         return;
     }
 
+    ctx.visible_order.push_back(entity);
+
     String      label_str = get_node_label(world, entity);
     const char* label     = label_str.c_str();
 
@@ -152,27 +203,42 @@ static void render_node(const NodeRenderContext& ctx, SceneTree::NodeIndex node_
         icon = LYRA_ICON_NODE;
     }
 
-    bool is_selected = (ctx.selected_node == node_idx);
+    bool is_selected = ctx.selection.contains(entity);
     auto on_select   = [&]() {
-        ctx.selected_node  = node_idx;
-        ctx.selection.node = SceneNode(entity);
+        if (ui::is_key_down(KeyButton::SHIFT) && ctx.selection.anchor != entt::null) {
+            const auto& order = !ctx.prev_visible_order.empty() ? ctx.prev_visible_order : ctx.visible_order;
+            ctx.selection.select_range(order, entity);
+        } else if (ui::is_key_down(KeyButton::CTRL)) {
+            ctx.selection.toggle(entity);
+        } else {
+            ctx.selection.select_only(entity);
+        }
+        ctx.selected_node = (ctx.selection.node.entity != entt::null)
+                                ? hierarchy.find_node(ctx.selection.node.entity)
+                                : SceneTree::INVALID_NODE;
     };
 
     auto on_item_context = [&]() {
         ui::item_context_menu([&]() {
+            if (!ctx.selection.contains(entity)) {
+                ctx.selection.select_only(entity);
+                ctx.selected_node = node_idx;
+            }
+            bool multi = ctx.selection.count() > 1;
+
             render_create_menu(ctx.context, SceneNode(entity), LYRA_ICON_NODE " Empty Child");
 
             ui::separator();
 
             ui::menu_item(LYRA_ICON_DELETE " Cut", LYRA_EDITOR_MOD_LABEL "+X", [&]() {
-                (void)cut_entity_action(ctx.context, entity);
+                (void)cut_entity_action(ctx.context, multi ? entt::null : entity);
             });
             ui::menu_item(LYRA_ICON_NEW_FILE " Copy", LYRA_EDITOR_MOD_LABEL "+C", [&]() {
-                (void)copy_entity_action(ctx.context, entity);
+                (void)copy_entity_action(ctx.context, multi ? entt::null : entity);
             });
             auto clipboard = ctx.context.services.try_get<EditorClipboard*>();
             ui::menu_item(LYRA_ICON_NEW_FILE " Paste", LYRA_EDITOR_MOD_LABEL "+V", [&]() {
-                select_entity(ctx.context, entity);
+                ctx.selection.select_only(entity);
                 (void)paste_entity_action(ctx.context);
             },
                 clipboard && clipboard->has_data());
@@ -180,7 +246,10 @@ static void render_node(const NodeRenderContext& ctx, SceneTree::NodeIndex node_
             ui::separator();
 
             ui::menu_item(LYRA_ICON_NEW_FILE " Duplicate", LYRA_EDITOR_MOD_LABEL "+D", [&]() {
-                ctx.entity_to_duplicate = entity;
+                ctx.entity_to_duplicate = multi ? entt::null : entity;
+                if (multi) {
+                    (void)duplicate_entity_action(ctx.context);
+                }
             });
 
             ui::menu_item(LYRA_ICON_RENAME " Rename", "F2", [&]() {
@@ -192,24 +261,12 @@ static void render_node(const NodeRenderContext& ctx, SceneTree::NodeIndex node_
             bool has_parent = world.any_of<Parent>(entity);
             if (has_parent) {
                 ui::menu_item(LYRA_ICON_TREE " Unparent to Root", [&]() {
-                    if (ctx.truth) {
-                        ctx.truth->begin_modify(world, entity, "Unparent " + get_entity_display_name(world, entity));
-                    }
-                    if (auto old_p = world.registry.try_get<Parent>(entity)) {
-                        world.del_child(old_p->node, SceneNode(entity));
-                    }
-                    if (ctx.scene_mgr) {
-                        if (const auto active = ctx.scene_mgr->get_active()) {
-                            if (active->root.entity != entt::null && active->root.entity != entity) {
-                                world.add_child(active->root, SceneNode(entity));
-                            }
-                        }
-                    }
-                    if (ctx.truth) {
-                        ctx.truth->end_modify(world, entity);
-                    } else if (ctx.scene_mgr) {
-                        ctx.scene_mgr->set_dirty(true);
-                    }
+                    Vector<Entity> targets = multi ? get_selected_entities(ctx.context) : Vector<Entity>{entity};
+                    ctx.deferred_reparent  = DeferredReparent{
+                        .entities     = std::move(targets),
+                        .new_parent   = resolve_active_root(ctx.context),
+                        .insert_index = std::nullopt,
+                    };
                 });
             }
 
@@ -223,12 +280,79 @@ static void render_node(const NodeRenderContext& ctx, SceneTree::NodeIndex node_
             ui::separator();
 
             ui::menu_item(LYRA_ICON_DELETE " Delete", "Del", [&]() {
-                ctx.entity_to_delete = entity;
+                if (multi) {
+                    (void)delete_entity_action(ctx.context);
+                } else {
+                    ctx.entity_to_delete = entity;
+                }
             });
         });
     };
 
-    auto handle_drop = [&]() {
+    auto handle_drag_and_drop = [&]() {
+        // drag source for entity reparenting & sibling reordering
+        if (is_editable_entity(ctx.context, entity)) {
+            Entity payload = entity;
+            ui::drag_drop_source("LYRA_ENTITY_DRAG", &payload, sizeof(Entity), [&]() {
+                if (ctx.selection.contains(entity) && ctx.selection.count() > 1) {
+                    String preview = std::to_string(ctx.selection.count()) + " Entities";
+                    ui::label(preview.c_str());
+                } else {
+                    ui::label(label);
+                }
+            });
+        }
+
+        // drop target for entity reparenting / sibling reordering
+        ui::drag_drop_target("LYRA_ENTITY_DRAG", [&](const void* data, usize size) {
+            if (size != sizeof(Entity)) {
+                return;
+            }
+            Entity         dragged = *static_cast<const Entity*>(data);
+            Vector<Entity> targets = collect_drag_entities(ctx.context, dragged);
+            if (targets.empty()) {
+                return;
+            }
+
+            Vector2 item_min = ui::get_item_rect_min();
+            Vector2 item_max = ui::get_item_rect_max();
+            float   height   = std::max(item_max.y - item_min.y, 1.0f);
+            float   rel_y    = (ui::get_mouse_pos().y - item_min.y) / height;
+
+            SceneNode parent_node{};
+            if (auto p = world.registry.try_get<Parent>(entity)) {
+                parent_node = p->node;
+            } else {
+                parent_node = resolve_active_root(ctx.context);
+            }
+
+            if (rel_y < 0.25f && parent_node.entity != entt::null) {
+                // drop above: reorder before this sibling
+                usize slot            = find_sibling_slot(world, parent_node.entity, entity);
+                ctx.deferred_reparent = DeferredReparent{
+                    .entities     = std::move(targets),
+                    .new_parent   = parent_node,
+                    .insert_index = slot,
+                };
+            } else if (rel_y > 0.75f && parent_node.entity != entt::null) {
+                // drop below: reorder after this sibling
+                usize slot            = find_sibling_slot(world, parent_node.entity, entity);
+                ctx.deferred_reparent = DeferredReparent{
+                    .entities     = std::move(targets),
+                    .new_parent   = parent_node,
+                    .insert_index = slot + 1,
+                };
+            } else {
+                // drop on middle: reparent as child of this entity
+                ctx.deferred_reparent = DeferredReparent{
+                    .entities     = std::move(targets),
+                    .new_parent   = SceneNode(entity),
+                    .insert_index = std::nullopt,
+                };
+            }
+        });
+
+        // drop target for model assets
         ui::drag_drop_target("LYRA_ASSET_MODEL", [&](const void* data, usize) {
             auto path_cstr = static_cast<CString>(data);
             (void)spawn_model_asset(ctx.context, path_cstr, SceneNode(entity));
@@ -240,14 +364,22 @@ static void render_node(const NodeRenderContext& ctx, SceneTree::NodeIndex node_
     desc.label       = label;
     desc.icon        = icon;
     desc.is_selected = is_selected;
+
+    bool should_auto_expand = std::find(ctx.auto_expand_ancestors.begin(), ctx.auto_expand_ancestors.end(), entity) != ctx.auto_expand_ancestors.end();
     if (is_leaf) {
         desc.flags |= ui::TreeNodeFlag::Leaf;
-    } else if (!ctx.filter_lower.empty()) {
+    } else if (ctx.expand_mode == 1 || should_auto_expand || !ctx.filter_lower.empty()) {
         desc.flags |= ui::TreeNodeFlag::ForceOpen;
+    } else if (ctx.expand_mode == 2) {
+        desc.flags |= ui::TreeNodeFlag::ForceClose;
     }
 
     auto on_header = [&]() {
-        handle_drop();
+        if (ctx.pending_reveal_entity == entity) {
+            ui::scroll_to_here(0.5f);
+            ctx.pending_reveal_entity = entt::null;
+        }
+        handle_drag_and_drop();
         on_item_context();
     };
 
@@ -266,7 +398,191 @@ static void render_node(const NodeRenderContext& ctx, SceneTree::NodeIndex node_
     if (res.is_clicked) {
         on_select();
     }
+    if (res.is_double_clicked) {
+        (void)focus_camera_on_entity(ctx.context, entity);
+    }
 }
+
+// -----------------------------------------------------------------------------
+// HierarchyView::Selection
+// -----------------------------------------------------------------------------
+
+bool HierarchyView::Selection::empty() const
+{
+    return entities.empty() && node.entity == entt::null;
+}
+
+usize HierarchyView::Selection::count() const
+{
+    if (!entities.empty()) {
+        return entities.size();
+    }
+    return (node.entity != entt::null) ? 1 : 0;
+}
+
+bool HierarchyView::Selection::contains(Entity entity) const
+{
+    if (entity == entt::null) {
+        return false;
+    }
+    if (!entities.empty()) {
+        return std::find(entities.begin(), entities.end(), entity) != entities.end();
+    }
+    return node.entity == entity;
+}
+
+void HierarchyView::Selection::clear()
+{
+    node = SceneNode{};
+    entities.clear();
+    anchor              = entt::null;
+    last_synced_primary = entt::null;
+}
+
+void HierarchyView::Selection::select_only(Entity entity)
+{
+    entities.clear();
+    if (entity != entt::null) {
+        entities.push_back(entity);
+        node   = SceneNode(entity);
+        anchor = entity;
+    } else {
+        node   = SceneNode{};
+        anchor = entt::null;
+    }
+    last_synced_primary = node.entity;
+}
+
+void HierarchyView::Selection::select_many(View<Entity> list)
+{
+    entities.clear();
+    entities.reserve(list.size());
+    for (Entity e : list) {
+        if (e != entt::null && std::find(entities.begin(), entities.end(), e) == entities.end()) {
+            entities.push_back(e);
+        }
+    }
+    if (entities.empty()) {
+        node   = SceneNode{};
+        anchor = entt::null;
+    } else {
+        node   = SceneNode(entities.back());
+        anchor = entities.front();
+    }
+    last_synced_primary = node.entity;
+}
+
+void HierarchyView::Selection::add(Entity entity)
+{
+    if (entity == entt::null) {
+        return;
+    }
+    if (std::find(entities.begin(), entities.end(), entity) == entities.end()) {
+        entities.push_back(entity);
+    }
+    node = SceneNode(entity);
+    if (anchor == entt::null) {
+        anchor = entity;
+    }
+    last_synced_primary = node.entity;
+}
+
+void HierarchyView::Selection::remove(Entity entity)
+{
+    if (entity == entt::null) {
+        return;
+    }
+    entities.erase(std::remove(entities.begin(), entities.end(), entity), entities.end());
+    if (entities.empty()) {
+        node   = SceneNode{};
+        anchor = entt::null;
+    } else if (node.entity == entity) {
+        node = SceneNode(entities.back());
+    }
+    if (anchor == entity) {
+        anchor = entities.empty() ? entt::null : entities.back();
+    }
+    last_synced_primary = node.entity;
+}
+
+void HierarchyView::Selection::toggle(Entity entity)
+{
+    if (entity == entt::null) {
+        return;
+    }
+    if (contains(entity)) {
+        remove(entity);
+    } else {
+        add(entity);
+    }
+}
+
+void HierarchyView::Selection::select_range(View<Entity> visible_order, Entity target)
+{
+    if (target == entt::null) {
+        return;
+    }
+    if (anchor == entt::null || visible_order.empty()) {
+        select_only(target);
+        return;
+    }
+
+    auto it_a = std::find(visible_order.begin(), visible_order.end(), anchor);
+    auto it_b = std::find(visible_order.begin(), visible_order.end(), target);
+    if (it_a == visible_order.end() || it_b == visible_order.end()) {
+        select_only(target);
+        return;
+    }
+
+    if (it_a > it_b) {
+        std::swap(it_a, it_b);
+    }
+
+    Entity saved_anchor = anchor;
+    entities.clear();
+    for (auto it = it_a; it <= it_b; ++it) {
+        if (*it != entt::null) {
+            entities.push_back(*it);
+        }
+    }
+    node                = SceneNode(target);
+    anchor              = saved_anchor;
+    last_synced_primary = node.entity;
+}
+
+void HierarchyView::Selection::sync_with_world(const World& world)
+{
+    // support callers that assign selection.node directly
+    if (node.entity != last_synced_primary) {
+        if (node.entity == entt::null) {
+            clear();
+            return;
+        }
+        select_only(node.entity);
+    }
+
+    // prune destroyed entities
+    entities.erase(
+        std::remove_if(entities.begin(), entities.end(), [&](Entity e) {
+            return e == entt::null || !world.registry.valid(e);
+        }),
+        entities.end());
+
+    if (node.entity != entt::null && !world.registry.valid(node.entity)) {
+        node = entities.empty() ? SceneNode{} : SceneNode(entities.back());
+    }
+    if (entities.empty() && node.entity != entt::null) {
+        entities.push_back(node.entity);
+    }
+    if (anchor != entt::null && !world.registry.valid(anchor)) {
+        anchor = entities.empty() ? entt::null : entities.front();
+    }
+    last_synced_primary = node.entity;
+}
+
+// -----------------------------------------------------------------------------
+// HierarchyView
+// -----------------------------------------------------------------------------
 
 bool HierarchyView::subtree_matches_filter(const World& world, const SceneTree& hierarchy, SceneTree::NodeIndex node_idx, StringView filter)
 {
@@ -281,9 +597,24 @@ HierarchyView::HierarchyView()
 
 void HierarchyView::bind(Application& app)
 {
+    app.get_services().add<HierarchyView*>(this);
     app.get_services().add<HierarchyView::Selection*>(&current_selection);
-    // bind layout manager events
     app.bind<AppEvent::UPDATE, &HierarchyView::update>(*this);
+}
+
+void HierarchyView::expand_all()
+{
+    expand_request = ExpandRequest::EXPAND_ALL;
+}
+
+void HierarchyView::collapse_all()
+{
+    expand_request = ExpandRequest::COLLAPSE_ALL;
+}
+
+void HierarchyView::reveal_entity(Entity entity)
+{
+    pending_reveal_entity = entity;
 }
 
 void HierarchyView::update(AppContext& context)
@@ -300,7 +631,7 @@ void HierarchyView::update(AppContext& context)
     auto truth     = context.services.try_get<EditorTruth*>();
 
     ui::panel(LYRA_TREE_VIEW_WINDOW_NAME, p_open, [&]() {
-        // scene header bar with active scene name and dirty status
+        // scene header bar with active scene name, dirty status, and expand/collapse/add buttons
         ui::row([&]() {
             String title = (scene_mgr && !scene_mgr->get_active_name().empty())
                                ? scene_mgr->get_active_name()
@@ -311,6 +642,14 @@ void HierarchyView::update(AppContext& context)
             ui::label(LYRA_ICON_SCENE);
             ui::label(title.c_str());
             ui::spacer();
+            ui::icon_button(LYRA_ICON_TREE, [&]() {
+                expand_all();
+            },
+                "Expand All");
+            ui::icon_button(LYRA_ICON_CARET, [&]() {
+                collapse_all();
+            },
+                "Collapse All");
             ui::icon_button(LYRA_ICON_NEW_FILE, [&]() {
                 (void)create_empty_entity(context, resolve_active_root(context));
             },
@@ -321,26 +660,40 @@ void HierarchyView::update(AppContext& context)
         ui::search_bar(search_filter, sizeof(search_filter));
         ui::separator();
 
-        String filter_lower        = to_lower_copy(search_filter);
-        Entity entity_to_delete    = entt::null;
-        Entity entity_to_duplicate = entt::null;
+        String                     filter_lower        = to_lower_copy(search_filter);
+        Entity                     entity_to_delete    = entt::null;
+        Entity                     entity_to_duplicate = entt::null;
+        Optional<DeferredReparent> deferred_reparent;
+
+        int expand_mode = 0;
+        if (expand_request == ExpandRequest::EXPAND_ALL) {
+            expand_mode = 1;
+        } else if (expand_request == ExpandRequest::COLLAPSE_ALL) {
+            expand_mode = 2;
+        }
+        expand_request = ExpandRequest::NONE;
 
         if (auto world_ptr = context.services.try_get<World*>()) {
             if (auto hierarchy_ptr = context.services.try_get<SceneTree*>()) {
                 auto& world     = *world_ptr;
                 auto& hierarchy = *hierarchy_ptr;
 
-                // validate and sync selected_node with current_selection
-                if (current_selection.node.entity != entt::null) {
-                    if (world.registry.valid(current_selection.node.entity)) {
-                        selected_node = hierarchy.find_node(current_selection.node.entity);
+                current_selection.sync_with_world(world);
+                selected_node = (current_selection.node.entity != entt::null)
+                                    ? hierarchy.find_node(current_selection.node.entity)
+                                    : SceneTree::INVALID_NODE;
+
+                Vector<Entity> auto_expand_ancestors;
+                if (pending_reveal_entity != entt::null) {
+                    if (world.registry.valid(pending_reveal_entity)) {
+                        auto_expand_ancestors = collect_ancestors(world, pending_reveal_entity);
                     } else {
-                        selected_node          = SceneTree::INVALID_NODE;
-                        current_selection.node = SceneNode{};
+                        pending_reveal_entity = entt::null;
                     }
-                } else if (selected_node != SceneTree::INVALID_NODE) {
-                    selected_node = SceneTree::INVALID_NODE;
                 }
+
+                Vector<Entity> prev_visible_order = std::move(visible_order);
+                visible_order.clear();
 
                 NodeRenderContext render_ctx{
                     world,
@@ -351,9 +704,15 @@ void HierarchyView::update(AppContext& context)
                     entity_to_delete,
                     entity_to_duplicate,
                     entity_to_delete_children,
+                    deferred_reparent,
                     scene_mgr,
                     truth,
-                    current_selection};
+                    current_selection,
+                    visible_order,
+                    prev_visible_order,
+                    auto_expand_ancestors,
+                    pending_reveal_entity,
+                    expand_mode};
 
                 const auto active                  = scene_mgr ? scene_mgr->get_active() : nullptr;
                 bool       rendered_scene_children = false;
@@ -379,6 +738,23 @@ void HierarchyView::update(AppContext& context)
                 Vector2 avail = ui::get_available_space();
                 if (avail.x > 10.0f && avail.y > 10.0f) {
                     ui::invisible_button("##hierarchy_empty_space", avail);
+
+                    // drop entities on empty space to unparent to scene root
+                    ui::drag_drop_target("LYRA_ENTITY_DRAG", [&](const void* data, usize size) {
+                        if (size != sizeof(Entity)) {
+                            return;
+                        }
+                        Entity         dragged = *static_cast<const Entity*>(data);
+                        Vector<Entity> targets = collect_drag_entities(context, dragged);
+                        if (!targets.empty()) {
+                            deferred_reparent = DeferredReparent{
+                                .entities     = std::move(targets),
+                                .new_parent   = resolve_active_root(context),
+                                .insert_index = std::nullopt,
+                            };
+                        }
+                    });
+
                     ui::drag_drop_target("LYRA_ASSET_MODEL", [&](const void* data, usize) {
                         auto path_cstr = static_cast<CString>(data);
                         (void)spawn_model_asset(context, path_cstr, resolve_active_root(context));
@@ -393,6 +769,15 @@ void HierarchyView::update(AppContext& context)
 
             ui::separator();
 
+            ui::menu_item(LYRA_ICON_TREE " Expand All", [&]() {
+                expand_all();
+            });
+            ui::menu_item(LYRA_ICON_CARET " Collapse All", [&]() {
+                collapse_all();
+            });
+
+            ui::separator();
+
             auto clipboard = context.services.try_get<EditorClipboard*>();
             ui::menu_item(LYRA_ICON_NEW_FILE " Paste", LYRA_EDITOR_MOD_LABEL "+V", [&]() {
                 clear_selection(context);
@@ -400,11 +785,15 @@ void HierarchyView::update(AppContext& context)
             },
                 clipboard && clipboard->has_data());
 
+            ui::menu_item(LYRA_ICON_TREE " Select All", LYRA_EDITOR_MOD_LABEL "+A", [&]() {
+                select_all_entities(context);
+            });
+
             ui::menu_item(LYRA_ICON_TREE " Deselect", "Esc", [&]() {
                 selected_node = SceneTree::INVALID_NODE;
                 clear_selection(context);
             },
-                current_selection.node.entity != entt::null);
+                !current_selection.empty());
 
             ui::separator();
 
@@ -428,12 +817,22 @@ void HierarchyView::update(AppContext& context)
                                 }
                             }
                         }
-                        selected_node          = SceneTree::INVALID_NODE;
-                        current_selection.node = SceneNode{};
+                        selected_node = SceneTree::INVALID_NODE;
+                        current_selection.clear();
                     }
                 }
             });
         });
+
+        // process deferred reparent / sibling reorder
+        if (deferred_reparent.has_value()) {
+            (void)reparent_entities_action(
+                context,
+                deferred_reparent->entities,
+                deferred_reparent->new_parent,
+                deferred_reparent->insert_index);
+            deferred_reparent.reset();
+        }
 
         // process deferred duplicate
         if (entity_to_duplicate != entt::null) {
