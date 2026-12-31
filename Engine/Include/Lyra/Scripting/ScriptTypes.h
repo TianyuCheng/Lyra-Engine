@@ -23,6 +23,31 @@ namespace lyra
     using ComponentID   = GUID;
     using ComponentData = Ref<const void>;
 
+    template <class T>
+    usize snapshot_bytes(const T& value)
+    {
+        if constexpr (requires { snapshot_heap_bytes(value); }) {
+            return sizeof(T) + snapshot_heap_bytes(value);
+        }
+        return sizeof(T);
+    }
+
+    struct SnapshotMetrics
+    {
+        usize allocations = 0;
+        usize bytes       = 0;
+    };
+    inline thread_local SnapshotMetrics snapshot_metrics;
+
+    template <class T>
+    ComponentData make_component_snapshot(const T& value)
+    {
+        auto copy = make_ref<T>(value);
+        ++snapshot_metrics.allocations;
+        snapshot_metrics.bytes += snapshot_bytes(*copy);
+        return copy;
+    }
+
     /**
      * @brief System execution flags.
      */
@@ -80,6 +105,7 @@ namespace lyra
      */
     struct InspectHooks
     {
+        void (*before_change)(void* user)                                                            = nullptr;
         void* user                                                                                   = nullptr;
         bool (*edit_reference)(void* user, CString label, GUID& id, UUID type_id, CString type_name) = nullptr;
         bool (*is_field_mixed)(void* user, uint field_index)                                         = nullptr;
@@ -113,13 +139,21 @@ namespace lyra
         void (*restore)(World& world, SceneNode node, ComponentData state)    = nullptr;
 
         // mutation notification, payload accounting & field-level reflection (multi-object editing / deltas)
-        void (*notify_modified)(World& world, SceneNode node)                                           = nullptr;
-        usize component_size                                                                            = 0;
+        void (*notify_modified)(World& world, SceneNode node) = nullptr;
+        usize component_size                                  = 0;
+        usize (*measure_snapshot)(const ComponentData&)       = nullptr;
+        usize payload_bytes(const ComponentData& data) const
+        {
+            if (!data) return 0;
+            return measure_snapshot ? measure_snapshot(data) : component_size;
+        }
+        void (*track_composition)(World&)                                                                      = nullptr;
+        bool supports_before_change                                                                            = false;
         void (*remap_entities)(World& world, SceneNode node, SceneNode (*remap)(void*, SceneNode), void* user) = nullptr;
-        uint field_count                                                                                = 0;
-        auto (*field_name)(uint field_index) -> CString                                                 = nullptr;
-        bool (*fields_equal)(const World& world, SceneNode a, SceneNode b, uint field_index)            = nullptr;
-        bool (*copy_field)(World& world, SceneNode src, SceneNode dst, uint field_index)                = nullptr;
+        uint field_count                                                                                       = 0;
+        auto (*field_name)(uint field_index) -> CString                                                        = nullptr;
+        bool (*fields_equal)(const World& world, SceneNode a, SceneNode b, uint field_index)                   = nullptr;
+        bool (*copy_field)(World& world, SceneNode src, SceneNode dst, uint field_index)                       = nullptr;
 
         // inspection UI
         bool (*inspect)(World& world, SceneNode node, const InspectHooks* hooks)        = nullptr;

@@ -35,15 +35,20 @@ namespace lyra
         SkinningMode        mode            = SkinningMode::LBS;     ///< Skinning deformation algorithm.
         bool                cast_shadows    = true;                  ///< Whether this mesh casts shadows.
 
-        Vector<Matrix4x4> bone_matrices;      ///< Current frame skinning matrices (world_bone * IBM).
-        Vector<Matrix4x4> prev_bone_matrices; ///< Previous frame skinning matrices for motion vectors.
-        bool              has_prev_bones = false;
+        [[lyra::hidden]] Vector<Matrix4x4> bone_matrices;      ///< Current frame skinning matrices (world_bone * IBM).
+        [[lyra::hidden]] Vector<Matrix4x4> prev_bone_matrices; ///< Previous frame skinning matrices for motion vectors.
+        [[lyra::hidden]] bool              has_prev_bones = false;
     };
+
+    inline usize snapshot_heap_bytes(const SkinnedMesh& mesh)
+    {
+        return (mesh.bone_matrices.capacity() + mesh.prev_bone_matrices.capacity()) * sizeof(Matrix4x4);
+    }
 
     /**
      * @brief Component driving skeletal animation playback on a SkinnedMesh entity.
      */
-    struct [[lyra::component("Animator", category = "Animation", icon = "LYRA_ICON_ANIMATION")]] Animator
+    struct [[lyra::component("Animator", category = "Animation", icon = "LYRA_ICON_PLAY")]] Animator
     {
         AnimationClipAssetHandle clip;
         float                    time    = 0.0f;

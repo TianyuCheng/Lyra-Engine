@@ -355,6 +355,7 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
             ss << "        auto& component = world.get_component<" << comp.name << ">(node);\n";
             ss << "        bool  changed   = false;\n";
             ss << "        auto  mark_field = [&](uint idx) {\n";
+            ss << "            if (!changed && hooks && hooks->before_change) hooks->before_change(hooks->user);\n";
             ss << "            changed = true;\n";
             ss << "            if (hooks && hooks->on_field_changed) hooks->on_field_changed(hooks->user, idx);\n";
             ss << "        };\n";
@@ -372,12 +373,14 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
                     indent = "                ";
                 }
 
-                std::string label      = field.label.empty() ? to_display_label(field.name) : field.label;
-                std::string lbl_expr   = "field_label(" + std::to_string(fi) + "u, \"" + label + "\", \"" + label + " (—)\")";
-                std::string mark_expr  = "mark_field(" + std::to_string(fi) + "u)";
+                std::string label    = field.label.empty() ? to_display_label(field.name) : field.label;
+                std::string lbl_expr = "field_label(" + std::to_string(fi) + "u, \"" + label + "\", \"" + label + " (—)\")";
+                // Widgets edit a local value. Snapshot the live component only on the first write.
+                ss << indent << "{ auto edited = component." << field.name << ";\n";
+                std::string mark_expr = "mark_field(" + std::to_string(fi) + "u); component." + field.name + " = edited";
 
                 if (ends_with(field.type, "bool") || field.drawer == "toggle") {
-                    ss << indent << "ui::toggle(" << lbl_expr << ", component." << field.name << ", [&](const bool&) { " << mark_expr << "; });\n";
+                    ss << indent << "ui::toggle(" << lbl_expr << ", edited, [&](const bool&) { " << mark_expr << "; });\n";
                 } else if (ends_with(field.type, "float") || ends_with(field.type, "double")) {
                     std::string speed   = field.speed.empty() ? "0.1f" : field.speed;
                     std::string min_v   = field.min_val.empty() ? "0.0f" : field.min_val;
@@ -391,20 +394,20 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
                     if (!field.reset_val.empty()) {
                         ss << indent << field.name << "_cfg.reset = " << reset_v << ";\n";
                     }
-                    ss << indent << "ui::number(" << lbl_expr << ", component." << field.name << ", [&]() { " << mark_expr << "; }, " << field.name << "_cfg);\n";
+                    ss << indent << "ui::number(" << lbl_expr << ", edited, [&]() { " << mark_expr << "; }, " << field.name << "_cfg);\n";
                 } else if (ends_with(field.type, "int") || ends_with(field.type, "uint") ||
                            ends_with(field.type, "uint32_t") || ends_with(field.type, "int32_t")) {
                     std::string speed = field.speed.empty() ? "1" : field.speed;
                     std::string min_v = field.min_val.empty() ? "0" : field.min_val;
                     std::string max_v = field.max_val.empty() ? "0" : field.max_val;
-                    ss << indent << "ui::integer(" << lbl_expr << ", (int&)component." << field.name << ", [&]() { " << mark_expr << "; }, "
+                    ss << indent << "ui::integer(" << lbl_expr << ", (int&)edited, [&]() { " << mark_expr << "; }, "
                        << speed << ", " << min_v << ", " << max_v << ");\n";
                 } else if (field.drawer == "color" || field.drawer == "color_picker" ||
                            to_lower_snake(field.name) == "color" || ends_with(field.type, "Color") || to_lower_snake(label) == "color") {
                     if (field.drawer == "color_picker") {
-                        ss << indent << "ui::color_picker(" << lbl_expr << ", component." << field.name << ", [&]() { " << mark_expr << "; });\n";
+                        ss << indent << "ui::color_picker(" << lbl_expr << ", edited, [&]() { " << mark_expr << "; });\n";
                     } else {
-                        ss << indent << "ui::color(" << lbl_expr << ", component." << field.name << ", [&]() { " << mark_expr << "; });\n";
+                        ss << indent << "ui::color(" << lbl_expr << ", edited, [&]() { " << mark_expr << "; });\n";
                     }
                 } else if (ends_with(field.type, "Vector3")) {
                     std::string speed = field.speed.empty() ? "0.1f" : field.speed;
@@ -417,7 +420,7 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
                     if (!field.reset_val.empty()) {
                         ss << indent << field.name << "_cfg.reset = " << field.reset_val << ";\n";
                     }
-                    ss << indent << "ui::vec3(" << lbl_expr << ", component." << field.name << ", [&]() { " << mark_expr << "; }, " << field.name << "_cfg);\n";
+                    ss << indent << "ui::vec3(" << lbl_expr << ", edited, [&]() { " << mark_expr << "; }, " << field.name << "_cfg);\n";
                 } else if (ends_with(field.type, "Vector2")) {
                     std::string speed = field.speed.empty() ? "0.1f" : field.speed;
                     std::string min_v = field.min_val.empty() ? "0.0f" : field.min_val;
@@ -429,11 +432,11 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
                     if (!field.reset_val.empty()) {
                         ss << indent << field.name << "_cfg.reset = " << field.reset_val << ";\n";
                     }
-                    ss << indent << "ui::vec2(" << lbl_expr << ", component." << field.name << ", [&]() { " << mark_expr << "; }, " << field.name << "_cfg);\n";
+                    ss << indent << "ui::vec2(" << lbl_expr << ", edited, [&]() { " << mark_expr << "; }, " << field.name << "_cfg);\n";
                 } else if (ends_with(field.type, "Quaternion") || field.drawer == "euler") {
                     ss << indent << "Vector3 " << field.name << "_euler = glm::degrees(glm::eulerAngles(component." << field.name << "));\n";
                     ss << indent << "ui::vec3(" << lbl_expr << ", " << field.name << "_euler, [&]() {\n";
-                    ss << indent << "    component." << field.name << " = Quaternion(glm::radians(" << field.name << "_euler));\n";
+                    ss << indent << "    edited = Quaternion(glm::radians(" << field.name << "_euler));\n";
                     ss << indent << "    " << mark_expr << ";\n";
                     ss << indent << "});\n";
                 } else {
@@ -454,9 +457,10 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
                     ss << indent << "            ui::label(val.valid() ? \"" << label << ": Bound\" : \"" << label << ": None\");\n";
                     ss << indent << "        }\n";
                     ss << indent << "    }\n";
-                    ss << indent << "}(component." << field.name << ");\n";
+                    ss << indent << "}(edited);\n";
                 }
 
+                ss << indent << "}\n";
                 if (!field.condition.empty()) {
                     ss << "            }\n";
                 }
@@ -499,7 +503,7 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
                     icon = "LYRA_ICON_NODE";
                 }
             }
-            std::string title = to_display_title(comp.name);
+            std::string title     = to_display_title(comp.name);
             size_t      vis_count = 0;
             for (const auto& f : comp.fields) {
                 if (!f.hidden) ++vis_count;
@@ -561,7 +565,7 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
             ss << "            .snapshot = [](const World& world, SceneNode node) -> ComponentData {\n";
             ss << "                if constexpr (std::is_copy_constructible_v<" << comp.name << ">) {\n";
             ss << "                    if (world.any_of<" << comp.name << ">(node)) {\n";
-            ss << "                        return make_ref<" << comp.name << ">(world.get_component<" << comp.name << ">(node));\n";
+            ss << "                        return make_component_snapshot(world.get_component<" << comp.name << ">(node));\n";
             ss << "                    }\n";
             ss << "                }\n";
             ss << "                return nullptr;\n";
@@ -579,6 +583,9 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
             ss << "                }\n";
             ss << "            },\n";
             ss << "            .component_size = sizeof(" << comp.name << "),\n";
+            ss << "            .measure_snapshot = [](const ComponentData& data) { return snapshot_bytes(*static_cast<const " << comp.name << "*>(data.get())); },\n";
+            ss << "            .track_composition = [](World& w) { w.track_composition<" << comp.name << ">(); },\n";
+            ss << "            .supports_before_change = true,\n";
             ss << "            .remap_entities = [](World& world, SceneNode node, SceneNode (*remap)(void*, SceneNode), void* user) {\n";
             ss << "                if (!remap || !world.any_of<" << comp.name << ">(node)) return;\n";
             ss << "                auto& c = world.get_component<" << comp.name << ">(node);\n";

@@ -21,6 +21,24 @@ namespace lyra
         // underlying ECS registry.
         Registry registry;
 
+        // Registry-owned callbacks remain valid if panels are destroyed or rebound.
+        struct CompositionRevision
+        {
+            ulong       value = 0;
+            static void changed(Registry& reg, Entity)
+            {
+                ++reg.ctx().get<CompositionRevision>().value;
+            }
+        };
+
+        template <class... T>
+        void track_composition()
+        {
+            registry.ctx().emplace<CompositionRevision>();
+            (registry.on_construct<T>().template connect<&CompositionRevision::changed>(), ...);
+            (registry.on_destroy<T>().template connect<&CompositionRevision::changed>(), ...);
+        }
+
         // lifetime token for safe observer invalidation when World is destroyed
         Ref<ubyte> lifetime_token = std::make_shared<ubyte>(1);
 
@@ -181,7 +199,8 @@ namespace lyra
                 registry.emplace_or_replace<Parent>(child, node);
             }
             // Notify Children observers only when non-tail ordering changed.
-            registry.patch<Children>(node, [](Children&) {});
+            registry.patch<Children>(node, [](Children&) {
+            });
         }
 
         /**

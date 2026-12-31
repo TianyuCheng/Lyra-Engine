@@ -252,6 +252,7 @@ lyra_bindgen(engine
   MODULE Components
   HEADERS
     ${CMAKE_SOURCE_DIR}/Engine/Include/Lyra/Components/Mesh.h
+    ${CMAKE_SOURCE_DIR}/Engine/Include/Lyra/Components/SkinnedMesh.h
     ${CMAKE_SOURCE_DIR}/Engine/Include/Lyra/Components/Light.h
     ${CMAKE_SOURCE_DIR}/Engine/Include/Lyra/Components/Sun.h
     ${CMAKE_SOURCE_DIR}/Engine/Include/Lyra/Components/Camera.h
