@@ -276,6 +276,105 @@ TEST_CASE("editor::hot_reload::mesh_texture_material_and_shader_invalidation")
     CHECK(harness.gui().has_draw_data());
 }
 
+TEST_CASE("editor::hot_reload::live_retained_mesh_and_compressed_bc_texture")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx          = harness.context();
+    auto& world        = harness.world();
+    auto  render_layer = ctx.services.try_get<RenderLayer*>();
+    auto  geom_cache   = ctx.services.try_get<GeometryCache*>();
+    auto  tex_table    = ctx.services.try_get<MaterialTextureTable*>();
+    auto  render_world = ctx.services.try_get<RenderWorld*>();
+    REQUIRE(render_layer != nullptr);
+    REQUIRE(geom_cache != nullptr);
+    REQUIRE(tex_table != nullptr);
+    REQUIRE(render_world != nullptr);
+
+    // 1. C1 regression: two stationary entities sharing an already-available mesh (requested_mesh_guid == 0)
+    SpawnParams p1{};
+    p1.name     = "SharedCubeA";
+    p1.position = Vector3(-2.0f, 0.0f, 0.0f);
+    auto cube_a = harness.scene_manager().spawn_cube(p1);
+    REQUIRE((cube_a.entity != entt::null));
+
+    SpawnParams p2{};
+    p2.name     = "SharedCubeB";
+    p2.position = Vector3(2.0f, 0.0f, 0.0f);
+    auto cube_b = harness.scene_manager().spawn_cube(p2);
+    REQUIRE((cube_b.entity != entt::null));
+
+    REQUIRE(harness.step(3));
+
+    MeshAssetHandle cube_handle(PROCEDURAL_CUBE_GUID);
+    CHECK(geom_cache->contains(cube_handle));
+
+    auto count_entities_in_scene = [&](Entity a, Entity b) -> uint {
+        uint       found = 0;
+        const uint id_a  = static_cast<uint>(entt::to_integral(a));
+        const uint id_b  = static_cast<uint>(entt::to_integral(b));
+        bool       has_a = false;
+        bool       has_b = false;
+        for (const auto& m : render_world->get_scene().meshes) {
+            if (m.instance_id == id_a) has_a = true;
+            if (m.instance_id == id_b) has_b = true;
+        }
+        if (has_a) ++found;
+        if (has_b) ++found;
+        return found;
+    };
+    REQUIRE_EQ(count_entities_in_scene(cube_a.entity, cube_b.entity), 2u);
+
+    // Trigger live mesh hot-reload: must detach geometry pointers before freeing cache entry
+    // and re-enqueue BOTH stationary records on the next frame (even though dirty_assets was set).
+    render_layer->on_asset_reloaded(PROCEDURAL_CUBE_GUID, MeshAsset::type);
+    CHECK_FALSE(geom_cache->contains(cube_handle));
+
+    REQUIRE(harness.step(2));
+    CHECK(geom_cache->contains(cube_handle));
+    CHECK_EQ(count_entities_in_scene(cube_a.entity, cube_b.entity), 2u);
+
+    // Verify subsequent transform update on reloaded retained mesh works cleanly without dangling pointer
+    world.registry.patch<TransformLocal>(cube_a.entity, [](TransformLocal& tl) {
+        tl.position.y += 1.5f;
+        tl.flags.set(TransformFlag::LOCAL_DIRTY);
+    });
+    REQUIRE(harness.step(2));
+    CHECK_EQ(count_entities_in_scene(cube_a.entity, cube_b.entity), 2u);
+
+    // 2. H9 regression: BC1 compressed multi-mip texture (8x8 -> 4x4 -> 2x2) upload, reload & truncation guard
+    constexpr AssetID bc_guid = 0xDEADBEEF00000010ULL;
+    TextureAsset      bc_v1{};
+    bc_v1.format = GPUTextureFormat::BC1_RGBA_UNORM;
+    // mip0: 8x8 (2x2 blocks -> pitch=16, 2 block rows = 32 bytes)
+    // mip1: 4x4 (1x1 blocks -> pitch=8,  1 block row  =  8 bytes)
+    // mip2: 2x2 (1x1 blocks -> pitch=8,  1 block row  =  8 bytes)
+    bc_v1.binary.assign(32u + 8u + 8u, 0x5Au);
+    bc_v1.subresources.push_back(TextureAsset::Subresource{.offset = 0u, .pitch = 16u, .width = 8u, .height = 8u});
+    bc_v1.subresources.push_back(TextureAsset::Subresource{.offset = 32u, .pitch = 8u, .width = 4u, .height = 4u});
+    bc_v1.subresources.push_back(TextureAsset::Subresource{.offset = 40u, .pitch = 8u, .width = 2u, .height = 2u});
+
+    const uint bc_slot = tex_table->upload_texture(bc_guid, bc_v1);
+    CHECK_NE(bc_slot, MaterialTextureTable::INVALID_TEXTURE_INDEX);
+    CHECK_EQ(tex_table->lookup(bc_guid), bc_slot);
+
+    TextureAsset bc_v2 = bc_v1;
+    bc_v2.binary.assign(48u, 0xA5u);
+    CHECK(tex_table->reload_texture(bc_guid, bc_v2));
+    CHECK_EQ(tex_table->lookup(bc_guid), bc_slot);
+
+    // Truncated mip chain must fail cleanly without dropping the existing valid GPU texture slot
+    TextureAsset bc_truncated = bc_v1;
+    bc_truncated.binary.resize(44u); // mip2 truncated by 4 bytes
+    CHECK_FALSE(tex_table->reload_texture(bc_guid, bc_truncated));
+    CHECK_EQ(tex_table->lookup(bc_guid), bc_slot);
+
+    REQUIRE(harness.step(2));
+    CHECK(tex_table->invalidate_texture(bc_guid));
+    CHECK_EQ(tex_table->lookup(bc_guid), MaterialTextureTable::INVALID_TEXTURE_INDEX);
+}
+
 TEST_CASE("editor::asset_browser::import_move_duplicate_copy_paste_and_create")
 {
     EditorTestHarness harness;
@@ -345,4 +444,75 @@ TEST_CASE("editor::asset_browser::import_move_duplicate_copy_paste_and_create")
 
     std::error_code ec;
     fs::remove(external_src, ec);
+}
+TEST_CASE("editor::renderer::targeted_texture_and_shader_invalidation_reverse_index")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx          = harness.context();
+    auto& world        = harness.world();
+    auto  render_world = ctx.services.try_get<RenderWorld*>();
+    REQUIRE(render_world != nullptr);
+
+    constexpr AssetID shared_tex_guid = 0x55AA000010000001ULL;
+    constexpr AssetID shared_mat_guid = 0x55AA000020000001ULL;
+    constexpr AssetID other_mat_guid  = 0x55AA000020000002ULL;
+
+    MaterialAsset shared_mat{};
+    shared_mat.shader_id        = "lyra:Standard";
+    shared_mat.roughness_factor = 0.4f;
+    shared_mat.albedo_map       = TextureAssetHandle(shared_tex_guid);
+    shared_mat.set_texture("albedo_map", TextureAssetHandle(shared_tex_guid));
+    render_world->register_material(shared_mat_guid, shared_mat);
+
+    MaterialAsset other_mat{};
+    other_mat.shader_id        = "lyra:Standard";
+    other_mat.roughness_factor = 0.9f;
+    render_world->register_material(other_mat_guid, other_mat);
+
+    // Spawn 50 unrelated cubes + 3 cubes sharing shared_mat (referencing shared_tex_guid)
+    Vector<Entity> unrelated;
+    for (int i = 0; i < 50; ++i) {
+        SpawnParams sp{};
+        sp.name     = "UnrelatedCube";
+        sp.position = Vector3(static_cast<float>(i), 0.0f, -10.0f);
+        auto node   = harness.scene_manager().spawn_cube(sp);
+        world.get_component<Mesh>(node).material = MaterialAssetHandle(other_mat_guid);
+        world.registry.patch<Mesh>(node.entity, [](Mesh&) {});
+        unrelated.push_back(node.entity);
+    }
+
+    Vector<Entity> dependents;
+    for (int i = 0; i < 3; ++i) {
+        SpawnParams sp{};
+        sp.name     = "SharedTexCube";
+        sp.position = Vector3(static_cast<float>(i), 2.0f, 0.0f);
+        auto node   = harness.scene_manager().spawn_cube(sp);
+        world.get_component<Mesh>(node).material = MaterialAssetHandle(shared_mat_guid);
+        world.registry.patch<Mesh>(node.entity, [](Mesh&) {});
+        dependents.push_back(node.entity);
+    }
+
+    REQUIRE(harness.step(3));
+
+    // S5 regression: invalidating shared_tex_guid scans ONLY the 3 dependent meshes (never the 50 unrelated ones)
+    render_world->invalidate_texture(shared_tex_guid);
+    CHECK_EQ(render_world->get_last_invalidation_scanned_meshes(), 3u);
+
+    // Update material parameter and step to confirm all 3 dependent meshes update cleanly
+    REQUIRE(render_world->set_material_param(shared_mat_guid, "roughness", 0.15f));
+    REQUIRE(harness.step(2));
+
+    uint updated_dependents = 0;
+    for (Entity e : dependents) {
+        const uint eid = static_cast<uint>(entt::to_integral(e));
+        for (const auto& m : render_world->get_scene().meshes) {
+            if (m.instance_id == eid && m.material.guid == shared_mat_guid) {
+                CHECK_EQ(m.material_params.roughness, doctest::Approx(0.15f));
+                ++updated_dependents;
+            }
+        }
+    }
+    CHECK_EQ(updated_dependents, 3u);
 }

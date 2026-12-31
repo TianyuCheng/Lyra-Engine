@@ -180,14 +180,15 @@ void RenderLayer::on_asset_reloaded(AssetID guid, AssetTypeID type_id)
     ++hot_reload_count;
 
     if (type_id == MeshAsset::type) {
-        (void)geometry_cache.invalidate(MeshAssetHandle(guid));
+        // Detach retained geometry pointers before freeing the GeometryCache entry.
         render_world.invalidate_mesh(guid);
+        (void)geometry_cache.invalidate(MeshAssetHandle(guid));
         return;
     }
 
     if (type_id == GaussianSplatAsset::type) {
-        (void)geometry_cache.invalidate(GaussianSplatAssetHandle(guid));
         render_world.invalidate_cache();
+        (void)geometry_cache.invalidate(GaussianSplatAssetHandle(guid));
         return;
     }
 

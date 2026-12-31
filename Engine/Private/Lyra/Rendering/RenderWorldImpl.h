@@ -44,12 +44,14 @@ namespace lyra
             bool                     dirty_transform        = true;
             bool                     dirty_lod              = false;
             bool                     dirty_material         = false;
+            bool                     dirty_queued           = false;
             bool                     dirty_transform_queued = false;
             bool                     dirty_lod_queued       = false;
             bool                     dirty_material_queued  = false;
             bool                     pending_params_pack    = false;
             bool                     in_multi_lod_list      = false;
             bool                     alive                  = true;
+            AssetID                  resolved_mesh_guid     = 0;
             AssetID                  requested_mesh_guid    = 0;
         };
 
@@ -69,6 +71,11 @@ namespace lyra
         void unbind_world_observers();
         void sync_octree_entity(Entity entity, const Bounds3D& world_bounds);
         void remove_octree_entity(Entity entity);
+        void index_material_deps(AssetID mat_guid, const MaterialAsset& mat);
+        void unindex_material_deps(AssetID mat_guid);
+        void index_retained_mesh_deps(uint rec_idx);
+        void unindex_retained_mesh_deps(uint rec_idx);
+        void clear_mesh_dependency_indices();
         void on_mesh_dirty(Registry& reg, Entity entity);
         void on_mesh_destroyed(Registry& reg, Entity entity);
         void on_transform_dirty(Registry& reg, Entity entity);
@@ -92,6 +99,9 @@ namespace lyra
         void invalidate_material(AssetID material_guid);
         void invalidate_texture(AssetID texture_guid);
         void invalidate_material_shader(StringView shader_id);
+        void set_editor_entity_hidden(Entity entity, bool hidden);
+        void clear_editor_hidden_entities();
+        bool is_entity_editor_hidden(Entity entity) const { return editor_hidden_entities.contains(entity); }
         auto execute_cull_query(const CullQueryDesc& desc, MemoryArena* arena) const -> CullResult;
 
         RenderScene&                    scene;
@@ -124,7 +134,21 @@ namespace lyra
         Vector<uint>               dirty_material_indices;
         Vector<uint>               pending_params_pack_indices;
         HashSet<Entity>            removed_mesh_entities;
+        HashSet<Entity>            editor_hidden_entities;
         Vector<uint>               moved_last_frame_indices;
+
+        // Reverse dependency indices for targeted O(dependents) hot-reload invalidation (S5)
+        HashMap<AssetID, HashSet<AssetID>>        texture_to_materials;
+        HashMap<AssetID, Vector<AssetID>>         material_indexed_textures;
+        HashMap<ShadingModelID, HashSet<AssetID>> shader_to_materials;
+        HashMap<AssetID, ShadingModelID>          material_indexed_shader;
+        HashMap<AssetID, HashSet<uint>>           material_to_meshes;
+        HashMap<ShadingModelID, HashSet<uint>>    shader_to_meshes;
+        HashMap<AssetID, HashSet<uint>>           mesh_to_retained;
+        HashMap<uint, Vector<AssetID>>            rec_indexed_materials;
+        HashMap<uint, Vector<ShadingModelID>>     rec_indexed_shaders;
+        HashMap<uint, AssetID>                    rec_indexed_mesh;
+
         const World*               bound_world                  = nullptr;
         std::weak_ptr<uint8_t>     bound_world_token            = {};
         Vector<entt::connection>   ecs_connections              = {};
@@ -133,9 +157,10 @@ namespace lyra
         bool                       has_prev_lod_camera          = false;
         bool                       validate_transform_sync      = false;
         Vector3                    prev_lod_camera_pos          = Vector3(0.0f);
-        uint                       last_extracted_entity_count  = 0;
-        uint                       last_records_inspected_count = 0;
-        uint                       last_lod_inspected_count     = 0;
+        uint                       last_extracted_entity_count      = 0;
+        uint                       last_records_inspected_count     = 0;
+        uint                       last_lod_inspected_count         = 0;
+        uint                       last_invalidation_scanned_meshes = 0;
     };
 } // namespace lyra
 

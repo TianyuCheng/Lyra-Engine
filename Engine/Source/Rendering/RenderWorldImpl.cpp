@@ -16,6 +16,7 @@
 #include <Lyra/Components/SkinnedMesh.h>
 #include <Lyra/Components/VolumeMedium.h>
 #include <Lyra/Components/GaussianSplat.h>
+#include <Lyra/Scripting/Disabled.h>
 
 #include <Lyra/Rendering/MeshLOD.h>
 #include <Lyra/Rendering/RenderWorld.h>
@@ -121,11 +122,182 @@ void RenderWorld::Impl::invalidate_cache()
     pending_params_pack_indices.clear();
     removed_mesh_entities.clear();
     moved_last_frame_indices.clear();
+    clear_mesh_dependency_indices();
     scene.meshes.clear();
     scene.meshlets.clear();
     scene.bvh_instances.clear();
     needs_full_rebuild  = true;
     has_prev_lod_camera = false;
+}
+
+void RenderWorld::Impl::unindex_material_deps(AssetID mat_guid)
+{
+    if (mat_guid == 0) {
+        return;
+    }
+    if (auto it = material_indexed_textures.find(mat_guid); it != material_indexed_textures.end()) {
+        for (AssetID tex_guid : it->second) {
+            if (auto tit = texture_to_materials.find(tex_guid); tit != texture_to_materials.end()) {
+                tit->second.erase(mat_guid);
+                if (tit->second.empty()) {
+                    texture_to_materials.erase(tit);
+                }
+            }
+        }
+        material_indexed_textures.erase(it);
+    }
+    if (auto it = material_indexed_shader.find(mat_guid); it != material_indexed_shader.end()) {
+        if (auto sit = shader_to_materials.find(it->second); sit != shader_to_materials.end()) {
+            sit->second.erase(mat_guid);
+            if (sit->second.empty()) {
+                shader_to_materials.erase(sit);
+            }
+        }
+        material_indexed_shader.erase(it);
+    }
+}
+
+void RenderWorld::Impl::index_material_deps(AssetID mat_guid, const MaterialAsset& mat)
+{
+    if (mat_guid == 0) {
+        return;
+    }
+    unindex_material_deps(mat_guid);
+
+    HashSet<AssetID> tex_set;
+    auto             add_tex = [&](const TextureAssetHandle& h) {
+        if (h.valid()) {
+            tex_set.insert(h.guid);
+        }
+    };
+    add_tex(mat.albedo_map);
+    add_tex(mat.normal_map);
+    add_tex(mat.metallic_roughness_map);
+    add_tex(mat.emissive_map);
+    add_tex(mat.occlusion_map);
+    for (const auto& [_, h] : mat.textures) {
+        add_tex(h);
+    }
+
+    if (!tex_set.empty()) {
+        Vector<AssetID> tex_list;
+        tex_list.reserve(tex_set.size());
+        for (AssetID tex_guid : tex_set) {
+            tex_list.push_back(tex_guid);
+            texture_to_materials[tex_guid].insert(mat_guid);
+        }
+        material_indexed_textures[mat_guid] = std::move(tex_list);
+    }
+
+    ShadingModelID model_id = 0;
+    if (mat.matshader.valid()) {
+        model_id = mat.matshader.guid;
+    } else if (!mat.shader_id.empty()) {
+        model_id = ShadingModelRegistry::resolve_id(mat.shader_id)
+                       .value_or(ShadingModelRegistry::id_from_shader_id(mat.shader_id));
+    }
+    if (model_id != 0) {
+        material_indexed_shader[mat_guid] = model_id;
+        shader_to_materials[model_id].insert(mat_guid);
+    }
+}
+
+void RenderWorld::Impl::unindex_retained_mesh_deps(uint rec_idx)
+{
+    if (auto it = rec_indexed_materials.find(rec_idx); it != rec_indexed_materials.end()) {
+        for (AssetID mat_guid : it->second) {
+            if (auto mit = material_to_meshes.find(mat_guid); mit != material_to_meshes.end()) {
+                mit->second.erase(rec_idx);
+                if (mit->second.empty()) {
+                    material_to_meshes.erase(mit);
+                }
+            }
+        }
+        rec_indexed_materials.erase(it);
+    }
+    if (auto it = rec_indexed_shaders.find(rec_idx); it != rec_indexed_shaders.end()) {
+        for (ShadingModelID sid : it->second) {
+            if (auto sit = shader_to_meshes.find(sid); sit != shader_to_meshes.end()) {
+                sit->second.erase(rec_idx);
+                if (sit->second.empty()) {
+                    shader_to_meshes.erase(sit);
+                }
+            }
+        }
+        rec_indexed_shaders.erase(it);
+    }
+    if (auto it = rec_indexed_mesh.find(rec_idx); it != rec_indexed_mesh.end()) {
+        if (auto mit = mesh_to_retained.find(it->second); mit != mesh_to_retained.end()) {
+            mit->second.erase(rec_idx);
+            if (mit->second.empty()) {
+                mesh_to_retained.erase(mit);
+            }
+        }
+        rec_indexed_mesh.erase(it);
+    }
+}
+
+void RenderWorld::Impl::index_retained_mesh_deps(uint rec_idx)
+{
+    unindex_retained_mesh_deps(rec_idx);
+    if (rec_idx >= retained_meshes.size() || !retained_meshes[rec_idx].alive) {
+        return;
+    }
+
+    const auto&             rec = retained_meshes[rec_idx];
+    HashSet<AssetID>        mats;
+    HashSet<ShadingModelID> shaders;
+
+    if (rec.default_material.valid()) {
+        mats.insert(rec.default_material.guid);
+    }
+    if (rec.default_model_id != 0) {
+        shaders.insert(rec.default_model_id);
+    }
+    for (uint s = 0; s < rec.mesh_count; ++s) {
+        const auto& prim = scene.meshes[rec.mesh_first + s];
+        if (prim.material.valid()) {
+            mats.insert(prim.material.guid);
+        }
+        if (prim.shading_model_id != 0) {
+            shaders.insert(prim.shading_model_id);
+        }
+    }
+
+    if (!mats.empty()) {
+        Vector<AssetID> mat_list;
+        mat_list.reserve(mats.size());
+        for (AssetID mg : mats) {
+            mat_list.push_back(mg);
+            material_to_meshes[mg].insert(rec_idx);
+        }
+        rec_indexed_materials[rec_idx] = std::move(mat_list);
+    }
+    if (!shaders.empty()) {
+        Vector<ShadingModelID> sh_list;
+        sh_list.reserve(shaders.size());
+        for (ShadingModelID sid : shaders) {
+            sh_list.push_back(sid);
+            shader_to_meshes[sid].insert(rec_idx);
+        }
+        rec_indexed_shaders[rec_idx] = std::move(sh_list);
+    }
+
+    AssetID mesh_guid = rec.resolved_mesh_guid != 0 ? rec.resolved_mesh_guid : rec.requested_mesh_guid;
+    if (mesh_guid != 0) {
+        rec_indexed_mesh[rec_idx] = mesh_guid;
+        mesh_to_retained[mesh_guid].insert(rec_idx);
+    }
+}
+
+void RenderWorld::Impl::clear_mesh_dependency_indices()
+{
+    material_to_meshes.clear();
+    shader_to_meshes.clear();
+    mesh_to_retained.clear();
+    rec_indexed_materials.clear();
+    rec_indexed_shaders.clear();
+    rec_indexed_mesh.clear();
 }
 
 void RenderWorld::Impl::invalidate_mesh(AssetID mesh_guid)
@@ -135,13 +307,33 @@ void RenderWorld::Impl::invalidate_mesh(AssetID mesh_guid)
         return;
     }
 
+    last_invalidation_scanned_meshes = 0;
+    if (auto it = mesh_to_retained.find(mesh_guid); it != mesh_to_retained.end()) {
+        Vector<uint> affected(it->second.begin(), it->second.end());
+        for (uint rec_idx : affected) {
+            if (rec_idx >= retained_meshes.size() || !retained_meshes[rec_idx].alive) {
+                continue;
+            }
+            ++last_invalidation_scanned_meshes;
+            auto& rec              = retained_meshes[rec_idx];
+            rec.dirty_assets       = true;
+            rec.geometry_entry     = nullptr;
+            rec.resolved_mesh_guid = 0;
+            dirty_asset_entities.insert(rec.entity);
+            rt_dirty = true;
+        }
+        return;
+    }
+
     for (auto& rec : retained_meshes) {
         if (!rec.alive) {
             continue;
         }
-        if (rec.requested_mesh_guid == mesh_guid) {
-            rec.dirty_assets   = true;
-            rec.geometry_entry = nullptr;
+        ++last_invalidation_scanned_meshes;
+        if (rec.resolved_mesh_guid == mesh_guid || rec.requested_mesh_guid == mesh_guid) {
+            rec.dirty_assets       = true;
+            rec.geometry_entry     = nullptr;
+            rec.resolved_mesh_guid = 0;
             dirty_asset_entities.insert(rec.entity);
             rt_dirty = true;
         }
@@ -157,8 +349,10 @@ void RenderWorld::Impl::invalidate_material(AssetID material_guid)
     if (asset_server) {
         if (auto loaded = asset_server->get_asset(MaterialAssetHandle(material_guid))) {
             registered_materials[material_guid] = *loaded;
+            index_material_deps(material_guid, *loaded);
         } else {
             registered_materials.erase(material_guid);
+            unindex_material_deps(material_guid);
         }
     }
 
@@ -168,83 +362,103 @@ void RenderWorld::Impl::invalidate_material(AssetID material_guid)
 
 void RenderWorld::Impl::invalidate_texture(AssetID texture_guid)
 {
-    for (const auto& [mat_guid, mat] : registered_materials) {
-        if (material_references_texture(mat, texture_guid)) {
+    last_invalidation_scanned_meshes = 0;
+
+    // Wildcard invalidation (texture_guid == 0): queue all live retained meshes.
+    if (texture_guid == 0) {
+        for (const auto& [mat_guid, _] : registered_materials) {
             dirty_material_guids.insert(mat_guid);
         }
+        for (uint i = 0; i < static_cast<uint>(retained_meshes.size()); ++i) {
+            auto& rec = retained_meshes[i];
+            if (!rec.alive) {
+                continue;
+            }
+            ++last_invalidation_scanned_meshes;
+            if (!rec.dirty_material_queued) {
+                rec.dirty_material_queued = true;
+                dirty_material_indices.push_back(i);
+            }
+        }
+        return;
     }
 
-    for (uint i = 0; i < static_cast<uint>(retained_meshes.size()); ++i) {
-        auto& rec = retained_meshes[i];
-        if (!rec.alive) {
-            continue;
-        }
+    // Targeted O(dependents) invalidation via texture_to_materials -> material_to_meshes (S5).
+    auto tex_it = texture_to_materials.find(texture_guid);
+    if (tex_it == texture_to_materials.end()) {
+        return;
+    }
 
-        bool affected  = (texture_guid == 0);
-        auto check_mat = [&](AssetID mat_guid) -> bool {
-            if (mat_guid == 0) {
-                return false;
-            }
-            if (dirty_material_guids.contains(mat_guid)) {
-                return true;
-            }
-            if (asset_server) {
-                if (auto loaded = asset_server->get_asset(MaterialAssetHandle(mat_guid))) {
-                    if (material_references_texture(*loaded, texture_guid)) {
-                        dirty_material_guids.insert(mat_guid);
-                        return true;
-                    }
+    Vector<AssetID> affected_mats(tex_it->second.begin(), tex_it->second.end());
+    for (AssetID mat_guid : affected_mats) {
+        dirty_material_guids.insert(mat_guid);
+        if (auto mit = material_to_meshes.find(mat_guid); mit != material_to_meshes.end()) {
+            for (uint rec_idx : mit->second) {
+                if (rec_idx >= retained_meshes.size() || !retained_meshes[rec_idx].alive) {
+                    continue;
+                }
+                auto& rec = retained_meshes[rec_idx];
+                if (!rec.dirty_material_queued) {
+                    ++last_invalidation_scanned_meshes;
+                    rec.dirty_material_queued = true;
+                    dirty_material_indices.push_back(rec_idx);
                 }
             }
-            return false;
-        };
-
-        if (!affected) {
-            affected = check_mat(rec.default_material.guid);
-        }
-        if (!affected) {
-            for (uint s = 0; s < rec.mesh_count; ++s) {
-                if (check_mat(scene.meshes[rec.mesh_first + s].material.guid)) {
-                    affected = true;
-                    break;
-                }
-            }
-        }
-
-        if (affected && !rec.dirty_material_queued) {
-            rec.dirty_material_queued = true;
-            dirty_material_indices.push_back(i);
         }
     }
 }
 
 void RenderWorld::Impl::invalidate_material_shader(StringView shader_id)
 {
-    ShadingModelID target_model = shader_id.empty() ? 0 : ShadingModelRegistry::id_from_shader_id(shader_id);
+    last_invalidation_scanned_meshes = 0;
 
-    for (const auto& [mat_guid, mat] : registered_materials) {
-        if (shader_id.empty() || mat.shader_id == shader_id) {
+    if (shader_id.empty()) {
+        for (const auto& [mat_guid, _] : registered_materials) {
             dirty_material_guids.insert(mat_guid);
         }
+        for (uint i = 0; i < static_cast<uint>(retained_meshes.size()); ++i) {
+            auto& rec = retained_meshes[i];
+            if (!rec.alive) {
+                continue;
+            }
+            ++last_invalidation_scanned_meshes;
+            if (!rec.dirty_material_queued) {
+                rec.dirty_material_queued = true;
+                dirty_material_indices.push_back(i);
+            }
+        }
+        return;
     }
 
-    for (uint i = 0; i < static_cast<uint>(retained_meshes.size()); ++i) {
-        auto& rec = retained_meshes[i];
-        if (!rec.alive) {
-            continue;
+    ShadingModelID target_model = ShadingModelRegistry::resolve_id(shader_id)
+                                      .value_or(ShadingModelRegistry::id_from_shader_id(shader_id));
+
+    auto queue_mesh = [&](uint rec_idx) {
+        if (rec_idx >= retained_meshes.size() || !retained_meshes[rec_idx].alive) {
+            return;
         }
-        bool affected = shader_id.empty() || (rec.default_model_id == target_model);
-        if (!affected) {
-            for (uint s = 0; s < rec.mesh_count; ++s) {
-                if (scene.meshes[rec.mesh_first + s].shading_model_id == target_model) {
-                    affected = true;
-                    break;
+        auto& rec = retained_meshes[rec_idx];
+        if (!rec.dirty_material_queued) {
+            ++last_invalidation_scanned_meshes;
+            rec.dirty_material_queued = true;
+            dirty_material_indices.push_back(rec_idx);
+        }
+    };
+
+    if (auto sit = shader_to_materials.find(target_model); sit != shader_to_materials.end()) {
+        for (AssetID mat_guid : sit->second) {
+            dirty_material_guids.insert(mat_guid);
+            if (auto mit = material_to_meshes.find(mat_guid); mit != material_to_meshes.end()) {
+                for (uint rec_idx : mit->second) {
+                    queue_mesh(rec_idx);
                 }
             }
         }
-        if (affected && !rec.dirty_material_queued) {
-            rec.dirty_material_queued = true;
-            dirty_material_indices.push_back(i);
+    }
+
+    if (auto mit = shader_to_meshes.find(target_model); mit != shader_to_meshes.end()) {
+        for (uint rec_idx : mit->second) {
+            queue_mesh(rec_idx);
         }
     }
 }
@@ -298,6 +512,41 @@ void RenderWorld::Impl::on_transform_dirty(Registry& /*reg*/, Entity entity)
     }
 }
 
+void RenderWorld::Impl::set_editor_entity_hidden(Entity entity, bool hidden)
+{
+    if (entity == entt::null) {
+        return;
+    }
+    if (hidden) {
+        if (editor_hidden_entities.insert(entity).second) {
+            dirty_asset_entities.erase(entity);
+            if (entity_to_retained_idx.contains(entity)) {
+                removed_mesh_entities.insert(entity);
+            }
+            rt_dirty = true;
+        }
+    } else {
+        if (editor_hidden_entities.erase(entity) > 0) {
+            removed_mesh_entities.erase(entity);
+            dirty_asset_entities.insert(entity);
+            rt_dirty = true;
+        }
+    }
+}
+
+void RenderWorld::Impl::clear_editor_hidden_entities()
+{
+    if (editor_hidden_entities.empty()) {
+        return;
+    }
+    for (Entity entity : editor_hidden_entities) {
+        removed_mesh_entities.erase(entity);
+        dirty_asset_entities.insert(entity);
+    }
+    editor_hidden_entities.clear();
+    rt_dirty = true;
+}
+
 void RenderWorld::Impl::bind_world_observers(const World& ecs_world)
 {
     if (bound_world == &ecs_world && !bound_world_token.expired()) {
@@ -314,9 +563,13 @@ void RenderWorld::Impl::bind_world_observers(const World& ecs_world)
     ecs_connections.push_back(reg.on_construct<Mesh>().connect<&RenderWorld::Impl::on_mesh_dirty>(this));
     ecs_connections.push_back(reg.on_update<Mesh>().connect<&RenderWorld::Impl::on_mesh_dirty>(this));
     ecs_connections.push_back(reg.on_destroy<Mesh>().connect<&RenderWorld::Impl::on_mesh_destroyed>(this));
+    ecs_connections.push_back(reg.on_construct<Disabled<Mesh>>().connect<&RenderWorld::Impl::on_mesh_destroyed>(this));
+    ecs_connections.push_back(reg.on_destroy<Disabled<Mesh>>().connect<&RenderWorld::Impl::on_mesh_dirty>(this));
     ecs_connections.push_back(reg.on_construct<SkinnedMesh>().connect<&RenderWorld::Impl::on_mesh_dirty>(this));
     ecs_connections.push_back(reg.on_update<SkinnedMesh>().connect<&RenderWorld::Impl::on_mesh_dirty>(this));
     ecs_connections.push_back(reg.on_destroy<SkinnedMesh>().connect<&RenderWorld::Impl::on_mesh_destroyed>(this));
+    ecs_connections.push_back(reg.on_construct<Disabled<SkinnedMesh>>().connect<&RenderWorld::Impl::on_mesh_destroyed>(this));
+    ecs_connections.push_back(reg.on_destroy<Disabled<SkinnedMesh>>().connect<&RenderWorld::Impl::on_mesh_dirty>(this));
     ecs_connections.push_back(reg.on_construct<TransformLocal>().connect<&RenderWorld::Impl::on_transform_dirty>(this));
     ecs_connections.push_back(reg.on_update<TransformLocal>().connect<&RenderWorld::Impl::on_transform_dirty>(this));
     ecs_connections.push_back(reg.on_destroy<TransformLocal>().connect<&RenderWorld::Impl::on_transform_dirty>(this));
@@ -544,6 +797,9 @@ void RenderWorld::Impl::extract_lights(const World& ecs_world)
     // directional lights
     auto dir_view = ecs_world.registry.view<DirectionalLight>();
     for (auto entity : dir_view) {
+        if (is_entity_editor_hidden(entity) || ecs_world.registry.any_of<Disabled<DirectionalLight>>(entity)) {
+            continue;
+        }
         auto& light = dir_view.get<DirectionalLight>(entity);
 
         Matrix4x4 world_xform = get_entity_world_transform(ecs_world, entity);
@@ -559,11 +815,13 @@ void RenderWorld::Impl::extract_lights(const World& ecs_world)
         l.color     = light.color;
         l.intensity = light.intensity;
 
-        if (auto sun = ecs_world.registry.try_get<Sun>(entity)) {
-            l.angular_radius = sun->angular_radius;
-            l.halo_size      = sun->halo_size;
-            l.halo_falloff   = sun->halo_falloff;
-            l.limb_darkening = sun->limb_darkening;
+        if (!ecs_world.registry.any_of<Disabled<Sun>>(entity)) {
+            if (auto sun = ecs_world.registry.try_get<Sun>(entity)) {
+                l.angular_radius = sun->angular_radius;
+                l.halo_size      = sun->halo_size;
+                l.halo_falloff   = sun->halo_falloff;
+                l.limb_darkening = sun->limb_darkening;
+            }
         }
 
         scene.directional_lights.push_back(l);
@@ -571,6 +829,9 @@ void RenderWorld::Impl::extract_lights(const World& ecs_world)
 
     auto sun_view = ecs_world.registry.view<Sun>(entt::exclude<DirectionalLight>);
     for (auto entity : sun_view) {
+        if (is_entity_editor_hidden(entity) || ecs_world.registry.any_of<Disabled<Sun>>(entity)) {
+            continue;
+        }
         auto& sun = sun_view.get<Sun>(entity);
 
         Matrix4x4 world_xform = get_entity_world_transform(ecs_world, entity);
@@ -595,6 +856,9 @@ void RenderWorld::Impl::extract_lights(const World& ecs_world)
     // point lights
     auto point_view = ecs_world.registry.view<PointLight>();
     for (auto entity : point_view) {
+        if (is_entity_editor_hidden(entity) || ecs_world.registry.any_of<Disabled<PointLight>>(entity)) {
+            continue;
+        }
         auto& light = point_view.get<PointLight>(entity);
 
         Matrix4x4 world_xform = get_entity_world_transform(ecs_world, entity);
@@ -611,6 +875,9 @@ void RenderWorld::Impl::extract_lights(const World& ecs_world)
     // spot lights
     auto spot_view = ecs_world.registry.view<SpotLight>();
     for (auto entity : spot_view) {
+        if (is_entity_editor_hidden(entity) || ecs_world.registry.any_of<Disabled<SpotLight>>(entity)) {
+            continue;
+        }
         auto& light = spot_view.get<SpotLight>(entity);
 
         Matrix4x4 world_xform = get_entity_world_transform(ecs_world, entity);
@@ -629,6 +896,9 @@ void RenderWorld::Impl::extract_lights(const World& ecs_world)
 
     auto sky_view = ecs_world.registry.view<SkyLight>();
     for (auto entity : sky_view) {
+        if (is_entity_editor_hidden(entity) || ecs_world.registry.any_of<Disabled<SkyLight>>(entity)) {
+            continue;
+        }
         auto& sky               = sky_view.get<SkyLight>(entity);
         scene.ambient_intensity = sky.intensity;
         scene.ambient_color     = sky.color;
@@ -689,6 +959,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             rec.is_skinned                 = is_skinned;
             rec.dirty_assets               = true;
             rec.dirty_transform            = true;
+            rec.dirty_queued               = true;
             if (is_skinned) {
                 retained_skinned_indices.push_back(idx);
             }
@@ -697,11 +968,17 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
 
         auto mesh_view = ecs_world.registry.view<Mesh>();
         for (auto entity : mesh_view) {
+            if (is_entity_editor_hidden(entity) || ecs_world.registry.any_of<Disabled<Mesh>>(entity)) {
+                continue;
+            }
             enqueue_full(entity, false);
         }
 
         auto skinned_view = ecs_world.registry.view<SkinnedMesh>();
         for (auto entity : skinned_view) {
+            if (is_entity_editor_hidden(entity) || ecs_world.registry.any_of<Disabled<SkinnedMesh>>(entity)) {
+                continue;
+            }
             if (!entity_to_retained_idx.contains(entity)) {
                 enqueue_full(entity, true);
             }
@@ -789,26 +1066,21 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             }
         }
 
-        // 2c. Resolve pending material updates and lazy reflection re-packing.
+        // 2c. Resolve pending material updates via reverse material_to_meshes index (S5).
         if (!dirty_material_guids.empty()) {
-            const uint rec_count = static_cast<uint>(retained_meshes.size());
-            for (uint rec_idx = 0; rec_idx < rec_count; ++rec_idx) {
-                auto& rec = retained_meshes[rec_idx];
-                if (!rec.alive || rec.dirty_material_queued) {
-                    continue;
-                }
-                bool affected = dirty_material_guids.contains(rec.default_material.guid);
-                if (!affected) {
-                    for (uint s = 0; s < rec.mesh_count; ++s) {
-                        if (dirty_material_guids.contains(scene.meshes[rec.mesh_first + s].material.guid)) {
-                            affected = true;
-                            break;
+            for (AssetID mat_guid : dirty_material_guids) {
+                if (auto mit = material_to_meshes.find(mat_guid); mit != material_to_meshes.end()) {
+                    for (uint rec_idx : mit->second) {
+                        if (rec_idx >= retained_meshes.size()) {
+                            continue;
                         }
+                        auto& rec = retained_meshes[rec_idx];
+                        if (!rec.alive || rec.dirty_material_queued) {
+                            continue;
+                        }
+                        rec.dirty_material_queued = true;
+                        dirty_material_indices.push_back(rec_idx);
                     }
-                }
-                if (affected) {
-                    rec.dirty_material_queued = true;
-                    dirty_material_indices.push_back(rec_idx);
                 }
             }
             dirty_material_guids.clear();
@@ -859,8 +1131,12 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         for (Entity e : removed_mesh_entities) {
             remove_octree_entity(e);
             if (auto it = entity_to_retained_idx.find(e); it != entity_to_retained_idx.end()) {
+                unindex_retained_mesh_deps(it->second);
                 auto& rec                  = retained_meshes[it->second];
                 rec.alive                  = false;
+                rec.geometry_entry         = nullptr;
+                rec.resolved_mesh_guid     = 0;
+                rec.dirty_queued           = false;
                 rec.dirty_transform_queued = false;
                 rec.dirty_lod_queued       = false;
                 rec.dirty_material_queued  = false;
@@ -879,7 +1155,8 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             if (!rec.alive) {
                 return;
             }
-            if (!rec.dirty_assets && !rec.dirty_transform && !rec.dirty_lod && !rec.dirty_material) {
+            if (!rec.dirty_queued) {
+                rec.dirty_queued = true;
                 dirty_indices.push_back(idx);
             }
             rec.dirty_assets |= mark_assets;
@@ -890,7 +1167,12 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         };
 
         for (Entity e : dirty_asset_entities) {
-            if (!ecs_world.registry.valid(e) || !ecs_world.registry.any_of<Mesh, SkinnedMesh>(e)) {
+            if (!ecs_world.registry.valid(e) || is_entity_editor_hidden(e)) {
+                continue;
+            }
+            const bool has_mesh    = ecs_world.registry.any_of<Mesh>(e) && !ecs_world.registry.any_of<Disabled<Mesh>>(e);
+            const bool has_skinned = ecs_world.registry.any_of<SkinnedMesh>(e) && !ecs_world.registry.any_of<Disabled<SkinnedMesh>>(e);
+            if (!has_mesh && !has_skinned) {
                 continue;
             }
             if (auto it = entity_to_retained_idx.find(e); it != entity_to_retained_idx.end()) {
@@ -900,11 +1182,12 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
                 entity_to_retained_idx[e] = idx;
                 auto& rec                 = retained_meshes.emplace_back();
                 rec.entity                = e;
-                rec.is_skinned            = ecs_world.registry.all_of<SkinnedMesh>(e);
+                rec.is_skinned            = has_skinned && !has_mesh;
                 rec.dirty_assets          = true;
                 rec.dirty_transform       = true;
                 rec.dirty_lod             = false;
                 rec.dirty_material        = false;
+                rec.dirty_queued          = true;
                 if (rec.is_skinned) {
                     retained_skinned_indices.push_back(idx);
                 }
@@ -980,6 +1263,9 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
                     mat_pin = asset_server->get_asset(handle);
                 }
                 mat_ptr = mat_pin.get();
+                if (mat_ptr && !material_indexed_textures.contains(handle.guid) && !material_indexed_shader.contains(handle.guid)) {
+                    index_material_deps(handle.guid, *mat_ptr);
+                }
             }
 
             if (mat_ptr) {
@@ -1070,6 +1356,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         }
 
         track_pending_pack(rec_idx, rec, any_pending);
+        index_retained_mesh_deps(rec_idx);
         if (mat_params_changed && rec.bvh_count > 0) {
             rt_dirty = true;
         }
@@ -1129,7 +1416,8 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
     // Incrementally update only dirty entities.
     Vector<Entity> pending_mesh_entities;
     for (uint rec_idx : dirty_indices) {
-        auto& rec = retained_meshes[rec_idx];
+        auto& rec        = retained_meshes[rec_idx];
+        rec.dirty_queued = false;
         if (!rec.alive) {
             continue;
         }
@@ -1214,18 +1502,26 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         bool                cast_shadows    = true;
         const SkinnedMesh*  skinned_comp    = nullptr;
 
-        if (auto mesh_comp = ecs_world.registry.try_get<Mesh>(entity)) {
-            mesh_handle     = mesh_comp->mesh;
-            mat_handle      = mesh_comp->material;
-            preferred_forms = mesh_comp->preferred_forms;
-            cast_shadows    = mesh_comp->cast_shadows;
+        const bool  hidden_in_editor = is_entity_editor_hidden(entity);
+        const Mesh* active_mesh      = (!hidden_in_editor && !ecs_world.registry.any_of<Disabled<Mesh>>(entity))
+                                           ? ecs_world.registry.try_get<Mesh>(entity)
+                                           : nullptr;
+        const SkinnedMesh* active_sk = (!hidden_in_editor && !ecs_world.registry.any_of<Disabled<SkinnedMesh>>(entity))
+                                           ? ecs_world.registry.try_get<SkinnedMesh>(entity)
+                                           : nullptr;
+
+        if (active_mesh) {
+            mesh_handle     = active_mesh->mesh;
+            mat_handle      = active_mesh->material;
+            preferred_forms = active_mesh->preferred_forms;
+            cast_shadows    = active_mesh->cast_shadows;
             rec.is_skinned  = false;
-        } else if (auto sk_comp = ecs_world.registry.try_get<SkinnedMesh>(entity)) {
-            mesh_handle     = sk_comp->mesh;
-            mat_handle      = sk_comp->material;
-            preferred_forms = sk_comp->preferred_forms;
+        } else if (active_sk) {
+            mesh_handle     = active_sk->mesh;
+            mat_handle      = active_sk->material;
+            preferred_forms = active_sk->preferred_forms;
             cast_shadows    = true;
-            skinned_comp    = sk_comp;
+            skinned_comp    = active_sk;
             rec.is_skinned  = true;
         } else {
             if (asset_server && rec.requested_mesh_guid != 0) {
@@ -1233,8 +1529,10 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
                 rec.requested_mesh_guid = 0;
             }
             remove_octree_entity(entity);
-            rec.alive        = false;
-            needs_compaction = true;
+            rec.geometry_entry     = nullptr;
+            rec.resolved_mesh_guid = 0;
+            rec.alive              = false;
+            needs_compaction       = true;
             entity_to_retained_idx.erase(entity);
             continue;
         }
@@ -1248,12 +1546,14 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
             if (rec.mesh_count > 0 || rec.meshlet_count > 0 || rec.bvh_count > 0) {
                 needs_compaction = true;
             }
-            rec.mesh_count      = 0;
-            rec.meshlet_count   = 0;
-            rec.bvh_count       = 0;
-            rec.dirty_assets    = false;
-            rec.dirty_transform = false;
-            rec.dirty_lod       = false;
+            rec.geometry_entry     = nullptr;
+            rec.resolved_mesh_guid = 0;
+            rec.mesh_count         = 0;
+            rec.meshlet_count      = 0;
+            rec.bvh_count          = 0;
+            rec.dirty_assets       = false;
+            rec.dirty_transform    = false;
+            rec.dirty_lod          = false;
             continue;
         }
 
@@ -1286,6 +1586,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         if (rec.dirty_assets || rec.dirty_material || !rec.geometry_entry) {
             const MeshGeometryEntry* entry = geometry_cache.get(mesh_handle);
             rec.geometry_entry             = entry;
+            rec.resolved_mesh_guid         = entry ? mesh_handle.guid : 0;
             rec.default_material           = mat_handle;
             if (entry) {
                 rec.local_bounds = entry->local_bounds;
@@ -1473,6 +1774,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         rec.dirty_transform = false;
         rec.dirty_lod       = false;
         rec.dirty_material  = false;
+        index_retained_mesh_deps(rec_idx);
     }
 
     // Re-queue entities whose async mesh loads are still pending so stationary entities
@@ -1521,6 +1823,7 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
 
             RetainedMeshRecord copy     = rec;
             copy.in_multi_lod_list      = is_multi_lod;
+            copy.dirty_queued           = false;
             copy.dirty_transform_queued = false;
             copy.dirty_lod_queued       = false;
             copy.dirty_material_queued  = false;
@@ -1543,6 +1846,11 @@ void RenderWorld::Impl::extract_meshes(const World& ecs_world, const RendererCap
         scene.meshes        = std::move(new_meshes);
         scene.meshlets      = std::move(new_meshlets);
         scene.bvh_instances = std::move(new_bvhs);
+
+        clear_mesh_dependency_indices();
+        for (uint idx = 0; idx < static_cast<uint>(retained_meshes.size()); ++idx) {
+            index_retained_mesh_deps(idx);
+        }
     }
 
     // 7. Update skinning jobs & deformed geometry pointers only for retained skinned entities.
@@ -1598,6 +1906,9 @@ void RenderWorld::Impl::extract_sdfs(const World& ecs_world)
 {
     auto sdf_view = ecs_world.registry.view<SDFVolume>();
     for (auto entity : sdf_view) {
+        if (is_entity_editor_hidden(entity) || ecs_world.registry.any_of<Disabled<SDFVolume>>(entity)) {
+            continue;
+        }
         auto& sdf_comp = sdf_view.get<SDFVolume>(entity);
 
         Matrix4x4 world_xform = get_entity_world_transform(ecs_world, entity);
@@ -1789,6 +2100,9 @@ void RenderWorld::Impl::extract_volumes(const World& ecs_world)
 {
     auto vol_view = ecs_world.registry.view<VolumeMedium>();
     for (auto entity : vol_view) {
+        if (is_entity_editor_hidden(entity) || ecs_world.registry.any_of<Disabled<VolumeMedium>>(entity)) {
+            continue;
+        }
         const auto& vol_comp = vol_view.get<VolumeMedium>(entity);
         if (vol_comp.density <= 0.0f && vol_comp.emission == Vector3(0.0f)) {
             continue;
@@ -1832,6 +2146,9 @@ void RenderWorld::Impl::extract_gaussian_splats(const World& ecs_world, const Re
 
     auto gsplat_view = ecs_world.registry.view<GaussianSplatComponent>();
     for (auto entity : gsplat_view) {
+        if (is_entity_editor_hidden(entity) || ecs_world.registry.any_of<Disabled<GaussianSplatComponent>>(entity)) {
+            continue;
+        }
         const auto& comp = gsplat_view.get<GaussianSplatComponent>(entity);
         if (!comp.visible || !comp.asset.valid()) {
             continue;

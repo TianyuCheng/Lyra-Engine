@@ -206,6 +206,16 @@ void RenderWorld::invalidate_material_shader(StringView shader_id)
     impl->invalidate_material_shader(shader_id);
 }
 
+void RenderWorld::set_editor_entity_hidden(Entity entity, bool hidden)
+{
+    impl->set_editor_entity_hidden(entity, hidden);
+}
+
+void RenderWorld::clear_editor_hidden_entities()
+{
+    impl->clear_editor_hidden_entities();
+}
+
 void RenderWorld::set_validate_transform_sync(bool enabled)
 {
     impl->validate_transform_sync = enabled;
@@ -231,9 +241,15 @@ uint RenderWorld::get_last_lod_inspected_count() const
     return impl->last_lod_inspected_count;
 }
 
+uint RenderWorld::get_last_invalidation_scanned_meshes() const
+{
+    return impl->last_invalidation_scanned_meshes;
+}
+
 void RenderWorld::register_material(AssetID guid, const MaterialAsset& mat)
 {
     impl->registered_materials[guid] = mat;
+    impl->index_material_deps(guid, mat);
     impl->dirty_material_guids.insert(guid);
 }
 
@@ -293,6 +309,7 @@ bool RenderWorld::set_material_texture(AssetID guid, StringView key, TextureAsse
         return false;
     }
     it->second.set_texture(key, texture);
+    impl->index_material_deps(guid, it->second);
     impl->dirty_material_guids.insert(guid);
     return true;
 }

@@ -133,6 +133,12 @@ namespace lyra
         void invalidate_material_shader(StringView shader_id = "");
 
         /**
+         * @brief Mark or unmark an entity as hidden in the editor viewport without mutating authored ECS components.
+         */
+        void set_editor_entity_hidden(Entity entity, bool hidden);
+        void clear_editor_hidden_entities();
+
+        /**
          * @brief Enable or disable the optional full transform consistency check scan.
          *
          * When disabled (default), RenderWorld relies on ECS observers (on_construct/on_update/on_destroy)
@@ -144,6 +150,7 @@ namespace lyra
         uint get_last_extracted_entity_count() const;
         uint get_last_inspected_record_count() const;
         uint get_last_lod_inspected_count() const;
+        uint get_last_invalidation_scanned_meshes() const;
 
         /**
          * @brief Register an in-memory material asset directly with the RenderWorld.
