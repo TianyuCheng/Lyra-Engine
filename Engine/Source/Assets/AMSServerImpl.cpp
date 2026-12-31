@@ -64,15 +64,16 @@ static AssetID load_guid(const Path& path)
     return 0;
 }
 
-static void save_json(const Path& path, const JSON& data, int indent = 2)
+static bool save_json(const Path& path, const JSON& data, int indent = 2)
 {
     std::ofstream f(path, std::ios::out);
     if (!f.good()) {
         spdlog::error("Failed to open file for writing: {}", path.string());
-        return;
+        return false;
     }
     f << data.dump(indent);
     f.close();
+    return !f.fail();
 }
 
 static time_t load_metadata_time(const Path& path)
@@ -839,29 +840,35 @@ bool AssetServer::Impl::execute_cooker(AssetCookerAPI* cooker, const Path& sourc
     }
 }
 
+void AssetServer::Impl::index_cooked_asset(AssetRegistry& target, const Path& rel_path, AssetID guid, AssetTypeID type_id, const JSON& metadata, HashSet<AssetID>& current_dep_guids)
+{
+    Vector<AssetID> dependency_guids;
+    auto            vp = VFSPath::parse(rel_path.generic_string());
+    register_cooked_dependencies(metadata, rel_path, vp.scheme, target, dependency_guids, current_dep_guids);
+
+    String cooked_path;
+    if (metadata.contains("path") && metadata["path"].is_string()) {
+        String raw_cooked = metadata["path"].get<String>();
+        cooked_path       = VFSPath::has_protocol(raw_cooked) ? raw_cooked : VFSPath(vp.scheme, raw_cooked).to_string();
+    }
+
+    target.update(guid, rel_path.generic_string(), type_id, dependency_guids, cooked_path);
+}
+
 void AssetServer::Impl::commit_cooked_asset(const Path& import_path, const Path& rel_path, AssetID guid, AssetTypeID type_id, const JSON& metadata)
 {
     auto prev_meta = load_json_file(import_path);
     save_json(import_path, metadata);
 
     HashSet<AssetID> current_dep_guids;
-    Vector<AssetID>  dependency_guids;
     Vector<AssetID>  orphaned_guids;
 
     with_lock(registry_mutex, [&] {
         VFSPath vp          = VFSPath::parse(rel_path.generic_string());
         OSPath  caches_path = get_caches_path(descriptor, vp.scheme);
 
-        register_cooked_dependencies(metadata, rel_path, vp.scheme, registry, dependency_guids, current_dep_guids);
+        index_cooked_asset(registry, rel_path, guid, type_id, metadata, current_dep_guids);
         cleanup_orphaned_dependencies(prev_meta, current_dep_guids, caches_path, registry, orphaned_guids);
-
-        String cooked_path;
-        if (metadata.contains("path") && metadata["path"].is_string()) {
-            String raw_cooked = metadata["path"].get<String>();
-            cooked_path       = VFSPath::has_protocol(raw_cooked) ? raw_cooked : VFSPath(vp.scheme, raw_cooked).to_string();
-        }
-
-        registry.update(guid, rel_path.generic_string(), type_id, dependency_guids, cooked_path);
     });
     revision.fetch_add(1, std::memory_order_release);
 
@@ -872,7 +879,7 @@ void AssetServer::Impl::commit_cooked_asset(const Path& import_path, const Path&
     reload_asset(guid);
 }
 
-AssetID AssetServer::Impl::cook_asset_task(AssetCookerAPI* cooker, const Path& source_path, const Path& import_path, const Path& rel_path, AssetID guid)
+AssetID AssetServer::Impl::cook_asset_task(AssetCookerAPI* cooker, const Path& source_path, const Path& import_path, const Path& rel_path, AssetID guid, const Path& cache_stage)
 {
     with_lock(pipeline_mutex, [&] {
         current_cooking_asset = rel_path.string();
@@ -908,11 +915,22 @@ AssetID AssetServer::Impl::cook_asset_task(AssetCookerAPI* cooker, const Path& s
         // while clearing generated cooker output keys so re-imports never discard user settings (M1).
         auto prev_meta = load_json_file(import_path);
         if (prev_meta && prev_meta->is_object()) {
-            metadata = *prev_meta;
+            metadata                                        = *prev_meta;
             static constexpr const char* k_generated_keys[] = {
-                "guid", "version", "type", "time", "mtime", "path", "thumbnail",
-                "sh9", "shader_id", "shader_name", "shader_module", "shader_type",
-                "params_size", "params",
+                "guid",
+                "version",
+                "type",
+                "time",
+                "mtime",
+                "path",
+                "thumbnail",
+                "sh9",
+                "shader_id",
+                "shader_name",
+                "shader_module",
+                "shader_type",
+                "params_size",
+                "params",
             };
             for (const char* k : k_generated_keys) {
                 metadata.erase(k);
@@ -925,6 +943,7 @@ AssetID AssetServer::Impl::cook_asset_task(AssetCookerAPI* cooker, const Path& s
 
         VFSPath vp          = VFSPath::parse(rel_path.generic_string());
         OSPath  caches_path = get_caches_path(descriptor, vp.scheme);
+        if (!cache_stage.empty()) caches_path = cache_stage.c_str();
         if (!execute_cooker(cooker, source_path, caches_path, metadata)) {
             spdlog::error("Failed to cook asset: {}", rel_path.string());
             std::error_code ec;
@@ -933,7 +952,12 @@ AssetID AssetServer::Impl::cook_asset_task(AssetCookerAPI* cooker, const Path& s
             return 0;
         }
 
-        commit_cooked_asset(import_path, rel_path, guid, type_id, metadata);
+        if (cache_stage.empty()) {
+            commit_cooked_asset(import_path, rel_path, guid, type_id, metadata);
+        } else if (!save_json(import_path, metadata)) {
+            finish_task(false);
+            return 0;
+        }
         finish_task(true);
         return guid;
     } catch (const std::exception& e) {
@@ -947,7 +971,7 @@ AssetID AssetServer::Impl::cook_asset_task(AssetCookerAPI* cooker, const Path& s
     }
 }
 
-Future<Result<AssetID>> AssetServer::Impl::import_asset(const Path& path, bool force)
+Future<Result<AssetID>> AssetServer::Impl::import_asset(const Path& path, bool force, Path cache_stage)
 {
     if (shutting_down.load(std::memory_order_acquire)) {
         Promise<Result<AssetID>> p;
@@ -986,9 +1010,9 @@ Future<Result<AssetID>> AssetServer::Impl::import_asset(const Path& path, bool f
     auto promise = make_ref<Promise<Result<AssetID>>>();
     auto future  = promise->get_future();
 
-    JobScheduler::schedule(JobPriority::BACKGROUND, [this, cooker = it->second, source_path, import_path, rel_path, guid, promise]() {
+    JobScheduler::schedule(JobPriority::BACKGROUND, [this, cooker = it->second, source_path, import_path, rel_path, guid, promise, cache_stage]() {
         try {
-            AssetID result = cook_asset_task(cooker, source_path, import_path, rel_path, guid);
+            AssetID result = cook_asset_task(cooker, source_path, import_path, rel_path, guid, cache_stage);
             if (result == 0) {
                 promise->set_value(make_unexpected("Failed to cook asset: " + rel_path.string()));
             } else {
@@ -1362,11 +1386,6 @@ Result<void> AssetServer::Impl::move_asset(const Path& source_path, const Path& 
         return {};
     }
     return make_unexpected("Failed to move asset from " + src_full.string() + " to " + dst_full.string());
-}
-
-bool AssetServer::Impl::duplicate_single_asset(const Path& src_full, const Path& dst_full, const Path& dst_rel)
-{
-    return duplicate_asset(src_full, dst_full).has_value();
 }
 
 Result<void> AssetServer::Impl::duplicate_asset(const Path& source_path, const Path& destination_path)

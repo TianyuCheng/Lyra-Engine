@@ -405,8 +405,9 @@ Result<void> AssetDuplicationTransaction::plan_file(
 Result<void> AssetDuplicationTransaction::plan(const Path& source_path, const Path& destination_path)
 {
     dup_plan = DuplicationPlan{};
-    published_guids.clear();
-    cooked_import_paths.clear();
+    cache_stage.clear();
+    promoted_files.clear();
+    created_dirs.clear();
     staged = false;
 
     auto [src_full, src_rel] = impl.resolve_asset_path(source_path);
@@ -505,13 +506,21 @@ Result<void> AssetDuplicationTransaction::plan(const Path& source_path, const Pa
 
 JSON AssetDuplicationTransaction::build_copied_import_metadata(const PlannedFileCopy& item) const
 {
-    JSON meta = item.import_meta.is_object() ? item.import_meta : JSON::object();
+    JSON meta    = item.import_meta.is_object() ? item.import_meta : JSON::object();
     meta["guid"] = item.new_guid;
     // Strip stale generated output fields while preserving user-configured import settings (M1).
     static constexpr const char* k_stale_output_keys[] = {
-        "mtime", "time", "path", "thumbnail",
-        "sh9", "shader_id", "shader_name", "shader_module", "shader_type",
-        "params_size", "params",
+        "mtime",
+        "time",
+        "path",
+        "thumbnail",
+        "sh9",
+        "shader_id",
+        "shader_name",
+        "shader_module",
+        "shader_type",
+        "params_size",
+        "params",
     };
     for (const char* k : k_stale_output_keys) {
         meta.erase(k);
@@ -577,14 +586,14 @@ Vector<AssetID> AssetDuplicationTransaction::build_remapped_dependencies(const P
 Result<void> AssetDuplicationTransaction::stage_files()
 {
     std::error_code ec;
-    staged = true;
 
     for (const Path& dir : dup_plan.directories) {
         if (auto h = check_hook(DuplicationPhase::STAGE, dir); !h) {
             return h;
         }
-        fs::create_directories(dir, ec);
-        if (ec) {
+        bool created = fs::create_directories(dir, ec);
+        if (dir == dup_plan.dst_full) staged = created;
+        if (ec || (dir == dup_plan.dst_full && !created)) {
             return make_unexpected("AssetServer: Failed to create directory " + dir.string() + ": " + ec.message());
         }
     }
@@ -600,7 +609,10 @@ Result<void> AssetDuplicationTransaction::stage_files()
                 return make_unexpected("AssetServer: Failed to create parent directory for " + item.dst_file.string() + ": " + ec.message());
             }
         }
-        fs::copy_file(item.src_file, item.dst_file, fs::copy_options::overwrite_existing, ec);
+        if (fs::exists(get_sidecar_path(item.dst_file), ec) || ec)
+            return make_unexpected("Duplicate sidecar already exists at " + item.dst_file.string());
+        bool copied = fs::copy_file(item.src_file, item.dst_file, fs::copy_options::none, ec);
+        if (copied) staged = true;
         if (ec) {
             return make_unexpected("AssetServer: Failed to copy " + item.src_file.string() + " to " + item.dst_file.string() + ": " + ec.message());
         }
@@ -622,7 +634,6 @@ Result<void> AssetDuplicationTransaction::stage_files()
             if (!write_json_file(import_path, meta)) {
                 return make_unexpected("AssetServer: Failed to write import metadata for " + item.dst_file.string());
             }
-            cooked_import_paths.push_back(import_path);
         }
     }
 
@@ -644,8 +655,17 @@ Result<void> AssetDuplicationTransaction::cook_and_settle()
             }
             break;
         }
-        published_guids.push_back(item.new_guid);
-        pending_imports.emplace_back(item.dst_file, impl.import_asset(item.dst_rel, true));
+        if (cache_stage.empty()) {
+            auto vp   = VFSPath::parse(item.dst_rel.generic_string());
+            auto root = caches_path_for_scheme(impl.descriptor, vp.scheme);
+            if (!root || !*root) return make_unexpected("Missing duplication cache root");
+            Path            stage = Path(root) / (".duplicate-" + std::to_string(item.new_guid));
+            std::error_code ec;
+            fs::create_directories(root, ec);
+            if (ec || !fs::create_directory(stage, ec)) return make_unexpected("Cannot create private cache " + stage.string());
+            cache_stage = stage;
+        }
+        pending_imports.emplace_back(item.dst_file, impl.import_asset(item.dst_rel, true, cache_stage));
     }
 
     // ALWAYS wait for EVERY scheduled cook job to settle before returning (prevents rollback races, B2).
@@ -662,91 +682,90 @@ Result<void> AssetDuplicationTransaction::cook_and_settle()
     return {};
 }
 
+Result<void> AssetDuplicationTransaction::promote_cache()
+{
+    if (cache_stage.empty()) return {};
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(cache_stage, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto& source = it->path();
+        Path        dest   = cache_stage.parent_path() / source.lexically_relative(cache_stage);
+        if (it->is_directory(ec)) {
+            if (fs::create_directory(dest, ec)) created_dirs.push_back(dest);
+        } else if (!ec) {
+            // Never overwrite an unrelated cache file, even on a concurrent publish.
+            fs::create_hard_link(source, dest, ec);
+            if (ec && ec != std::errc::file_exists) fs::copy_file(source, dest, fs::copy_options::none, ec);
+            if (!ec) promoted_files.push_back(dest);
+        }
+        if (ec) break;
+    }
+    if (!ec) fs::remove_all(cache_stage, ec);
+    if (ec) return make_unexpected("Failed to publish duplicate caches: " + ec.message());
+    cache_stage.clear();
+    return {};
+}
+
 Result<void> AssetDuplicationTransaction::publish_and_verify()
 {
-    // Publish non-cookable assets: register EVERY planned GUID (with or without .import sidecars, B4).
+    // Build only the new entries. No reader sees a partial batch or a failed cook.
+    AssetRegistry batch;
     for (const auto& item : dup_plan.files) {
-        if (item.is_cookable || item.new_guid == 0) {
-            continue;
+        if (!item.new_guid) continue;
+        if (auto h = check_hook(DuplicationPhase::PUBLISH, item.dst_file); !h) return h;
+        auto sidecar = get_sidecar_path(item.dst_file);
+        if (item.is_cookable) {
+            auto meta = read_json_object(sidecar);
+            if (!meta || meta->value("guid", AssetID{}) != item.new_guid)
+                return make_unexpected("Invalid duplicate metadata for " + item.dst_file.string());
+            HashSet<AssetID> deps;
+            impl.index_cooked_asset(batch, item.dst_rel, item.new_guid, item.type_id, *meta, deps);
+        } else {
+            if (item.has_import && !write_json_file(sidecar, build_copied_import_metadata(item)))
+                return make_unexpected("Failed to write import metadata for " + item.dst_file.string());
+            batch.update(item.new_guid, item.dst_rel.generic_string(), item.type_id, build_remapped_dependencies(item));
         }
-        if (auto h = check_hook(DuplicationPhase::PUBLISH, item.dst_file); !h) {
-            return h;
-        }
-
-        if (item.has_import) {
-            JSON meta = build_copied_import_metadata(item);
-            if (!write_json_file(get_sidecar_path(item.dst_file), meta)) {
-                return make_unexpected("AssetServer: Failed to write import metadata for " + item.dst_file.string());
-            }
-        }
-
-        Vector<AssetID> remapped_deps = build_remapped_dependencies(item);
-        with_lock(impl.registry_mutex, [&] {
-            impl.registry.update(item.new_guid, item.dst_rel.generic_string(), item.type_id, remapped_deps);
-        });
-        published_guids.push_back(item.new_guid);
     }
-
-    // Verify EVERY planned top-level and owned sub-asset GUID resolves at its destination before reporting success (B1, B4).
     for (const auto& item : dup_plan.files) {
-        if (item.new_guid == 0) {
-            continue;
-        }
-        if (auto h = check_hook(DuplicationPhase::VERIFY, item.dst_file); !h) {
-            return h;
-        }
-        AssetID resolved = with_shared_lock(impl.registry_mutex, [&] {
-            return impl.registry.get_guid(item.dst_rel.generic_string());
-        });
-        if (resolved != item.new_guid) {
-            return make_unexpected("AssetServer: Duplicated asset failed identity verification at " + item.dst_rel.generic_string());
-        }
+        if (!item.new_guid) continue;
+        if (auto h = check_hook(DuplicationPhase::VERIFY, item.dst_file); !h) return h;
+        if (batch.get_guid(item.dst_rel.generic_string()) != item.new_guid)
+            return make_unexpected("Invalid duplicate identity at " + item.dst_rel.generic_string());
         for (const auto& sub : item.sub_assets) {
-            StringView sub_vpath = with_shared_lock(impl.registry_mutex, [&] {
-                return impl.registry.get_path(sub.new_guid);
-            });
-            if (sub.new_guid == sub.old_guid || sub_vpath.empty()) {
-                return make_unexpected("AssetServer: Duplicated sub-asset '" + sub.name + "' failed independent identity verification");
-            }
+            if (sub.new_guid == sub.old_guid || batch.get_path(sub.new_guid) != item.dst_rel.generic_string() + "#" + sub.name)
+                return make_unexpected("Invalid duplicated sub-asset " + sub.name);
         }
     }
-
+    if (auto result = promote_cache(); !result) return result;
+    bool committed = with_lock(impl.registry_mutex, [&] {
+        for (const auto& entry : batch.get_entries()) {
+            if (!impl.registry.is_guid_available(entry.guid) || impl.registry.get_guid(batch.get_path(entry.guid))) return false;
+        }
+        for (const auto& entry : batch.get_entries()) {
+            auto id = entry.guid;
+            impl.registry.update(id, batch.get_path(id), batch.get_type(id), batch.get_dependencies(id), batch.get_cooked_path(id));
+        }
+        return true;
+    });
+    if (!committed) return make_unexpected("Duplicate identity already registered");
+    staged = false;
+    promoted_files.clear();
+    created_dirs.clear();
     impl.revision.fetch_add(1, std::memory_order_release);
     impl.flush();
+    for (const auto& item : dup_plan.files) {
+        if (item.is_cookable && item.new_guid) impl.reload_asset(item.new_guid);
+    }
     return {};
 }
 
 void AssetDuplicationTransaction::rollback()
 {
-    VFSPath dst_vp      = VFSPath::parse(dup_plan.dst_rel.generic_string());
-    OSPath  caches_path = caches_path_for_scheme(impl.descriptor, dst_vp.scheme);
-
-    // Clean up all cooked metadata, generated cache files, thumbnails, and sub-asset registry entries.
-    for (const Path& import_path : cooked_import_paths) {
-        impl.delete_metadata_and_caches(import_path, caches_path, 0);
-    }
-
-    // Ensure every planned top-level and owned sub-asset GUID is unloaded and removed from the registry.
-    HashSet<AssetID> guids_to_remove;
-    for (AssetID g : published_guids) {
-        if (g != 0) guids_to_remove.insert(g);
-    }
-    for (const auto& item : dup_plan.files) {
-        if (item.new_guid != 0) guids_to_remove.insert(item.new_guid);
-        for (const auto& sub : item.sub_assets) {
-            if (sub.new_guid != 0) guids_to_remove.insert(sub.new_guid);
-        }
-    }
-    for (AssetID g : guids_to_remove) {
-        impl.unload_record(g);
-    }
-    if (!guids_to_remove.empty()) {
-        with_lock(impl.registry_mutex, [&] {
-            for (AssetID g : guids_to_remove) {
-                impl.registry.remove(g);
-            }
-        });
-    }
+    std::error_code ec;
+    if (!cache_stage.empty()) fs::remove_all(cache_stage, ec);
+    for (const auto& path : promoted_files)
+        fs::remove(path, ec);
+    for (auto it = created_dirs.rbegin(); it != created_dirs.rend(); ++it)
+        fs::remove(*it, ec);
 
     // Remove staged filesystem artifacts.
     if (staged && !dup_plan.dst_full.empty()) {
@@ -760,8 +779,6 @@ void AssetDuplicationTransaction::rollback()
             }
         }
     }
-
-    impl.flush();
 }
 
 Result<void> AssetDuplicationTransaction::execute(const Path& source_path, const Path& destination_path)

@@ -97,7 +97,7 @@ namespace lyra
         auto save_asset(AssetTypeID type_id, const void* asset, OSPath path) -> Result<void>;
         void reload_asset(AssetID guid);
         auto resolve_load_path(AssetTypeID type_id, AssetID guid) -> String;
-        auto import_asset(const Path& path, bool force) -> Future<Result<AssetID>>;
+        auto import_asset(const Path& path, bool force, Path cache_stage = {}) -> Future<Result<AssetID>>;
         void reimport_all(bool force);
         auto delete_asset(const Path& path) -> Result<void>;
         auto delete_asset(AssetID guid) -> Result<void>;
@@ -119,12 +119,13 @@ namespace lyra
         void handle_watch_rename(const AssetWatchEvent& evt);
 
         // cooking & import helpers
-        auto find_asset_type_for_cooker(const AssetCookerAPI* cooker) const -> AssetTypeID;
-        bool is_cook_up_to_date(const Path& source_path, const Path& import_path) const;
-        auto resolve_or_create_guid(const Path& rel_path, const Path& import_path) -> AssetID;
-        bool execute_cooker(AssetCookerAPI* cooker, const Path& source_path, OSPath caches_path, JSON& metadata);
-        void commit_cooked_asset(const Path& import_path, const Path& rel_path, AssetID guid, AssetTypeID type_id, const JSON& metadata);
-        auto cook_asset_task(AssetCookerAPI* cooker, const Path& source_path, const Path& import_path, const Path& rel_path, AssetID guid) -> AssetID;
+        auto        find_asset_type_for_cooker(const AssetCookerAPI* cooker) const -> AssetTypeID;
+        bool        is_cook_up_to_date(const Path& source_path, const Path& import_path) const;
+        auto        resolve_or_create_guid(const Path& rel_path, const Path& import_path) -> AssetID;
+        bool        execute_cooker(AssetCookerAPI* cooker, const Path& source_path, OSPath caches_path, JSON& metadata);
+        static void index_cooked_asset(AssetRegistry& target, const Path& rel_path, AssetID guid, AssetTypeID type_id, const JSON& metadata, HashSet<AssetID>& current_dep_guids);
+        void        commit_cooked_asset(const Path& import_path, const Path& rel_path, AssetID guid, AssetTypeID type_id, const JSON& metadata);
+        auto        cook_asset_task(AssetCookerAPI* cooker, const Path& source_path, const Path& import_path, const Path& rel_path, AssetID guid, const Path& cache_stage) -> AssetID;
 
         // dependency helpers
         void load_dependencies(AssetID guid);
@@ -140,7 +141,6 @@ namespace lyra
         auto resolve_destination_path(const Path& src_full, const Path& destination) const -> std::pair<Path, Path>;
         bool move_directory_assets(const Path& src_full, const Path& src_rel, const Path& dst_full, const Path& dst_rel);
         bool move_single_asset(const Path& src_full, const Path& src_rel, const Path& dst_full, const Path& dst_rel);
-        bool duplicate_single_asset(const Path& src_full, const Path& dst_full, const Path& dst_rel);
 
         AssetServer*                              owner = nullptr;
         AMSDescriptor                             descriptor;

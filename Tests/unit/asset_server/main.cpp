@@ -51,8 +51,12 @@ static uint dummy_extensions(CString* extensions)
     return 1;
 }
 
-static bool dummy_process(JSON& metadata, OSPath source_path, OSPath)
+static bool dummy_process(JSON& metadata, OSPath source_path, OSPath cache)
 {
+    if (Path(source_path).parent_path().filename() == "TxPartial") {
+        std::ofstream(Path(cache) / Path(source_path).filename()) << "partial output";
+        if (Path(source_path).filename() == "Second.dummy") return false;
+    }
     metadata["path"]  = Path(source_path).string();
     metadata["value"] = 100;
     return true;
@@ -1503,7 +1507,7 @@ TEST_CASE("ams::duplication_transaction_b1_b2_b3_b4_m1_d1")
 
     // 3. B3: Typed USDA reference remapping rewrites ONLY typed references, never names/comments/unrelated numbers
     {
-        Path scene_file = assets_dir / "TypedRef.scene";
+        Path              scene_file   = assets_dir / "TypedRef.scene";
         constexpr AssetID old_mat_guid = 9876543210123ULL;
         constexpr AssetID new_mat_guid = 1234567890987ULL;
         {
@@ -1595,9 +1599,41 @@ TEST_CASE("ams::duplication_transaction_b1_b2_b3_b4_m1_d1")
             CHECK_FALSE(fs::exists(tx_plan_dst));
         }
 
+        auto check_failure = [&](DuplicationPhase injected, String folder) {
+            auto before      = ams.get_revision();
+            auto cache_paths = [&] {
+                Vector<Path> paths;
+                for (auto& entry : fs::recursive_directory_iterator(caches_dir))
+                    paths.push_back(entry.path());
+                std::sort(paths.begin(), paths.end());
+                return paths;
+            };
+            auto             original = cache_paths();
+            int              hits     = 0;
+            DuplicationHooks hooks{};
+            hooks.fail_at = [&](DuplicationPhase phase, const Path&) -> Result<void> {
+                if (phase == injected && ++hits == 2) return make_unexpected("Injected failure");
+                return {};
+            };
+            AssetDuplicationTransaction tx(ams, std::move(hooks));
+            CHECK_FALSE(tx.execute(tx_src, assets_dir / folder).has_value());
+            JobScheduler::wait_idle();
+            if (injected != DuplicationPhase::NONE) CHECK_EQ(hits, 2);
+            CHECK_FALSE(fs::exists(assets_dir / folder));
+            CHECK_EQ(ams.get_guid(("app://" + folder + "/First.dummy").c_str()), 0ull);
+            CHECK_EQ(ams.get_guid(("app://" + folder + "/Second.dummy").c_str()), 0ull);
+            CHECK_EQ(ams.get_revision(), before);
+            CHECK_EQ(cache_paths(), original);
+        };
+        for (auto phase : {DuplicationPhase::PLAN, DuplicationPhase::STAGE, DuplicationPhase::REWRITE,
+                 DuplicationPhase::WRITE_METADATA, DuplicationPhase::PUBLISH, DuplicationPhase::VERIFY}) {
+            check_failure(phase, "TxFailure");
+        }
+        check_failure(DuplicationPhase::NONE, "TxPartial");
+
         // Inject failure on 2nd item during COOK while 1st item's async cook is already queued (B2)
-        Path tx_fail_dst = assets_dir / "TxCookFail";
-        int  cook_calls  = 0;
+        Path             tx_fail_dst = assets_dir / "TxCookFail";
+        int              cook_calls  = 0;
         DuplicationHooks hooks{};
         hooks.fail_at = [&](DuplicationPhase phase, const Path&) -> Result<void> {
             if (phase == DuplicationPhase::COOK) {

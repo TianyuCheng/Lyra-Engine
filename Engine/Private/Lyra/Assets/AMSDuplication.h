@@ -67,7 +67,7 @@ namespace lyra
      *   1. plan()               - discover entries, allocate fresh top-level and owned sub-asset GUIDs
      *   2. stage_files()        - create dirs, copy all files, rewrite typed references, write cook sidecars
      *   3. cook_and_settle()    - schedule cooks only after staging succeeds, drain ALL futures before returning
-     *   4. publish_and_verify() - register non-cookable assets (with or without sidecars) and verify every GUID
+     *   4. publish_and_verify() - verify a private registry before publishing assets together
      *   5. rollback()           - run only after all async jobs settle; clean up files, caches, and registry entries
      */
     struct AssetDuplicationTransaction
@@ -96,8 +96,10 @@ namespace lyra
         AssetServer::Impl& impl;
         DuplicationHooks   hooks;
         DuplicationPlan    dup_plan;
-        Vector<AssetID>    published_guids;
-        Vector<Path>       cooked_import_paths;
+        Path               cache_stage;
+        Vector<Path>       promoted_files;
+        Vector<Path>       created_dirs;
+        auto               promote_cache() -> Result<void>;
         bool               staged = false;
     };
 } // namespace lyra
