@@ -2,6 +2,7 @@
 #include <Lyra/Assets.hpp>
 #include <Lyra/Runtime.hpp>
 #include <Lyra/UISystem.hpp>
+#include <Lyra/Rendering.hpp>
 #include <Lyra/Scripting.hpp>
 #include <Lyra/Components.hpp>
 #include <Lyra/Utilities/Logger.h>
@@ -15,17 +16,6 @@
 #define LYRA_TREE_VIEW_WINDOW_NAME (LYRA_ICON_TREE " Hierarchy")
 
 using namespace lyra;
-
-enum HideMaskBit : uint8_t
-{
-    HIDE_BIT_MESH         = 1u << 0,
-    HIDE_BIT_SKINNED_MESH = 1u << 1,
-    HIDE_BIT_SPLAT        = 1u << 2,
-    HIDE_BIT_POINT_LIGHT  = 1u << 3,
-    HIDE_BIT_SPOT_LIGHT   = 1u << 4,
-    HIDE_BIT_DIR_LIGHT    = 1u << 5,
-    HIDE_BIT_SUN          = 1u << 6,
-};
 
 struct ParsedSearchQuery
 {
@@ -44,25 +34,26 @@ struct DeferredReparent
 
 struct NodeRenderContext
 {
-    HierarchyView&              view;
-    World&                      world;
-    SceneTree&                  hierarchy;
-    SceneTree::NodeIndex&       selected_node;
-    AppContext&                 context;
-    const ParsedSearchQuery&    query;
-    const ScriptLayer*          scripting;
-    Entity&                     entity_to_delete;
-    Entity&                     entity_to_duplicate;
-    Entity&                     entity_to_delete_children;
-    Optional<DeferredReparent>& deferred_reparent;
-    SceneManager*               scene_mgr;
-    EditorTruth*                truth;
-    HierarchyView::Selection&   selection;
-    Vector<Entity>&             visible_order;
-    const Vector<Entity>&       prev_visible_order;
-    const Vector<Entity>&       auto_expand_ancestors;
-    Entity&                     pending_reveal_entity;
-    int                         expand_mode; // 0 = none, 1 = expand all, 2 = collapse all
+    HierarchyView&                       view;
+    World&                               world;
+    SceneTree&                           hierarchy;
+    SceneTree::NodeIndex&                selected_node;
+    AppContext&                          context;
+    const ParsedSearchQuery&             query;
+    const HashSet<SceneTree::NodeIndex>* visible_search_nodes;
+    const ScriptLayer*                   scripting;
+    Entity&                              entity_to_delete;
+    Entity&                              entity_to_duplicate;
+    Entity&                              entity_to_delete_children;
+    Optional<DeferredReparent>&          deferred_reparent;
+    SceneManager*                        scene_mgr;
+    EditorTruth*                         truth;
+    HierarchyView::Selection&            selection;
+    Vector<Entity>&                      visible_order;
+    const Vector<Entity>&                prev_visible_order;
+    const Vector<Entity>&                auto_expand_ancestors;
+    Entity&                              pending_reveal_entity;
+    int                                  expand_mode; // 0 = none, 1 = expand all, 2 = collapse all
 };
 
 static String to_lower_copy(StringView text)
@@ -258,22 +249,6 @@ static bool subtree_matches_query(
     return false;
 }
 
-template <typename T>
-static void apply_hide_disabled_bit(World& world, Entity entity, bool effective_hidden, uint8_t bit, uint8_t& saved_mask, bool recording_new_mask)
-{
-    if (!world.registry.any_of<T>(entity)) {
-        return;
-    }
-    if (effective_hidden) {
-        if (recording_new_mask && world.registry.any_of<Disabled<T>>(entity)) {
-            saved_mask |= bit;
-        }
-        world.registry.emplace_or_replace<Disabled<T>>(entity);
-    } else if ((saved_mask & bit) == 0) {
-        world.registry.remove<Disabled<T>>(entity);
-    }
-}
-
 static void collect_subtree_entities(const World& world, Entity root, Vector<Entity>& out)
 {
     if (root == entt::null || !world.registry.valid(root)) {
@@ -369,9 +344,15 @@ static void render_node(const NodeRenderContext& ctx, SceneTree::NodeIndex node_
 
     bool is_leaf = (node.first_child == SceneTree::INVALID_NODE);
 
-    // prune any branch whose node and descendants do not match the search filter
-    if (!ctx.query.empty() && !subtree_matches_query(world, hierarchy, node_idx, ctx.query, ctx.scripting, &ctx.view)) {
-        return;
+    // prune any branch whose node and descendants do not match the cached search visibility set (S2)
+    if (!ctx.query.empty()) {
+        if (ctx.visible_search_nodes) {
+            if (!ctx.visible_search_nodes->contains(node_idx)) {
+                return;
+            }
+        } else if (!subtree_matches_query(world, hierarchy, node_idx, ctx.query, ctx.scripting, &ctx.view)) {
+            return;
+        }
     }
 
     ctx.visible_order.push_back(entity);
@@ -819,10 +800,74 @@ bool HierarchyView::subtree_matches_filter(
     return subtree_matches_query(world, hierarchy, node_idx, query, scripting, nullptr);
 }
 
+void HierarchyView::set_search_filter(StringView filter)
+{
+    usize n = std::min(filter.size(), sizeof(search_filter) - 1);
+    if (n > 0) {
+        std::memcpy(search_filter, filter.data(), n);
+    }
+    search_filter[n] = '\0';
+}
+
 bool HierarchyView::entity_matches_filter(const World& world, Entity entity, StringView filter, const ScriptLayer* scripting) const
 {
     ParsedSearchQuery query = parse_search_query(filter);
     return entity_matches_parsed_query(world, entity, query, scripting, this);
+}
+
+void HierarchyView::refresh_search_cache(const World& world, const SceneTree& hierarchy, StringView filter_text, const ScriptLayer* scripting)
+{
+    if (filter_text.empty()) {
+        search_cache.query_text.clear();
+        search_cache.visible_nodes.clear();
+        search_cache.tree_revision  = hierarchy.get_revision();
+        search_cache.state_revision = filter_state_revision;
+        search_cache.last_visit_count = 0;
+        return;
+    }
+
+    const uint64_t tree_rev = hierarchy.get_revision();
+    if (search_cache.query_text == filter_text &&
+        search_cache.tree_revision == tree_rev &&
+        search_cache.state_revision == filter_state_revision) {
+        search_cache.last_visit_count = 0;
+        return;
+    }
+
+    search_cache.query_text       = String(filter_text);
+    search_cache.tree_revision    = tree_rev;
+    search_cache.state_revision   = filter_state_revision;
+    search_cache.visible_nodes.clear();
+    search_cache.last_visit_count = 0;
+
+    ParsedSearchQuery parsed = parse_search_query(filter_text);
+    if (parsed.empty()) {
+        return;
+    }
+
+    // Single post-order DFS over the hierarchy: O(N) total instead of O(N^2) per-ancestor re-traversal (S2).
+    auto dfs = [&](auto& self, SceneTree::NodeIndex node_idx) -> bool {
+        ++search_cache.last_visit_count;
+        ++search_cache.total_visit_count;
+
+        const auto& node         = hierarchy.at(node_idx);
+        bool        self_matches = entity_matches_parsed_query(world, node.entity, parsed, scripting, this);
+        bool        any_child    = false;
+        for (SceneTree::NodeIndex c = node.first_child; c != SceneTree::INVALID_NODE; c = hierarchy.at(c).next_sibling) {
+            if (self(self, c)) {
+                any_child = true;
+            }
+        }
+        if (self_matches || any_child) {
+            search_cache.visible_nodes.insert(node_idx);
+            return true;
+        }
+        return false;
+    };
+
+    for (SceneTree::NodeIndex root_idx : hierarchy) {
+        (void)dfs(dfs, root_idx);
+    }
 }
 
 HierarchyView::HierarchyView()
@@ -830,10 +875,87 @@ HierarchyView::HierarchyView()
     // do nothing
 }
 
+HierarchyView::~HierarchyView()
+{
+    unbind_world_observers();
+}
+
+void HierarchyView::bind_world_observers(World& world)
+{
+    if (bound_world == &world && !bound_world_token.expired()) {
+        return;
+    }
+
+    unbind_world_observers();
+    bound_world       = &world;
+    bound_world_token = world.lifetime_token;
+
+    world_connections.push_back(world.registry.on_construct<Parent>().connect<&HierarchyView::on_hierarchy_parent_changed>(this));
+    world_connections.push_back(world.registry.on_update<Parent>().connect<&HierarchyView::on_hierarchy_parent_changed>(this));
+    world_connections.push_back(world.registry.on_destroy<Parent>().connect<&HierarchyView::on_hierarchy_parent_destroyed>(this));
+    world_connections.push_back(world.registry.on_destroy<TransformLocal>().connect<&HierarchyView::on_entity_destroyed>(this));
+    world_connections.push_back(world.registry.on_construct<NodeName>().connect<&HierarchyView::on_node_name_changed>(this));
+    world_connections.push_back(world.registry.on_update<NodeName>().connect<&HierarchyView::on_node_name_changed>(this));
+}
+
+void HierarchyView::unbind_world_observers()
+{
+    if (bound_world && !bound_world_token.expired()) {
+        for (auto& conn : world_connections) {
+            conn.release();
+        }
+    }
+    world_connections.clear();
+    bound_world = nullptr;
+    bound_world_token.reset();
+}
+
+void HierarchyView::on_hierarchy_parent_changed(Registry&, Entity entity)
+{
+    ++filter_state_revision;
+    if (!bound_world || !bound_render_world || hidden_entities.empty()) {
+        return;
+    }
+    if (entity != entt::null && bound_world->registry.valid(entity)) {
+        reconcile_subtree_visibility(*bound_world, entity, false);
+    }
+}
+
+void HierarchyView::on_hierarchy_parent_destroyed(Registry&, Entity entity)
+{
+    ++filter_state_revision;
+    if (!bound_world || !bound_render_world || hidden_entities.empty()) {
+        return;
+    }
+    // EnTT invokes on_destroy<Parent> while Parent is still attached; compute detached visibility explicitly (M3).
+    if (entity != entt::null && bound_world->registry.valid(entity)) {
+        reconcile_subtree_visibility(*bound_world, entity, true);
+    }
+}
+
+void HierarchyView::on_entity_destroyed(Registry&, Entity entity)
+{
+    ++filter_state_revision;
+    hidden_entities.erase(entity);
+    locked_entities.erase(entity);
+    if (bound_render_world) {
+        bound_render_world->set_editor_entity_hidden(entity, false);
+    }
+}
+
+void HierarchyView::on_node_name_changed(Registry&, Entity)
+{
+    ++filter_state_revision;
+}
+
 void HierarchyView::bind(Application& app)
 {
     app.get_services().add<HierarchyView*>(this);
     app.get_services().add<HierarchyView::Selection*>(&current_selection);
+    bound_render_world = app.get_services().try_get<RenderWorld*>();
+    if (auto world = app.get_services().try_get<World*>()) {
+        bind_world_observers(*world);
+    }
     app.bind<AppEvent::UPDATE, &HierarchyView::update>(*this);
 }
 
@@ -852,40 +974,37 @@ void HierarchyView::reveal_entity(Entity entity)
     pending_reveal_entity = entity;
 }
 
-void HierarchyView::reconcile_subtree_visibility(World& world, Entity root)
+void HierarchyView::reconcile_subtree_visibility_recursive(World& world, Entity entity, bool ancestor_hidden)
 {
-    Vector<Entity> subtree;
-    collect_subtree_entities(world, root, subtree);
+    if (entity == entt::null || !world.registry.valid(entity)) {
+        return;
+    }
 
-    for (Entity e : subtree) {
-        bool effective_hidden = is_entity_hidden(world, e);
-        auto mask_it          = pre_hide_disabled_masks.find(e);
+    const bool effective_hidden = ancestor_hidden || hidden_entities.contains(entity);
+    bound_render_world->set_editor_entity_hidden(entity, effective_hidden);
 
-        if (effective_hidden) {
-            bool    recording_new = (mask_it == pre_hide_disabled_masks.end());
-            uint8_t saved_mask    = recording_new ? 0 : mask_it->second;
-            apply_hide_disabled_bit<Mesh>(world, e, true, HIDE_BIT_MESH, saved_mask, recording_new);
-            apply_hide_disabled_bit<SkinnedMesh>(world, e, true, HIDE_BIT_SKINNED_MESH, saved_mask, recording_new);
-            apply_hide_disabled_bit<GaussianSplatComponent>(world, e, true, HIDE_BIT_SPLAT, saved_mask, recording_new);
-            apply_hide_disabled_bit<PointLight>(world, e, true, HIDE_BIT_POINT_LIGHT, saved_mask, recording_new);
-            apply_hide_disabled_bit<SpotLight>(world, e, true, HIDE_BIT_SPOT_LIGHT, saved_mask, recording_new);
-            apply_hide_disabled_bit<DirectionalLight>(world, e, true, HIDE_BIT_DIR_LIGHT, saved_mask, recording_new);
-            apply_hide_disabled_bit<Sun>(world, e, true, HIDE_BIT_SUN, saved_mask, recording_new);
-            if (recording_new) {
-                pre_hide_disabled_masks[e] = saved_mask;
-            }
-        } else if (mask_it != pre_hide_disabled_masks.end()) {
-            uint8_t saved_mask = mask_it->second;
-            apply_hide_disabled_bit<Mesh>(world, e, false, HIDE_BIT_MESH, saved_mask, false);
-            apply_hide_disabled_bit<SkinnedMesh>(world, e, false, HIDE_BIT_SKINNED_MESH, saved_mask, false);
-            apply_hide_disabled_bit<GaussianSplatComponent>(world, e, false, HIDE_BIT_SPLAT, saved_mask, false);
-            apply_hide_disabled_bit<PointLight>(world, e, false, HIDE_BIT_POINT_LIGHT, saved_mask, false);
-            apply_hide_disabled_bit<SpotLight>(world, e, false, HIDE_BIT_SPOT_LIGHT, saved_mask, false);
-            apply_hide_disabled_bit<DirectionalLight>(world, e, false, HIDE_BIT_DIR_LIGHT, saved_mask, false);
-            apply_hide_disabled_bit<Sun>(world, e, false, HIDE_BIT_SUN, saved_mask, false);
-            pre_hide_disabled_masks.erase(mask_it);
+    if (auto children = world.registry.try_get<Children>(entity)) {
+        for (auto child : children->nodes) {
+            reconcile_subtree_visibility_recursive(world, child.entity, effective_hidden);
         }
     }
+}
+
+void HierarchyView::reconcile_subtree_visibility(World& world, Entity root, bool root_detached)
+{
+    if (!bound_render_world || root == entt::null || !world.registry.valid(root)) {
+        return;
+    }
+
+    bool ancestor_hidden = false;
+    if (!root_detached) {
+        if (auto parent = world.registry.try_get<Parent>(root)) {
+            if (parent->node.entity != entt::null && parent->node.entity != root) {
+                ancestor_hidden = is_entity_hidden(world, parent->node.entity);
+            }
+        }
+    }
+    reconcile_subtree_visibility_recursive(world, root, ancestor_hidden);
 }
 
 void HierarchyView::prune_invalid_states(const World& world)
@@ -898,6 +1017,9 @@ void HierarchyView::prune_invalid_states(const World& world)
     }
     for (Entity e : stale_hidden) {
         hidden_entities.erase(e);
+        if (bound_render_world) {
+            bound_render_world->set_editor_entity_hidden(e, false);
+        }
     }
 
     Vector<Entity> stale_locked;
@@ -908,16 +1030,6 @@ void HierarchyView::prune_invalid_states(const World& world)
     }
     for (Entity e : stale_locked) {
         locked_entities.erase(e);
-    }
-
-    Vector<Entity> stale_masks;
-    for (const auto& [e, _] : pre_hide_disabled_masks) {
-        if (e == entt::null || !world.registry.valid(e)) {
-            stale_masks.push_back(e);
-        }
-    }
-    for (Entity e : stale_masks) {
-        pre_hide_disabled_masks.erase(e);
     }
 }
 
@@ -931,7 +1043,8 @@ void HierarchyView::set_entity_hidden(World& world, Entity entity, bool hidden)
     } else {
         hidden_entities.erase(entity);
     }
-    reconcile_subtree_visibility(world, entity);
+    ++filter_state_revision;
+    reconcile_subtree_visibility(world, entity, false);
 }
 
 bool HierarchyView::is_entity_explicitly_hidden(Entity entity) const
@@ -967,9 +1080,13 @@ void HierarchyView::unhide_all(World& world)
 {
     Vector<Entity> to_restore(hidden_entities.begin(), hidden_entities.end());
     hidden_entities.clear();
+    ++filter_state_revision;
+    if (bound_render_world) {
+        bound_render_world->clear_editor_hidden_entities();
+    }
     for (Entity e : to_restore) {
         if (e != entt::null && world.registry.valid(e)) {
-            reconcile_subtree_visibility(world, e);
+            reconcile_subtree_visibility(world, e, false);
         }
     }
 }
@@ -984,6 +1101,7 @@ void HierarchyView::set_entity_locked(Entity entity, bool locked)
     } else {
         locked_entities.erase(entity);
     }
+    ++filter_state_revision;
 }
 
 bool HierarchyView::is_entity_explicitly_locked(Entity entity) const
@@ -1018,10 +1136,18 @@ void HierarchyView::toggle_entity_locked(Entity entity)
 void HierarchyView::unlock_all()
 {
     locked_entities.clear();
+    ++filter_state_revision;
 }
 
 void HierarchyView::update(AppContext& context)
 {
+    if (!bound_render_world) {
+        bound_render_world = context.services.try_get<RenderWorld*>();
+    }
+    if (auto world = context.services.try_get<World*>()) {
+        bind_world_observers(*world);
+    }
+
     auto  vis    = context.services.try_get<EditorPanelVisibility*>();
     bool* p_open = vis ? &vis->show_hierarchy : nullptr;
     if (p_open && !*p_open) {
@@ -1138,6 +1264,8 @@ void HierarchyView::update(AppContext& context)
                 Vector<Entity> prev_visible_order = std::move(visible_order);
                 visible_order.clear();
 
+                refresh_search_cache(world, hierarchy, search_filter, scripting);
+
                 NodeRenderContext render_ctx{
                     *this,
                     world,
@@ -1145,6 +1273,7 @@ void HierarchyView::update(AppContext& context)
                     selected_node,
                     context,
                     parsed_query,
+                    parsed_query.empty() ? nullptr : &search_cache.visible_nodes,
                     scripting,
                     entity_to_delete,
                     entity_to_duplicate,

@@ -1,3 +1,5 @@
+#include <chrono>
+
 #include <doctest/doctest.h>
 
 #include <Lyra/Scripting.hpp>
@@ -16,6 +18,21 @@ static Vector<Entity> get_child_entities(const World& world, Entity parent)
         for (auto n : children->nodes) {
             out.push_back(n.entity);
         }
+    }
+    return out;
+}
+
+static Vector<Entity> get_scene_tree_children(const SceneTree& tree, Entity parent)
+{
+    Vector<Entity> out;
+    auto           p_idx = tree.find_node(parent);
+    if (p_idx == SceneTree::INVALID_NODE) {
+        return out;
+    }
+    auto c_idx = tree.at(p_idx).first_child;
+    while (c_idx != SceneTree::INVALID_NODE) {
+        out.push_back(tree.at(c_idx).entity);
+        c_idx = tree.at(c_idx).next_sibling;
     }
     return out;
 }
@@ -66,34 +83,60 @@ TEST_CASE("editor::hierarchy::reparenting_cycle_protection_and_sibling_reorder")
     CHECK_EQ(world.get_component<Parent>(b).node.entity, root.entity);
 
     // sibling reordering under a dedicated group
+    auto&  tree  = *harness.context().services.get<SceneTree*>();
     Entity group = create_empty_entity(harness.context(), root);
-    Entity s0    = create_empty_entity(harness.context(), SceneNode(group));
-    Entity s1    = create_empty_entity(harness.context(), SceneNode(group));
-    Entity s2    = create_empty_entity(harness.context(), SceneNode(group));
+    world.set_name(SceneNode(group), "OrderedGroup");
+    Entity s0 = create_empty_entity(harness.context(), SceneNode(group));
+    Entity s1 = create_empty_entity(harness.context(), SceneNode(group));
+    Entity s2 = create_empty_entity(harness.context(), SceneNode(group));
+    world.set_name(SceneNode(s0), "Sib0");
+    world.set_name(SceneNode(s1), "Sib1");
+    world.set_name(SceneNode(s2), "Sib2");
     REQUIRE(harness.step(2));
 
-    auto order = get_child_entities(world, group);
+    auto order      = get_child_entities(world, group);
+    auto tree_order = get_scene_tree_children(tree, group);
     REQUIRE_EQ(order.size(), 3);
     CHECK_EQ(order[0], s0);
     CHECK_EQ(order[1], s1);
     CHECK_EQ(order[2], s2);
+    CHECK_EQ(tree_order, order);
 
-    // move s2 to front (index 0) -> [s2, s0, s1]
+    // move s2 to front (index 0) -> [s2, s0, s1] in BOTH Children and SceneTree (H1)
     Entity s2_list[] = {s2};
     CHECK(reparent_entities_action(harness.context(), s2_list, SceneNode(group), 0));
-    order = get_child_entities(world, group);
+    order      = get_child_entities(world, group);
+    tree_order = get_scene_tree_children(tree, group);
     REQUIRE_EQ(order.size(), 3);
     CHECK_EQ(order[0], s2);
     CHECK_EQ(order[1], s0);
     CHECK_EQ(order[2], s1);
+    CHECK_EQ(tree_order, order);
 
-    // undo sibling reorder restores [s0, s1, s2]
+    // verify serialized SceneAsset preserves exact reordered sibling sequence
+    SceneAsset serialized     = harness.scene_manager().serialize();
+    bool       checked_serial = false;
+    for (const auto& sn : serialized.nodes) {
+        if (sn.name == "OrderedGroup") {
+            REQUIRE_EQ(sn.children.size(), 3);
+            CHECK_EQ(serialized.nodes[sn.children[0]].name, "Sib2");
+            CHECK_EQ(serialized.nodes[sn.children[1]].name, "Sib0");
+            CHECK_EQ(serialized.nodes[sn.children[2]].name, "Sib1");
+            checked_serial = true;
+            break;
+        }
+    }
+    CHECK(checked_serial);
+
+    // undo sibling reorder restores [s0, s1, s2] in BOTH Children and SceneTree
     CHECK(ui::command::execute("edit.undo"));
-    order = get_child_entities(world, group);
+    order      = get_child_entities(world, group);
+    tree_order = get_scene_tree_children(tree, group);
     REQUIRE_EQ(order.size(), 3);
     CHECK_EQ(order[0], s0);
     CHECK_EQ(order[1], s1);
     CHECK_EQ(order[2], s2);
+    CHECK_EQ(tree_order, order);
 }
 
 TEST_CASE("editor::hierarchy::multi_selection_and_bulk_operations")
@@ -265,13 +308,29 @@ TEST_CASE("editor::hierarchy::visibility_pick_lock_and_type_filtered_search")
 
     REQUIRE(harness.step(3));
 
-    // 1. Subtree visibility propagation + lossless Disabled<T> preservation
+    auto render_world = ctx.services.try_get<RenderWorld*>();
+    REQUIRE(render_world != nullptr);
+
+    auto scene_contains_mesh = [&](Entity e) -> bool {
+        const uint id = static_cast<uint>(entt::to_integral(e));
+        for (const auto& m : render_world->get_scene().meshes) {
+            if (m.instance_id == id) return true;
+        }
+        return false;
+    };
+    CHECK(scene_contains_mesh(cube));
+    // Pre-existing Disabled<PointLight> is excluded from RenderScene local_lights (H3)
+    CHECK_EQ(render_world->get_scene().local_lights.size(), 0u);
+
+    // 1. Subtree editor visibility excludes cube from RenderScene & picking WITHOUT mutating Disabled<T> (H3)
     hierarchy.set_entity_hidden(world, group, true);
+    REQUIRE(harness.step(2));
     CHECK(hierarchy.is_entity_hidden(world, group));
     CHECK(hierarchy.is_entity_hidden(world, cube));
     CHECK(hierarchy.is_entity_hidden(world, light));
-    CHECK(world.any_of<Disabled<Mesh>>(cube));
+    CHECK_FALSE(world.any_of<Disabled<Mesh>>(cube));
     CHECK(world.any_of<Disabled<PointLight>>(light));
+    CHECK_FALSE(scene_contains_mesh(cube));
 
     // hidden cube is skipped by ray picking and marquee selection
     harness.selection().clear();
@@ -284,11 +343,21 @@ TEST_CASE("editor::hierarchy::visibility_pick_lock_and_type_filtered_search")
     auto    hits  = scene_v.select_entities_in_rect(ctx, c_pos, c_pos + c_ext, false);
     CHECK(std::find(hits.begin(), hits.end(), cube) == hits.end());
 
-    // unhiding restores cube mesh while preserving pre-existing Disabled<PointLight>
+    // unhiding restores cube in RenderScene while preserving pre-existing Disabled<PointLight>
     hierarchy.set_entity_hidden(world, group, false);
+    REQUIRE(harness.step(2));
     CHECK_FALSE(hierarchy.is_entity_hidden(world, cube));
     CHECK_FALSE(world.any_of<Disabled<Mesh>>(cube));
     CHECK(world.any_of<Disabled<PointLight>>(light));
+    CHECK(scene_contains_mesh(cube));
+
+    // Authored Disabled<Mesh> independently removes cube from RenderScene (and re-enabling restores it)
+    world.registry.emplace_or_replace<Disabled<Mesh>>(cube);
+    REQUIRE(harness.step(2));
+    CHECK_FALSE(scene_contains_mesh(cube));
+    world.registry.remove<Disabled<Mesh>>(cube);
+    REQUIRE(harness.step(2));
+    CHECK(scene_contains_mesh(cube));
 
     // 2. Pick-lock subtree propagation blocks picking & marquee, unlock restores picking
     hierarchy.set_entity_locked(group, true);
@@ -353,5 +422,289 @@ TEST_CASE("editor::hierarchy::visibility_pick_lock_and_type_filtered_search")
     hierarchy.unhide_all(world);
     hierarchy.unlock_all();
     CHECK_EQ(hierarchy.hidden_count(), 0u);
+    REQUIRE(harness.step(1));
+}
+
+TEST_CASE("editor::hierarchy::multi_reparent_undo_redo_and_visibility_propagation")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx          = harness.context();
+    auto& world        = harness.world();
+    auto& tree         = *ctx.services.get<SceneTree*>();
+    auto& hierarchy    = harness.editor().hierarchy;
+    auto  render_world = ctx.services.try_get<RenderWorld*>();
+    auto  root         = harness.scene_manager().get_active()->root;
+    REQUIRE((root.entity != entt::null));
+    REQUIRE(render_world != nullptr);
+
+    // 1. R1 regression: reparent noncontiguous siblings [A, C] from [A, B, C, D] to another parent, then Undo & Redo
+    Entity src_parent = create_empty_entity(ctx, root);
+    Entity dst_parent = create_empty_entity(ctx, root);
+    world.set_name(SceneNode(src_parent), "SrcParent");
+    world.set_name(SceneNode(dst_parent), "DstParent");
+
+    Entity a = create_empty_entity(ctx, SceneNode(src_parent));
+    Entity b = create_empty_entity(ctx, SceneNode(src_parent));
+    Entity c = create_empty_entity(ctx, SceneNode(src_parent));
+    Entity d = create_empty_entity(ctx, SceneNode(src_parent));
+    world.set_name(SceneNode(a), "SibA");
+    world.set_name(SceneNode(b), "SibB");
+    world.set_name(SceneNode(c), "SibC");
+    world.set_name(SceneNode(d), "SibD");
+    REQUIRE(harness.step(2));
+
+    Vector<Entity> initial_order = {a, b, c, d};
+    CHECK_EQ(get_child_entities(world, src_parent), initial_order);
+    CHECK_EQ(get_scene_tree_children(tree, src_parent), initial_order);
+
+    Entity noncontig[] = {a, c};
+    REQUIRE(reparent_entities_action(ctx, noncontig, SceneNode(dst_parent)));
+    CHECK_EQ(get_child_entities(world, src_parent), (Vector<Entity>{b, d}));
+    CHECK_EQ(get_scene_tree_children(tree, src_parent), (Vector<Entity>{b, d}));
+    CHECK_EQ(get_child_entities(world, dst_parent), (Vector<Entity>{a, c}));
+    CHECK_EQ(get_scene_tree_children(tree, dst_parent), (Vector<Entity>{a, c}));
+
+    // Undo must restore exact [A, B, C, D] order in BOTH Children and SceneTree
+    REQUIRE(ui::command::execute("edit.undo"));
+    CHECK_EQ(get_child_entities(world, src_parent), initial_order);
+    CHECK_EQ(get_scene_tree_children(tree, src_parent), initial_order);
+    CHECK(get_child_entities(world, dst_parent).empty());
+    CHECK(get_scene_tree_children(tree, dst_parent).empty());
+
+    // Redo must re-apply exact [B, D] and [A, C]
+    REQUIRE(ui::command::execute("edit.redo"));
+    CHECK_EQ(get_child_entities(world, src_parent), (Vector<Entity>{b, d}));
+    CHECK_EQ(get_scene_tree_children(tree, src_parent), (Vector<Entity>{b, d}));
+    CHECK_EQ(get_child_entities(world, dst_parent), (Vector<Entity>{a, c}));
+    CHECK_EQ(get_scene_tree_children(tree, dst_parent), (Vector<Entity>{a, c}));
+
+    // Undo back to [A, B, C, D], then test same-parent noncontiguous reorder ([B, D] -> front)
+    REQUIRE(ui::command::execute("edit.undo"));
+    CHECK_EQ(get_child_entities(world, src_parent), initial_order);
+
+    Entity reorder_pair[] = {b, d};
+    REQUIRE(reparent_entities_action(ctx, reorder_pair, SceneNode(src_parent), 0));
+    Vector<Entity> reordered = get_child_entities(world, src_parent);
+    CHECK_EQ(get_scene_tree_children(tree, src_parent), reordered);
+    REQUIRE(ui::command::execute("edit.undo"));
+    CHECK_EQ(get_child_entities(world, src_parent), initial_order);
+    CHECK_EQ(get_scene_tree_children(tree, src_parent), initial_order);
+    REQUIRE(ui::command::execute("edit.redo"));
+    CHECK_EQ(get_child_entities(world, src_parent), reordered);
+    CHECK_EQ(get_scene_tree_children(tree, src_parent), reordered);
+
+    // 2. R5 regression: editor visibility propagates across create, reparent, unparent & destroy even when panel is closed
+    auto scene_contains_mesh = [&](Entity e) -> bool {
+        const uint id = static_cast<uint>(entt::to_integral(e));
+        for (const auto& m : render_world->get_scene().meshes) {
+            if (m.instance_id == id) return true;
+        }
+        return false;
+    };
+
+    Entity hidden_group = create_empty_entity(ctx, root);
+    world.set_name(SceneNode(hidden_group), "HiddenGroup");
+    Entity visible_cube = create_primitive_entity(ctx, PrimitiveMeshKind::CUBE, root);
+    world.set_name(SceneNode(visible_cube), "MovingCube");
+    REQUIRE(harness.step(3));
+    CHECK(scene_contains_mesh(visible_cube));
+
+    // Hide parent and close Hierarchy panel to ensure observer-driven propagation works independently
+    hierarchy.set_entity_hidden(world, hidden_group, true);
+    harness.editor().panel_visibility.show_hierarchy = false;
+    REQUIRE(harness.step(2));
+
+    // Creating a new mesh child directly under hidden_group must hide it in RenderWorld immediately
+    Entity created_child = create_primitive_entity(ctx, PrimitiveMeshKind::CUBE, SceneNode(hidden_group));
+    REQUIRE(harness.step(3));
+    CHECK(hierarchy.is_entity_hidden(world, created_child));
+    CHECK_FALSE(scene_contains_mesh(created_child));
+
+    // Reparenting an existing visible mesh INTO hidden_group must remove it from RenderScene
+    Entity move_list[] = {visible_cube};
+    REQUIRE(reparent_entities_action(ctx, move_list, SceneNode(hidden_group)));
+    REQUIRE(harness.step(2));
+    CHECK(hierarchy.is_entity_hidden(world, visible_cube));
+    CHECK_FALSE(scene_contains_mesh(visible_cube));
+
+    // Moving visible_cube back OUT of hidden_group must restore it in RenderScene
+    REQUIRE(reparent_entities_action(ctx, move_list, root));
+    REQUIRE(harness.step(2));
+    CHECK_FALSE(hierarchy.is_entity_hidden(world, visible_cube));
+    CHECK(scene_contains_mesh(visible_cube));
+
+    // Destroying a hidden descendant cleans up without leaving stale visibility state
+    world.destroy_tree(SceneNode(created_child));
+    REQUIRE(harness.step(2));
+
+    hierarchy.unhide_all(world);
+    harness.editor().panel_visibility.show_hierarchy = true;
+    REQUIRE(harness.step(1));
+}
+
+TEST_CASE("editor::hierarchy::wide_sibling_construction_scalability")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(2));
+
+    auto& world = harness.world();
+    auto& tree  = *harness.context().services.get<SceneTree*>();
+    auto  root  = harness.scene_manager().get_active()->root;
+    REQUIRE((root.entity != entt::null));
+
+    auto build_and_verify = [&](usize count, double max_ms) {
+        Entity parent = world.create("WideParent");
+        world.add_child(root, SceneNode(parent));
+
+        auto           t0 = std::chrono::steady_clock::now();
+        Vector<Entity> expected;
+        expected.reserve(count);
+        for (usize i = 0; i < count; ++i) {
+            Entity child = world.create("WideChild");
+            world.add_child(SceneNode(parent), SceneNode(child));
+            expected.push_back(child);
+        }
+        auto   t1 = std::chrono::steady_clock::now();
+        double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+        auto ecs_children  = get_child_entities(world, parent);
+        auto tree_children = get_scene_tree_children(tree, parent);
+        REQUIRE_EQ(ecs_children.size(), count);
+        REQUIRE_EQ(tree_children.size(), count);
+        CHECK_EQ(ecs_children.front(), expected.front());
+        CHECK_EQ(ecs_children.back(), expected.back());
+        CHECK_EQ(tree_children.front(), expected.front());
+        CHECK_EQ(tree_children.back(), expected.back());
+        CHECK_EQ(tree_children[count / 2], expected[count / 2]);
+        CHECK_LT(ms, max_ms);
+
+        world.destroy_tree(SceneNode(parent));
+    };
+
+    // S1 regression: O(1) tail append / O(N) total construction (was O(N^3))
+    build_and_verify(1000u, 1500.0);
+    build_and_verify(10000u, 5000.0);
+}
+
+TEST_CASE("editor::hierarchy::detach_visibility_bulk_rebuild_and_cached_search")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+
+    auto& ctx          = harness.context();
+    auto& world        = harness.world();
+    auto& tree         = *ctx.services.get<SceneTree*>();
+    auto& hierarchy    = harness.editor().hierarchy;
+    auto& scene_v      = harness.editor().scene;
+    auto  render_world = ctx.services.try_get<RenderWorld*>();
+    auto  root         = harness.scene_manager().get_active()->root;
+    REQUIRE((root.entity != entt::null));
+    REQUIRE(render_world != nullptr);
+
+    auto scene_contains_mesh = [&](Entity e) -> bool {
+        const uint id = static_cast<uint>(entt::to_integral(e));
+        for (const auto& m : render_world->get_scene().meshes) {
+            if (m.instance_id == id) return true;
+        }
+        return false;
+    };
+
+    // 1. M3 regression: pure detach from a hidden parent (no subsequent attach) refreshes RenderWorld & picking even with panel closed
+    scene_v.set_preview_camera(entt::null);
+    scene_v.get_editor_camera().set_pose(Vector3(0.0f, 0.0f, 6.0f), 0.0f, 0.0f);
+
+    Entity hidden_parent = create_empty_entity(ctx, root);
+    Entity detached_cube = create_primitive_entity(ctx, PrimitiveMeshKind::CUBE, SceneNode(hidden_parent));
+    world.get_component<TransformLocal>(detached_cube).position = Vector3(0.0f, 0.0f, 0.0f);
+    world.get_component<TransformLocal>(detached_cube).flags.set(TransformFlag::LOCAL_DIRTY);
+    REQUIRE(harness.step(3));
+    CHECK(scene_contains_mesh(detached_cube));
+
+    hierarchy.set_entity_hidden(world, hidden_parent, true);
+    harness.editor().panel_visibility.show_hierarchy = false;
+    REQUIRE(harness.step(2));
+    CHECK(hierarchy.is_entity_hidden(world, detached_cube));
+    CHECK_FALSE(scene_contains_mesh(detached_cube));
+
+    // Pure detach (removes Parent without attaching to any new parent)
+    world.del_child(SceneNode(hidden_parent), SceneNode(detached_cube));
+    REQUIRE(harness.step(2));
+    CHECK_FALSE(hierarchy.is_entity_hidden(world, detached_cube));
+    CHECK(scene_contains_mesh(detached_cube));
+
+    // Picking agrees with rendering after pure detach
+    harness.selection().clear();
+    harness.click_at(harness.scene_canvas_center(), MouseButton::LEFT);
+    REQUIRE(harness.step(2));
+    CHECK_EQ(harness.selection().node.entity, detached_cube);
+
+    hierarchy.unhide_all(world);
+    harness.editor().panel_visibility.show_hierarchy = true;
+
+    // 2. M4 regression: pre-creating 1,000 & 10,000 entities BEFORE attaching + SceneTree::rebuild() scales linearly
+    auto test_precreated_and_rebuild = [&](usize count, double max_ms) {
+        Entity parent = world.create("BulkParent");
+        world.add_child(root, SceneNode(parent));
+
+        Vector<Entity> precreated;
+        precreated.reserve(count);
+        for (usize i = 0; i < count; ++i) {
+            precreated.push_back(world.create("PreEntity"));
+        }
+
+        auto t0 = std::chrono::steady_clock::now();
+        {
+            SceneTree::BatchGuard batch(tree);
+            for (Entity e : precreated) {
+                world.add_child(SceneNode(parent), SceneNode(e));
+            }
+        }
+        tree.rebuild();
+        auto   t1 = std::chrono::steady_clock::now();
+        double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+        auto ecs_order  = get_child_entities(world, parent);
+        auto tree_order = get_scene_tree_children(tree, parent);
+        REQUIRE_EQ(ecs_order.size(), count);
+        REQUIRE_EQ(tree_order.size(), count);
+        CHECK_EQ(ecs_order, precreated);
+        CHECK_EQ(tree_order, precreated);
+        CHECK_LT(ms, max_ms);
+
+        world.destroy_tree(SceneNode(parent));
+    };
+
+    test_precreated_and_rebuild(1000u, 1500.0);
+    test_precreated_and_rebuild(10000u, 5000.0);
+
+    // 3. S2 regression: deep hierarchy (150 levels) with 1 matching leaf computes search in 1 O(N) pass and caches idle frames
+    Entity cursor = root.entity;
+    for (int depth = 0; depth < 150; ++depth) {
+        Entity next = world.create("ChainNode_" + std::to_string(depth));
+        world.add_child(SceneNode(cursor), SceneNode(next));
+        cursor = next;
+    }
+    world.set_name(SceneNode(cursor), "UniqueDeepLeafTarget");
+    REQUIRE(harness.step(1));
+
+    hierarchy.set_search_filter("UniqueDeepLeafTarget");
+    REQUIRE(harness.step(1));
+    const usize first_frame_visits = hierarchy.get_last_search_visit_count();
+    CHECK_GT(first_frame_visits, 0u);
+    CHECK_LT(first_frame_visits, 250u); // linear O(N), NOT quadratic 11,000+
+
+    // Subsequent idle frames perform 0 search traversal visits (cached)
+    REQUIRE(harness.step(5));
+    CHECK_EQ(hierarchy.get_last_search_visit_count(), 0u);
+
+    // Renaming a node invalidates the cache and triggers exactly one fresh O(N) traversal
+    world.set_name(SceneNode(cursor), "RenamedDeepLeaf");
+    REQUIRE(harness.step(1));
+    CHECK_GT(hierarchy.get_last_search_visit_count(), 0u);
+    CHECK_LT(hierarchy.get_last_search_visit_count(), 250u);
+
+    hierarchy.set_search_filter("");
     REQUIRE(harness.step(1));
 }
