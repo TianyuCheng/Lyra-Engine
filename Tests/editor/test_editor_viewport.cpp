@@ -1,4 +1,7 @@
 #include <doctest/doctest.h>
+#if defined(__APPLE__) || defined(__linux__)
+#include <sys/resource.h>
+#endif
 
 #include <Lyra/Components.hpp>
 
@@ -34,15 +37,15 @@ TEST_CASE("editor::viewport::ray_picking_depth_lights_and_clear")
     auto& world = harness.world();
     place_camera_at_origin_z(harness, 6.0f);
 
-    // spawn two overlapping cubes along -Z: near at z=1, far at z=-2
+    // spawn two overlapping cubes along -Z: both in front of the default light proxy at the origin
     SpawnParams far_params{};
     far_params.name     = "FarCube";
-    far_params.position = Vector3(0.0f, 0.0f, -2.0f);
+    far_params.position = Vector3(0.0f, 0.0f, 0.5f);
     auto far_cube       = harness.scene_manager().spawn_cube(far_params);
 
     SpawnParams near_params{};
     near_params.name     = "NearCube";
-    near_params.position = Vector3(0.0f, 0.0f, 1.0f);
+    near_params.position = Vector3(0.0f, 0.0f, 2.0f);
     auto near_cube       = harness.scene_manager().spawn_cube(near_params);
 
     REQUIRE((far_cube.entity != entt::null));
@@ -54,6 +57,15 @@ TEST_CASE("editor::viewport::ray_picking_depth_lights_and_clear")
     harness.click_at(center, MouseButton::LEFT);
     REQUIRE(harness.step(2));
     CHECK((harness.selection().node.entity == near_cube.entity));
+
+    // Clear the near cube's transform gizmo before clicking through it.
+    select_entity(harness.context(), entt::null);
+    world.registry.emplace<Disabled<Mesh>>(near_cube.entity);
+    REQUIRE(harness.step(2));
+    harness.click_at(center, MouseButton::LEFT);
+    REQUIRE(harness.step(2));
+    CHECK_EQ(harness.selection().node.entity, far_cube.entity);
+    world.registry.remove<Disabled<Mesh>>(near_cube.entity);
 
     // 2. clicking empty corner of the canvas clears selection
     const auto& canvas = harness.editor().scene.get_canvas();
@@ -726,6 +738,7 @@ TEST_CASE("editor::play_session::ownership_interleaved_additive_root_edits_and_e
     Entity nested = world.create("NestedPersistent");
     world.registry.emplace<DontDestroyOnLoad>(nested);
     world.add_child(SceneNode(sib_before), SceneNode(nested));
+    world.add_child(SceneNode(nested), SceneNode(world.create("FirstChild")));
     Entity persistent_child = world.create("PersistentChild");
     world.add_child(SceneNode(nested), SceneNode(persistent_child));
     world.registry.emplace<TargetLink>(persistent_child, TargetLink{.target = sib_after});
@@ -735,6 +748,7 @@ TEST_CASE("editor::play_session::ownership_interleaved_additive_root_edits_and_e
         REQUIRE(session.start(ctx));
         CHECK_GE(session.get_last_start_ms(), 0.0);
 
+        world.destroy_tree(world.get_component<Children>(nested).nodes[0]);
         // Mutate active_root itself + unload InterleavedAdd during Play!
         world.get_component<TransformLocal>(active_root).position = Vector3(99.0f, 99.0f, 99.0f);
         REQUIRE(sm.unload(inter_id).has_value());
@@ -758,6 +772,10 @@ TEST_CASE("editor::play_session::ownership_interleaved_additive_root_edits_and_e
         CHECK_EQ(world.get_component<NodeName>(root_kids[4].entity).name, "Last");
         REQUIRE(world.registry.valid(nested));
         REQUIRE(world.registry.valid(persistent_child));
+        const auto& retained = world.get_component<Children>(nested).nodes;
+        REQUIRE_EQ(retained.size(), 2u);
+        CHECK_EQ(world.get_component<NodeName>(retained[0].entity).name, "FirstChild");
+        CHECK_EQ(retained[1].entity, persistent_child);
         CHECK_EQ(world.get_component<TargetLink>(persistent_child).target, root_kids[2].entity);
         CHECK_EQ(world.get_component<Parent>(nested).node.entity, root_kids[0].entity);
         CHECK_EQ(world.get_component<NodeName>(root_kids[0].entity).name, "SibBefore");
@@ -820,6 +838,16 @@ TEST_CASE("editor::play_session::large_scene_history_and_snapshot_lifetime")
         CHECK_LT(bytes, 64u * 1024 * 1024);
         world.get_component<PointLight>(truth.entity_of(first_id)).intensity = -1;
         REQUIRE(session.stop(ctx));
+#if defined(__APPLE__) || defined(__linux__)
+        struct rusage usage{};
+        REQUIRE_EQ(getrusage(RUSAGE_SELF, &usage), 0);
+        auto peak_bytes = static_cast<ulong>(usage.ru_maxrss);
+#if defined(__linux__)
+        peak_bytes *= 1024;
+#endif
+        MESSAGE("Process peak RSS after reconstruction (bytes) ", peak_bytes);
+        CHECK_GT(peak_bytes, 0u);
+#endif
         MESSAGE("5000 actors, start ms ", session.get_last_start_ms(), ", stop ms ", session.get_last_stop_ms(), ", snapshot bytes ", bytes);
         CHECK_LT(session.get_last_start_ms(), 2000.);
         CHECK_LT(session.get_last_stop_ms(), 2000.);

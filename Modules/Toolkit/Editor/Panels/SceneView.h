@@ -149,8 +149,8 @@ namespace lyra
 
         struct GizmoDragSnapshot
         {
-            Entity         entity = entt::null;
-            EntitySnapshot before;
+            Entity        entity = entt::null;
+            ComponentData before;
         };
 
         void render_toolbar(AppContext& context, bool playing);

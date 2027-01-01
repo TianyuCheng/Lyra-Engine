@@ -323,6 +323,13 @@ TEST_CASE("editor::undo::component_deltas_and_memory_bounded_history")
     CHECK_EQ(world.get_component<PointLight>(e).intensity, doctest::Approx(100.0f));
     CHECK_EQ(world.get_component<SpotLight>(e).intensity, doctest::Approx(999.0f));
 
+    // Returning to the original value must preserve the redo branch.
+    auto count = truth.undo_count();
+    for (auto type : {"PointLight", "TransformLocal"}) {
+        truth.begin_modify_component(world, e, type, nullptr, "Unchanged");
+        truth.end_modify(world, e);
+        CHECK_EQ(truth.undo_count(), count);
+    }
     REQUIRE(truth.redo(ctx));
     CHECK_EQ(world.get_component<PointLight>(e).intensity, doctest::Approx(555.0f));
     CHECK_EQ(world.get_component<SpotLight>(e).intensity, doctest::Approx(999.0f));
@@ -417,4 +424,85 @@ TEST_CASE("editor::undo::trim_redo_chain_and_dynamic_payload")
     truth.set_max_history_bytes(2048u * sizeof(Matrix4x4));
     CHECK_FALSE(truth.can_undo());
     CHECK_EQ(truth.retained_memory_bytes(), 0u);
+}
+
+TEST_CASE("editor::undo::seeded_mixed_edits_restore_order_identity_and_values")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+    auto& ctx   = harness.context();
+    auto& world = harness.world();
+    auto& truth = harness.editor().truth;
+    auto  root  = harness.scene_manager().get_active()->root;
+    auto  group = world.create("Randomized");
+    world.add_child(root, SceneNode(group));
+    for (int i = 0; i < 6; ++i)
+        world.add_child(SceneNode(group), SceneNode(world.create("Seed")));
+    truth.reset();
+    truth.set_max_history(512);
+    auto state = [&] {
+        String result;
+        auto   visit = [&](auto& self, Entity e) -> void {
+            result += "(" + std::to_string(truth.id_of(e)) + ":" + world.get_component<NodeName>(e).name + ":" + std::to_string(world.get_component<TransformLocal>(e).position.x);
+            if (auto kids = world.registry.try_get<Children>(e)) {
+                for (auto child : kids->nodes) {
+                    REQUIRE(world.registry.valid(child.entity));
+                    REQUIRE_EQ(world.get_component<Parent>(child).node.entity, e);
+                    self(self, child.entity);
+                }
+            }
+            result += ")";
+        };
+        visit(visit, group);
+        return result;
+    };
+    for (uint seed : {123u, 815u, 1999u}) {
+        CAPTURE(seed);
+        std::mt19937 random(seed);
+        auto         initial        = state();
+        const auto   original_count = world.registry.view<NodeName>().size();
+        for (int step = 0; step < 96; ++step) {
+            auto  kids = world.registry.try_get<Children>(group);
+            usize n    = kids ? kids->nodes.size() : 0;
+            if (!n) {
+                create_empty_entity(ctx, SceneNode(group));
+                continue;
+            }
+            Entity target = kids->nodes[random() % n].entity;
+            select_entities(ctx, View<Entity>(&target, 1));
+            switch (random() % 5) {
+                case 0:
+                    create_empty_entity(ctx, SceneNode(group));
+                    break;
+                case 1:
+                    delete_entity_action(ctx, target);
+                    break;
+                case 2:
+                    if (n < 18) duplicate_entity_action(ctx, target);
+                    break;
+                case 3:
+                {
+                    Entity parent = kids->nodes[random() % n].entity;
+                    if (parent != target) reparent_entities_action(ctx, View<Entity>(&target, 1), SceneNode(parent));
+                    break;
+                }
+                default:
+                    truth.begin_modify_component(world, target, "TransformLocal", nullptr, "Move");
+                    world.get_component<TransformLocal>(target).position.x += 1.f;
+                    truth.end_modify(world, target);
+                    break;
+            }
+        }
+        auto final_state = state();
+        while (truth.can_undo())
+            REQUIRE(truth.undo(ctx));
+        REQUIRE_EQ(state(), initial);
+        REQUIRE_EQ(world.registry.view<NodeName>().size(), original_count);
+        while (truth.can_redo())
+            REQUIRE(truth.redo(ctx));
+        REQUIRE_EQ(state(), final_state);
+        while (truth.can_undo())
+            REQUIRE(truth.undo(ctx));
+        truth.reset();
+    }
 }

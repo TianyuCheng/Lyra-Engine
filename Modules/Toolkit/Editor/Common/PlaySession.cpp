@@ -563,6 +563,7 @@ bool PlaySession::restore(
     Vector<Entity> restored_entities;
     restored_entities.reserve(snap.entities.size());
 
+    HashMap<Entity, Children> retained_order;
     // Preserve identity mapping for surviving DontDestroyOnLoad entities
     for (auto entity : world->registry.view<DontDestroyOnLoad>()) {
         old_to_new[entity] = entity;
@@ -579,6 +580,7 @@ bool PlaySession::restore(
             // Surviving persistent roots and their live descendants keep runtime state.
             if (world->registry.valid(rec.original_entity)) {
                 restored = rec.original_entity;
+                if (world->registry.any_of<Children>(restored)) retained_order.try_emplace(restored);
             } else {
                 restored = world->create(name);
                 if (rec.persistent) world->registry.emplace<DontDestroyOnLoad>(restored);
@@ -589,6 +591,9 @@ bool PlaySession::restore(
                 auto pit = old_to_new.find(rec.original_parent);
                 if (pit != old_to_new.end() && pit->second != entt::null && world->registry.valid(pit->second)) {
                     world->add_child(SceneNode(pit->second), SceneNode(restored));
+                    if (auto it = retained_order.find(pit->second); it != retained_order.end()) {
+                        it->second.nodes.push_back(SceneNode(restored));
+                    }
                 }
             }
         }
@@ -598,6 +603,21 @@ bool PlaySession::restore(
         }
         old_to_new[rec.original_entity] = restored;
         restored_entities.push_back(restored);
+    }
+
+    // A recreated child can precede a surviving sibling. Restore each retained
+    // list once, keeping runtime-only children in their relative order at the end.
+    for (auto& [parent, order] : retained_order) {
+        const auto& live = world->registry.get<Children>(parent).nodes;
+        if (live.size() != order.nodes.size()) {
+            HashSet<Entity> captured;
+            for (auto child : order.nodes)
+                captured.insert(child.entity);
+            for (auto child : live) {
+                if (!captured.contains(child.entity)) order.nodes.push_back(child);
+            }
+        }
+        world->registry.replace<Children>(parent, std::move(order));
     }
 
     // 5. Reconcile ALL pre-Play SceneInstance records (including additive instances removed during Play, B5)

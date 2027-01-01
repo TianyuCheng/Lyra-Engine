@@ -4,6 +4,7 @@
 #include <Lyra/Graphics.hpp>
 #include <Lyra/UISystem.hpp>
 #include <Lyra/Rendering.hpp>
+#include <Lyra/Scripting.hpp>
 #include <Lyra/Components.hpp>
 #include <Lyra/InputSystem.hpp>
 #include <Lyra/Utilities/Logger.h>
@@ -44,7 +45,7 @@ static bool project_world_to_canvas(
 
 static Bounds3D compute_entity_local_bounds(const World& world, AssetServer* ams, Entity entity)
 {
-    if (auto mesh_comp = world.registry.try_get<Mesh>(entity)) {
+    if (auto mesh_comp = world.registry.try_get<Mesh>(entity); mesh_comp && !world.any_of<Disabled<Mesh>>(entity)) {
         const MeshAsset*     asset = nullptr;
         Ref<const MeshAsset> asset_pin;
         if (const auto proc = find_procedural_mesh(mesh_comp->mesh.guid)) {
@@ -874,7 +875,7 @@ Vector<Entity> SceneView::select_entities_in_rect(AppContext& context, Vector2 r
         if (hierarchy && (hierarchy->is_entity_hidden(*world, entity) || hierarchy->is_entity_locked(*world, entity))) {
             continue;
         }
-        if (!world->registry.any_of<Mesh, DirectionalLight, PointLight, SpotLight, Camera>(entity)) {
+        if ((!world->any_of<Mesh>(entity) || world->any_of<Disabled<Mesh>>(entity)) && !world->registry.any_of<DirectionalLight, PointLight, SpotLight, Camera>(entity)) {
             continue;
         }
 
@@ -939,30 +940,22 @@ void SceneView::finish_gizmo_drag(AppContext& context)
     auto world = context.services.try_get<World*>();
     auto truth = context.services.try_get<EditorTruth*>();
     if (truth && world && !gizmo_drag_entries.empty()) {
-        TruthTransaction tx;
+        String label = "Transform";
         if (gizmo_drag_entries.size() == 1) {
-            String label = "Transform";
             if (world->registry.valid(gizmo_drag_entries[0].entity)) {
                 if (auto name_comp = world->registry.try_get<NodeName>(gizmo_drag_entries[0].entity)) {
                     label += " " + name_comp->name;
                 }
             }
-            tx.label = std::move(label);
         } else {
-            tx.label = "Transform " + std::to_string(gizmo_drag_entries.size()) + " Entities";
+            label = "Transform " + std::to_string(gizmo_drag_entries.size()) + " Entities";
         }
 
+        ScopedTransaction transaction(truth, std::move(label));
         for (auto& entry : gizmo_drag_entries) {
-            if (entry.entity != entt::null && world->registry.valid(entry.entity)) {
-                tx.ops.push_back(TruthOp{
-                    .kind   = TruthOpKind::MODIFY_ENTITY,
-                    .before = std::move(entry.before),
-                    .after  = truth->capture_entity(*world, entry.entity),
-                });
-            }
-        }
-        if (!tx.ops.empty()) {
-            truth->commit(std::move(tx));
+            if (!world->registry.valid(entry.entity) || !world->any_of<TransformLocal>(entry.entity)) continue;
+            truth->begin_modify_component(*world, entry.entity, "TransformLocal", std::move(entry.before), "Transform");
+            truth->end_modify(*world, entry.entity);
         }
     }
 
@@ -1089,7 +1082,7 @@ void SceneView::handle_gizmo(AppContext& context)
                 for (Entity e : transform_targets) {
                     gizmo_drag_entries.push_back(GizmoDragSnapshot{
                         .entity = e,
-                        .before = truth->capture_entity(*world, e),
+                        .before = make_component_snapshot(world->get_component<TransformLocal>(e)),
                     });
                 }
             }
@@ -1188,7 +1181,7 @@ void SceneView::pick_entity_at_screen_pos(AppContext& context, Vector2 screen_po
         Bounds3D local_box;
         bool     has_bounds = false;
 
-        if (world->registry.any_of<Mesh>(entity)) {
+        if (world->registry.any_of<Mesh>(entity) && !world->any_of<Disabled<Mesh>>(entity)) {
             auto&                mesh_comp = world->registry.get<Mesh>(entity);
             const MeshAsset*     asset     = nullptr;
             Ref<const MeshAsset> asset_pin;

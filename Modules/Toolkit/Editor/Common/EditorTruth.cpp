@@ -182,7 +182,7 @@ void EditorTruth::rebind_entity(TruthID id, Entity entity)
     }
 }
 
-EntitySnapshot EditorTruth::capture_entity(const World& world, Entity entity, const ScriptLayer* scripting)
+EntitySnapshot EditorTruth::capture_entity(const World& world, Entity entity, const ScriptLayer* scripting, Optional<usize> sibling)
 {
     EntitySnapshot snap;
     if (entity == entt::null || !world.registry.valid(entity)) {
@@ -195,7 +195,7 @@ EntitySnapshot EditorTruth::capture_entity(const World& world, Entity entity, co
     if (auto parent = world.registry.try_get<Parent>(entity)) {
         if (parent->node.entity != entt::null && world.registry.valid(parent->node.entity)) {
             snap.parent        = id_of(parent->node.entity);
-            snap.sibling_index = find_sibling_index(world, parent->node.entity, entity);
+            snap.sibling_index = sibling ? *sibling : find_sibling_index(world, parent->node.entity, entity);
         }
     }
 
@@ -332,7 +332,7 @@ void EditorTruth::destroy_children_recorded(World& world, Entity parent, String 
     for (usize i = nodes.size(); i > 0; --i) {
         const auto& child = nodes[i - 1];
         if (child.entity != entt::null && world.registry.valid(child.entity)) {
-            collect_destroy_ops(world, child.entity, scripting, tx.ops);
+            collect_destroy_ops(world, child.entity, scripting, tx.ops, i - 1);
         }
     }
 
@@ -420,6 +420,18 @@ void EditorTruth::end_modify(const World& world, Entity entity, const ScriptLaye
     tx.label = std::move(pending.label);
     if (pending.is_component_delta) {
         pending.delta.after = capture_single_component(world, entity, pending.delta.component_name, scripting, pending.delta.has_after);
+        const auto& delta   = pending.delta;
+        if (!delta.had_before && !delta.has_after) return;
+        if (delta.had_before && delta.has_after && delta.before.disabled == delta.after.disabled) {
+            if (delta.component_name == "TransformLocal") {
+                auto& a = *static_cast<const TransformLocal*>(delta.before.data.get());
+                auto& b = *static_cast<const TransformLocal*>(delta.after.data.get());
+                if (a.position == b.position && a.rotation == b.rotation && a.scale == b.scale) return;
+            } else if (auto desc = find_descriptor(delta.component_name, scripting);
+                desc && desc->snapshots_equal && desc->snapshots_equal(delta.before.data, delta.after.data)) {
+                return;
+            }
+        }
         tx.ops.push_back(TruthOp{
             .kind  = TruthOpKind::MODIFY_COMPONENT,
             .delta = std::move(pending.delta),
@@ -782,7 +794,7 @@ void EditorTruth::sync_dirty_flag() const
     }
 }
 
-void EditorTruth::collect_create_ops(const World& world, Entity entity, const ScriptLayer* scripting, Vector<TruthOp>& ops)
+void EditorTruth::collect_create_ops(const World& world, Entity entity, const ScriptLayer* scripting, Vector<TruthOp>& ops, Optional<usize> sibling)
 {
     if (entity == entt::null || !world.registry.valid(entity)) {
         return;
@@ -791,17 +803,17 @@ void EditorTruth::collect_create_ops(const World& world, Entity entity, const Sc
     // pre-order: parent before children (forward Redo creates parent first, reverse Undo destroys children first)
     ops.push_back(TruthOp{
         .kind  = TruthOpKind::CREATE_ENTITY,
-        .after = capture_entity(world, entity, scripting),
+        .after = capture_entity(world, entity, scripting, sibling),
     });
 
     if (auto children = world.registry.try_get<Children>(entity)) {
-        for (auto child : children->nodes) {
-            collect_create_ops(world, child.entity, scripting, ops);
+        for (usize i = 0; i < children->nodes.size(); ++i) {
+            collect_create_ops(world, children->nodes[i].entity, scripting, ops, i);
         }
     }
 }
 
-void EditorTruth::collect_destroy_ops(const World& world, Entity entity, const ScriptLayer* scripting, Vector<TruthOp>& ops)
+void EditorTruth::collect_destroy_ops(const World& world, Entity entity, const ScriptLayer* scripting, Vector<TruthOp>& ops, Optional<usize> sibling)
 {
     if (entity == entt::null || !world.registry.valid(entity)) {
         return;
@@ -810,13 +822,13 @@ void EditorTruth::collect_destroy_ops(const World& world, Entity entity, const S
     // post-order with children in reverse: reverse Undo recreates parent first and children in 0..N-1 order
     if (auto children = world.registry.try_get<Children>(entity)) {
         for (usize i = children->nodes.size(); i > 0; --i) {
-            collect_destroy_ops(world, children->nodes[i - 1].entity, scripting, ops);
+            collect_destroy_ops(world, children->nodes[i - 1].entity, scripting, ops, i - 1);
         }
     }
 
     ops.push_back(TruthOp{
         .kind   = TruthOpKind::DESTROY_ENTITY,
-        .before = capture_entity(world, entity, scripting),
+        .before = capture_entity(world, entity, scripting, sibling),
     });
 }
 

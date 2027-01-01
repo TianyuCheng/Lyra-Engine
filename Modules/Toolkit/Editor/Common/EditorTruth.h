@@ -135,7 +135,7 @@ namespace lyra
 
         // --- Snapshot capture ---
 
-        auto capture_entity(const World& world, Entity entity, const ScriptLayer* scripting = nullptr) -> EntitySnapshot;
+        auto capture_entity(const World& world, Entity entity, const ScriptLayer* scripting = nullptr, Optional<usize> sibling = {}) -> EntitySnapshot;
 
         // --- Recording helpers ---
 
@@ -263,8 +263,8 @@ namespace lyra
             usize   sibling_index = 0;
         };
 
-        void collect_create_ops(const World& world, Entity entity, const ScriptLayer* scripting, Vector<TruthOp>& ops);
-        void collect_destroy_ops(const World& world, Entity entity, const ScriptLayer* scripting, Vector<TruthOp>& ops);
+        void collect_create_ops(const World& world, Entity entity, const ScriptLayer* scripting, Vector<TruthOp>& ops, Optional<usize> sibling = {});
+        void collect_destroy_ops(const World& world, Entity entity, const ScriptLayer* scripting, Vector<TruthOp>& ops, Optional<usize> sibling = {});
 
         Entity recreate_entity(World& world, const EntitySnapshot& snap, const ScriptLayer* scripting, Vector<PendingAttachment>* deferred_attachments = nullptr);
         void   destroy_entity_by_id(World& world, TruthID id);

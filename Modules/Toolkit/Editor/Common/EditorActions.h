@@ -96,30 +96,6 @@ namespace lyra
     };
 
     /**
-     * @brief Snapshot of an additive SceneInstance root captured across Play/Stop.
-     */
-    struct AdditiveSceneSnapshot
-    {
-        SceneInstanceID     instance_id        = INVALID_SCENE_INSTANCE;
-        bool                parented_to_active = false;
-        EntityClipboardNode root_subtree       = {};
-    };
-
-    /**
-     * @brief Full scene snapshot captured on Play entry and restored on Stop.
-     */
-    struct ScenePlaySnapshot
-    {
-        bool                          active                  = false;
-        bool                          was_dirty               = false;
-        Vector<EntityClipboardNode>   root_children           = {};
-        Vector<AdditiveSceneSnapshot> additive_scenes         = {};
-        Vector<EntityClipboardNode>   orphan_roots            = {};
-        Vector<TruthID>               selected_truth_ids      = {};
-        TruthID                       preview_camera_truth_id = INVALID_TRUTH_ID;
-    };
-
-    /**
      * @brief Editor-local entity clipboard storing deep snapshots of copied or cut entity subtrees.
      */
     struct EditorClipboard
@@ -187,11 +163,6 @@ namespace lyra
     bool focus_camera_on_selection(AppContext& context);
     bool align_camera_to_view(AppContext& context);
     bool align_view_to_selected(AppContext& context);
-
-    // --- play-mode scene snapshot helpers ---
-
-    ScenePlaySnapshot capture_play_snapshot(AppContext& context, Entity preview_camera = entt::null);
-    bool              restore_play_snapshot(AppContext& context, const ScenePlaySnapshot& snapshot, Entity* out_preview_camera = nullptr);
 
     // --- shared scene open / reload helpers ---
 
