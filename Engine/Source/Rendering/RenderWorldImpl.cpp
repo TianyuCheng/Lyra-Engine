@@ -31,26 +31,6 @@
 
 using namespace lyra;
 
-static bool material_references_texture(const MaterialAsset& mat, AssetID texture_guid)
-{
-    if (texture_guid == 0) {
-        return true;
-    }
-    if (mat.albedo_map.guid == texture_guid ||
-        mat.normal_map.guid == texture_guid ||
-        mat.metallic_roughness_map.guid == texture_guid ||
-        mat.emissive_map.guid == texture_guid ||
-        mat.occlusion_map.guid == texture_guid) {
-        return true;
-    }
-    for (const auto& [_, handle] : mat.textures) {
-        if (handle.guid == texture_guid) {
-            return true;
-        }
-    }
-    return false;
-}
-
 static Matrix4x4 get_entity_world_transform(const World& ecs_world, Entity entity)
 {
     if (auto tw = ecs_world.registry.try_get<TransformWorld>(entity)) {

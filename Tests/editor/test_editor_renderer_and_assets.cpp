@@ -1,7 +1,10 @@
+#include <ktx.h>
 #include <fstream>
 #include <doctest/doctest.h>
+#include <vulkan/vulkan_core.h>
 
 #include <Lyra/Assets.hpp>
+#include <Lyra/JobSystem.hpp>
 #include <Lyra/Rendering.hpp>
 #include <Lyra/Components.hpp>
 
@@ -361,7 +364,33 @@ TEST_CASE("editor::hot_reload::live_retained_mesh_and_compressed_bc_texture")
     bc_v1.subresources.push_back(TextureAsset::Subresource{.offset = 32u, .pitch = 8u, .width = 4u, .height = 4u});
     bc_v1.subresources.push_back(TextureAsset::Subresource{.offset = 40u, .pitch = 8u, .width = 2u, .height = 2u});
 
-    const uint bc_slot = tex_table->upload_texture(bc_guid, bc_v1);
+    // KTX2 stores smaller mips first. Exercise the loader's actual offsets and block pitches.
+    ktxTextureCreateInfo info{};
+    info.vkFormat  = VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
+    info.baseWidth = info.baseHeight = 8;
+    info.baseDepth = info.numFaces = info.numLayers = 1;
+    info.numDimensions                              = 2;
+    info.numLevels                                  = 3;
+    ktxTexture2* texture                            = nullptr;
+    REQUIRE_EQ(ktxTexture2_Create(&info, KTX_TEXTURE_CREATE_ALLOC_STORAGE, &texture), KTX_SUCCESS);
+    std::fill_n(texture->pData, texture->dataSize, 0x5a);
+    auto file    = harness.project().get_assets_root() / "Blocks.ktx2";
+    auto written = ktxTexture_WriteToNamedFile(ktxTexture(texture), file.string().c_str());
+    ktxTexture_Destroy(ktxTexture(texture));
+    REQUIRE_EQ(written, KTX_SUCCESS);
+    auto& server = harness.asset_server();
+    server.register_asset_entry(bc_guid, Path("app://Blocks.ktx2"), TextureAsset::type);
+    auto handle = server.load_asset<TextureAsset>(bc_guid);
+    REQUIRE(handle.has_value());
+    JobScheduler::wait_idle();
+    auto loaded = server.get_asset(*handle);
+    REQUIRE(loaded != nullptr);
+    CHECK_EQ(loaded->format, bc_v1.format);
+    REQUIRE_EQ(loaded->subresources.size(), 3u);
+    CHECK_EQ(loaded->subresources[0].pitch, 16u);
+    CHECK_EQ(loaded->subresources[2].pitch, 8u);
+    const uint bc_slot = tex_table->upload_texture(bc_guid, *loaded);
+    server.unload_asset(*handle);
     CHECK_NE(bc_slot, MaterialTextureTable::INVALID_TEXTURE_INDEX);
     CHECK_EQ(tex_table->lookup(bc_guid), bc_slot);
 
@@ -506,7 +535,7 @@ TEST_CASE("editor::asset_browser::managed_directory_duplicate_move_and_shortcut_
         CHECK_EQ(ams.get_path(copy_guid), "app://Archive/PropsPack_Copy/Materials/Hero.material");
     }
 
-    // 3. H8 regression: hovered AssetBrowser Ctrl+D duplicates ONLY the asset, NOT the selected scene entity
+    // 3. H8 regression: focused AssetBrowser Ctrl+D duplicates ONLY the asset, NOT the selected scene entity
     {
         EditorTestHarness isolated(EditorTestConfig{.width = 800, .height = 600, .docking = false, .mount_editor = false});
         GUIDescriptor     gui_desc{};
@@ -545,7 +574,9 @@ TEST_CASE("editor::asset_browser::managed_directory_duplicate_move_and_shortcut_
         iso_sel.select_only(iso_ent);
         usize before_entity_count = isolated.world().registry.view<NodeName>().size();
 
-        isolated.move_mouse(Vector2(400.0f, 300.0f));
+        isolated.click_at(Vector2(380.0f, 10.0f));
+        REQUIRE(isolated.step(2));
+        isolated.move_mouse(Vector2(-10.0f, -10.0f));
         REQUIRE(isolated.step(2));
         isolated.press_chord(KeyButton::D, ModifierKey::CTRL);
         REQUIRE(isolated.step(2));
@@ -554,7 +585,7 @@ TEST_CASE("editor::asset_browser::managed_directory_duplicate_move_and_shortcut_
         CHECK(fs::exists(isolated.project().get_assets_root() / "ShortcutTarget_Copy.material"));
         CHECK_EQ(isolated.world().registry.view<NodeName>().size(), before_entity_count);
 
-        // 4. 4.4 regression: Ctrl+X over hovered AssetBrowser does NOT cut the selected scene entity
+        // 4. 4.4 regression: Ctrl+X over focused AssetBrowser does NOT cut the selected scene entity
         isolated.press_chord(KeyButton::X, ModifierKey::CTRL);
         REQUIRE(isolated.step(2));
         CHECK_FALSE(iso_clip.has_data());
@@ -573,6 +604,16 @@ TEST_CASE("editor::asset_browser::managed_directory_duplicate_move_and_shortcut_
         REQUIRE(isolated.step(2));
         CHECK(isolated.world().registry.valid(iso_ent));
 
+        for (auto key : {KeyButton::A, KeyButton::C, KeyButton::V}) {
+            isolated.press_chord(key, ModifierKey::CTRL);
+            REQUIRE(isolated.step(2));
+            CHECK_FALSE(iso_clip.has_data());
+            CHECK_EQ(iso_sel.count(), 1u);
+            CHECK_EQ(isolated.world().registry.view<NodeName>().size(), before_entity_count);
+        }
+        isolated.press_key(KeyButton::F2);
+        REQUIRE(isolated.step(2));
+        CHECK_FALSE(ui::is_modal_active());
         for (const auto& id : iso_cmds) {
             ui::command::unregister_command(id);
         }
@@ -696,7 +737,7 @@ TEST_CASE("editor::renderer::targeted_texture_and_shader_invalidation_reverse_in
     constexpr AssetID other_mat_guid  = 0x55AA000020000002ULL;
 
     MaterialAsset shared_mat{};
-    shared_mat.shader_id        = "lyra:Standard";
+    shared_mat.shader_id        = "lyra:TestSelected";
     shared_mat.roughness_factor = 0.4f;
     shared_mat.albedo_map       = TextureAssetHandle(shared_tex_guid);
     shared_mat.set_texture("albedo_map", TextureAssetHandle(shared_tex_guid));
@@ -738,6 +779,9 @@ TEST_CASE("editor::renderer::targeted_texture_and_shader_invalidation_reverse_in
     render_world->invalidate_texture(shared_tex_guid);
     CHECK_EQ(render_world->get_last_invalidation_scanned_meshes(), 3u);
 
+    REQUIRE(harness.step(2));
+    render_world->invalidate_material_shader(shared_mat.shader_id);
+    CHECK_EQ(render_world->get_last_invalidation_scanned_meshes(), 3u);
     // Update material parameter and step to confirm all 3 dependent meshes update cleanly
     REQUIRE(render_world->set_material_param(shared_mat_guid, "roughness", 0.15f));
     REQUIRE(harness.step(2));

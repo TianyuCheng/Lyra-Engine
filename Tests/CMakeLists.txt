@@ -48,7 +48,8 @@ target_sources(lyra-editor-tests PRIVATE
   editor/test_editor_inspector.cpp
   editor/test_editor_hierarchy.cpp
 )
-target_link_libraries(lyra-editor-tests PRIVATE doctest::doctest lyra::editor)
+find_package(ktx REQUIRED)
+target_link_libraries(lyra-editor-tests PRIVATE doctest::doctest lyra::editor KTX::ktx)
 target_compile_definitions(lyra-editor-tests PRIVATE LYRA_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 add_dependencies(lyra-editor-tests lyra-headers-gen lyra-editor lyra-slang lyra-forward lyra-deferred)
 
