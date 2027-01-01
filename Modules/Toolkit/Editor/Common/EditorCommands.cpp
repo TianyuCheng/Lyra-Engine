@@ -40,16 +40,6 @@ static bool is_camera_capturing(AppContext& context)
     return false;
 }
 
-static bool is_panel_consuming_command(AppContext& context, StringView command_id)
-{
-    if (auto browser = context.services.try_get<AssetBrowserView*>()) {
-        if (browser->did_consume_command(command_id)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 static bool confirm_save_unpersisted_components(SceneManager& scene_mgr, bool& out_has_unpersisted)
 {
     auto unpersisted    = scene_mgr.find_unpersisted_components();
@@ -403,7 +393,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
             (void)cut_entity_action(context);
         },
         .is_enabled = [&context]() {
-            return !is_panel_consuming_command(context, "edit.cut") && is_edit_mode_available(context) && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
+            return is_edit_mode_available(context) && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
         },
     });
 
@@ -418,7 +408,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
             (void)copy_entity_action(context);
         },
         .is_enabled = [&context]() {
-            return !is_panel_consuming_command(context, "edit.copy") && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
+            return !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
         },
     });
 
@@ -434,7 +424,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
         },
         .is_enabled = [&context]() {
             auto clipboard = context.services.try_get<EditorClipboard*>();
-            return !is_panel_consuming_command(context, "edit.paste") && is_edit_mode_available(context) && !is_camera_capturing(context) && clipboard && clipboard->has_data();
+            return is_edit_mode_available(context) && !is_camera_capturing(context) && clipboard && clipboard->has_data();
         },
     });
 
@@ -449,7 +439,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
             (void)duplicate_entity_action(context);
         },
         .is_enabled = [&context]() {
-            return !is_panel_consuming_command(context, "edit.duplicate") && is_edit_mode_available(context) && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
+            return is_edit_mode_available(context) && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
         },
     });
 
@@ -464,7 +454,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
             (void)request_rename_entity(context);
         },
         .is_enabled = [&context]() {
-            return !is_panel_consuming_command(context, "edit.rename") && is_edit_mode_available(context) && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
+            return is_edit_mode_available(context) && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
         },
     });
 
@@ -479,7 +469,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
             (void)delete_entity_action(context);
         },
         .is_enabled = [&context]() {
-            return !is_panel_consuming_command(context, "edit.delete") && is_edit_mode_available(context) && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
+            return is_edit_mode_available(context) && !is_camera_capturing(context) && is_editable_entity(context, get_selected_entity(context));
         },
     });
 
@@ -494,7 +484,7 @@ void lyra::setup_editor_commands(AppContext& context, Vector<String>& ids)
             select_all_entities(context);
         },
         .is_enabled = [&context]() {
-            return !is_panel_consuming_command(context, "edit.select_all") && !is_camera_capturing(context) && context.services.try_get<World*>() != nullptr;
+            return !is_camera_capturing(context) && context.services.try_get<World*>() != nullptr;
         },
     });
 

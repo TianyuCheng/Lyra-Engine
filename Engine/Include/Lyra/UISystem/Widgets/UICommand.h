@@ -56,6 +56,9 @@ namespace lyra::ui
         // dispatches global shortcuts for registered commands (no-op if text input is active)
         void dispatch_shortcuts();
 
+        /// Claim a command for the focused panel before global shortcut dispatch.
+        void consume_shortcut(StringView id);
+
         // renders the command palette overlay if active and handles Ctrl+P toggle
         void palette();
 

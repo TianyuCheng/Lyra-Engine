@@ -372,7 +372,6 @@ void AssetBrowserView::bind(Application& app)
 
 void AssetBrowserView::update(AppContext& context)
 {
-    consumed_commands.clear();
 
     auto  vis    = context.services.try_get<EditorPanelVisibility*>();
     bool* p_open = vis ? &vis->show_assets : nullptr;
@@ -446,7 +445,7 @@ void AssetBrowserView::update(AppContext& context)
     ui::panel(LYRA_FILES_WINDOW_NAME, p_open, ui::PanelFlag::NoScroll, [&]() {
         handle_file_drop(context);
 
-        // keyboard shortcuts when panel is hovered and no text input / modal is active
+        // Route shortcuts to the focused panel, including its child windows.
         handle_panel_shortcuts();
 
         show_header_toolbar();
@@ -1437,7 +1436,7 @@ void AssetBrowserView::action_navigate_up()
 
 void AssetBrowserView::handle_panel_shortcuts()
 {
-    if (!ui::is_panel_hovered() || ui::is_any_item_active() || ui::is_text_input_active() || ui::is_modal_active()) {
+    if (!ui::is_panel_focused() || ui::is_any_item_active() || ui::is_text_input_active() || ui::is_modal_active()) {
         return;
     }
 
@@ -1459,31 +1458,31 @@ void AssetBrowserView::handle_panel_shortcuts()
     if (ui::is_key_down(KeyButton::CTRL)) {
         if (ui::is_key_pressed(KeyButton::A)) {
             action_select_all();
-            consumed_commands.insert("edit.select_all");
+            ui::command::consume_shortcut("edit.select_all");
             return;
         }
         if (ui::is_key_pressed(KeyButton::X)) {
-            // Consume Ctrl/Cmd+X while browser is hovered so it cannot cut a scene entity behind the panel (4.4).
-            consumed_commands.insert("edit.cut");
+            // Consume Ctrl/Cmd+X while browser is focused so it cannot cut a scene entity behind the panel (4.4).
+            ui::command::consume_shortcut("edit.cut");
             return;
         }
         if (ui::is_key_pressed(KeyButton::C)) {
             (void)action_copy_selected();
-            consumed_commands.insert("edit.copy");
+            ui::command::consume_shortcut("edit.copy");
             return;
         }
         if (ui::is_key_pressed(KeyButton::V)) {
             if (!is_read_only()) {
                 (void)action_paste_into_current();
             }
-            consumed_commands.insert("edit.paste");
+            ui::command::consume_shortcut("edit.paste");
             return;
         }
         if (ui::is_key_pressed(KeyButton::D)) {
             if (!is_read_only()) {
                 (void)action_duplicate_selected();
             }
-            consumed_commands.insert("edit.duplicate");
+            ui::command::consume_shortcut("edit.duplicate");
             return;
         }
     }
@@ -1494,7 +1493,7 @@ void AssetBrowserView::handle_panel_shortcuts()
             open_rename_modal = true;
             strncpy_s(rename_buffer, sizeof(rename_buffer), selection.items[0].c_str(), sizeof(rename_buffer) - 1);
         }
-        consumed_commands.insert("edit.rename");
+        ui::command::consume_shortcut("edit.rename");
         return;
     }
 
@@ -1505,7 +1504,7 @@ void AssetBrowserView::handle_panel_shortcuts()
             show_delete_modal = true;
             open_delete_modal = true;
         }
-        consumed_commands.insert("edit.delete");
+        ui::command::consume_shortcut("edit.delete");
     }
 }
 
@@ -1543,6 +1542,7 @@ bool AssetBrowserView::action_import_file()
         return false;
     }
 
+    if (ams) ams->notify_source_changed();
     if (auto server = get_asset_server(); server && server->has_cooker_for(dst)) {
         Path rel = fs::relative(dst, root, ec);
         if (!ec && !rel.empty()) {
@@ -2060,6 +2060,7 @@ void AssetBrowserView::handle_file_drop(AppContext& context)
         Path dst = curr / src.filename();
         try {
             fs::copy_file(src, dst, fs::copy_options::overwrite_existing);
+            if (ams) ams->notify_source_changed();
             spdlog::info("Copied dropped file to: {}", dst.string());
         } catch (const std::exception& e) {
             spdlog::error("Failed to copy dropped file {}: {}", path_str, e.what());

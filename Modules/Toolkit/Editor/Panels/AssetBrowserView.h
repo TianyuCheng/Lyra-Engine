@@ -95,9 +95,6 @@ namespace lyra
         bool  locate_asset(StringView vpath_or_rel);
         auto  get_asset_thumbnail(StringView vpath) const -> std::pair<GUITextureHandle, Vector2>;
 
-        bool did_consume_delete_key() const { return did_consume_command("edit.delete"); }
-        bool did_consume_command(StringView command_id) const { return consumed_commands.contains(String(command_id)); }
-
         void bind(Application& app);
 
         void update(AppContext& context);
@@ -253,10 +250,9 @@ namespace lyra
         Vector<HistoryEntry>   history        = {};
         usize                  history_cursor = 0;
 
-        Path            next_path;
-        bool            needs_refresh     = false;
-        bool            force_refresh     = false;
-        HashSet<String> consumed_commands = {};
+        Path next_path;
+        bool needs_refresh = false;
+        bool force_refresh = false;
     };
 } // namespace lyra
 

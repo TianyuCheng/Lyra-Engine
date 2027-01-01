@@ -16,6 +16,8 @@ struct PaletteState
 };
 
 static Vector<CommandDescriptor> g_commands;
+static HashSet<String>           g_consumed;
+static int                       g_consumed_frame = -1;
 static PaletteState              g_palette;
 static int                       g_palette_action_frame = -1;
 
@@ -212,6 +214,7 @@ bool lyra::ui::command::execute(StringView id)
 void lyra::ui::command::clear()
 {
     g_commands.clear();
+    g_consumed.clear();
     g_palette              = {};
     g_palette_action_frame = -1;
 }
@@ -268,6 +271,15 @@ bool lyra::ui::command::is_palette_open()
     return g_palette.is_open;
 }
 
+void lyra::ui::command::consume_shortcut(StringView id)
+{
+    if (current_ui_frame() != g_consumed_frame) {
+        g_consumed.clear();
+        g_consumed_frame = current_ui_frame();
+    }
+    g_consumed.emplace(id);
+}
+
 void lyra::ui::command::dispatch_shortcuts()
 {
     // do not trigger shortcuts when typing into text boxes, inside a modal, or when palette is open
@@ -305,6 +317,7 @@ void lyra::ui::command::dispatch_shortcuts()
         }
 
         if (mod_ok && shift == req_shift && alt == req_alt && ui::is_key_pressed(key)) {
+            if (g_consumed_frame == current_ui_frame() && g_consumed.contains(String(cmd.id))) return;
             if (!cmd.is_enabled || cmd.is_enabled()) {
                 if (cmd.action) {
                     cmd.action();
