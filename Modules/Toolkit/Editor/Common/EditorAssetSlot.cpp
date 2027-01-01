@@ -105,16 +105,12 @@ static void scan_disk_assets_for_type(
     const Path&               root_dir,
     StringView                scheme,
     UUID                      type_id,
-    AssetServer*              ams,
     HashSet<GUID>&            seen_guids,
     HashSet<String>&          seen_vpaths,
     Vector<AssetPickerEntry>& out)
 {
-    if (root_dir.empty() || !fs::exists(root_dir)) {
-        return;
-    }
-
     std::error_code ec;
+    if (root_dir.empty() || !fs::exists(root_dir, ec)) return;
     for (auto it = fs::recursive_directory_iterator(root_dir, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
         if (!it->is_regular_file(ec)) {
             continue;
@@ -135,13 +131,8 @@ static void scan_disk_assets_for_type(
             continue;
         }
 
-        GUID guid = ams ? ams->get_guid(vpath.c_str()) : 0;
-        if (guid != 0 && seen_guids.contains(guid)) {
-            continue;
-        }
-        if (guid == 0) {
-            guid = deterministic_guid(0, vpath);
-        }
+        GUID guid = deterministic_guid(0, vpath);
+        if (seen_guids.contains(guid)) continue;
 
         seen_vpaths.insert(vpath);
         seen_guids.insert(guid);
@@ -153,6 +144,97 @@ static void scan_disk_assets_for_type(
             .is_builtin   = false,
         });
     }
+}
+
+static Vector<AssetPickerEntry> build_index(UUID type_id, const Vector<AssetRegistryInfo>& registry, const Path& app_root, const Path& sys_root)
+{
+    Vector<AssetPickerEntry> entries;
+    HashSet<GUID>            seen_guids;
+    HashSet<String>          seen_vpaths;
+
+    // built-in procedural meshes / materials
+    if (type_id == MeshAsset::type) {
+        const std::pair<GUID, CString> builtins[] = {
+            {PROCEDURAL_CUBE_GUID, "Procedural: Cube"},
+            {PROCEDURAL_SPHERE_GUID, "Procedural: Sphere"},
+            {PROCEDURAL_PLANE_GUID, "Procedural: Plane"},
+            {PROCEDURAL_CYLINDER_GUID, "Procedural: Cylinder"},
+            {PROCEDURAL_ICOSPHERE_GUID, "Procedural: Icosphere"},
+        };
+        for (const auto& [guid, name] : builtins) {
+            seen_guids.insert(guid);
+            entries.push_back(AssetPickerEntry{
+                .guid         = guid,
+                .type         = MeshAsset::type,
+                .display_name = name,
+                .vpath        = "",
+                .is_builtin   = true,
+            });
+        }
+    } else if (type_id == MaterialAsset::type) {
+        const std::pair<GUID, CString> builtins[] = {
+            {PROCEDURAL_MATERIAL_CUBE_GUID, "Built-in: Cube Material"},
+            {PROCEDURAL_MATERIAL_SPHERE_GUID, "Built-in: Sphere Material"},
+            {PROCEDURAL_MATERIAL_GROUND_GUID, "Built-in: Ground Material"},
+        };
+        for (const auto& [guid, name] : builtins) {
+            seen_guids.insert(guid);
+            entries.push_back(AssetPickerEntry{
+                .guid         = guid,
+                .type         = MaterialAsset::type,
+                .display_name = name,
+                .vpath        = "",
+                .is_builtin   = true,
+            });
+        }
+    }
+
+    for (const auto& info : registry) {
+        if (info.guid == 0 || seen_guids.contains(info.guid)) {
+            continue;
+        }
+        seen_guids.insert(info.guid);
+        if (!info.path.empty()) {
+            seen_vpaths.insert(info.path);
+        }
+        VFSPath vp   = VFSPath::parse(info.path);
+        Path    p    = vp.is_valid() ? Path(vp.path) : Path(info.path);
+        String  name = p.filename().string();
+        if (name.empty()) {
+            name = info.path;
+        }
+        entries.push_back(AssetPickerEntry{
+            .guid         = info.guid,
+            .type         = info.type,
+            .display_name = std::move(name),
+            .vpath        = info.path,
+            .is_builtin   = false,
+        });
+    }
+    scan_disk_assets_for_type(app_root, vfs::SchemeApp, type_id, seen_guids, seen_vpaths, entries);
+    scan_disk_assets_for_type(sys_root, vfs::SchemeSys, type_id, seen_guids, seen_vpaths, entries);
+
+    std::sort(entries.begin(), entries.end(), [](const AssetPickerEntry& a, const AssetPickerEntry& b) {
+        if (a.is_builtin != b.is_builtin) {
+            return a.is_builtin > b.is_builtin;
+        }
+        return to_lower_copy(a.display_name) < to_lower_copy(b.display_name);
+    });
+
+    return entries;
+}
+
+static auto index_job(AppContext& context, UUID type_id)
+{
+    auto                  ams     = context.services.try_get<AssetServer*>();
+    auto                  browser = context.services.try_get<AssetBrowserView*>();
+    Optional<AssetTypeID> filter  = type_id == UUID{} ? std::nullopt : Optional<AssetTypeID>(type_id);
+    // No editor or server references escape to the worker.
+    return [type_id, registry = ams ? ams->list_assets(filter) : Vector<AssetRegistryInfo>{},
+               app = browser ? browser->get_app_root() : Path{},
+               sys = browser ? browser->get_sys_root() : Path{}] {
+        return build_index(type_id, registry, app, sys);
+    };
 }
 
 // -----------------------------------------------------------------------------
@@ -202,11 +284,12 @@ void EditorAssetPickerState::close()
 
 void EditorAssetPickerState::invalidate_cache()
 {
+    ++generation;
     cached_entries.clear();
     cached_ams_revision = 0;
 }
 
-const Vector<AssetPickerEntry>& EditorAssetPickerState::get_compatible_assets(AppContext& context, UUID type_id)
+void EditorAssetPickerState::refresh_revision(AppContext& context)
 {
     auto        ams      = context.services.try_get<AssetServer*>();
     auto        browser  = context.services.try_get<AssetBrowserView*>();
@@ -215,12 +298,16 @@ const Vector<AssetPickerEntry>& EditorAssetPickerState::get_compatible_assets(Ap
     Path        sys_root = browser ? browser->get_sys_root() : Path{};
 
     if (cached_ams_revision != ams_rev || cached_app_root != app_root || cached_sys_root != sys_root) {
-        cached_entries.clear();
+        invalidate_cache();
         cached_ams_revision = ams_rev;
         cached_app_root     = app_root;
         cached_sys_root     = sys_root;
     }
+}
 
+const Vector<AssetPickerEntry>& EditorAssetPickerState::get_compatible_assets(AppContext& context, UUID type_id)
+{
+    refresh_revision(context);
     auto it = cached_entries.find(type_id);
     if (it != cached_entries.end()) {
         return it->second;
@@ -262,88 +349,24 @@ String lyra::format_asset_display_name(AppContext& context, GUID guid, UUID type
 
 Vector<AssetPickerEntry> lyra::collect_compatible_assets(AppContext& context, UUID type_id)
 {
-    Vector<AssetPickerEntry> entries;
-    HashSet<GUID>            seen_guids;
-    HashSet<String>          seen_vpaths;
+    return index_job(context, type_id)();
+}
 
-    // built-in procedural meshes / materials
-    if (type_id == MeshAsset::type) {
-        const std::pair<GUID, CString> builtins[] = {
-            {PROCEDURAL_CUBE_GUID, "Procedural: Cube"},
-            {PROCEDURAL_SPHERE_GUID, "Procedural: Sphere"},
-            {PROCEDURAL_PLANE_GUID, "Procedural: Plane"},
-            {PROCEDURAL_CYLINDER_GUID, "Procedural: Cylinder"},
-            {PROCEDURAL_ICOSPHERE_GUID, "Procedural: Icosphere"},
-        };
-        for (const auto& [guid, name] : builtins) {
-            seen_guids.insert(guid);
-            entries.push_back(AssetPickerEntry{
-                .guid         = guid,
-                .type         = MeshAsset::type,
-                .display_name = name,
-                .vpath        = "",
-                .is_builtin   = true,
-            });
-        }
-    } else if (type_id == MaterialAsset::type) {
-        const std::pair<GUID, CString> builtins[] = {
-            {PROCEDURAL_MATERIAL_CUBE_GUID, "Built-in: Cube Material"},
-            {PROCEDURAL_MATERIAL_SPHERE_GUID, "Built-in: Sphere Material"},
-            {PROCEDURAL_MATERIAL_GROUND_GUID, "Built-in: Ground Material"},
-        };
-        for (const auto& [guid, name] : builtins) {
-            seen_guids.insert(guid);
-            entries.push_back(AssetPickerEntry{
-                .guid         = guid,
-                .type         = MaterialAsset::type,
-                .display_name = name,
-                .vpath        = "",
-                .is_builtin   = true,
-            });
-        }
+const Vector<AssetPickerEntry>* EditorAssetPickerState::poll_assets(AppContext& context, UUID type_id)
+{
+    refresh_revision(context);
+    if (pending.valid() && pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        auto result = pending.get();
+        if (pending_generation == generation) cached_entries.insert_or_assign(pending_type, std::move(result));
     }
-
-    auto ams = context.services.try_get<AssetServer*>();
-    if (ams) {
-        Optional<AssetTypeID> filter = (type_id == UUID{}) ? std::nullopt : Optional<AssetTypeID>(type_id);
-        for (const auto& info : ams->list_assets(filter)) {
-            if (info.guid == 0 || seen_guids.contains(info.guid)) {
-                continue;
-            }
-            seen_guids.insert(info.guid);
-            if (!info.path.empty()) {
-                seen_vpaths.insert(info.path);
-            }
-            VFSPath vp   = VFSPath::parse(info.path);
-            Path    p    = vp.is_valid() ? Path(vp.path) : Path(info.path);
-            String  name = p.filename().string();
-            if (name.empty()) {
-                name = info.path;
-            }
-            entries.push_back(AssetPickerEntry{
-                .guid         = info.guid,
-                .type         = info.type,
-                .display_name = std::move(name),
-                .vpath        = info.path,
-                .is_builtin   = false,
-            });
-        }
+    if (auto it = cached_entries.find(type_id); it != cached_entries.end()) return &it->second;
+    if (!pending.valid()) {
+        ++disk_scan_count;
+        pending_generation = generation;
+        pending_type       = type_id;
+        pending            = std::async(std::launch::async, index_job(context, type_id));
     }
-
-    // also discover un-registered standalone files on disk matching this asset type
-    if (auto browser = context.services.try_get<AssetBrowserView*>()) {
-        scan_disk_assets_for_type(browser->get_app_root(), vfs::SchemeApp, type_id, ams, seen_guids, seen_vpaths, entries);
-        scan_disk_assets_for_type(browser->get_sys_root(), vfs::SchemeSys, type_id, ams, seen_guids, seen_vpaths, entries);
-    }
-
-    std::sort(entries.begin(), entries.end(), [](const AssetPickerEntry& a, const AssetPickerEntry& b) {
-        if (a.is_builtin != b.is_builtin) {
-            return a.is_builtin > b.is_builtin;
-        }
-        return to_lower_copy(a.display_name) < to_lower_copy(b.display_name);
-    });
-
-    return entries;
+    return nullptr;
 }
 
 Optional<GUID> lyra::resolve_asset_guid_for_type(AppContext& context, StringView vpath, UUID expected_type)
@@ -522,8 +545,12 @@ void lyra::render_asset_picker_modal(AppContext& context, EditorAssetPickerState
         },
             picker.current_guid == 0 ? ui::ButtonRole::Primary : ui::ButtonRole::Ghost);
 
-        const auto& entries = picker.get_compatible_assets(context, picker.filter_type);
-        usize       shown   = 0;
+        auto it        = picker.cached_entries.find(picker.filter_type);
+        auto available = it == picker.cached_entries.end() ? nullptr : &it->second;
+        if (!available) ui::label("Indexing assets…", ui::StatusRole::Muted);
+        static const Vector<AssetPickerEntry> empty;
+        const auto&                           entries = available ? *available : empty;
+        usize                                 shown   = 0;
 
         for (const auto& entry : entries) {
             if (!filter_lower.empty()) {
@@ -553,7 +580,7 @@ void lyra::render_asset_picker_modal(AppContext& context, EditorAssetPickerState
             ++shown;
         }
 
-        if (shown == 0) {
+        if (available && shown == 0) {
             ui::label("No matching assets found", ui::StatusRole::Muted);
         }
 

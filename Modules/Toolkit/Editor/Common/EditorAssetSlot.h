@@ -8,6 +8,7 @@
 #include <Lyra/Utilities/UUID.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Pointer.h>
+#include <Lyra/Utilities/Promise.h>
 #include <Lyra/Utilities/Collections.h>
 
 namespace lyra
@@ -41,8 +42,10 @@ namespace lyra
         auto get_active_slot_key() const -> StringView { return active_slot_key; }
 
         // cached typed asset index (invalidated by AssetServer revision or root changes, S1)
-        auto  get_compatible_assets(AppContext& context, UUID type_id = {}) -> const Vector<AssetPickerEntry>&;
-        void  invalidate_cache();
+        auto get_compatible_assets(AppContext& context, UUID type_id = {}) -> const Vector<AssetPickerEntry>&;
+        void invalidate_cache();
+        // Poll once per frame. A null result means the worker is still indexing.
+        auto  poll_assets(AppContext& context, UUID type_id) -> const Vector<AssetPickerEntry>*;
         ulong get_disk_scan_count() const { return disk_scan_count; }
         void  reset_disk_scan_count() { disk_scan_count = 0; }
 
@@ -62,6 +65,13 @@ namespace lyra
         Path                                    cached_app_root     = {};
         Path                                    cached_sys_root     = {};
         ulong                                   disk_scan_count     = 0;
+
+    private:
+        void                             refresh_revision(AppContext& context);
+        Future<Vector<AssetPickerEntry>> pending;
+        UUID                             pending_type       = {};
+        ulong                            generation         = 0;
+        ulong                            pending_generation = 0;
     };
 
     // --- asset reference resolution & picker helpers ---

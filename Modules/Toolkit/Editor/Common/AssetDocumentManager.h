@@ -41,6 +41,7 @@ namespace lyra
         MaterialValidationResult validation        = {};
         PipelineAsset            pipeline          = {};
         Path                     import_path       = {};
+        JSON                     baseline_import   = {};
         JSON                     import_json       = {};
         bool                     has_import        = false;
         bool                     import_dirty      = false;
@@ -56,6 +57,7 @@ namespace lyra
     public:
         bool open(AppContext& context, const Path& file_path, StringView vpath = "");
         void clear_active();
+        bool resume_dirty(AppContext& context);
 
         bool is_open() const { return active_doc.kind != InspectedAssetKind::NONE; }
         auto active() -> AssetDocumentState& { return active_doc; }
@@ -82,6 +84,7 @@ namespace lyra
         static auto make_doc_key(InspectedAssetKind kind, AssetID guid, bool has_managed_guid, const Path& file_path) -> String;
 
     private:
+        bool save_source(AppContext& context);
         void stash_active_if_needed();
 
         AssetDocumentState                  active_doc;

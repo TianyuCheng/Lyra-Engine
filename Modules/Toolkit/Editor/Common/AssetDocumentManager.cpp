@@ -303,8 +303,9 @@ bool AssetDocumentManager::open(AppContext& context, const Path& file_path, Stri
         try {
             std::ifstream f(next.import_path);
             if (f.is_open()) {
-                next.import_json = JSON::parse(f);
-                next.has_import  = next.import_json.is_object();
+                next.import_json     = JSON::parse(f);
+                next.baseline_import = next.import_json;
+                next.has_import      = next.import_json.is_object();
             }
         } catch (...) {
             next.has_import = false;
@@ -312,6 +313,18 @@ bool AssetDocumentManager::open(AppContext& context, const Path& file_path, Stri
     }
 
     active_doc = std::move(next);
+    return true;
+}
+
+bool AssetDocumentManager::resume_dirty(AppContext& context)
+{
+    stash_active_if_needed();
+    if (dirty_docs.empty()) return false;
+    auto key = make_doc_key(active_doc.kind, active_doc.guid, active_doc.has_managed_guid, active_doc.file_path);
+    auto it  = dirty_docs.find(key);
+    if (it == dirty_docs.end() || ++it == dirty_docs.end()) it = dirty_docs.begin();
+    active_doc = it->second;
+    resolve_current_paths(context, active_doc);
     return true;
 }
 
@@ -433,12 +446,34 @@ bool AssetDocumentManager::save_import_metadata(AppContext& context, bool trigge
         return false;
     }
 
-    if (!write_all_text(active_doc.import_path, active_doc.import_json.dump(2))) {
+    // A source inspector and a standalone metadata tab can edit the same
+    // sidecar. Merge disjoint edits and refuse to overwrite competing values.
+    std::ifstream file(active_doc.import_path);
+    auto          merged = JSON::parse(file, nullptr, false);
+    if (!merged.is_object()) {
+        active_doc.status_notice = "Cannot read the current .import metadata";
+        return false;
+    }
+    file.close();
+    for (const auto& [key, value] : active_doc.import_json.items()) {
+        auto& base = active_doc.baseline_import;
+        if (base.contains(key) && base.at(key) == value) continue;
+        if (merged.contains(key) && merged.at(key) == value) continue;
+        if (merged.contains(key) != base.contains(key) || (base.contains(key) && merged.at(key) != base.at(key))) {
+            active_doc.status_notice = "Conflicting .import edit to " + key + ". Reload to review.";
+            sync_active_dirty_doc();
+            return false;
+        }
+        merged[key] = value;
+    }
+    if (!write_all_text(active_doc.import_path, merged.dump(2))) {
         active_doc.status_notice = "Failed to save .import metadata";
         return false;
     }
 
-    active_doc.import_dirty = false;
+    active_doc.import_json     = merged;
+    active_doc.baseline_import = std::move(merged);
+    active_doc.import_dirty    = false;
     if (active_doc.kind == InspectedAssetKind::IMPORT_META) {
         active_doc.dirty = false;
     }
@@ -462,6 +497,15 @@ bool AssetDocumentManager::save_import_metadata(AppContext& context, bool trigge
 }
 
 bool AssetDocumentManager::save_active(AppContext& context)
+{
+    if (!is_open() || active_doc.read_only) return false;
+    if (active_doc.kind == InspectedAssetKind::IMPORT_META || active_doc.kind == InspectedAssetKind::GENERIC)
+        return active_doc.has_import && save_import_metadata(context, false);
+    if ((active_doc.dirty || !active_doc.import_dirty) && !save_source(context)) return false;
+    return !active_doc.import_dirty || save_import_metadata(context, false);
+}
+
+bool AssetDocumentManager::save_source(AppContext& context)
 {
     if (!is_open() || active_doc.read_only || active_doc.file_path.empty()) {
         return false;
@@ -538,12 +582,7 @@ bool AssetDocumentManager::save_active(AppContext& context)
             return true;
         }
         case InspectedAssetKind::IMPORT_META:
-            return save_import_metadata(context, false);
         case InspectedAssetKind::GENERIC:
-            if (active_doc.has_import && active_doc.import_dirty) {
-                return save_import_metadata(context, false);
-            }
-            return false;
         case InspectedAssetKind::NONE:
         default:
             return false;
@@ -598,15 +637,8 @@ bool AssetDocumentManager::save_all_dirty(AppContext& context)
         if (it == dirty_docs.end()) {
             continue;
         }
-        active_doc  = it->second;
-        bool doc_ok = true;
-        if (active_doc.dirty) {
-            doc_ok &= save_active(context);
-        }
-        if (active_doc.import_dirty) {
-            doc_ok &= save_import_metadata(context, false);
-        }
-        all_ok &= doc_ok;
+        active_doc = it->second;
+        if (!save_active(context)) all_ok = false;
     }
 
     if (saved_active.kind != InspectedAssetKind::NONE) {
@@ -616,6 +648,14 @@ bool AssetDocumentManager::save_all_dirty(AppContext& context)
         } else {
             active_doc = saved_active;
             resolve_current_paths(context, active_doc);
+            if (active_doc.has_import) {
+                std::ifstream file(active_doc.import_path);
+                auto          current = JSON::parse(file, nullptr, false);
+                if (current.is_object()) {
+                    active_doc.import_json     = current;
+                    active_doc.baseline_import = std::move(current);
+                }
+            }
             active_doc.dirty        = false;
             active_doc.import_dirty = false;
             if (active_doc.kind == InspectedAssetKind::MATERIAL) {
@@ -639,6 +679,7 @@ void AssetDocumentManager::discard_all_dirty(AppContext& context)
         }
     }
     dirty_docs.clear();
+    if (active_doc.import_dirty && !revert_active(context)) active_doc = {};
     if (active_doc.kind == InspectedAssetKind::MATERIAL) {
         active_doc.material = active_doc.baseline_material;
     }
