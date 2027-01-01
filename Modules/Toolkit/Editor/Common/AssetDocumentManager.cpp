@@ -452,11 +452,12 @@ bool AssetDocumentManager::save_import_metadata(AppContext& context, bool trigge
     auto          merged = JSON::parse(file, nullptr, false);
     if (!merged.is_object()) {
         active_doc.status_notice = "Cannot read the current .import metadata";
+        sync_active_dirty_doc();
         return false;
     }
     file.close();
+    const auto& base = active_doc.baseline_import;
     for (const auto& [key, value] : active_doc.import_json.items()) {
-        auto& base = active_doc.baseline_import;
         if (base.contains(key) && base.at(key) == value) continue;
         if (merged.contains(key) && merged.at(key) == value) continue;
         if (merged.contains(key) != base.contains(key) || (base.contains(key) && merged.at(key) != base.at(key))) {
@@ -466,8 +467,21 @@ bool AssetDocumentManager::save_import_metadata(AppContext& context, bool trigge
         }
         merged[key] = value;
     }
+    if (base.is_object()) {
+        for (const auto& [key, base_value] : base.items()) {
+            if (active_doc.import_json.contains(key)) continue;
+            if (!merged.contains(key)) continue;
+            if (merged.at(key) != base_value) {
+                active_doc.status_notice = "Conflicting .import edit to " + key + ". Reload to review.";
+                sync_active_dirty_doc();
+                return false;
+            }
+            merged.erase(key);
+        }
+    }
     if (!write_all_text(active_doc.import_path, merged.dump(2))) {
         active_doc.status_notice = "Failed to save .import metadata";
+        sync_active_dirty_doc();
         return false;
     }
 
@@ -624,8 +638,12 @@ bool AssetDocumentManager::save_all_dirty(AppContext& context)
         return true;
     }
 
-    AssetDocumentState saved_active = active_doc;
-    Vector<String>     keys;
+    AssetDocumentState           saved_active = active_doc;
+    String                       active_key   = (saved_active.kind != InspectedAssetKind::NONE)
+                                                    ? make_doc_key(saved_active.kind, saved_active.guid, saved_active.has_managed_guid, saved_active.file_path)
+                                                    : String();
+    Optional<AssetDocumentState> updated_active;
+    Vector<String>               keys;
     keys.reserve(dirty_docs.size());
     for (const auto& [k, _] : dirty_docs) {
         keys.push_back(k);
@@ -638,15 +656,18 @@ bool AssetDocumentManager::save_all_dirty(AppContext& context)
             continue;
         }
         active_doc = it->second;
-        if (!save_active(context)) all_ok = false;
+        bool ok    = save_active(context);
+        if (!ok) all_ok = false;
+        if (ok && key == active_key) {
+            updated_active = active_doc;
+        }
     }
 
     if (saved_active.kind != InspectedAssetKind::NONE) {
-        String active_key = make_doc_key(saved_active.kind, saved_active.guid, saved_active.has_managed_guid, saved_active.file_path);
         if (auto it = dirty_docs.find(active_key); it != dirty_docs.end()) {
             active_doc = it->second;
         } else {
-            active_doc = saved_active;
+            active_doc = updated_active.has_value() ? std::move(*updated_active) : saved_active;
             resolve_current_paths(context, active_doc);
             if (active_doc.has_import) {
                 std::ifstream file(active_doc.import_path);
@@ -670,6 +691,7 @@ bool AssetDocumentManager::save_all_dirty(AppContext& context)
 
 void AssetDocumentManager::discard_all_dirty(AppContext& context)
 {
+    const bool active_was_dirty = active_doc.dirty || active_doc.import_dirty;
     stash_active_if_needed();
     if (auto rw = context.services.try_get<RenderWorld*>()) {
         for (const auto& [_, doc] : dirty_docs) {
@@ -679,7 +701,7 @@ void AssetDocumentManager::discard_all_dirty(AppContext& context)
         }
     }
     dirty_docs.clear();
-    if (active_doc.import_dirty && !revert_active(context)) active_doc = {};
+    if (active_was_dirty && !revert_active(context)) active_doc = {};
     if (active_doc.kind == InspectedAssetKind::MATERIAL) {
         active_doc.material = active_doc.baseline_material;
     }

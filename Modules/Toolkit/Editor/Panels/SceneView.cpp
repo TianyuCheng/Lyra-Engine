@@ -937,8 +937,9 @@ void SceneView::finish_gizmo_drag(AppContext& context)
         return;
     }
 
-    auto world = context.services.try_get<World*>();
-    auto truth = context.services.try_get<EditorTruth*>();
+    auto world     = context.services.try_get<World*>();
+    auto truth     = context.services.try_get<EditorTruth*>();
+    auto scene_mgr = context.services.try_get<SceneManager*>();
     if (truth && world && !gizmo_drag_entries.empty()) {
         String label = "Transform";
         if (gizmo_drag_entries.size() == 1) {
@@ -951,11 +952,17 @@ void SceneView::finish_gizmo_drag(AppContext& context)
             label = "Transform " + std::to_string(gizmo_drag_entries.size()) + " Entities";
         }
 
-        ScopedTransaction transaction(truth, std::move(label));
-        for (auto& entry : gizmo_drag_entries) {
-            if (!world->registry.valid(entry.entity) || !world->any_of<TransformLocal>(entry.entity)) continue;
-            truth->begin_modify_component(*world, entry.entity, "TransformLocal", std::move(entry.before), "Transform");
-            truth->end_modify(*world, entry.entity);
+        bool any_committed = false;
+        {
+            ScopedTransaction transaction(truth, std::move(label));
+            for (auto& entry : gizmo_drag_entries) {
+                if (!world->registry.valid(entry.entity) || !world->any_of<TransformLocal>(entry.entity)) continue;
+                truth->begin_modify_component(*world, entry.entity, "TransformLocal", std::move(entry.before), "Transform");
+                if (truth->end_modify(*world, entry.entity)) any_committed = true;
+            }
+        }
+        if (any_committed && scene_mgr) {
+            scene_mgr->set_dirty(true);
         }
     }
 
@@ -1109,7 +1116,7 @@ void SceneView::handle_gizmo(AppContext& context)
             local_transform.flags.set(TransformFlag::LOCAL_DIRTY);
         }
 
-        if (scene_mgr) {
+        if (scene_mgr && (!truth || !truth->is_edit_mode())) {
             scene_mgr->set_dirty(true);
         }
     } else if (gizmo_dragging && !ui::gizmo::is_using()) {

@@ -41,12 +41,11 @@ void ComponentEditSession::begin_single(
             truth->begin_modify_component(world, entity, comp_name, std::move(before_comp), std::move(label));
             if (keep_open) {
                 single = PendingSingle{true, entity, String(comp_name)};
-            } else {
-                truth->end_modify(world, entity);
+            } else if (truth->end_modify(world, entity) && scene_mgr) {
+                scene_mgr->set_dirty(true);
             }
         }
-    }
-    if (scene_mgr) {
+    } else if (scene_mgr) {
         scene_mgr->set_dirty(true);
     }
 }
@@ -98,7 +97,10 @@ void ComponentEditSession::begin_transforms(AppContext& context, World& world, V
 {
     if (is_tracking_multi(targets, "TransformLocal")) return;
     ComponentDescriptor transform{
-        .name     = "TransformLocal",
+        .name        = "TransformLocal",
+        .is_disabled = [](const World& w, SceneNode node) -> bool {
+            return w.registry.valid(node.entity) && w.any_of<Disabled<TransformLocal>>(node);
+        },
         .snapshot = [](const World& w, SceneNode node) -> ComponentData {
             if (!w.registry.valid(node.entity) || !w.any_of<TransformLocal>(node)) return nullptr;
             return make_component_snapshot(w.get_component<TransformLocal>(node));
@@ -110,10 +112,13 @@ void ComponentEditSession::begin_transforms(AppContext& context, World& world, V
 
 void ComponentEditSession::flush(AppContext& context, World& world)
 {
+    auto scene_mgr = context.services.try_get<SceneManager*>();
     if (single.active) {
         if (auto truth = context.services.try_get<EditorTruth*>()) {
             if (single.entity != entt::null && world.registry.valid(single.entity)) {
-                truth->end_modify(world, single.entity);
+                if (truth->end_modify(world, single.entity) && scene_mgr) {
+                    scene_mgr->set_dirty(true);
+                }
             } else {
                 truth->cancel_modify();
             }
@@ -145,6 +150,7 @@ void ComponentEditSession::flush(AppContext& context, World& world)
                     after_snap.type_name = multi.component_name;
                     if (multi.component_name == "TransformLocal" && world.any_of<TransformLocal>(e)) {
                         after_snap.data          = make_component_snapshot(world.get_component<TransformLocal>(e));
+                        after_snap.disabled      = world.any_of<Disabled<TransformLocal>>(e);
                         after_snap.payload_bytes = sizeof(TransformLocal);
                     } else if (desc && desc->snapshot && desc->has_component && desc->has_component(world, SceneNode(e))) {
                         after_snap.data          = desc->snapshot(world, SceneNode(e));
@@ -159,6 +165,9 @@ void ComponentEditSession::flush(AppContext& context, World& world)
                         .before         = std::move(multi.before_components[i]),
                         .after          = std::move(after_snap),
                     };
+                    if (EditorTruth::is_component_delta_noop(delta, desc)) {
+                        continue;
+                    }
                     tx.ops.push_back(TruthOp{
                         .kind  = TruthOpKind::MODIFY_COMPONENT,
                         .delta = std::move(delta),
@@ -167,6 +176,9 @@ void ComponentEditSession::flush(AppContext& context, World& world)
             }
             if (!tx.ops.empty()) {
                 truth->commit(std::move(tx));
+                if (scene_mgr) {
+                    scene_mgr->set_dirty(true);
+                }
             }
         }
         multi = {};

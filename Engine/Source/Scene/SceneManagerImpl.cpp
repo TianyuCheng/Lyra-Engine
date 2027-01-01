@@ -204,8 +204,7 @@ SceneNode SceneManager::Impl::spawn_scene_internal(const SceneAsset& scene, cons
         return SceneNode{};
     }
 
-    SceneTree::BatchGuard batch(hierarchy);
-    Vector<SceneNode>     created_nodes(scene.nodes.size());
+    Vector<SceneNode> created_nodes(scene.nodes.size());
 
     // determine unique name for the root node
     String root_name = params.name;
@@ -226,50 +225,54 @@ SceneNode SceneManager::Impl::spawn_scene_internal(const SceneAsset& scene, cons
     }
     root_name = resolve_unique_name(target_parent, root_name);
 
-    // create entities and populate components
-    for (usize i = 0; i < scene.nodes.size(); ++i) {
-        const auto& src_node  = scene.nodes[i];
-        String      node_name = (i == scene.root) ? root_name : src_node.name;
-        Entity      entity    = world.create(node_name);
-        created_nodes[i]      = SceneNode(entity);
+    {
+        SceneTree::BatchGuard batch(hierarchy);
 
-        ComponentPersistenceRegistry::instance().deserialize_entity(world, entity, src_node);
-        if (i == scene.root) {
-            world.registry.patch<TransformLocal>(entity, [&](TransformLocal& local) {
-                local.position += params.position;
-                local.rotation = params.rotation * local.rotation;
-                local.scale *= params.scale;
-                local.flags.set(TransformFlag::LOCAL_DIRTY);
-            });
-        }
+        // create entities and populate components
+        for (usize i = 0; i < scene.nodes.size(); ++i) {
+            const auto& src_node  = scene.nodes[i];
+            String      node_name = (i == scene.root) ? root_name : src_node.name;
+            Entity      entity    = world.create(node_name);
+            created_nodes[i]      = SceneNode(entity);
 
-        // if this node references a model asset prefab, instantiate it as a child
-        if (src_node.model.valid()) {
-            const auto model_asset = ams.get_asset(src_node.model);
-            if (model_asset) {
-                SpawnParams sub_params;
-                sub_params.parent = created_nodes[i];
-                spawn_model_internal(*model_asset, sub_params);
+            ComponentPersistenceRegistry::instance().deserialize_entity(world, entity, src_node);
+            if (i == scene.root) {
+                world.registry.patch<TransformLocal>(entity, [&](TransformLocal& local) {
+                    local.position += params.position;
+                    local.rotation = params.rotation * local.rotation;
+                    local.scale *= params.scale;
+                    local.flags.set(TransformFlag::LOCAL_DIRTY);
+                });
+            }
+
+            // if this node references a model asset prefab, instantiate it as a child
+            if (src_node.model.valid()) {
+                const auto model_asset = ams.get_asset(src_node.model);
+                if (model_asset) {
+                    SpawnParams sub_params;
+                    sub_params.parent = created_nodes[i];
+                    spawn_model_internal(*model_asset, sub_params);
+                }
             }
         }
-    }
 
-    // establish parent-child hierarchy
-    for (usize i = 0; i < scene.nodes.size(); ++i) {
-        for (uint child_idx : scene.nodes[i].children) {
-            if (child_idx < scene.nodes.size()) {
-                world.add_child(created_nodes[i], created_nodes[child_idx]);
+        // establish parent-child hierarchy
+        for (usize i = 0; i < scene.nodes.size(); ++i) {
+            for (uint child_idx : scene.nodes[i].children) {
+                if (child_idx < scene.nodes.size()) {
+                    world.add_child(created_nodes[i], created_nodes[child_idx]);
+                }
             }
         }
-    }
 
-    // attach root node to parent if specified, or active scene root
-    if (scene.root < scene.nodes.size()) {
-        if (params.parent.entity != entt::null) {
-            world.add_child(params.parent, created_nodes[scene.root]);
-        } else if (const auto active = get_active()) {
-            if (active->root.entity != entt::null && active->root.entity != created_nodes[scene.root].entity) {
-                world.add_child(active->root, created_nodes[scene.root]);
+        // attach root node to parent if specified, or active scene root
+        if (scene.root < scene.nodes.size()) {
+            if (params.parent.entity != entt::null) {
+                world.add_child(params.parent, created_nodes[scene.root]);
+            } else if (const auto active = get_active()) {
+                if (active->root.entity != entt::null && active->root.entity != created_nodes[scene.root].entity) {
+                    world.add_child(active->root, created_nodes[scene.root]);
+                }
             }
         }
     }

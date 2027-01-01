@@ -267,6 +267,28 @@ void lyra::ui::properties(ActionRef content, float min_widget_width)
     s_is_stacked_layout     = was_stacked;
 }
 
+void lyra::ui::vec4(CString label, Vector4& value, const VecConfig& config)
+{
+    begin_property_row(label);
+    draw_vec_row_internal(label, &value.x, 4, config);
+}
+
+void lyra::ui::vec4(CString label, Vector4& value, ActionRef on_change, const VecConfig& config)
+{
+    begin_property_row(label);
+    if (draw_vec_row_internal(label, &value.x, 4, config)) {
+        on_change();
+    }
+}
+
+void lyra::ui::vec4(CString label, Vector4& value, ChangeRef<Vector4> on_change, const VecConfig& config)
+{
+    begin_property_row(label);
+    if (draw_vec_row_internal(label, &value.x, 4, config)) {
+        on_change(value);
+    }
+}
+
 void lyra::ui::vec3(CString label, Vector3& value, const VecConfig& config)
 {
     begin_property_row(label);

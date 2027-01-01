@@ -52,6 +52,10 @@ namespace lyra::ui
     void field(CString label, ActionRef content);
 
     // vector inputs
+    void vec4(CString label, Vector4& value, const VectorConfig& config = {});
+    void vec4(CString label, Vector4& value, ActionRef on_change, const VectorConfig& config = {});
+    void vec4(CString label, Vector4& value, ChangeRef<Vector4> on_change, const VectorConfig& config = {});
+
     void vec3(CString label, Vector3& value, const VectorConfig& config = {});
     void vec3(CString label, Vector3& value, ActionRef on_change, const VectorConfig& config = {});
     void vec3(CString label, Vector3& value, ChangeRef<Vector3> on_change, const VectorConfig& config = {});

@@ -172,8 +172,14 @@ namespace lyra
 
         /**
          * @brief Finalize the active modification by capturing the entity's post-edit snapshot and committing.
+         * @return true if a non-noop transaction was committed, false if suppressed or invalid.
          */
-        void end_modify(const World& world, Entity entity, const ScriptLayer* scripting = nullptr);
+        bool end_modify(const World& world, Entity entity, const ScriptLayer* scripting = nullptr);
+
+        /**
+         * @brief Return true when a component delta represents no observable change.
+         */
+        static bool is_component_delta_noop(const ComponentDelta& delta, const ComponentDescriptor* desc);
 
         /**
          * @brief Discard an active uncommitted modification without recording a transaction.

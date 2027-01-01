@@ -617,65 +617,105 @@ TEST_CASE("editor::environment::settings_panel_persistence_and_backend")
 
 TEST_CASE("editor::inspector::dirty_asset_preserved_across_selection_and_close_guard")
 {
-    EditorTestHarness harness;
-    REQUIRE(harness.step(3));
+    {
+        EditorTestHarness harness;
+        REQUIRE(harness.step(3));
 
-    auto& ctx       = harness.context();
-    auto& inspector = harness.editor().inspector;
-    auto& selection = harness.selection();
-    auto& ams       = harness.asset_server();
-    Path  assets    = harness.project().get_assets_root();
+        auto& ctx       = harness.context();
+        auto& inspector = harness.editor().inspector;
+        auto& selection = harness.selection();
+        auto& ams       = harness.asset_server();
+        Path  assets    = harness.project().get_assets_root();
 
-    Path          mat_path = assets / "unsaved_guard.material";
-    MaterialAsset mat_disk{};
-    mat_disk.shader_id        = "lyra:Standard";
-    mat_disk.roughness_factor = 0.8f;
-    REQUIRE(ams.save_asset(mat_disk, mat_path.string().c_str()).has_value());
+        Path          mat_path = assets / "unsaved_guard.material";
+        MaterialAsset mat_disk{};
+        mat_disk.shader_id        = "lyra:Standard";
+        mat_disk.roughness_factor = 0.8f;
+        REQUIRE(ams.save_asset(mat_disk, mat_path.string().c_str()).has_value());
 
-    REQUIRE(inspector.inspect_asset(ctx, mat_path, "app://unsaved_guard.material"));
-    REQUIRE(inspector.set_inspected_material_param(ctx, "roughness", 0.12f));
-    CHECK(inspector.is_inspected_asset_dirty());
-    CHECK(inspector.has_dirty_assets());
-    CHECK_EQ(inspector.dirty_asset_count(), 1u);
+        REQUIRE(inspector.inspect_asset(ctx, mat_path, "app://unsaved_guard.material"));
+        REQUIRE(inspector.set_inspected_material_param(ctx, "roughness", 0.12f));
+        CHECK(inspector.is_inspected_asset_dirty());
+        CHECK(inspector.has_dirty_assets());
+        CHECK_EQ(inspector.dirty_asset_count(), 1u);
 
-    // 1. Selecting an entity switches inspector mode without discarding the dirty asset document (H5)
-    Entity e = create_empty_entity(ctx);
-    harness.scene_manager().set_dirty(false); // isolate asset dirty guard from scene dirty
-    harness.dialogs().push_confirm(false);
-    selection.select_only(e);
-    REQUIRE(harness.step(1));
-    CHECK(inspector.is_inspecting_asset());
-    selection.clear();
-    REQUIRE(harness.step(1));
-    harness.dialogs().push_confirm(true);
-    selection.select_only(e);
-    REQUIRE(harness.step(2));
-    CHECK_FALSE(inspector.is_inspecting_asset());
-    CHECK(inspector.has_dirty_assets());
-    CHECK_EQ(inspector.dirty_asset_count(), 1u);
+        // 1. Selecting an entity switches inspector mode without discarding the dirty asset document (H5)
+        Entity e = create_empty_entity(ctx);
+        harness.scene_manager().set_dirty(false); // isolate asset dirty guard from scene dirty
+        harness.dialogs().push_confirm(false);
+        selection.select_only(e);
+        REQUIRE(harness.step(1));
+        CHECK(inspector.is_inspecting_asset());
+        selection.clear();
+        REQUIRE(harness.step(1));
+        harness.dialogs().push_confirm(true);
+        selection.select_only(e);
+        REQUIRE(harness.step(2));
+        CHECK_FALSE(inspector.is_inspecting_asset());
+        CHECK(inspector.has_dirty_assets());
+        CHECK_EQ(inspector.dirty_asset_count(), 1u);
 
-    // 2. Window close with clean scene + dirty asset triggers unsaved-changes confirm dialog
-    harness.dialogs().clear_recorded();
-    harness.dialogs().push_confirm(false);
-    harness.dialogs().push_confirm(false);
-    mockwindow::request_close(harness.window_handle());
-    REQUIRE_EQ(harness.dialogs().recorded.size(), 2);
-    CHECK_EQ(harness.dialogs().recorded[0].kind, "confirm");
-    CHECK(harness.step(1)); // close cancelled -> still running and edits still preserved
-    CHECK(inspector.has_dirty_assets());
+        // 2. Window close with clean scene + dirty asset triggers unsaved-changes confirm dialog
+        harness.dialogs().clear_recorded();
+        harness.dialogs().push_confirm(false);
+        harness.dialogs().push_confirm(false);
+        mockwindow::request_close(harness.window_handle());
+        REQUIRE_EQ(harness.dialogs().recorded.size(), 2);
+        CHECK_EQ(harness.dialogs().recorded[0].kind, "confirm");
+        CHECK(harness.step(1)); // close cancelled -> still running and edits still preserved
+        CHECK(inspector.has_dirty_assets());
 
-    // 3. Re-selecting the asset restores the unsaved roughness value (0.12) rather than wiping from disk (0.8)
-    REQUIRE(inspector.inspect_asset(ctx, mat_path, "app://unsaved_guard.material"));
-    REQUIRE(inspector.get_inspected_material() != nullptr);
-    CHECK_EQ(inspector.get_inspected_material()->roughness_factor, doctest::Approx(0.12f));
-    CHECK(inspector.is_inspected_asset_dirty());
+        // 3. Re-selecting the asset restores the unsaved roughness value (0.12) rather than wiping from disk (0.8)
+        REQUIRE(inspector.inspect_asset(ctx, mat_path, "app://unsaved_guard.material"));
+        REQUIRE(inspector.get_inspected_material() != nullptr);
+        CHECK_EQ(inspector.get_inspected_material()->roughness_factor, doctest::Approx(0.12f));
+        CHECK(inspector.is_inspected_asset_dirty());
 
-    // 4. Reverting restores disk value (0.8) and clears dirty tracking
-    REQUIRE(inspector.revert_inspected_asset(ctx));
-    REQUIRE(inspector.get_inspected_material() != nullptr);
-    CHECK_EQ(inspector.get_inspected_material()->roughness_factor, doctest::Approx(0.8f));
-    CHECK_FALSE(inspector.has_dirty_assets());
-    CHECK_EQ(inspector.dirty_asset_count(), 0u);
+        // 4. Reverting restores disk value (0.8) and clears dirty tracking
+        REQUIRE(inspector.revert_inspected_asset(ctx));
+        REQUIRE(inspector.get_inspected_material() != nullptr);
+        CHECK_EQ(inspector.get_inspected_material()->roughness_factor, doctest::Approx(0.8f));
+        CHECK_FALSE(inspector.has_dirty_assets());
+        CHECK_EQ(inspector.dirty_asset_count(), 0u);
+
+        // 5. Window close with dirty asset -> Save before closing persists edits and approves close
+        REQUIRE(inspector.set_inspected_material_param(ctx, "roughness", 0.35f));
+        CHECK(inspector.has_dirty_assets());
+        harness.dialogs().clear_recorded();
+        harness.dialogs().push_confirm(true); // Save before closing
+        mockwindow::request_close(harness.window_handle());
+        CHECK_FALSE(inspector.has_dirty_assets());
+        {
+            AssetDocumentManager verify_saved;
+            REQUIRE(verify_saved.open(ctx, mat_path, "app://unsaved_guard.material"));
+            CHECK_EQ(verify_saved.active().material.roughness_factor, doctest::Approx(0.35f));
+        }
+    }
+
+    // 6. Window close with dirty asset -> Discard edits rolls back and approves close
+    {
+        EditorTestHarness discard_harness;
+        REQUIRE(discard_harness.step(3));
+        auto& dctx  = discard_harness.context();
+        auto& dinsp = discard_harness.editor().inspector;
+        Path  dmat  = discard_harness.project().get_assets_root() / "discard_close.material";
+        {
+            MaterialAsset m{};
+            m.shader_id        = "lyra:Standard";
+            m.roughness_factor = 0.6f;
+            REQUIRE(discard_harness.asset_server().save_asset(m, dmat.string().c_str()).has_value());
+        }
+        discard_harness.scene_manager().set_dirty(false);
+        REQUIRE(dinsp.inspect_asset(dctx, dmat, "app://discard_close.material"));
+        REQUIRE(dinsp.set_inspected_material_param(dctx, "roughness", 0.11f));
+        discard_harness.dialogs().push_confirm(false); // Do not save
+        discard_harness.dialogs().push_confirm(true);  // Confirm discard
+        mockwindow::request_close(discard_harness.window_handle());
+        CHECK_FALSE(dinsp.has_dirty_assets());
+        AssetDocumentManager verify_disk;
+        REQUIRE(verify_disk.open(dctx, dmat, "app://discard_close.material"));
+        CHECK_EQ(verify_disk.active().material.roughness_factor, doctest::Approx(0.6f));
+    }
 }
 
 TEST_CASE("editor::inspector::field_level_multi_edit_and_render_invalidation")
@@ -1050,6 +1090,51 @@ TEST_CASE("editor::inspector::dirty_import_metadata_move_standalone_services_and
         {
             std::ifstream f(moved_imp);
             CHECK_EQ(JSON::parse(f).value("inline", 0), 12);
+        }
+
+        // Verify key deletion in 3-way .import merge is persisted to disk
+        verifier.active().import_json.erase("inline");
+        verifier.active().import_dirty = true;
+        verifier.sync_active_dirty_doc();
+        REQUIRE(verifier.save_active(ctx));
+        {
+            std::ifstream f(moved_imp);
+            CHECK_FALSE(JSON::parse(f).contains("inline"));
+        }
+
+        // Verify conflicting edits to the same .import key across source and sidecar docs are rejected
+        {
+            AssetDocumentManager conflict_docs;
+            REQUIRE(conflict_docs.open(ctx, moved_mat, "app://Relocated/MetaMoveTest_Moved.material"));
+            REQUIRE(conflict_docs.set_import_metadata_field("tag", "from_material"));
+            REQUIRE(conflict_docs.open(ctx, moved_imp, "app://Relocated/MetaMoveTest_Moved.material"));
+            REQUIRE(conflict_docs.set_import_metadata_field("tag", "from_sidecar"));
+            CHECK_FALSE(conflict_docs.save_all_dirty(ctx));
+            CHECK_EQ(conflict_docs.dirty_count(), 1u);
+            REQUIRE(conflict_docs.resume_dirty(ctx));
+            CHECK_NE(conflict_docs.active().status_notice.find("Conflicting"), String::npos);
+            conflict_docs.discard_all_dirty(ctx);
+            CHECK_EQ(conflict_docs.dirty_count(), 0u);
+        }
+
+        // Verify discard_all_dirty reverts active PIPELINE edits even when import_dirty is false
+        {
+            Path          pipe_path = assets / "DiscardPipe.pipeline";
+            PipelineAsset pipe{};
+            pipe.primitive.cull_mode = GPUCullMode::BACK;
+            {
+                std::ofstream out(pipe_path, std::ios::trunc);
+                out << pipe.serialize_toml();
+            }
+            AssetDocumentManager pipe_docs;
+            REQUIRE(pipe_docs.open(ctx, pipe_path, "app://DiscardPipe.pipeline"));
+            CHECK_EQ(pipe_docs.active().pipeline.primitive.cull_mode, GPUCullMode::BACK);
+            pipe_docs.active().pipeline.primitive.cull_mode = GPUCullMode::FRONT;
+            pipe_docs.active().dirty                        = true;
+            pipe_docs.sync_active_dirty_doc();
+            pipe_docs.discard_all_dirty(ctx);
+            CHECK_FALSE(pipe_docs.has_dirty());
+            CHECK_EQ(pipe_docs.active().pipeline.primitive.cull_mode, GPUCullMode::BACK);
         }
         auto cube                                = harness.scene_manager().spawn_cube(SpawnParams{});
         world.get_component<Mesh>(cube).material = MaterialAssetHandle(doc_guid);

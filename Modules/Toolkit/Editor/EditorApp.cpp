@@ -68,9 +68,14 @@ bool EditorApp::on_close_requested()
 {
     if (closing) return true;
     if (checking_close) return false;
+    struct CloseGuard
+    {
+        bool& flag;
+        ~CloseGuard() { flag = false; }
+    };
     checking_close = true;
-    closing        = confirm_close();
-    checking_close = false;
+    CloseGuard guard{checking_close};
+    closing = confirm_close();
     return closing;
 }
 

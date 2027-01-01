@@ -58,6 +58,8 @@ namespace lyra
                     ui::color(label, edited, commit);
                 else if constexpr (std::is_same_v<T, Vector3>)
                     ui::vec3(label, edited, commit, {field.speed, field.min, field.max, field.reset});
+                else
+                    ui::vec4(label, edited, commit, {field.speed, field.min, field.max, field.reset});
             } else if constexpr (std::is_same_v<T, Quaternion>) {
                 Vector3 angles = glm::degrees(glm::eulerAngles(edited));
                 ui::vec3(label, angles, [&] {

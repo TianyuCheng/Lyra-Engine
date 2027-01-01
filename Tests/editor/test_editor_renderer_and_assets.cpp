@@ -19,9 +19,10 @@ static void set_browser_panel_bounds(AppContext&)
     ui::set_next_panel_bounds(Vector2(0.0f, 0.0f), Vector2(800.0f, 600.0f));
 }
 
-static void dispatch_shortcuts_cb(AppContext&)
+static void dispatch_shortcuts_cb(AppContext& context)
 {
     ui::command::dispatch_shortcuts();
+    render_editor_modals(context);
 }
 
 TEST_CASE("editor::renderer::no_camera_fallback_and_recovery")
@@ -585,6 +586,13 @@ TEST_CASE("editor::asset_browser::managed_directory_duplicate_move_and_shortcut_
         CHECK(fs::exists(isolated.project().get_assets_root() / "ShortcutTarget_Copy.material"));
         CHECK_EQ(isolated.world().registry.view<NodeName>().size(), before_entity_count);
 
+        // 3b. Esc while focused in AssetBrowser clears asset selection and does NOT deselect scene entity
+        isolated.press_key(KeyButton::ESC);
+        REQUIRE(isolated.step(2));
+        CHECK_EQ(iso_sel.count(), 1u);
+        CHECK(iso_browser.get_selection().empty());
+        REQUIRE(iso_browser.select_asset_file(isolated.project().get_assets_root() / "ShortcutTarget.material"));
+
         // 4. 4.4 regression: Ctrl+X over focused AssetBrowser does NOT cut the selected scene entity
         isolated.press_chord(KeyButton::X, ModifierKey::CTRL);
         REQUIRE(isolated.step(2));
@@ -604,16 +612,31 @@ TEST_CASE("editor::asset_browser::managed_directory_duplicate_move_and_shortcut_
         REQUIRE(isolated.step(2));
         CHECK(isolated.world().registry.valid(iso_ent));
 
-        for (auto key : {KeyButton::A, KeyButton::C, KeyButton::V}) {
+        for (auto key : {KeyButton::A, KeyButton::C}) {
             isolated.press_chord(key, ModifierKey::CTRL);
             REQUIRE(isolated.step(2));
             CHECK_FALSE(iso_clip.has_data());
             CHECK_EQ(iso_sel.count(), 1u);
             CHECK_EQ(isolated.world().registry.view<NodeName>().size(), before_entity_count);
         }
+
+        // Pre-populate entity clipboard so Ctrl+V would genuinely paste an entity if it leaked!
+        REQUIRE(copy_entity_action(isolated.context()));
+        REQUIRE(iso_clip.has_data());
+        isolated.press_chord(KeyButton::V, ModifierKey::CTRL);
+        REQUIRE(isolated.step(2));
+        CHECK_EQ(isolated.world().registry.view<NodeName>().size(), before_entity_count);
+        iso_clip.clear();
+
+        // F2 would open the global rename modal via render_editor_modals() if it leaked!
         isolated.press_key(KeyButton::F2);
         REQUIRE(isolated.step(2));
         CHECK_FALSE(ui::is_modal_active());
+
+        // Esc in Sys domain also does not deselect scene entity
+        isolated.press_key(KeyButton::ESC);
+        REQUIRE(isolated.step(2));
+        CHECK_EQ(iso_sel.count(), 1u);
         for (const auto& id : iso_cmds) {
             ui::command::unregister_command(id);
         }

@@ -62,6 +62,11 @@ static void restore_component(World& world, SceneNode node, const ComponentSnaps
 
     if (snap.type_name == "TransformLocal") {
         world.add_component<TransformLocal>(node, *static_cast<const TransformLocal*>(snap.data.get()));
+        if (snap.disabled) {
+            world.registry.emplace_or_replace<Disabled<TransformLocal>>(node.entity);
+        } else {
+            world.registry.remove<Disabled<TransformLocal>>(node.entity);
+        }
     }
 }
 
@@ -262,6 +267,7 @@ ComponentSnapshot EditorTruth::capture_single_component(
         if (auto t = world.registry.try_get<TransformLocal>(entity)) {
             out_present        = true;
             snap.data          = make_component_snapshot(*t);
+            snap.disabled      = world.any_of<Disabled<TransformLocal>>(entity);
             snap.payload_bytes = sizeof(TransformLocal);
             metric_copied_bytes += snap.payload_bytes;
         }
@@ -383,7 +389,9 @@ void EditorTruth::begin_modify_component(
         usize comp_bytes = (component_name == "TransformLocal")
                                ? sizeof(TransformLocal)
                                : (desc ? desc->payload_bytes(before_component) : 0u);
-        bool  disabled   = (desc && desc->is_disabled) ? desc->is_disabled(world, SceneNode(entity)) : false;
+        bool  disabled   = (component_name == "TransformLocal")
+                               ? world.any_of<Disabled<TransformLocal>>(entity)
+                               : ((desc && desc->is_disabled) ? desc->is_disabled(world, SceneNode(entity)) : false);
         delta.had_before = true;
         delta.before     = ComponentSnapshot{
             .type_name     = String(component_name),
@@ -403,34 +411,39 @@ void EditorTruth::begin_modify_component(
     };
 }
 
-void EditorTruth::end_modify(const World& world, Entity entity, const ScriptLayer* scripting)
+bool EditorTruth::is_component_delta_noop(const ComponentDelta& delta, const ComponentDescriptor* desc)
+{
+    if (!delta.had_before && !delta.has_after) return true;
+    if (!delta.had_before || !delta.has_after) return false;
+    if (delta.before.disabled != delta.after.disabled) return false;
+    if (delta.component_name == "TransformLocal") {
+        if (!delta.before.data || !delta.after.data) return delta.before.data == delta.after.data;
+        const auto& a = *static_cast<const TransformLocal*>(delta.before.data.get());
+        const auto& b = *static_cast<const TransformLocal*>(delta.after.data.get());
+        return a.position == b.position && a.rotation == b.rotation && a.scale == b.scale;
+    }
+    return desc && desc->snapshots_equal && desc->snapshots_equal(delta.before.data, delta.after.data);
+}
+
+bool EditorTruth::end_modify(const World& world, Entity entity, const ScriptLayer* scripting)
 {
     if (!pending_modify.has_value()) {
-        return;
+        return false;
     }
 
     auto pending = std::move(*pending_modify);
     pending_modify.reset();
 
     if (entity == entt::null || !world.registry.valid(entity)) {
-        return;
+        return false;
     }
 
     TruthTransaction tx;
     tx.label = std::move(pending.label);
     if (pending.is_component_delta) {
         pending.delta.after = capture_single_component(world, entity, pending.delta.component_name, scripting, pending.delta.has_after);
-        const auto& delta   = pending.delta;
-        if (!delta.had_before && !delta.has_after) return;
-        if (delta.had_before && delta.has_after && delta.before.disabled == delta.after.disabled) {
-            if (delta.component_name == "TransformLocal") {
-                auto& a = *static_cast<const TransformLocal*>(delta.before.data.get());
-                auto& b = *static_cast<const TransformLocal*>(delta.after.data.get());
-                if (a.position == b.position && a.rotation == b.rotation && a.scale == b.scale) return;
-            } else if (auto desc = find_descriptor(delta.component_name, scripting);
-                desc && desc->snapshots_equal && desc->snapshots_equal(delta.before.data, delta.after.data)) {
-                return;
-            }
+        if (is_component_delta_noop(pending.delta, find_descriptor(pending.delta.component_name, scripting))) {
+            return false;
         }
         tx.ops.push_back(TruthOp{
             .kind  = TruthOpKind::MODIFY_COMPONENT,
@@ -444,6 +457,7 @@ void EditorTruth::end_modify(const World& world, Entity entity, const ScriptLaye
         });
     }
     commit(std::move(tx));
+    return true;
 }
 
 void EditorTruth::cancel_modify()

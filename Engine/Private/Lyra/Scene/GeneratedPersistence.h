@@ -69,6 +69,11 @@ namespace lyra::generated::components
             uint n{};
             in >> n;
             v = GeometryForms(n);
+        } else if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool> && sizeof(T) == 1) {
+            int64_t n{};
+            in >> n;
+            if (!std::in_range<T>(n)) return false;
+            v = static_cast<T>(n);
         } else if constexpr (std::is_arithmetic_v<T>)
             in >> v;
         else {

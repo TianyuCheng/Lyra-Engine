@@ -763,7 +763,14 @@ TEST_CASE("editor::hierarchy::serialized_scene_load_scales_with_width")
         elapsed     = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         auto loaded = sm.get_active()->root;
         REQUIRE(world.any_of<Children>(loaded));
-        CHECK_EQ(world.get_component<Children>(loaded).nodes.size(), static_cast<usize>(count));
+        auto ecs_order  = get_child_entities(world, loaded.entity);
+        auto tree_order = get_scene_tree_children(tree, loaded.entity);
+        REQUIRE_EQ(ecs_order.size(), static_cast<usize>(count));
+        REQUIRE_EQ(tree_order.size(), static_cast<usize>(count));
+        CHECK_EQ(tree_order, ecs_order);
+        for (int i = 0; i < count; ++i) {
+            CHECK_EQ(world.get_component<NodeName>(ecs_order[static_cast<usize>(i)]).name, "Node" + std::to_string(i));
+        }
     };
     double small = 0, large = 0;
     measure(1000, small);

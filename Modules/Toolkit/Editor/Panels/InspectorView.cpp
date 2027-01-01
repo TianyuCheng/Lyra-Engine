@@ -169,6 +169,15 @@ static bool draw_json_object_fields(JSON& obj, StringView key_prefix, bool read_
         return false;
     }
 
+    HashSet<String> generated_keys;
+    if (obj.contains("_generated") && obj["_generated"].is_array()) {
+        for (const auto& entry : obj["_generated"]) {
+            if (entry.is_string()) {
+                generated_keys.insert(entry.get<String>());
+            }
+        }
+    }
+
     Vector<String> keys;
     keys.reserve(obj.size());
     for (auto it = obj.begin(); it != obj.end(); ++it) {
@@ -178,7 +187,8 @@ static bool draw_json_object_fields(JSON& obj, StringView key_prefix, bool read_
 
     bool changed = false;
     for (const auto& key : keys) {
-        if (key == "_generated" || key == "guid" || key == "type" || key == "dependencies" || key == "thumbnail" || key == "source_hash" || key == "cooked_path") {
+        if (key == "_generated" || key == "guid" || key == "type" || key == "dependencies" || key == "thumbnail" ||
+            key == "source_hash" || key == "cooked_path" || generated_keys.contains(key)) {
             continue;
         }
 
@@ -340,7 +350,6 @@ void InspectorView::update(AppContext& context)
             locked_entities.end());
     }
 
-    if (asset_picker.is_open()) asset_picker.poll_assets(context, asset_picker.filter_type);
     ui::workspace::dock_default(LYRA_INSPECTOR_WINDOW_NAME, ui::Area::Right);
 
     ui::panel(LYRA_INSPECTOR_WINDOW_NAME, p_open, [&]() {
@@ -1101,7 +1110,7 @@ void InspectorView::draw_asset_inspector(AppContext& context)
                     if (!asset_docs.save_active(context)) return;
                 } else {
                     if (!ui::dialog::confirm("Discard edits?", "Discard edits to this asset and close it?")) return;
-                    if (!asset_docs.revert_active(context)) return;
+                    (void)asset_docs.revert_active(context);
                 }
             }
             if (locked) {

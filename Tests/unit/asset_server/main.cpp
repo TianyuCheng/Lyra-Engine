@@ -53,6 +53,7 @@ static uint dummy_extensions(CString* extensions)
 
 static bool dummy_process(JSON& metadata, OSPath source_path, OSPath cache)
 {
+    if (metadata.value("force_fail", false)) return false;
     if (Path(source_path).parent_path().filename() == "TxPartial") {
         std::ofstream(Path(cache) / Path(source_path).filename()) << "partial output";
         if (Path(source_path).filename() == "Second.dummy") return false;
@@ -1548,6 +1549,25 @@ TEST_CASE("ams::duplication_transaction_b1_b2_b3_b4_m1_d1")
         String        output;
         std::getline(artifact, output);
         CHECK_EQ(output, "high_precision 90");
+
+        // Failed recook must retain the existing .import sidecar and its user settings on disk
+        Path copy_imp = Path(dummy_copy.string() + ".import");
+        {
+            cooked_meta["force_fail"] = true;
+            std::ofstream out(copy_imp, std::ios::trunc);
+            out << cooked_meta.dump(2);
+        }
+        auto failed = ams.import_asset(Path("app://UserSettings_Copy.dummy"), true).get();
+        CHECK_FALSE(failed.has_value());
+        REQUIRE(fs::exists(copy_imp));
+        JSON surviving_meta;
+        {
+            std::ifstream f(copy_imp);
+            surviving_meta = JSON::parse(f);
+        }
+        CHECK_EQ(surviving_meta.value("z_up", true), false);
+        CHECK_EQ(surviving_meta.value("rotation_y", 0.0f), doctest::Approx(90.0f));
+        CHECK_EQ(surviving_meta.value("custom_profile", String("")), "high_precision");
     }
 
     // 3. B3: Typed USDA reference remapping rewrites ONLY typed references, never names/comments/unrelated numbers

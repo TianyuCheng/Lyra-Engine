@@ -1332,6 +1332,7 @@ void AssetBrowserView::action_create_file(StringView name)
             std::ofstream f(p);
             if (f.is_open()) {
                 f.close();
+                if (ams) ams->notify_source_changed();
                 update_directory(curr, true);
             } else {
                 spdlog::error("Failed to create file: {}", p.string());
@@ -1440,7 +1441,11 @@ void AssetBrowserView::handle_panel_shortcuts()
         return;
     }
 
-    if (ui::is_key_down(KeyButton::ALT)) {
+    const bool ctrl  = ui::is_key_down(KeyButton::CTRL);
+    const bool shift = ui::is_key_down(KeyButton::SHIFT);
+    const bool alt   = ui::is_key_down(KeyButton::ALT);
+
+    if (alt && !ctrl && !shift) {
         if (ui::is_key_pressed(KeyButton::LEFT)) {
             action_navigate_back();
             return;
@@ -1455,7 +1460,7 @@ void AssetBrowserView::handle_panel_shortcuts()
         }
     }
 
-    if (ui::is_key_down(KeyButton::CTRL)) {
+    if (ctrl && !shift && !alt) {
         if (ui::is_key_pressed(KeyButton::A)) {
             action_select_all();
             ui::command::consume_shortcut("edit.select_all");
@@ -1487,7 +1492,16 @@ void AssetBrowserView::handle_panel_shortcuts()
         }
     }
 
-    if (ui::is_key_pressed(KeyButton::F2)) {
+    if (!ctrl && !shift && !alt && ui::is_key_pressed(KeyButton::ESC)) {
+        if (!selection.empty()) {
+            selection.clear();
+            ++selection_version;
+        }
+        ui::command::consume_shortcut("edit.deselect");
+        return;
+    }
+
+    if (!ctrl && !shift && !alt && ui::is_key_pressed(KeyButton::F2)) {
         if (!is_read_only() && selection.size() == 1) {
             show_rename_modal = true;
             open_rename_modal = true;
@@ -1497,7 +1511,7 @@ void AssetBrowserView::handle_panel_shortcuts()
         return;
     }
 
-    if (ui::is_key_pressed(KeyButton::DEL) || ui::is_key_pressed(KeyButton::BACKSPACE)) {
+    if (!ctrl && !shift && !alt && (ui::is_key_pressed(KeyButton::DEL) || ui::is_key_pressed(KeyButton::BACKSPACE))) {
         bool any_modal = show_rename_modal || show_new_scene_modal || show_new_material_modal ||
                          show_new_pipeline_modal || show_new_file_modal || show_new_folder_modal || show_delete_modal;
         if (!is_read_only() && !selection.empty() && !any_modal) {

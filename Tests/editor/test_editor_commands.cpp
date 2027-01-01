@@ -693,9 +693,16 @@ TEST_CASE("editor::persistence::central_registry_all_supported_components_and_di
     world.add_component<Cloudscape>(SceneNode(all_e), Cloudscape{.coverage = 0.42f});
     world.registry.emplace<Disabled<Cloudscape>>(all_e);
 
-    world.registry.emplace<RigidBodyComponent>(all_e).mass = 4.25f;
+    auto& rb           = world.registry.emplace<RigidBodyComponent>(all_e);
+    rb.motion_type     = MotionType::Kinematic;
+    rb.mass            = 4.25f;
+    rb.collision_layer = static_cast<ushort>(7u);
     world.registry.emplace<Disabled<RigidBodyComponent>>(all_e);
-    world.registry.emplace<ColliderComponent>(all_e).radius = 1.5f;
+    auto& col        = world.registry.emplace<ColliderComponent>(all_e);
+    col.shape_type   = ShapeType::Capsule;
+    col.half_extents = Vector3(1.25f, 2.5f, 3.75f);
+    col.radius       = 1.5f;
+    col.custom_mesh  = MeshAssetHandle(0xABCDEF123456ULL);
     world.registry.emplace<Disabled<ColliderComponent>>(all_e);
     world.registry.emplace<CharacterControllerComponent>(all_e).step_height = 0.75f;
     world.registry.emplace<Disabled<CharacterControllerComponent>>(all_e);
@@ -746,10 +753,15 @@ TEST_CASE("editor::persistence::central_registry_all_supported_components_and_di
     CHECK(world.any_of<Disabled<Cloudscape>>(r));
     REQUIRE(world.any_of<RigidBodyComponent>(r));
     CHECK(world.any_of<Disabled<RigidBodyComponent>>(r));
+    CHECK_EQ(world.get_component<RigidBodyComponent>(r).motion_type, MotionType::Kinematic);
     CHECK(world.get_component<RigidBodyComponent>(r).mass == 4.25f);
+    CHECK_EQ(world.get_component<RigidBodyComponent>(r).collision_layer, static_cast<ushort>(7u));
     REQUIRE(world.any_of<ColliderComponent>(r));
     CHECK(world.any_of<Disabled<ColliderComponent>>(r));
+    CHECK_EQ(world.get_component<ColliderComponent>(r).shape_type, ShapeType::Capsule);
+    CHECK_EQ(world.get_component<ColliderComponent>(r).half_extents, Vector3(1.25f, 2.5f, 3.75f));
     CHECK(world.get_component<ColliderComponent>(r).radius == 1.5f);
+    CHECK_EQ(world.get_component<ColliderComponent>(r).custom_mesh.guid, 0xABCDEF123456ULL);
     REQUIRE(world.any_of<CharacterControllerComponent>(r));
     CHECK(world.any_of<Disabled<CharacterControllerComponent>>(r));
     CHECK(world.get_component<CharacterControllerComponent>(r).step_height == 0.75f);

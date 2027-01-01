@@ -528,6 +528,8 @@ void lyra::render_asset_picker_modal(AppContext& context, EditorAssetPickerState
         return;
     }
 
+    picker.poll_assets(context, picker.filter_type);
+
     ui::modal(LYRA_ASSET_PICKER_MODAL_NAME, &picker.show_modal, [&]() {
         String header = picker.modal_label;
         if (!picker.filter_type_name.empty()) {

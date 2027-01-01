@@ -323,13 +323,43 @@ TEST_CASE("editor::undo::component_deltas_and_memory_bounded_history")
     CHECK_EQ(world.get_component<PointLight>(e).intensity, doctest::Approx(100.0f));
     CHECK_EQ(world.get_component<SpotLight>(e).intensity, doctest::Approx(999.0f));
 
-    // Returning to the original value must preserve the redo branch.
+    // Returning to the original value must preserve the redo branch, disabled state, and clean dirty flag.
+    sm.set_dirty(false);
     auto count = truth.undo_count();
     for (auto type : {"PointLight", "TransformLocal"}) {
         truth.begin_modify_component(world, e, type, nullptr, "Unchanged");
-        truth.end_modify(world, e);
+        CHECK_FALSE(truth.end_modify(world, e));
         CHECK_EQ(truth.undo_count(), count);
     }
+    // Disabled<TransformLocal> no-op must preserve both Disabled<TransformLocal> and the redo stack.
+    world.registry.emplace<Disabled<TransformLocal>>(e);
+    truth.begin_modify_component(world, e, "TransformLocal", make_component_snapshot(world.get_component<TransformLocal>(e)), "No-op Disabled Transform");
+    CHECK_FALSE(truth.end_modify(world, e));
+    CHECK(world.any_of<Disabled<TransformLocal>>(e));
+    CHECK_EQ(truth.undo_count(), count);
+    CHECK(truth.can_redo());
+    CHECK_FALSE(sm.is_dirty());
+    world.registry.remove<Disabled<TransformLocal>>(e);
+
+    // ComponentEditSession no-op (single & multi) must preserve redo and keep scene clean.
+    {
+        ComponentEditSession edit_session;
+        edit_session.begin_single(ctx, world, e, "TransformLocal", make_component_snapshot(world.get_component<TransformLocal>(e)), "No-op Single", false);
+        CHECK_EQ(truth.undo_count(), count);
+        CHECK(truth.can_redo());
+        CHECK_FALSE(sm.is_dirty());
+
+        Entity e2 = world.create("DeltaTarget2");
+        world.add_child(root, SceneNode(e2));
+        Entity pair[] = {e, e2};
+        edit_session.begin_transforms(ctx, world, pair, "No-op Multi Transform");
+        edit_session.flush(ctx, world);
+        CHECK_EQ(truth.undo_count(), count);
+        CHECK(truth.can_redo());
+        CHECK_FALSE(sm.is_dirty());
+        world.destroy_tree(SceneNode(e2));
+    }
+
     REQUIRE(truth.redo(ctx));
     CHECK_EQ(world.get_component<PointLight>(e).intensity, doctest::Approx(555.0f));
     CHECK_EQ(world.get_component<SpotLight>(e).intensity, doctest::Approx(999.0f));
@@ -503,6 +533,8 @@ TEST_CASE("editor::undo::seeded_mixed_edits_restore_order_identity_and_values")
         REQUIRE_EQ(state(), final_state);
         while (truth.can_undo())
             REQUIRE(truth.undo(ctx));
+        REQUIRE_EQ(state(), initial);
+        REQUIRE_EQ(world.registry.view<NodeName>().size(), original_count);
         truth.reset();
     }
 }

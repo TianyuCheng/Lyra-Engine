@@ -207,8 +207,26 @@ struct EventLoopInternal
     Vector<WindowHandle> windows;
     Deque<WindowHandle>  deferred_window_creation;
     Deque<WindowHandle>  deferred_window_deletion;
+    GLFWwindow*          closing_window = nullptr;
 
     bool should_exit() const { return windows.empty(); }
+
+    bool is_live(GLFWwindow* handle) const
+    {
+        if (!handle) return false;
+        if (handle == closing_window) return true;
+        auto matches = [&](const WindowHandle& w) {
+            return handle == reinterpret_cast<GLFWwindow*>(w.window);
+        };
+        return std::any_of(windows.begin(), windows.end(), matches) ||
+               std::any_of(deferred_window_creation.begin(), deferred_window_creation.end(), matches);
+    }
+
+    UserState* find_user(GLFWwindow* handle) const
+    {
+        if (!is_live(handle)) return nullptr;
+        return static_cast<UserState*>(glfwGetWindowUserPointer(handle));
+    }
 
     void defer_create(const WindowHandle& window)
     {
@@ -256,11 +274,26 @@ struct EventLoopInternal
 
             // CLOSE subscribers release native resources and unregister callbacks.
             // Keep both the window and its user pointer valid until dispatch returns.
+            closing_window = handle;
             glfwSetWindowCloseCallback(handle, nullptr);
             if (user && user->callback.is_valid()) user->callback(WindowEvent::CLOSE);
+            closing_window = nullptr;
             glfwSetWindowUserPointer(handle, nullptr);
             glfwDestroyWindow(handle);
             delete user;
+        }
+    }
+
+    void clear_all()
+    {
+        while (!deferred_window_creation.empty()) {
+            windows.push_back(deferred_window_creation.front());
+            deferred_window_creation.pop_front();
+        }
+        deferred_window_deletion.clear();
+        while (!windows.empty()) {
+            auto window = windows.back();
+            cleanup_window(window);
         }
     }
 };
@@ -469,12 +502,15 @@ static void mouse_scroll_callback(GLFWwindow* window, double xoffset, double yof
 
 static void window_close_callback(GLFWwindow* window)
 {
-    auto user = static_cast<UserState*>(glfwGetWindowUserPointer(window));
+    auto user = global_event_loop.find_user(window);
+    if (!user) return;
     if (user->on_close_requested.is_valid() && !std::invoke(user->on_close_requested)) {
-        glfwSetWindowShouldClose(window, GLFW_FALSE);
+        if (global_event_loop.is_live(window)) glfwSetWindowShouldClose(window, GLFW_FALSE);
         return;
     }
 
+    user = global_event_loop.find_user(window);
+    if (!user) return;
     user->add_window_close_event();
 
     WindowHandle handle{};
@@ -735,16 +771,18 @@ static void get_cursor_pos(WindowHandle window, float& xpos, float& ypos)
 
 static void bind_window_callback(WindowHandle window, WindowCallback callback)
 {
-    auto  handle  = reinterpret_cast<GLFWwindow*>(window.window);
-    auto& user    = *static_cast<UserState*>(glfwGetWindowUserPointer(handle));
-    user.callback = callback;
+    auto handle = reinterpret_cast<GLFWwindow*>(window.window);
+    auto user   = global_event_loop.find_user(handle);
+    if (!user) return;
+    user->callback = callback;
 }
 
 static void set_on_close_requested(WindowHandle window, WindowCloseRequestedCallback callback)
 {
-    auto  handle            = reinterpret_cast<GLFWwindow*>(window.window);
-    auto& user              = *static_cast<UserState*>(glfwGetWindowUserPointer(handle));
-    user.on_close_requested = callback;
+    auto handle = reinterpret_cast<GLFWwindow*>(window.window);
+    auto user   = global_event_loop.find_user(handle);
+    if (!user) return;
+    user->on_close_requested = callback;
 }
 
 static void run_in_loop()
@@ -765,6 +803,7 @@ static void run_in_loop()
 
         // create/destroy windows in the deferred deletion queue
         global_event_loop.update_windows();
+        if (global_event_loop.should_exit()) break;
 
         // UPDATE
         for (auto& window : global_event_loop.windows) {
@@ -861,6 +900,7 @@ LYRA_EXPORT auto prepare() -> void
 
 LYRA_EXPORT auto cleanup() -> void
 {
+    global_event_loop.clear_all();
     glfwTerminate();
 }
 
