@@ -198,6 +198,7 @@ void Window::dispatch(WindowEvent event)
             // invoke callbacks in reverse order
             for (auto it = callbacks.close.rbegin(); it != callbacks.close.rend(); it++)
                 (*it)(*this);
+            handle = {};
             break;
         case WindowEvent::TIMER:
             for (auto& cb : callbacks.timer)

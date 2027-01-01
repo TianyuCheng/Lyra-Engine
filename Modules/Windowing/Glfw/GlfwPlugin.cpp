@@ -254,14 +254,12 @@ struct EventLoopInternal
             // remove window from tracking
             windows.erase(it);
 
-            // destroy window pointer
+            // CLOSE subscribers release native resources and unregister callbacks.
+            // Keep both the window and its user pointer valid until dispatch returns.
+            glfwSetWindowCloseCallback(handle, nullptr);
+            if (user && user->callback.is_valid()) user->callback(WindowEvent::CLOSE);
+            glfwSetWindowUserPointer(handle, nullptr);
             glfwDestroyWindow(handle);
-
-            // call user close event
-            if (user->callback.is_valid())
-                user->callback(WindowEvent::CLOSE);
-
-            // delete window user pointer
             delete user;
         }
     }

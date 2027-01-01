@@ -15,6 +15,7 @@ static uint   frames;
 static uint   releases;
 static uint   shutdowns;
 static AppAPI original;
+static bool   native_close;
 
 static void count_shutdown(AppContext&)
 {
@@ -33,6 +34,11 @@ static void count_frame(AppContext& context)
     if (frames == 0 && !ui::command::get_command("scene.new")) CHECK_FALSE(gui->has_draw_data());
     if (frames == 2) CHECK(gui->has_draw_data());
     ++frames;
+    if (native_close && frames == 3) {
+        auto window = context.services.get<Window*>();
+        window->close();
+        window->close(); // duplicate deferred requests must tear down exactly once
+    }
 }
 
 static void exercise_app(const Path& root, CString name, bool fail = false)
@@ -64,7 +70,7 @@ static void exercise_app(const Path& root, CString name, bool fail = false)
 
     mockwindow::reset();
     mockwindow::set_max_frames(3);
-    launch.config.window_backend = WindowBackend::MOCK;
+    launch.config.window_backend = native_close ? WindowBackend::GLFW : WindowBackend::MOCK;
     launch.config.rhi_backend    = RHIBackend::MOCKGPU;
     launch.config.window_width   = 640;
     launch.config.window_height  = 480;
@@ -119,4 +125,18 @@ TEST_CASE("app plugins release callbacks and support sequential launches")
     exercise_app(root / "A", "lyra-editor");
     exercise_app(root / "C", "lyra-player", true);
     exercise_app(root / "C", "lyra-player");
+}
+
+// Opt-in because this opens native windows and requires a desktop session.
+TEST_CASE("editor GLFW close releases callbacks once per launch" * doctest::skip(!std::getenv("LYRA_TEST_GLFW_CLOSE")))
+{
+    auto root             = fs::temp_directory_path() / ("lyra-glfw-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    native_close          = true;
+    absl::Cleanup cleanup = [&] {
+        native_close = false;
+        std::error_code ec;
+        fs::remove_all(root, ec);
+    };
+    for (int i = 0; i < 3; ++i)
+        exercise_app(root, "lyra-editor");
 }
