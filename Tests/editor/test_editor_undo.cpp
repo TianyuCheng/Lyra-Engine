@@ -24,7 +24,7 @@ TEST_CASE("editor::undo::commands_shortcuts_and_dirty_sync")
     EditorTestHarness harness;
     REQUIRE(harness.step(3));
 
-    auto& truth = harness.editor().truth;
+    auto& truth = harness.editor().session.truth;
 
     // edit.undo and edit.redo commands are registered with platform-native labels
     auto undo_cmd = ui::command::get_command("edit.undo");
@@ -85,7 +85,7 @@ TEST_CASE("editor::undo::reflected_component_and_selection_safety")
     EditorTestHarness harness;
     REQUIRE(harness.step(3));
 
-    auto& truth = harness.editor().truth;
+    auto& truth = harness.editor().session.truth;
 
     // create PointLight and select it
     CHECK(ui::command::execute("entity.create_point_light"));
@@ -129,7 +129,7 @@ TEST_CASE("editor::undo::save_sync_and_scene_lifecycle_reset")
     EditorTestHarness harness;
     REQUIRE(harness.step(3));
 
-    auto& truth = harness.editor().truth;
+    auto& truth = harness.editor().session.truth;
 
     // make an edit
     CHECK(ui::command::execute("entity.create_camera"));
@@ -169,7 +169,7 @@ TEST_CASE("editor::undo::disabled_during_play_mode")
     EditorTestHarness harness;
     REQUIRE(harness.step(3));
 
-    auto& truth     = harness.editor().truth;
+    auto& truth     = harness.editor().session.truth;
     auto  scripting = harness.context().services.try_get<ScriptLayer*>();
     REQUIRE(scripting != nullptr);
 
@@ -210,7 +210,7 @@ TEST_CASE("editor::undo::multi_sibling_and_nested_subtree_order_preservation")
 
     auto& ctx   = harness.context();
     auto& world = harness.world();
-    auto& truth = harness.editor().truth;
+    auto& truth = harness.editor().session.truth;
     auto& tree  = *ctx.services.get<SceneTree*>();
     auto  root  = harness.scene_manager().get_active()->root;
     REQUIRE((root.entity != entt::null));
@@ -296,7 +296,7 @@ TEST_CASE("editor::undo::component_deltas_and_memory_bounded_history")
 
     auto& ctx   = harness.context();
     auto& world = harness.world();
-    auto& truth = harness.editor().truth;
+    auto& truth = harness.editor().session.truth;
     auto& sm    = harness.scene_manager();
     auto  root  = sm.get_active()->root;
     REQUIRE((root.entity != entt::null));
@@ -398,7 +398,7 @@ TEST_CASE("editor::undo::trim_redo_chain_and_dynamic_payload")
     EditorTestHarness harness;
     REQUIRE(harness.step(3));
     auto&  world = harness.world();
-    auto&  truth = harness.editor().truth;
+    auto&  truth = harness.editor().session.truth;
     auto&  ctx   = harness.context();
     Entity e     = world.create("History");
     world.registry.emplace<PointLight>(e);
@@ -432,7 +432,7 @@ TEST_CASE("editor::undo::seeded_mixed_edits_restore_order_identity_and_values")
     REQUIRE(harness.step(3));
     auto& ctx   = harness.context();
     auto& world = harness.world();
-    auto& truth = harness.editor().truth;
+    auto& truth = harness.editor().session.truth;
     auto  root  = harness.scene_manager().get_active()->root;
     auto  group = world.create("Randomized");
     world.add_child(root, SceneNode(group));

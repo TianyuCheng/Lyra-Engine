@@ -203,7 +203,7 @@ TEST_CASE("editor::commands::global_edit_actions_and_clipboard")
     REQUIRE(harness.step(3));
 
     auto& world = harness.world();
-    auto& truth = harness.editor().truth;
+    auto& truth = harness.editor().session.truth;
 
     // create an entity with a child and custom component value
     harness.selection().node = SceneNode{};
@@ -232,7 +232,7 @@ TEST_CASE("editor::commands::global_edit_actions_and_clipboard")
     // copy + paste while source is still selected pastes as sibling under active->root
     harness.selection().node = SceneNode(light);
     CHECK(ui::command::execute("edit.copy"));
-    CHECK(harness.editor().clipboard.has_data());
+    CHECK(harness.editor().session.clipboard.has_data());
     CHECK(ui::command::execute("edit.paste"));
     Entity pasted_sibling = harness.selection().node.entity;
     REQUIRE((pasted_sibling != entt::null));
@@ -301,8 +301,8 @@ TEST_CASE("editor::commands::scene_reload_recent_and_close_requested")
     REQUIRE(harness.step(2));
 
     CHECK(reload_cmd->is_enabled());
-    REQUIRE_FALSE(harness.editor().recent_scenes.empty());
-    CHECK_EQ(harness.editor().recent_scenes.entries().front(), "app://ReloadTest.scene");
+    REQUIRE_FALSE(harness.editor().session.recent_scenes.empty());
+    CHECK_EQ(harness.editor().session.recent_scenes.entries().front(), "app://ReloadTest.scene");
 
     // mutate scene (create PointLight) -> declining reload keeps the mutation
     CHECK(ui::command::execute("entity.create_point_light"));
@@ -325,7 +325,7 @@ TEST_CASE("editor::commands::scene_reload_recent_and_close_requested")
 
     // clear recent scenes
     CHECK(ui::command::execute("scene.clear_recent"));
-    CHECK(harness.editor().recent_scenes.empty());
+    CHECK(harness.editor().session.recent_scenes.empty());
 
     // unsaved-changes confirmation guard on window close
     CHECK(ui::command::execute("entity.create_spot_light"));
@@ -333,15 +333,18 @@ TEST_CASE("editor::commands::scene_reload_recent_and_close_requested")
 
     harness.dialogs().clear_recorded();
     harness.dialogs().push_confirm(false);
+    harness.dialogs().push_confirm(false);
     mockwindow::request_close(harness.window_handle());
-    REQUIRE_EQ(harness.dialogs().recorded.size(), 1);
+    REQUIRE_EQ(harness.dialogs().recorded.size(), 2);
     CHECK_EQ(harness.dialogs().recorded[0].kind, "confirm");
     CHECK(harness.step(1)); // window stayed open because close was cancelled
 
     harness.dialogs().clear_recorded();
+    harness.dialogs().push_confirm(false);
     harness.dialogs().push_confirm(true);
     mockwindow::request_close(harness.window_handle());
-    REQUIRE_EQ(harness.dialogs().recorded.size(), 1);
+    mockwindow::request_close(harness.window_handle());
+    REQUIRE_EQ(harness.dialogs().recorded.size(), 2);
     CHECK_FALSE(harness.step(1)); // window closed after confirmation
 }
 
@@ -438,7 +441,7 @@ TEST_CASE("editor::persistence::authorable_components_roundtrip_and_unpersisted_
     auto& ctx   = harness.context();
     auto& world = harness.world();
     auto& sm    = harness.scene_manager();
-    auto& truth = harness.editor().truth;
+    auto& truth = harness.editor().session.truth;
     auto  root  = sm.get_active()->root;
     REQUIRE((root.entity != entt::null));
 
@@ -562,7 +565,7 @@ TEST_CASE("editor::persistence::partial_save_invalidates_checkpoint_and_empty_me
     auto& ctx   = harness.context();
     auto& world = harness.world();
     auto& sm    = harness.scene_manager();
-    auto& truth = harness.editor().truth;
+    auto& truth = harness.editor().session.truth;
     auto  root  = sm.get_active()->root;
     REQUIRE((root.entity != entt::null));
 
@@ -771,4 +774,35 @@ TEST_CASE("editor::persistence::central_registry_all_supported_components_and_di
     REQUIRE(world.any_of<GaussianSplatComponent>(r));
     CHECK(world.any_of<Disabled<GaussianSplatComponent>>(r));
     CHECK(world.get_component<GaussianSplatComponent>(r).opacity_scale == 0.25f);
+}
+
+TEST_CASE("editor::close::play_cancel_and_save_authored_scene")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+    auto& scene = harness.scene_manager();
+    REQUIRE(scene.save(Path("app://Close.scene")).has_value());
+    REQUIRE(ui::command::execute("entity.create_point_light"));
+    REQUIRE(scene.is_dirty());
+    auto& session = harness.editor().session.play_session;
+    REQUIRE(session.start(harness.context()));
+    scene.set_dirty(false);
+    {
+        int  confirmations = 0;
+        auto handler       = harness.dialogs().make_handler();
+        handler.confirm    = [&](const String&, const String&) {
+            if (++confirmations == 1) mockwindow::request_close(harness.window_handle());
+            return false;
+        };
+        ui::dialog::ScopedDialogHandler guard(std::move(handler));
+        mockwindow::request_close(harness.window_handle());
+        CHECK_EQ(confirmations, 2);
+    }
+    REQUIRE(harness.step(1));
+    CHECK(session.has_snapshot());
+    harness.dialogs().push_confirm(true);
+    mockwindow::request_close(harness.window_handle());
+    CHECK_FALSE(session.has_snapshot());
+    CHECK_FALSE(scene.is_dirty());
+    CHECK_FALSE(harness.step(1));
 }

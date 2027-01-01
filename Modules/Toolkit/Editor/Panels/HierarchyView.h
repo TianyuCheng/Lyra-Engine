@@ -8,6 +8,8 @@
 #include <Lyra/Runtime/Application.h>
 #include <Lyra/Utilities/Collections.h>
 
+#include "Common/SelectionModel.h"
+
 namespace lyra
 {
     struct World;
@@ -22,34 +24,10 @@ namespace lyra
             bool expanded = false;
         };
 
-        struct Selection
-        {
-            SceneNode      node;                  ///< primary (active/last-selected) node
-            Vector<Entity> entities = {};         ///< all selected entities (includes node.entity when valid)
-            Entity         anchor   = entt::null; ///< range anchor for Shift+Click selection
+        using Selection = EntitySelection;
+        Selection& current_selection;
 
-            // queries
-            bool  empty() const;
-            usize count() const;
-            bool  contains(Entity entity) const;
-
-            // mutations
-            void clear();
-            void select_only(Entity entity);
-            void select_many(View<Entity> list);
-            void add(Entity entity);
-            void remove(Entity entity);
-            void toggle(Entity entity);
-            void select_range(View<Entity> visible_order, Entity target);
-            void sync_with_world(const World& world);
-
-        private:
-            Entity last_synced_primary = entt::null;
-        };
-
-        Selection current_selection;
-
-        explicit HierarchyView();
+        explicit HierarchyView(Selection& selection) : current_selection(selection) {}
         ~HierarchyView();
 
         // lifecycle

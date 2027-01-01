@@ -23,7 +23,7 @@ namespace lyra
     struct InspectorView
     {
     public:
-        explicit InspectorView();
+        InspectorView(AssetDocumentManager& documents, ComponentEditSession& edits) : edit_session(edits), asset_docs(documents) {}
 
         // lifecycle
         void bind(Application& app);
@@ -106,10 +106,10 @@ namespace lyra
         bool save_import_metadata(AppContext& context, bool trigger_reimport);
         void sync_active_dirty_doc();
 
-        ComponentEditSession   edit_session;
+        ComponentEditSession&  edit_session;
         ComponentClipboard     component_clipboard;
         EditorAssetPickerState asset_picker;
-        AssetDocumentManager   asset_docs;
+        AssetDocumentManager&  asset_docs;
         bool                   locked                       = false;
         bool                   locked_on_asset              = false;
         Vector<Entity>         locked_entities              = {};

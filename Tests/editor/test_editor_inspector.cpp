@@ -119,7 +119,7 @@ TEST_CASE("editor::inspector::add_remove_reset_disable_and_undo")
 
     auto& world     = harness.world();
     auto& inspector = harness.editor().inspector;
-    auto& truth     = harness.editor().truth;
+    auto& truth     = harness.editor().session.truth;
 
     // create an empty entity and select it
     harness.selection().node = SceneNode{};
@@ -516,7 +516,7 @@ TEST_CASE("editor::inspector::lock_pin_and_multi_entity_batch_editing")
 
     // axis-masked batch position edit updates ONLY X on both entities in 1 undoable transaction
     harness.scene_manager().set_dirty(false);
-    auto& batch_history = harness.editor().truth;
+    auto& batch_history = harness.editor().session.truth;
     batch_history.reset_metrics();
     const auto count_before_drag = batch_history.undo_count();
     CHECK(inspector.batch_set_position(ctx, targets, Vector3(7.0f), 1, true));
@@ -641,6 +641,13 @@ TEST_CASE("editor::inspector::dirty_asset_preserved_across_selection_and_close_g
     // 1. Selecting an entity switches inspector mode without discarding the dirty asset document (H5)
     Entity e = create_empty_entity(ctx);
     harness.scene_manager().set_dirty(false); // isolate asset dirty guard from scene dirty
+    harness.dialogs().push_confirm(false);
+    selection.select_only(e);
+    REQUIRE(harness.step(1));
+    CHECK(inspector.is_inspecting_asset());
+    selection.clear();
+    REQUIRE(harness.step(1));
+    harness.dialogs().push_confirm(true);
     selection.select_only(e);
     REQUIRE(harness.step(2));
     CHECK_FALSE(inspector.is_inspecting_asset());
@@ -650,8 +657,9 @@ TEST_CASE("editor::inspector::dirty_asset_preserved_across_selection_and_close_g
     // 2. Window close with clean scene + dirty asset triggers unsaved-changes confirm dialog
     harness.dialogs().clear_recorded();
     harness.dialogs().push_confirm(false);
+    harness.dialogs().push_confirm(false);
     mockwindow::request_close(harness.window_handle());
-    REQUIRE_EQ(harness.dialogs().recorded.size(), 1);
+    REQUIRE_EQ(harness.dialogs().recorded.size(), 2);
     CHECK_EQ(harness.dialogs().recorded[0].kind, "confirm");
     CHECK(harness.step(1)); // close cancelled -> still running and edits still preserved
     CHECK(inspector.has_dirty_assets());
@@ -806,6 +814,7 @@ TEST_CASE("editor::inspector::dirty_asset_survives_rename_and_move")
     CHECK_EQ(inspector.dirty_asset_count(), 1u);
 
     // 2. Switch selection away so the dirty doc stays in cache
+    harness.dialogs().push_confirm(true);
     Entity e = create_empty_entity(ctx);
     selection.select_only(e);
     REQUIRE(harness.step(1));
@@ -851,7 +860,7 @@ TEST_CASE("editor::inspector::single_mutation_notification_and_multi_selection_i
     auto& world     = harness.world();
     auto& inspector = harness.editor().inspector;
     auto& selection = harness.selection();
-    auto& truth     = harness.editor().truth;
+    auto& truth     = harness.editor().session.truth;
     auto  scripting = ctx.services.try_get<ScriptLayer*>();
     auto  root      = harness.scene_manager().get_active()->root;
     REQUIRE(scripting != nullptr);
@@ -970,7 +979,7 @@ TEST_CASE("editor::inspector::dirty_import_metadata_move_standalone_services_and
     auto& ctx          = harness.context();
     auto& world        = harness.world();
     auto& ams          = harness.asset_server();
-    auto& truth        = harness.editor().truth;
+    auto& truth        = harness.editor().session.truth;
     auto  scripting    = ctx.services.try_get<ScriptLayer*>();
     auto  render_world = ctx.services.try_get<RenderWorld*>();
     Path  assets       = harness.project().get_assets_root();
@@ -999,12 +1008,15 @@ TEST_CASE("editor::inspector::dirty_import_metadata_move_standalone_services_and
         // Open and dirty BOTH the material document AND its .import metadata document (same GUID, distinct kind keys!)
         REQUIRE(docs.open(ctx, orig_mat, "app://MetaMoveTest.material"));
         REQUIRE(docs.set_material_param(ctx, "roughness", 0.22f));
+        REQUIRE(docs.set_import_metadata_field("inline_tag", 42));
         CHECK_EQ(docs.dirty_count(), 1u);
 
         REQUIRE(docs.open(ctx, orig_imp, "app://MetaMoveTest.material"));
         REQUIRE(docs.set_import_metadata_field("tag", "v2_edited"));
         CHECK_EQ(docs.dirty_count(), 2u); // MUST NOT collide despite identical GUID!
 
+        REQUIRE(docs.resume_dirty(ctx));
+        CHECK(docs.active().kind == InspectedAssetKind::MATERIAL);
         // Move the asset on disk while BOTH documents are dirty, then call save_all_dirty() WITHOUT reopening!
         Path moved_dir = assets / "Relocated";
         Path moved_mat = moved_dir / "MetaMoveTest_Moved.material";
@@ -1026,15 +1038,40 @@ TEST_CASE("editor::inspector::dirty_import_metadata_move_standalone_services_and
             std::ifstream f(moved_imp);
             JSON          j = JSON::parse(f);
             CHECK_EQ(j.value("tag", String("")), "v2_edited");
+            CHECK_EQ(j.value("inline_tag", 0), 42);
         }
         AssetDocumentManager verifier;
         REQUIRE(verifier.open(ctx, moved_mat, "app://Relocated/MetaMoveTest_Moved.material"));
         CHECK_EQ(verifier.active().material.roughness_factor, doctest::Approx(0.22f));
 
+        REQUIRE(verifier.set_import_metadata_field("inline", 12));
+        REQUIRE(verifier.save_active(ctx));
+        CHECK_FALSE(verifier.has_dirty());
+        {
+            std::ifstream f(moved_imp);
+            CHECK_EQ(JSON::parse(f).value("inline", 0), 12);
+        }
+        auto cube                                = harness.scene_manager().spawn_cube(SpawnParams{});
+        world.get_component<Mesh>(cube).material = MaterialAssetHandle(doc_guid);
+        world.registry.patch<Mesh>(cube.entity);
+        REQUIRE(harness.step(2));
+        auto verify_roughness = [&](float expected) {
+            REQUIRE(harness.step(2));
+            bool found = false;
+            for (const auto& mesh : render_world->get_scene().meshes) {
+                if (mesh.instance_id == static_cast<uint>(entt::to_integral(cube.entity))) {
+                    CHECK_EQ(mesh.material_params.roughness, doctest::Approx(expected));
+                    found = true;
+                }
+            }
+            CHECK(found);
+        };
         // Preview rollback on discard_all_dirty() without mounting InspectorView
         REQUIRE(verifier.set_material_param(ctx, "roughness", 0.99f));
         CHECK_EQ(verifier.active().material.roughness_factor, doctest::Approx(0.99f));
+        verify_roughness(0.99f);
         verifier.discard_all_dirty(ctx);
+        verify_roughness(0.22f);
         CHECK_EQ(verifier.active().material.roughness_factor, doctest::Approx(0.22f));
         CHECK_FALSE(verifier.has_dirty());
     }
@@ -1104,5 +1141,37 @@ TEST_CASE("editor::inspector::dirty_import_metadata_move_standalone_services_and
             }
         }
         CHECK(found_fresh);
+        // Exercise an import with no cooker or watcher notification.
+        Path raw = harness.project().get_root() / "External.material";
+        REQUIRE(fs::copy_file(fresh_mat, raw));
+        harness.dialogs().push_open_file(raw);
+        REQUIRE(harness.editor().files.action_import_file());
+        const auto& imported = picker.get_compatible_assets(ctx, MaterialAsset::type);
+        CHECK(std::any_of(imported.begin(), imported.end(), [](const auto& entry) {
+            return entry.display_name == "External.material";
+        }));
+        for (uint i = 0; i < 1000; ++i) {
+            ams.register_asset_entry(0xFFAC000000000001ULL + i, Path("app://Catalog/Item" + std::to_string(i) + ".material"), MaterialAsset::type);
+        }
+        Path renamed = assets / "RenamedIndexed.material";
+        REQUIRE(ams.move_asset(fresh_mat, renamed).has_value());
+        picker.open_for_slot("test", "Materials", 0, MaterialAsset::type, "Material");
+        REQUIRE(harness.step(1));
+        for (int frame = 0; frame < 100 && !picker.poll_assets(ctx, MaterialAsset::type); ++frame) {
+            REQUIRE(harness.step(1));
+        }
+        auto entries = picker.poll_assets(ctx, MaterialAsset::type);
+        REQUIRE(entries != nullptr);
+        REQUIRE_GE(entries->size(), 1000u);
+        bool found_renamed = false;
+        for (const auto& entry : *entries) {
+            CHECK_NE(entry.display_name, "FreshIndexed.material");
+            if (entry.display_name == "RenamedIndexed.material") found_renamed = true;
+        }
+        CHECK(found_renamed);
+        auto scans = picker.get_disk_scan_count();
+        REQUIRE(harness.step(5));
+        CHECK_EQ(picker.get_disk_scan_count(), scans);
+        picker.close();
     }
 }

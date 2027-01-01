@@ -178,7 +178,7 @@ static bool draw_json_object_fields(JSON& obj, StringView key_prefix, bool read_
 
     bool changed = false;
     for (const auto& key : keys) {
-        if (key == "guid" || key == "type" || key == "dependencies" || key == "thumbnail" || key == "source_hash" || key == "cooked_path") {
+        if (key == "_generated" || key == "guid" || key == "type" || key == "dependencies" || key == "thumbnail" || key == "source_hash" || key == "cooked_path") {
             continue;
         }
 
@@ -285,16 +285,9 @@ static void draw_related_systems(ScriptLayer& scripting, World& world, SceneNode
 // InspectorView Lifecycle
 // -----------------------------------------------------------------------------
 
-InspectorView::InspectorView()
-{
-    // do nothing
-}
-
 void InspectorView::bind(Application& app)
 {
     app.get_services().add<InspectorView*>(this);
-    app.get_services().add<AssetDocumentManager*>(&asset_docs);
-    app.get_services().add<ComponentEditSession*>(&edit_session);
     app.bind<AppEvent::UPDATE, &InspectorView::update>(*this);
 }
 
@@ -314,20 +307,28 @@ void InspectorView::update(AppContext& context)
     auto world     = context.services.try_get<World*>();
 
     if (!locked) {
+        auto can_switch = [&] {
+            if (!asset_docs.is_active_dirty()) return true;
+            auto name = asset_docs.active().file_path.filename().string();
+            return ui::dialog::confirm("Unsaved asset", "Keep edits to " + name +
+                                                            " in Unsaved and switch inspectors? Choose No to stay and save or revert.");
+        };
         // synchronize focus between Hierarchy/Scene entity selection and AssetBrowserView file selection
         Entity cur_primary = selection ? selection->node.entity : entt::null;
         usize  cur_count   = selection ? selection->count() : 0;
         if (cur_primary != last_selected_entity || cur_count != last_selection_count) {
             last_selected_entity = cur_primary;
             last_selection_count = cur_count;
-            if (cur_count > 0) {
+            if (cur_count > 0 && can_switch()) {
                 clear_inspected_asset();
             }
         }
         if (browser && browser->get_selection_version() != last_asset_selection_version) {
             last_asset_selection_version = browser->get_selection_version();
             if (auto sel_path = browser->get_selected_asset_path()) {
-                (void)inspect_asset(context, *sel_path, browser->get_selected_asset_vpath());
+                if (*sel_path != asset_docs.active().file_path && can_switch()) {
+                    (void)inspect_asset(context, *sel_path, browser->get_selected_asset_vpath());
+                }
             }
         }
         last_seen_entities = get_selected_entities(context);
@@ -339,9 +340,28 @@ void InspectorView::update(AppContext& context)
             locked_entities.end());
     }
 
+    if (asset_picker.is_open()) asset_picker.poll_assets(context, asset_picker.filter_type);
     ui::workspace::dock_default(LYRA_INSPECTOR_WINDOW_NAME, ui::Area::Right);
 
     ui::panel(LYRA_INSPECTOR_WINDOW_NAME, p_open, [&]() {
+        if (asset_docs.has_dirty()) {
+            ui::row([&] {
+                auto badge = std::to_string(asset_docs.dirty_count()) + " unsaved";
+                ui::badge(badge.c_str(), ui::StatusRole::Warning);
+                if (!locked) ui::button("Review", [&] {
+                    asset_docs.resume_dirty(context);
+                });
+                ui::button("Save All", [&] {
+                    if (!save_all_dirty_assets(context)) ui::dialog::alert("Save failed", "Some asset documents could not be saved.", ui::StatusRole::Error);
+                });
+                ui::button("Discard All", [&] {
+                    if (ui::dialog::confirm("Discard asset edits?", "Discard all unsaved asset changes?")) {
+                        discard_all_dirty_assets(context);
+                    }
+                });
+            });
+            ui::separator();
+        }
         bool show_asset = locked ? (locked_on_asset && is_inspecting_asset()) : is_inspecting_asset();
         if (show_asset) {
             draw_asset_inspector(context);
@@ -480,7 +500,7 @@ bool InspectorView::add_component(AppContext& context, SceneNode node, StringVie
 
     flush_pending_edit(context, *world);
     if (truth) {
-        truth->begin_modify(*world, node.entity, "Add " + String(component_title(*desc)));
+        truth->begin_modify_component(*world, node.entity, type_name, nullptr, "Add " + String(component_title(*desc)));
     }
     bool added = desc->add_component(*world, node);
     if (added) {
@@ -516,7 +536,7 @@ bool InspectorView::remove_component(AppContext& context, SceneNode node, String
 
     flush_pending_edit(context, *world);
     if (truth) {
-        truth->begin_modify(*world, node.entity, "Remove " + String(component_title(*desc)));
+        truth->begin_modify_component(*world, node.entity, type_name, nullptr, "Remove " + String(component_title(*desc)));
     }
     desc->remove_component(*world, node);
     if (truth) {
@@ -1076,6 +1096,14 @@ void InspectorView::draw_asset_inspector(AppContext& context)
         }
         draw_lock_button(context);
         ui::button("Close", [&]() {
+            if (asset_docs.is_active_dirty()) {
+                if (ui::dialog::confirm("Unsaved asset", "Save edits before closing? Choose No to discard or cancel.")) {
+                    if (!asset_docs.save_active(context)) return;
+                } else {
+                    if (!ui::dialog::confirm("Discard edits?", "Discard edits to this asset and close it?")) return;
+                    if (!asset_docs.revert_active(context)) return;
+                }
+            }
             if (locked) {
                 set_locked(context, false);
             }

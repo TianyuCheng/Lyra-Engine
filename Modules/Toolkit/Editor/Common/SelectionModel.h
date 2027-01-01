@@ -3,6 +3,7 @@
 #ifndef LYRA_EDITOR_COMMON_SELECTION_MODEL_H
 #define LYRA_EDITOR_COMMON_SELECTION_MODEL_H
 
+#include <Lyra/Scene/SceneNode.h>
 #include <Lyra/Utilities/String.h>
 #include <Lyra/Utilities/Collections.h>
 
@@ -45,6 +46,32 @@ namespace lyra
          * @brief Get the number of selected items.
          */
         usize size() const { return items.size(); }
+    };
+
+    struct World;
+    struct EntitySelection
+    {
+        SceneNode      node;                  ///< primary (active/last-selected) node
+        Vector<Entity> entities = {};         ///< all selected entities (includes node.entity when valid)
+        Entity         anchor   = entt::null; ///< range anchor for Shift+Click selection
+
+        // queries
+        bool  empty() const;
+        usize count() const;
+        bool  contains(Entity entity) const;
+
+        // mutations
+        void clear();
+        void select_only(Entity entity);
+        void select_many(View<Entity> list);
+        void add(Entity entity);
+        void remove(Entity entity);
+        void toggle(Entity entity);
+        void select_range(View<Entity> visible_order, Entity target);
+        void sync_with_world(const World& world);
+
+    private:
+        Entity last_synced_primary = entt::null;
     };
 
 } // namespace lyra

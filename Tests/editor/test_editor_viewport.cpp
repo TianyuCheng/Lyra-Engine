@@ -271,7 +271,7 @@ TEST_CASE("editor::viewport::focus_and_align_camera_commands")
     auto& world      = harness.world();
     auto& scene_view = harness.editor().scene;
     auto& ctx        = harness.context();
-    auto& truth      = harness.editor().truth;
+    auto& truth      = harness.editor().session.truth;
 
     auto cam_view = world.registry.view<Camera, TransformLocal, TransformWorld>();
     REQUIRE(cam_view.begin() != cam_view.end());
@@ -336,7 +336,7 @@ TEST_CASE("editor::viewport::play_mode_snapshot_restore_and_step_frame")
     auto& world      = harness.world();
     auto& scene_view = harness.editor().scene;
     auto& ctx        = harness.context();
-    auto& truth      = harness.editor().truth;
+    auto& truth      = harness.editor().session.truth;
     auto  scripting  = ctx.services.try_get<ScriptLayer*>();
     REQUIRE(scripting != nullptr);
 
@@ -692,7 +692,7 @@ TEST_CASE("editor::play_session::ownership_interleaved_additive_root_edits_and_e
     auto& ctx     = harness.context();
     auto& world   = harness.world();
     auto& sm      = harness.scene_manager();
-    auto& session = harness.editor().play_session;
+    auto& session = harness.editor().session.play_session;
     REQUIRE_EQ(ctx.services.try_get<PlaySession*>(), &session);
 
     // Build two additive scene files on disk
@@ -808,8 +808,8 @@ TEST_CASE("editor::play_session::large_scene_history_and_snapshot_lifetime")
     REQUIRE(harness.step(3));
     auto& world   = harness.world();
     auto& ctx     = harness.context();
-    auto& session = harness.editor().play_session;
-    auto& truth   = harness.editor().truth;
+    auto& session = harness.editor().session.play_session;
+    auto& truth   = harness.editor().session.truth;
     auto  root    = harness.scene_manager().get_active()->root;
     auto  tree    = ctx.services.get<SceneTree*>();
     tree->begin_batch();

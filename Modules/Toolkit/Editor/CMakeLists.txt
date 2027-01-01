@@ -29,6 +29,8 @@ target_sources(lyra-editor PRIVATE
   Common/EditorLayout.cpp
   Common/EditorMenuBar.h
   Common/EditorMenuBar.cpp
+  Common/EditorSession.h
+  Common/EditorSession.cpp
   Common/EditorTruth.h
   Common/EditorTruth.cpp
   Common/PlaySession.h

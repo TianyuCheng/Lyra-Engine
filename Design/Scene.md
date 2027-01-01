@@ -146,6 +146,14 @@ void construct_scene()
 }
 ```
 
+## Editor documents and scene fields
+
+Each editor application owns an `EditorSession`. Its selection, asset documents, component edits, clipboard, command registrations, scene history and simulation state live across panel changes. The Inspector and Hierarchy borrow this state. A selection switch can leave a dirty asset in the session. Use **Review** in the Inspector to reopen it. Saving a source and its sidecar merges disjoint top-level metadata edits and reports conflicting values.
+
+The component descriptor resolves its scene adapter by type. For engine components whose public fields describe their complete authored state, include the header in the Components BindGen input and opt the type into `use_scene_fields`. The generated visitor supplies typed fields to the inspector and scene adapter. Hidden runtime fields are omitted. Conditional visibility only controls drawing. A field's component and member names form its on-disk key, so renaming either requires a migration. Asset handles use the `lyra:asset:` namespace so directory duplication can remap them separately from numeric values under `lyra:field:`.
+
+Keep an explicit adapter for legacy properties or custom conversions. Register runtime-only components as transient. A save with an unknown component logs the omission and leaves the scene dirty.
+
 ## Editor Play and Stop
 
 `PlaySession` owns the transition between editing and simulation. The viewport supplies its preview camera and requests transitions. The session captures authored components, hierarchy order and scene instances in preorder. On Stop it detaches persistent subtrees before removing runtime objects, restores the recorded sibling order, and rebinds editor identities. It resolves component references after all destination entities exist. A generated descriptor remaps direct `Entity` and `SceneNode` fields. Components that store handles inside containers or other objects need a custom remapper.
@@ -158,4 +166,4 @@ The editor currently runs simulation in the bound world. `SceneLayer` owns a wor
 
 A separate simulation world would keep authored handles stable and allow Stop to discard the runtime registry. It would require a second tree, manager and runtime component pools during Play, plus an explicit policy for transferring persistent state. It would still need to copy authored data on entry. Adopt that design if tools require raw handles to survive Play or if reconstruction dominates the interaction budget. The switch should move the entire scene context together and reconnect registry observers before scripts or rendering run.
 
-The headless regression `editor::play_session::large_scene_history_and_snapshot_lifetime` exercises three cycles with 5,000 actors, lights, bone palettes and a cross-entity reference. It checks undo and redo after each Stop. `retained_snapshot_bytes()` estimates the storage held by the snapshot, including container capacities and registered dynamic payloads. Allocator overhead, transient reconstruction maps and the live registry are outside that estimate. Measure process peak memory separately with the test running in isolation.
+The headless regression `editor::play_session::large_scene_history_and_snapshot_lifetime` exercises three cycles with 5,000 actors, lights, bone palettes and a cross-entity reference. It checks undo and redo after each Stop. `retained_snapshot_bytes()` estimates the storage held by the snapshot, including container capacities and registered dynamic payloads. Allocator overhead, transient reconstruction maps and the live registry are outside that estimate. On macOS and Linux the test also reports the process peak RSS after each Stop. Run the case in isolation to avoid peaks from earlier tests in the same process.

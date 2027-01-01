@@ -715,7 +715,7 @@ TEST_CASE("editor::hierarchy::detach_visibility_bulk_rebuild_and_cached_search")
         REQUIRE(harness.step(2));
         CHECK_EQ(hierarchy.get_total_search_visit_count() - before, first_frame_visits);
     };
-    auto& truth = harness.editor().truth;
+    auto& truth = harness.editor().session.truth;
     truth.begin_modify_component(world, cursor, "Camera", nullptr, "Add camera");
     world.registry.emplace<Camera>(cursor);
     truth.end_modify(world, cursor);

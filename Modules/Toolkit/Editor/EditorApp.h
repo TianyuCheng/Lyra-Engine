@@ -8,11 +8,10 @@
 
 #include "Renderer.h"
 #include "Panels/SceneView.h"
-#include "Common/EditorTruth.h"
-#include "Common/PlaySession.h"
 #include "Panels/ConsoleView.h"
 #include "Common/EditorLayout.h"
 #include "Common/EditorActions.h"
+#include "Common/EditorSession.h"
 #include "Panels/HierarchyView.h"
 #include "Panels/InspectorView.h"
 #include "Panels/EnvironmentView.h"
@@ -24,11 +23,8 @@ namespace lyra
     {
     public:
         UILayer               ui_layer;
-        EditorTruth           truth;
-        PlaySession           play_session;
+        EditorSession         session;
         EditorPanelVisibility panel_visibility;
-        EditorRecentScenes    recent_scenes;
-        EditorClipboard       clipboard;
         EditorLayout          layout;
         ConsoleView           console{4096};
         AssetBrowserView      files;
@@ -37,7 +33,6 @@ namespace lyra
         HierarchyView         hierarchy;
         SceneView             scene;
         EditorRenderer        renderer;
-        Vector<String>        commands;
 
         EditorApp(const GUIDescriptor& desc, Project& project);
         ~EditorApp();
@@ -49,6 +44,9 @@ namespace lyra
 
     private:
         bool on_close_requested();
+        bool confirm_close();
+        bool checking_close = false;
+        bool closing        = false;
 
         AppContext* bound_context = nullptr;
         Window*     bound_window  = nullptr;
