@@ -85,7 +85,7 @@ auto BatchPreviewDispatcher::generate_thumbnail(
     }
 
     auto guid        = metadata["guid"].get<AssetID>();
-    Path caches_root = G_CONFIG.caches_root;
+    Path caches_root = scene.thumbnail_root.empty() ? G_CONFIG.caches_root : scene.thumbnail_root;
     if (caches_root.empty()) {
         get_logger()->error("Preview generator caches_root not configured!");
         Promise<Path> p;

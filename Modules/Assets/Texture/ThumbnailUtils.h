@@ -19,7 +19,7 @@ namespace lyra::texture
         int      height,
         usize    pixel_size,
         VkFormat format,
-        OSPath /*caches_root*/ = nullptr)
+        OSPath   caches_root = nullptr)
     {
         if (!pixels || width <= 0 || height <= 0) return false;
 
@@ -40,7 +40,8 @@ namespace lyra::texture
             tex.pixels.assign(u_pixels, u_pixels + num_bytes);
         }
 
-        auto scene  = PreviewScene::make_textured_quad(std::move(tex));
+        auto scene = PreviewScene::make_textured_quad(std::move(tex));
+        if (caches_root) scene.thumbnail_root = caches_root;
         auto future = preview_api().generate_thumbnail(scene, metadata);
         return !future.get().empty();
     }

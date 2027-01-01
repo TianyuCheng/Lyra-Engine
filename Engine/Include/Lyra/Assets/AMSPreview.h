@@ -58,6 +58,9 @@ namespace lyra
         Vector<PreviewTexture>  textures;
         bool                    is_flat = false; ///< True for 2D flat textured quad (e.g. image previews)
 
+        // Cookers supply the destination cache, including private duplication stages.
+        Path thumbnail_root;
+
         auto calculate_bounds() const -> std::pair<Vector3, Vector3>;
 
         /// Convenience helper: create a textured quad (e.g. for image preview)

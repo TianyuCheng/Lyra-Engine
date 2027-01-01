@@ -825,6 +825,24 @@ AssetID AssetServer::Impl::resolve_or_create_guid(const Path& rel_path, const Pa
     return guid;
 }
 
+// Sidecars keep flat keys for existing cookers. Record output ownership so even
+// plugin-specific generated fields are excluded from the next cook's inputs.
+JSON AssetServer::Impl::import_inputs(const JSON& sidecar)
+{
+    JSON inputs = sidecar.is_object() ? sidecar : JSON::object();
+    if (auto keys = sidecar.find("_generated"); keys != sidecar.end() && keys->is_array()) {
+        for (const auto& key : *keys) {
+            if (key.is_string() && key != "dependencies") inputs.erase(key.get<String>());
+        }
+    }
+    // Legacy sidecars did not record output ownership.
+    for (auto key : {"_generated", "time", "mtime", "path", "thumbnail", "sh9", "shader_id",
+             "shader_name", "shader_module", "shader_type", "params_size", "params"}) {
+        inputs.erase(key);
+    }
+    return inputs;
+}
+
 bool AssetServer::Impl::execute_cooker(AssetCookerAPI* cooker, const Path& source_path, OSPath caches_path, JSON& metadata)
 {
     try {
@@ -908,32 +926,11 @@ AssetID AssetServer::Impl::cook_asset_task(AssetCookerAPI* cooker, const Path& s
             return 0;
         }
 
-        JSON metadata = JSON::object();
-        // Preserve user import settings and dependency mappings from any existing .import sidecar
-        // while clearing generated cooker output keys so re-imports never discard user settings (M1).
-        auto prev_meta = load_json_file(import_path);
-        if (prev_meta && prev_meta->is_object()) {
-            metadata                                        = *prev_meta;
-            static constexpr const char* k_generated_keys[] = {
-                "guid",
-                "version",
-                "type",
-                "time",
-                "mtime",
-                "path",
-                "thumbnail",
-                "sh9",
-                "shader_id",
-                "shader_name",
-                "shader_module",
-                "shader_type",
-                "params_size",
-                "params",
-            };
-            for (const char* k : k_generated_keys) {
-                metadata.erase(k);
-            }
-        }
+        auto            previous = load_json_file(import_path);
+        JSON            metadata = previous ? import_inputs(*previous) : JSON::object();
+        HashSet<String> input_keys;
+        for (auto it = metadata.begin(); it != metadata.end(); ++it)
+            input_keys.insert(it.key());
         metadata["guid"]    = guid;
         metadata["version"] = "1";
         metadata["type"]    = to_string(type_id);
@@ -944,12 +941,17 @@ AssetID AssetServer::Impl::cook_asset_task(AssetCookerAPI* cooker, const Path& s
         if (!cache_stage.empty()) caches_path = cache_stage.c_str();
         if (!execute_cooker(cooker, source_path, caches_path, metadata)) {
             spdlog::error("Failed to cook asset: {}", rel_path.string());
-            std::error_code ec;
-            fs::remove(import_path, ec);
             finish_task(false);
             return 0;
         }
 
+        JSON outputs = JSON::array();
+        for (auto it = metadata.begin(); it != metadata.end(); ++it) {
+            const auto& k = it.key();
+            if (k != "guid" && k != "type" && k != "version" && k != "dependencies" && !input_keys.contains(k))
+                outputs.push_back(k);
+        }
+        metadata["_generated"] = std::move(outputs);
         if (cache_stage.empty()) {
             commit_cooked_asset(import_path, rel_path, guid, type_id, metadata);
         } else if (!save_json(import_path, metadata)) {
@@ -1671,6 +1673,7 @@ void AssetServer::Impl::handle_watch_rename(const AssetWatchEvent& evt)
         return true;
     });
     if (!updated) return;
+    revision.fetch_add(1, std::memory_order_release);
 
     // rename .import sidecar if it exists
     Path old_import = get_metadata_path(Path(descriptor.app.assets_path) / evt.old_path);

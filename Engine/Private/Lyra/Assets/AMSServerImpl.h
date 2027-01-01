@@ -122,6 +122,7 @@ namespace lyra
         auto        find_asset_type_for_cooker(const AssetCookerAPI* cooker) const -> AssetTypeID;
         bool        is_cook_up_to_date(const Path& source_path, const Path& import_path) const;
         auto        resolve_or_create_guid(const Path& rel_path, const Path& import_path) -> AssetID;
+        static JSON import_inputs(const JSON& sidecar);
         bool        execute_cooker(AssetCookerAPI* cooker, const Path& source_path, OSPath caches_path, JSON& metadata);
         static void index_cooked_asset(AssetRegistry& target, const Path& rel_path, AssetID guid, AssetTypeID type_id, const JSON& metadata, HashSet<AssetID>& current_dep_guids);
         void        commit_cooked_asset(const Path& import_path, const Path& rel_path, AssetID guid, AssetTypeID type_id, const JSON& metadata);

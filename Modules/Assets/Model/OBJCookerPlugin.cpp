@@ -257,8 +257,9 @@ static bool process_obj(JSON& metadata, OSPath source_path, OSPath caches_root)
         metadata["path"] = "models/" + std::to_string(model_id) + ".model";
         deps.commit();
 
-        preview_api().generate_thumbnail(
-            PreviewScene::make_mesh(geom.positions, geom.normals, geom.texcoords, geom.indices), metadata);
+        auto preview_scene           = PreviewScene::make_mesh(geom.positions, geom.normals, geom.texcoords, geom.indices);
+        preview_scene.thumbnail_root = caches_root;
+        preview_api().generate_thumbnail(preview_scene, metadata);
 
         return true;
     } catch (const std::exception& e) {

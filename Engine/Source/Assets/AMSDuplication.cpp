@@ -4,6 +4,7 @@
 #include <absl/strings/ascii.h>
 #include <Lyra/Utilities/GUID.h>
 #include <Lyra/Utilities/Logger.h>
+#include <Lyra/Assets/AMSPreview.h>
 #include <Lyra/FileSystem/VFSPath.h>
 #include <Lyra/Assets/AMSDuplication.h>
 #include <Lyra/Assets/Format/SceneAsset.h>
@@ -90,7 +91,7 @@ static bool is_decimal_uint64(StringView s, AssetID& out_val)
 static bool is_usda_reference_attribute(StringView ext, StringView attr_name)
 {
     if (ext == ".scene") {
-        return attr_name == "lyra:model" ||
+        return attr_name.starts_with("lyra:asset:") || attr_name == "lyra:model" ||
                attr_name == "lyra:mesh" ||
                attr_name == "lyra:material";
     }
@@ -504,25 +505,8 @@ Result<void> AssetDuplicationTransaction::plan(const Path& source_path, const Pa
 
 JSON AssetDuplicationTransaction::build_copied_import_metadata(const PlannedFileCopy& item) const
 {
-    JSON meta    = item.import_meta.is_object() ? item.import_meta : JSON::object();
+    JSON meta    = impl.import_inputs(item.import_meta);
     meta["guid"] = item.new_guid;
-    // Strip stale generated output fields while preserving user-configured import settings (M1).
-    static constexpr const char* k_stale_output_keys[] = {
-        "mtime",
-        "time",
-        "path",
-        "thumbnail",
-        "sh9",
-        "shader_id",
-        "shader_name",
-        "shader_module",
-        "shader_type",
-        "params_size",
-        "params",
-    };
-    for (const char* k : k_stale_output_keys) {
-        meta.erase(k);
-    }
 
     HashMap<String, const PlannedSubAsset*> sub_by_name;
     for (const auto& sub : item.sub_assets) {
@@ -674,6 +658,8 @@ Result<void> AssetDuplicationTransaction::cook_and_settle()
         }
     }
 
+    // Thumbnail batches can outlive their cook even when other imports are pending.
+    if (!pending_imports.empty() && preview_api().flush) preview_api().flush();
     if (!first_error.empty()) {
         return make_unexpected(first_error);
     }

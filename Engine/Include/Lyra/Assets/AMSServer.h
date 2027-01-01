@@ -389,6 +389,8 @@ namespace lyra
          * @brief Monotonically increasing revision bumped on registry/filesystem mutations.
          */
         ulong get_revision() const;
+        /// Invalidate directory indexes after an external copy that has no cooker.
+        void notify_source_changed();
 
     private:
         void register_loader_api(AssetTypeID type_id, StringView type_name, AssetLoaderAPI loader, AssetConfigContext context);

@@ -59,6 +59,13 @@ static bool dummy_process(JSON& metadata, OSPath source_path, OSPath cache)
     }
     metadata["path"]  = Path(source_path).string();
     metadata["value"] = 100;
+    if (metadata.contains("custom_profile")) {
+        if (metadata.contains("derived_output")) return false;
+        metadata["derived_output"] = true;
+        auto path                  = std::to_string(metadata["guid"].get<AssetID>()) + ".cooked";
+        std::ofstream(Path(cache) / path) << metadata["custom_profile"].get<String>() << " " << metadata.value("rotation_y", 0.f);
+        metadata["path"] = path;
+    }
     return true;
 }
 
@@ -1431,6 +1438,27 @@ TEST_CASE("ams::duplication_transaction_b1_b2_b3_b4_m1_d1")
         REQUIRE_NE(orig_mesh_guid, 0ull);
         REQUIRE(fs::exists(orig_mesh_cache));
 
+        REQUIRE(fs::exists(caches_dir / orig_meta["thumbnail"].get<String>()));
+        ams.poll_events();
+        int reloads = 0;
+        ams.set_on_asset_reloaded([&](AssetID, AssetTypeID) {
+            ++reloads;
+        });
+        DuplicationHooks abort{};
+        abort.fail_at = [](DuplicationPhase phase, const Path&) -> Result<void> {
+            if (phase == DuplicationPhase::VERIFY) return make_unexpected("Abort after thumbnail");
+            return {};
+        };
+        AssetDuplicationTransaction rollback(ams, std::move(abort));
+        CHECK_FALSE(rollback.execute(orig_gltf, assets_dir / "Aborted.gltf").has_value());
+        JobScheduler::wait_idle();
+        ams.poll_events();
+        ams.set_on_asset_reloaded({});
+        REQUIRE_EQ(rollback.get_plan().files.size(), 1u);
+        auto aborted = rollback.get_plan().files.front().new_guid;
+        CHECK_FALSE(fs::exists(caches_dir / "thumbnails" / (std::to_string(aborted) + ".thumb.png")));
+        CHECK_EQ(reloads, 0);
+
         // Duplicate the glTF model
         Path copy_gltf = assets_dir / "CopyTri.gltf";
         REQUIRE(ams.duplicate_asset(orig_gltf, copy_gltf).has_value());
@@ -1465,6 +1493,19 @@ TEST_CASE("ams::duplication_transaction_b1_b2_b3_b4_m1_d1")
         CHECK(fs::exists(orig_mesh_cache));
         CHECK_EQ(ams.get_guid("app://OrigTri.gltf"), orig_model_guid);
         CHECK_FALSE(ams.get_path(orig_mesh_guid).empty());
+        auto model = ams.load_asset<ModelAsset>(orig_model_guid);
+        auto mesh  = ams.load_asset<MeshAsset>(orig_mesh_guid);
+        REQUIRE(model.has_value());
+        REQUIRE(mesh.has_value());
+        JobScheduler::wait_idle();
+        auto loaded = ams.get_asset(*model);
+        REQUIRE(loaded != nullptr);
+        REQUIRE(ams.get_asset(*mesh) != nullptr);
+        CHECK(std::any_of(loaded->nodes.begin(), loaded->nodes.end(), [&](const auto& node) {
+            return node.mesh.guid == orig_mesh_guid;
+        }));
+        ams.unload_asset(*mesh);
+        ams.unload_asset(*model);
     }
 
     // 2. M1: Cookable asset preserves custom user import settings across duplication AND forced recook
@@ -1503,6 +1544,10 @@ TEST_CASE("ams::duplication_transaction_b1_b2_b3_b4_m1_d1")
         CHECK_EQ(cooked_meta.value("z_up", true), false);
         CHECK_EQ(cooked_meta.value("rotation_y", 0.0f), doctest::Approx(90.0f));
         CHECK_EQ(cooked_meta.value("custom_profile", String("")), "high_precision");
+        std::ifstream artifact(caches_dir / cooked_meta["path"].get<String>());
+        String        output;
+        std::getline(artifact, output);
+        CHECK_EQ(output, "high_precision 90");
     }
 
     // 3. B3: Typed USDA reference remapping rewrites ONLY typed references, never names/comments/unrelated numbers
@@ -1517,6 +1562,8 @@ TEST_CASE("ams::duplication_transaction_b1_b2_b3_b4_m1_d1")
               << "def Xform \"Node_" << old_mat_guid << "\"\n"
               << "{\n"
               << "    custom string lyra:name = \"Prop_" << old_mat_guid << "\"\n"
+              << "    custom string lyra:asset:SkinnedMesh:material = \"" << old_mat_guid << "\"\n"
+              << "    custom string lyra:field:Animator:time = \"" << old_mat_guid << "\"\n"
               << "    custom string lyra:material = \"" << old_mat_guid << "\"\n"
               << "    custom string lyra:point_light = \"0 0 0 1 1 1 0 -1 0 10 " << old_mat_guid << " 0\"\n"
               << "}\n";
@@ -1526,6 +1573,8 @@ TEST_CASE("ams::duplication_transaction_b1_b2_b3_b4_m1_d1")
 
         std::ifstream in(scene_file);
         String        content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        CHECK_NE(content.find("custom string lyra:asset:SkinnedMesh:material = \"" + std::to_string(new_mat_guid) + "\""), String::npos);
+        CHECK_NE(content.find("custom string lyra:field:Animator:time = \"" + std::to_string(old_mat_guid) + "\""), String::npos);
         CHECK_NE(content.find("custom string lyra:material = \"" + std::to_string(new_mat_guid) + "\""), String::npos);
         CHECK_NE(content.find("# Comment mentioning " + std::to_string(old_mat_guid)), String::npos);
         CHECK_NE(content.find("custom string lyra:name = \"Prop_" + std::to_string(old_mat_guid) + "\""), String::npos);

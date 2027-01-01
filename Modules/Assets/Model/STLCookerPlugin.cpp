@@ -229,7 +229,9 @@ static bool process_stl(JSON& metadata, OSPath source_path, OSPath caches_root)
 
         Vector<uint> thumb_indices(geom.positions.size());
         std::iota(thumb_indices.begin(), thumb_indices.end(), 0);
-        preview_api().generate_thumbnail(PreviewScene::make_mesh(geom.positions, geom.normals, {}, thumb_indices), metadata);
+        auto preview_scene           = PreviewScene::make_mesh(geom.positions, geom.normals, {}, thumb_indices);
+        preview_scene.thumbnail_root = caches_root;
+        preview_api().generate_thumbnail(preview_scene, metadata);
 
         return true;
     } catch (const std::exception& e) {
