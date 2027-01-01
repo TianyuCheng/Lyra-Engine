@@ -18,6 +18,7 @@ namespace lyra
     struct World;
     struct SceneNode;
     struct ScriptContext;
+    struct ComponentPersistenceAdapter;
 
     using ScriptID      = GUID;
     using ComponentID   = GUID;
@@ -112,6 +113,28 @@ namespace lyra
         void (*on_field_changed)(void* user, uint field_index)                                       = nullptr;
     };
 
+    enum struct FieldDrawer : uint
+    {
+        DEFAULT,
+        COLOR,
+        PICKER
+    };
+
+    struct ReflectedField
+    {
+        uint        index;
+        CString     key;
+        CString     type;
+        CString     label;
+        CString     mixed_label;
+        FieldDrawer drawer;
+        float       speed;
+        float       min;
+        float       max;
+        float       reset;
+        bool        visible;
+    };
+
     /**
      * @brief Reflected component inspection metadata and authoring callbacks.
      */
@@ -122,6 +145,9 @@ namespace lyra
         CString display_name = nullptr;
         CString category     = nullptr;
         CString icon         = nullptr;
+
+        // Resolve by concrete type so later registrations are visible to inspectors.
+        auto (*persistence)() -> const ComponentPersistenceAdapter* = nullptr;
 
         // presence & lifecycle authoring
         bool (*has_component)(const World& world, SceneNode node)           = nullptr;
@@ -139,9 +165,10 @@ namespace lyra
         void (*restore)(World& world, SceneNode node, ComponentData state)    = nullptr;
 
         // mutation notification, payload accounting & field-level reflection (multi-object editing / deltas)
-        void (*notify_modified)(World& world, SceneNode node) = nullptr;
-        usize component_size                                  = 0;
-        usize (*measure_snapshot)(const ComponentData&)       = nullptr;
+        void (*notify_modified)(World& world, SceneNode node)               = nullptr;
+        usize component_size                                                = 0;
+        bool (*snapshots_equal)(const ComponentData&, const ComponentData&) = nullptr;
+        usize (*measure_snapshot)(const ComponentData&)                     = nullptr;
         usize payload_bytes(const ComponentData& data) const
         {
             if (!data) return 0;

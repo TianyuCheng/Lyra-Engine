@@ -3,6 +3,7 @@
 #ifndef LYRA_ENGINE_ASSETS_FORMAT_SCENEASSET_H
 #define LYRA_ENGINE_ASSETS_FORMAT_SCENEASSET_H
 
+#include <map>
 #include <Lyra/Assets/AMSAPI.h>
 #include <Lyra/Assets/AMSUtils.h>
 #include <Lyra/Assets/Format/MeshAsset.h>
@@ -176,7 +177,9 @@ namespace lyra
             Optional<SunData>              sun;
             Optional<VolumeMediumData>     volume_medium;
             Optional<CloudscapeData>       cloudscape;
-            Vector<String>                 disabled_components;
+            // Namespaced numeric properties for generated component adapters.
+            std::map<String, String> component_fields;
+            Vector<String>           disabled_components;
         };
 
         uint         version = VERSION;

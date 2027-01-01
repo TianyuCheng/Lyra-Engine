@@ -532,8 +532,11 @@ TEST_CASE("editor::persistence::authorable_components_roundtrip_and_unpersisted_
     CHECK_FALSE(world.get_component<Camera>(r_cam).active);
 
     // 2. C2 guard: attaching an unpersisted reflected component must prompt on Save and never silently mark saved
-    CHECK(harness.editor().inspector.add_component(ctx, SceneNode(r_pl), "RigidBodyComponent"));
+    CHECK(harness.editor().inspector.add_component(ctx, SceneNode(r_pl), "TargetLink"));
     CHECK_FALSE(sm.find_unpersisted_components().empty());
+
+    REQUIRE(sm.save_active().has_value());
+    CHECK(sm.is_dirty());
 
     // Cancelling confirm aborts save and leaves scene dirty
     harness.dialogs().clear_recorded();
@@ -593,15 +596,15 @@ TEST_CASE("editor::persistence::partial_save_invalidates_checkpoint_and_empty_me
     CHECK_FALSE(sm.is_dirty());
     CHECK(truth.is_at_saved_state());
 
-    // Edit 1: attach unsupported component (RigidBodyComponent)
-    REQUIRE(harness.editor().inspector.add_component(ctx, SceneNode(reloaded_mesh), "RigidBodyComponent"));
+    // Edit 1: attach unsupported component (TargetLink)
+    REQUIRE(harness.editor().inspector.add_component(ctx, SceneNode(reloaded_mesh), "TargetLink"));
     // Edit 2: modify supported TransformLocal position
     truth.begin_modify(world, reloaded_mesh, "Move Mesh");
     world.get_component<TransformLocal>(reloaded_mesh).position = Vector3(11.0f, 22.0f, 33.0f);
     truth.end_modify(world, reloaded_mesh);
     CHECK(sm.is_dirty());
 
-    // Accept partial save (writes the modified transform to disk, omits RigidBodyComponent)
+    // Accept partial save (writes the modified transform to disk, omits TargetLink)
     harness.dialogs().clear_recorded();
     harness.dialogs().push_confirm(true);
     REQUIRE(ui::command::execute("scene.save"));
@@ -626,7 +629,17 @@ TEST_CASE("editor::persistence::central_registry_all_supported_components_and_di
     auto  root  = sm.get_active()->root;
     REQUIRE((root.entity != entt::null));
 
-    const auto& reg = ComponentPersistenceRegistry::instance();
+    const auto& reg       = ComponentPersistenceRegistry::instance();
+    auto        scripting = ctx.services.get<ScriptLayer*>();
+    usize       supported = 0;
+    for (const auto& descriptor : scripting->get_components()) {
+        if (!descriptor.persistence) continue;
+        auto policy = descriptor.persistence();
+        if (!policy || policy->policy != PersistencePolicy::PERSISTED) continue;
+        CHECK_EQ(StringView(policy->name), StringView(descriptor.name));
+        ++supported;
+    }
+    CHECK_GE(supported, 22u);
     CHECK(reg.is_name_persisted("Mesh"));
     CHECK(reg.is_name_persisted("Camera"));
     CHECK(reg.is_name_persisted("FlyCamera"));
@@ -645,6 +658,7 @@ TEST_CASE("editor::persistence::central_registry_all_supported_components_and_di
 
     world.add_component<Mesh>(SceneNode(all_e), Mesh{.material = MaterialAssetHandle(0x123456ULL)});
     world.registry.emplace<Disabled<Mesh>>(all_e);
+    world.registry.emplace<Disabled<TransformLocal>>(all_e);
 
     world.add_component<Camera>(SceneNode(all_e), Camera{.fov = 52.0f});
     world.registry.emplace<Disabled<Camera>>(all_e);
@@ -676,6 +690,26 @@ TEST_CASE("editor::persistence::central_registry_all_supported_components_and_di
     world.add_component<Cloudscape>(SceneNode(all_e), Cloudscape{.coverage = 0.42f});
     world.registry.emplace<Disabled<Cloudscape>>(all_e);
 
+    world.registry.emplace<RigidBodyComponent>(all_e).mass = 4.25f;
+    world.registry.emplace<Disabled<RigidBodyComponent>>(all_e);
+    world.registry.emplace<ColliderComponent>(all_e).radius = 1.5f;
+    world.registry.emplace<Disabled<ColliderComponent>>(all_e);
+    world.registry.emplace<CharacterControllerComponent>(all_e).step_height = 0.75f;
+    world.registry.emplace<Disabled<CharacterControllerComponent>>(all_e);
+    world.registry.emplace<OrbitCamera>(all_e).distance = 41.0f;
+    world.registry.emplace<Disabled<OrbitCamera>>(all_e);
+    world.registry.emplace<AudioListenerComponent>(all_e).gain = 0.25f;
+    world.registry.emplace<Disabled<AudioListenerComponent>>(all_e);
+    world.registry.emplace<AudioSourceComponent>(all_e).volume = 0.75f;
+    world.registry.emplace<Disabled<AudioSourceComponent>>(all_e);
+    world.registry.emplace<Animator>(all_e).speed = 3.0f;
+    world.registry.emplace<Disabled<Animator>>(all_e);
+    world.registry.emplace<SkinnedMesh>(all_e).cast_shadows = false;
+    world.registry.emplace<Disabled<SkinnedMesh>>(all_e);
+    world.registry.emplace<SDFVolume>(all_e).parameters = Vector4(2.5f);
+    world.registry.emplace<Disabled<SDFVolume>>(all_e);
+    world.registry.emplace<GaussianSplatComponent>(all_e).opacity_scale = 0.25f;
+    world.registry.emplace<Disabled<GaussianSplatComponent>>(all_e);
     CHECK(sm.find_unpersisted_components().empty());
 
     REQUIRE(sm.save(Path("app://AllComponentsDisabled.scene")).has_value());
@@ -684,6 +718,7 @@ TEST_CASE("editor::persistence::central_registry_all_supported_components_and_di
 
     Entity r = find_entity_by_name(world, "AllPersistedDisabled");
     REQUIRE((r != entt::null));
+    CHECK(world.any_of<Disabled<TransformLocal>>(r));
     CHECK(world.any_of<Mesh>(r));
     CHECK(world.any_of<Disabled<Mesh>>(r));
     CHECK(world.any_of<Camera>(r));
@@ -706,4 +741,34 @@ TEST_CASE("editor::persistence::central_registry_all_supported_components_and_di
     CHECK(world.any_of<Disabled<VolumeMedium>>(r));
     CHECK(world.any_of<Cloudscape>(r));
     CHECK(world.any_of<Disabled<Cloudscape>>(r));
+    REQUIRE(world.any_of<RigidBodyComponent>(r));
+    CHECK(world.any_of<Disabled<RigidBodyComponent>>(r));
+    CHECK(world.get_component<RigidBodyComponent>(r).mass == 4.25f);
+    REQUIRE(world.any_of<ColliderComponent>(r));
+    CHECK(world.any_of<Disabled<ColliderComponent>>(r));
+    CHECK(world.get_component<ColliderComponent>(r).radius == 1.5f);
+    REQUIRE(world.any_of<CharacterControllerComponent>(r));
+    CHECK(world.any_of<Disabled<CharacterControllerComponent>>(r));
+    CHECK(world.get_component<CharacterControllerComponent>(r).step_height == 0.75f);
+    REQUIRE(world.any_of<OrbitCamera>(r));
+    CHECK(world.any_of<Disabled<OrbitCamera>>(r));
+    CHECK(world.get_component<OrbitCamera>(r).distance == 41.0f);
+    REQUIRE(world.any_of<AudioListenerComponent>(r));
+    CHECK(world.any_of<Disabled<AudioListenerComponent>>(r));
+    CHECK(world.get_component<AudioListenerComponent>(r).gain == 0.25f);
+    REQUIRE(world.any_of<AudioSourceComponent>(r));
+    CHECK(world.any_of<Disabled<AudioSourceComponent>>(r));
+    CHECK(world.get_component<AudioSourceComponent>(r).volume == 0.75f);
+    REQUIRE(world.any_of<Animator>(r));
+    CHECK(world.any_of<Disabled<Animator>>(r));
+    CHECK(world.get_component<Animator>(r).speed == 3.0f);
+    REQUIRE(world.any_of<SkinnedMesh>(r));
+    CHECK(world.any_of<Disabled<SkinnedMesh>>(r));
+    CHECK(world.get_component<SkinnedMesh>(r).cast_shadows == false);
+    REQUIRE(world.any_of<SDFVolume>(r));
+    CHECK(world.any_of<Disabled<SDFVolume>>(r));
+    CHECK(world.get_component<SDFVolume>(r).parameters == Vector4(2.5f));
+    REQUIRE(world.any_of<GaussianSplatComponent>(r));
+    CHECK(world.any_of<Disabled<GaussianSplatComponent>>(r));
+    CHECK(world.get_component<GaussianSplatComponent>(r).opacity_scale == 0.25f);
 }

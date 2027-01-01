@@ -259,6 +259,10 @@ lyra_bindgen(engine
     ${CMAKE_SOURCE_DIR}/Engine/Include/Lyra/Components/Physics.h
     ${CMAKE_SOURCE_DIR}/Engine/Include/Lyra/Components/Audio.h
     ${CMAKE_SOURCE_DIR}/Engine/Include/Lyra/Components/Transform.h
+    ${CMAKE_SOURCE_DIR}/Engine/Include/Lyra/Components/Cloudscape.h
+    ${CMAKE_SOURCE_DIR}/Engine/Include/Lyra/Components/VolumeMedium.h
+    ${CMAKE_SOURCE_DIR}/Engine/Include/Lyra/Components/GaussianSplat.h
+    ${CMAKE_SOURCE_DIR}/Engine/Include/Lyra/Components/SDFVolume.h
 )
 
 # link headers and common

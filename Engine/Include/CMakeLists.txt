@@ -225,6 +225,7 @@ target_sources(lyra-headers INTERFACE
     Lyra/UISystem/Widgets/UILayout.h
     Lyra/UISystem/Widgets/UIControls.h
     Lyra/UISystem/Widgets/UIProperty.h
+    Lyra/UISystem/Widgets/UIFieldInspector.h
     Lyra/UISystem/Widgets/UITree.h
     Lyra/UISystem/Widgets/UIDock.h
     Lyra/UISystem/Widgets/UIDialog.h

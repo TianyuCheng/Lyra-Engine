@@ -183,6 +183,9 @@ static uint extract_scene_nodes(SceneAsset& scene, const tinyusdz::Prim& prim)
                     node.cloudscape = cs;
                 }
             }
+        } else if (prop_name.starts_with("lyra:field:") || prop_name.starts_with("lyra:asset:")) {
+            String value;
+            if (attr.get_value(&value)) node.component_fields.emplace(prop_name, value);
         } else if (prop_name == "lyra:disabled_components") {
             String s;
             if (attr.get_value(&s) && !s.empty()) {
@@ -383,6 +386,11 @@ static bool save_scene_asset(const void* raw_asset, OSPath path)
                  << cs.powder_scale << " " << cs.phase_g_forward << " " << cs.phase_g_backward << " "
                  << cs.phase_blend << " " << cs.horizon_fade_distance << " " << cs.aerial_perspective << " "
                  << cs.max_steps << "\"\n";
+        }
+        for (const auto& [name, value] : node.component_fields) {
+            if (name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:") != String::npos ||
+                value.find_first_not_of("0123456789+-.eE ") != String::npos) continue;
+            file << child_pad << "custom string " << name << " = \"" << value << "\"\n";
         }
         if (!node.disabled_components.empty()) {
             file << child_pad << "custom string lyra:disabled_components = \"";

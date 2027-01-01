@@ -5,6 +5,7 @@
 #include <Lyra/Scripting.hpp>
 #include <Lyra/Components.hpp>
 
+#include "TargetLink.h"
 #include "EditorTestHarness.h"
 #include "Common/EditorActions.h"
 
@@ -728,6 +729,45 @@ TEST_CASE("editor::hierarchy::detach_visibility_bulk_rebuild_and_cached_search")
     world.registry.remove<Camera>(cursor);
     verify_refresh();
 
+    hierarchy.set_search_filter("t:targetlink");
+    REQUIRE(harness.step(1));
+    world.registry.emplace<TargetLink>(cursor);
+    verify_refresh();
+    world.registry.remove<TargetLink>(cursor);
+    verify_refresh();
+
     hierarchy.set_search_filter("");
     REQUIRE(harness.step(1));
+}
+
+TEST_CASE("editor::hierarchy::serialized_scene_load_scales_with_width")
+{
+    EditorTestHarness harness;
+    REQUIRE(harness.step(3));
+    auto& sm      = harness.scene_manager();
+    auto& world   = harness.world();
+    auto& tree    = *harness.context().services.get<SceneTree*>();
+    auto  measure = [&](int count, double& elapsed) {
+        REQUIRE(sm.create("Wide", SceneTemplate::EMPTY) != INVALID_SCENE_INSTANCE);
+        auto root = sm.get_active()->root;
+        {
+            SceneTree::BatchGuard batch(tree);
+            for (int i = 0; i < count; ++i)
+                world.add_child(root, SceneNode(world.create("Node" + std::to_string(i))));
+        }
+        Path file("app://Wide" + std::to_string(count) + ".scene");
+        REQUIRE(sm.save(file).has_value());
+        REQUIRE(sm.create("Blank", SceneTemplate::EMPTY) != INVALID_SCENE_INSTANCE);
+        auto start = std::chrono::steady_clock::now();
+        REQUIRE(sm.load(file, LoadMode::SINGLE).has_value());
+        elapsed     = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        auto loaded = sm.get_active()->root;
+        REQUIRE(world.any_of<Children>(loaded));
+        CHECK_EQ(world.get_component<Children>(loaded).nodes.size(), static_cast<usize>(count));
+    };
+    double small = 0, large = 0;
+    measure(1000, small);
+    measure(10000, large);
+    MESSAGE("Serialized load ms for 1k and 10k children ", small, ", ", large);
+    CHECK_LT(large, 30.0 * small + 50.0);
 }

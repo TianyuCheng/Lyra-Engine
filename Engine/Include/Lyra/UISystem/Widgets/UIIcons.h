@@ -3,6 +3,8 @@
 #ifndef LYRA_ENGINE_UISYSTEM_WIDGETS_UI_ICONS_H
 #define LYRA_ENGINE_UISYSTEM_WIDGETS_UI_ICONS_H
 
+#define LYRA_ICON_CLOUD             "\ue2bd"
+#define LYRA_ICON_SPARKLES          "\ue65f"
 #define LYRA_ICON_HOME              "\ue88a"
 #define LYRA_ICON_FILTER            "\uef4f"
 #define LYRA_ICON_FOLDER            "\ue2c7"

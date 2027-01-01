@@ -57,6 +57,7 @@ namespace lyra
         }
 
         auto get_adapters() const -> const Vector<ComponentPersistenceAdapter>& { return adapters; }
+        auto find(entt::id_type hash) const -> const ComponentPersistenceAdapter*;
         bool is_type_handled(entt::id_type type_hash) const;
         bool is_name_persisted(StringView name) const;
 

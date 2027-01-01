@@ -4,6 +4,11 @@
 
 using namespace lyra;
 
+namespace lyra::generated::components
+{
+    void register_scene_fields(ComponentPersistenceRegistry& registry);
+}
+
 template <typename T>
 static ComponentPersistenceAdapter make_persisted_adapter(
     CString name,
@@ -39,6 +44,7 @@ ComponentPersistenceRegistry& ComponentPersistenceRegistry::instance()
 ComponentPersistenceRegistry::ComponentPersistenceRegistry()
 {
     register_builtins();
+    generated::components::register_scene_fields(*this);
 }
 
 void ComponentPersistenceRegistry::register_adapter(ComponentPersistenceAdapter adapter)
@@ -69,6 +75,14 @@ void ComponentPersistenceRegistry::register_transient(CString name, entt::id_typ
         .type_hash = type_hash,
         .policy    = PersistencePolicy::TRANSIENT,
     });
+}
+
+const ComponentPersistenceAdapter* ComponentPersistenceRegistry::find(entt::id_type hash) const
+{
+    for (const auto& adapter : adapters) {
+        if (adapter.type_hash == hash) return &adapter;
+    }
+    return nullptr;
 }
 
 bool ComponentPersistenceRegistry::is_type_handled(entt::id_type type_hash) const
@@ -135,7 +149,23 @@ void ComponentPersistenceRegistry::register_builtins()
     register_transient<NodeName>("NodeName");
     register_transient<Parent>("Parent");
     register_transient<Children>("Children");
-    register_transient<TransformLocal>("TransformLocal");
+    register_adapter(make_persisted_adapter<TransformLocal>(
+        "TransformLocal",
+        [](const World& w, Entity e, SceneAsset::Node& dst) {
+            if (auto local = w.registry.try_get<TransformLocal>(e)) {
+                auto      scale       = glm::scale(Matrix4x4(1.0f), local->scale);
+                Matrix4x4 rotation    = glm::mat4_cast(local->rotation);
+                auto      translation = glm::translate(Matrix4x4(1.0f), local->position);
+                dst.transform         = translation * rotation * scale;
+            }
+        },
+        [](World& w, Entity e, const SceneAsset::Node& src) {
+            (void)w.registry.get_or_emplace<TransformLocal>(e);
+            w.registry.patch<TransformLocal>(e, [&](TransformLocal& local) {
+                decompose_transform(src.transform, local.position, local.rotation, local.scale);
+                local.flags.set(TransformFlag::LOCAL_DIRTY);
+            });
+        }));
     register_transient<TransformWorld>("TransformWorld");
     register_transient<DontDestroyOnLoad>("DontDestroyOnLoad");
 

@@ -233,28 +233,15 @@ SceneNode SceneManager::Impl::spawn_scene_internal(const SceneAsset& scene, cons
         Entity      entity    = world.create(node_name);
         created_nodes[i]      = SceneNode(entity);
 
-        // decompose local transform
-        Vector3    pos;
-        Quaternion rot;
-        Vector3    scl;
-        decompose_transform(src_node.transform, pos, rot, scl);
-
-        // apply SpawnParams offset to root node
-        if (i == scene.root) {
-            pos += params.position;
-            rot = params.rotation * rot;
-            scl *= params.scale;
-        }
-
-        world.registry.patch<TransformLocal>(entity, [&](TransformLocal& local) {
-            local.position = pos;
-            local.rotation = rot;
-            local.scale    = scl;
-            local.flags.set(TransformFlag::LOCAL_DIRTY);
-        });
-
-        // deserialize all persisted components and Disabled<T> tags via centralized registry (D3)
         ComponentPersistenceRegistry::instance().deserialize_entity(world, entity, src_node);
+        if (i == scene.root) {
+            world.registry.patch<TransformLocal>(entity, [&](TransformLocal& local) {
+                local.position += params.position;
+                local.rotation = params.rotation * local.rotation;
+                local.scale *= params.scale;
+                local.flags.set(TransformFlag::LOCAL_DIRTY);
+            });
+        }
 
         // if this node references a model asset prefab, instantiate it as a child
         if (src_node.model.valid()) {
@@ -570,18 +557,10 @@ SceneAsset SceneManager::Impl::serialize() const
             sn.name = "node_" + std::to_string(scene_node_idx);
         }
 
-        // transform
-        if (auto local = world.registry.try_get<TransformLocal>(entity)) {
-            Matrix4x4 scale       = glm::scale(Matrix4x4(1.0f), local->scale);
-            Matrix4x4 rotation    = glm::mat4_cast(local->rotation);
-            Matrix4x4 translation = glm::translate(Matrix4x4(1.0f), local->position);
-            sn.transform          = translation * rotation * scale;
-        }
-
         // serialize all persisted components and Disabled<T> tags via centralized registry (D3)
         ComponentPersistenceRegistry::instance().serialize_entity(world, entity, sn);
 
-        scene.nodes.push_back(sn);
+        scene.nodes.push_back(std::move(sn));
 
         // traverse children
         auto child_idx = tree_node.first_child;
@@ -632,7 +611,8 @@ Result<void> SceneManager::Impl::save(const Path& path)
     SceneAsset scene = serialize();
 
     // Warn before saving if entities carry components that SceneManager does not persist yet.
-    for (const auto& type_name : find_unpersisted_components()) {
+    const auto omissions = find_unpersisted_components();
+    for (const auto& type_name : omissions) {
         spdlog::warn(
             "SceneManager::save('{}'): component type '{}' is not persisted by SceneAsset and will be omitted on save.",
             path.string(),
@@ -689,7 +669,7 @@ Result<void> SceneManager::Impl::save(const Path& path)
         }
     }
 
-    dirty = false;
+    dirty = !omissions.empty();
     return {};
 }
 

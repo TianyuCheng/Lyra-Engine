@@ -106,7 +106,8 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
     ss << "#include <Lyra/Scripting/ScriptTypes.h>\n";
     ss << "#include <Lyra/Scripting/ScriptContext.h>\n";
     ss << "#include <Lyra/Scripting/ScriptRegistry.h>\n";
-    ss << "#include <Lyra/Scripting/Disabled.h>\n\n";
+    ss << "#include <Lyra/Scripting/Disabled.h>\n";
+    ss << "#include <Lyra/UISystem/Widgets/UIFieldInspector.h>\n\n";
 
     // Include original source headers
     ss << "// Annotated source headers\n";
@@ -139,6 +140,11 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
         }
         ss << "\n";
     }
+
+    if (module.module_name == "Components") {
+        ss << "#include <Lyra/Scene/GeneratedPersistence.h>\n";
+    }
+    ss << "#include <Lyra/Scene/ComponentPersistence.h>\n";
 
     // each module gets its own namespace so inline symbols never collide across translation units
     ss << "namespace lyra::generated::" << to_lower_snake(module.module_name) << "\n{\n";
@@ -344,144 +350,37 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
         ss << "        return copied;\n";
         ss << "    }\n\n";
 
-        ss << "    inline bool inspect_fields__" << comp.name << "(World& world, SceneNode node, const InspectHooks* hooks = nullptr)\n    {\n";
-        ss << "        (void)hooks;\n";
-        ss << "        if (!world.any_of<" << comp.name << ">(node)) return false;\n";
-        if (!has_visible_fields) {
-            ss << "        ui::label(\"No editable properties\", ui::StatusRole::Muted);\n";
-            ss << "        return false;\n";
-            ss << "    }\n\n";
-        } else {
-            ss << "        auto& component = world.get_component<" << comp.name << ">(node);\n";
-            ss << "        bool  changed   = false;\n";
-            ss << "        auto  mark_field = [&](uint idx) {\n";
-            ss << "            if (!changed && hooks && hooks->before_change) hooks->before_change(hooks->user);\n";
-            ss << "            changed = true;\n";
-            ss << "            if (hooks && hooks->on_field_changed) hooks->on_field_changed(hooks->user, idx);\n";
-            ss << "        };\n";
-            ss << "        auto  field_label = [&](uint idx, CString base, CString mixed_lbl) -> CString {\n";
-            ss << "            return (hooks && hooks->is_field_mixed && hooks->is_field_mixed(hooks->user, idx)) ? mixed_lbl : base;\n";
-            ss << "        };\n";
-            ss << "        ui::properties([&]() {\n";
-
-            for (size_t fi = 0; fi < visible_fields.size(); ++fi) {
-                const auto& field = *visible_fields[fi];
-
-                std::string indent = "            ";
-                if (!field.condition.empty()) {
-                    ss << indent << "if (component." << field.condition << ") {\n";
-                    indent = "                ";
-                }
-
-                std::string label    = field.label.empty() ? to_display_label(field.name) : field.label;
-                std::string lbl_expr = "field_label(" + std::to_string(fi) + "u, \"" + label + "\", \"" + label + " (—)\")";
-                // Widgets edit a local value. Snapshot the live component only on the first write.
-                ss << indent << "{ auto edited = component." << field.name << ";\n";
-                std::string mark_expr = "mark_field(" + std::to_string(fi) + "u); component." + field.name + " = edited";
-
-                if (ends_with(field.type, "bool") || field.drawer == "toggle") {
-                    ss << indent << "ui::toggle(" << lbl_expr << ", edited, [&](const bool&) { " << mark_expr << "; });\n";
-                } else if (ends_with(field.type, "float") || ends_with(field.type, "double")) {
-                    std::string speed   = field.speed.empty() ? "0.1f" : field.speed;
-                    std::string min_v   = field.min_val.empty() ? "0.0f" : field.min_val;
-                    std::string max_v   = field.max_val.empty() ? "0.0f" : field.max_val;
-                    std::string reset_v = field.reset_val.empty() ? "0.0f" : field.reset_val;
-
-                    ss << indent << "ui::ScalarConfig " << field.name << "_cfg;\n";
-                    ss << indent << field.name << "_cfg.speed = " << speed << ";\n";
-                    ss << indent << field.name << "_cfg.min   = " << min_v << ";\n";
-                    ss << indent << field.name << "_cfg.max   = " << max_v << ";\n";
-                    if (!field.reset_val.empty()) {
-                        ss << indent << field.name << "_cfg.reset = " << reset_v << ";\n";
-                    }
-                    ss << indent << "ui::number(" << lbl_expr << ", edited, [&]() { " << mark_expr << "; }, " << field.name << "_cfg);\n";
-                } else if (ends_with(field.type, "int") || ends_with(field.type, "uint") ||
-                           ends_with(field.type, "uint32_t") || ends_with(field.type, "int32_t")) {
-                    std::string speed = field.speed.empty() ? "1" : field.speed;
-                    std::string min_v = field.min_val.empty() ? "0" : field.min_val;
-                    std::string max_v = field.max_val.empty() ? "0" : field.max_val;
-                    ss << indent << "ui::integer(" << lbl_expr << ", (int&)edited, [&]() { " << mark_expr << "; }, "
-                       << speed << ", " << min_v << ", " << max_v << ");\n";
-                } else if (field.drawer == "color" || field.drawer == "color_picker" ||
-                           to_lower_snake(field.name) == "color" || ends_with(field.type, "Color") || to_lower_snake(label) == "color") {
-                    if (field.drawer == "color_picker") {
-                        ss << indent << "ui::color_picker(" << lbl_expr << ", edited, [&]() { " << mark_expr << "; });\n";
-                    } else {
-                        ss << indent << "ui::color(" << lbl_expr << ", edited, [&]() { " << mark_expr << "; });\n";
-                    }
-                } else if (ends_with(field.type, "Vector3")) {
-                    std::string speed = field.speed.empty() ? "0.1f" : field.speed;
-                    std::string min_v = field.min_val.empty() ? "0.0f" : field.min_val;
-                    std::string max_v = field.max_val.empty() ? "0.0f" : field.max_val;
-                    ss << indent << "ui::VectorConfig " << field.name << "_cfg;\n";
-                    ss << indent << field.name << "_cfg.speed = " << speed << ";\n";
-                    ss << indent << field.name << "_cfg.min   = " << min_v << ";\n";
-                    ss << indent << field.name << "_cfg.max   = " << max_v << ";\n";
-                    if (!field.reset_val.empty()) {
-                        ss << indent << field.name << "_cfg.reset = " << field.reset_val << ";\n";
-                    }
-                    ss << indent << "ui::vec3(" << lbl_expr << ", edited, [&]() { " << mark_expr << "; }, " << field.name << "_cfg);\n";
-                } else if (ends_with(field.type, "Vector2")) {
-                    std::string speed = field.speed.empty() ? "0.1f" : field.speed;
-                    std::string min_v = field.min_val.empty() ? "0.0f" : field.min_val;
-                    std::string max_v = field.max_val.empty() ? "0.0f" : field.max_val;
-                    ss << indent << "ui::VectorConfig " << field.name << "_cfg;\n";
-                    ss << indent << field.name << "_cfg.speed = " << speed << ";\n";
-                    ss << indent << field.name << "_cfg.min   = " << min_v << ";\n";
-                    ss << indent << field.name << "_cfg.max   = " << max_v << ";\n";
-                    if (!field.reset_val.empty()) {
-                        ss << indent << field.name << "_cfg.reset = " << field.reset_val << ";\n";
-                    }
-                    ss << indent << "ui::vec2(" << lbl_expr << ", edited, [&]() { " << mark_expr << "; }, " << field.name << "_cfg);\n";
-                } else if (ends_with(field.type, "Quaternion") || field.drawer == "euler") {
-                    ss << indent << "Vector3 " << field.name << "_euler = glm::degrees(glm::eulerAngles(component." << field.name << "));\n";
-                    ss << indent << "ui::vec3(" << lbl_expr << ", " << field.name << "_euler, [&]() {\n";
-                    ss << indent << "    edited = Quaternion(glm::radians(" << field.name << "_euler));\n";
-                    ss << indent << "    " << mark_expr << ";\n";
-                    ss << indent << "});\n";
-                } else {
-                    ss << indent << "[&](auto& val) {\n";
-                    ss << indent << "    using FieldType = std::decay_t<decltype(val)>;\n";
-                    ss << indent << "    if constexpr (std::is_enum_v<FieldType>) {\n";
-                    ss << indent << "        ui::enumeration<FieldType>(" << lbl_expr << ", val, [&](const FieldType&) { " << mark_expr << "; });\n";
-                    ss << indent << "    } else if constexpr (requires { val.guid; val.valid(); }) {\n";
-                    ss << indent << "        if (hooks && hooks->edit_reference) {\n";
-                    ss << indent << "            UUID ref_type{};\n";
-                    ss << indent << "            if constexpr (requires { FieldType::type; }) {\n";
-                    ss << indent << "                ref_type = FieldType::type;\n";
-                    ss << indent << "            }\n";
-                    ss << indent << "            if (hooks->edit_reference(hooks->user, " << lbl_expr << ", val.guid, ref_type, \"" << field.type << "\")) {\n";
-                    ss << indent << "                " << mark_expr << ";\n";
-                    ss << indent << "            }\n";
-                    ss << indent << "        } else {\n";
-                    ss << indent << "            ui::label(val.valid() ? \"" << label << ": Bound\" : \"" << label << ": None\");\n";
-                    ss << indent << "        }\n";
-                    ss << indent << "    }\n";
-                    ss << indent << "}(edited);\n";
-                }
-
-                ss << indent << "}\n";
-                if (!field.condition.empty()) {
-                    ss << "            }\n";
-                }
-            }
-
-            ss << "        });\n";
-            ss << "        if (changed) {\n";
-            ss << "            world.registry.patch<" << comp.name << ">(node.entity, [](" << comp.name << "&) {});\n";
-            ss << "        }\n";
-            ss << "        return changed;\n";
-            ss << "    }\n\n";
+        ss << "    template <typename Object, typename Visitor>\n";
+        ss << "    inline void visit__" << comp.name << "(Object& object, Visitor&& visit)\n    {\n";
+        for (size_t fi = 0; fi < visible_fields.size(); ++fi) {
+            const auto& field  = *visible_fields[fi];
+            const auto  label  = field.label.empty() ? to_display_label(field.name) : field.label;
+            const bool  color  = field.drawer == "color" || to_lower_snake(field.name) == "color" ||
+                                 ends_with(field.type, "Color") || to_lower_snake(label) == "color";
+            const auto  drawer = field.drawer == "color_picker" ? "PICKER" : color ? "COLOR"
+                                                                                   : "DEFAULT";
+            auto        number = [](const std::string& text, const char* fallback = "0") {
+                return "static_cast<float>(" + (text.empty() ? fallback : text) + ")";
+            };
+            ss << "        visit(ReflectedField{" << fi << "u, \"" << comp.name << ":" << field.name << "\", \""
+               << field.type << "\", \"" << label << "\", \"" << label << " (—)\", FieldDrawer::" << drawer << ", "
+               << number(field.speed, "0.1f") << ", " << number(field.min_val) << ", " << number(field.max_val) << ", "
+               << number(field.reset_val) << ", " << (field.condition.empty() ? "true" : "bool(object." + field.condition + ")")
+               << "}, object." << field.name << ");\n";
         }
-
+        ss << "    }\n\n";
+        ss << "    inline bool inspect_fields__" << comp.name << "(World& world, SceneNode node, const InspectHooks* hooks = nullptr)\n    {\n";
+        ss << "        if (!world.any_of<" << comp.name << ">(node)) return false;\n";
+        ss << "        auto& component = world.get_component<" << comp.name << ">(node);\n";
+        ss << "        bool changed = FieldInspector::draw(hooks, [&](auto& visitor) { visit__" << comp.name << "(component, visitor); }, "
+           << (has_visible_fields ? "true" : "false") << ");\n";
+        ss << "        if (changed) world.registry.patch<" << comp.name << ">(node.entity);\n";
+        ss << "        return changed;\n    }\n\n";
         ss << "    inline bool inspect__" << comp.name << "(World& world, SceneNode node, const InspectHooks* hooks = nullptr)\n    {\n";
         ss << "        if (!world.any_of<" << comp.name << ">(node)) return false;\n";
-        ss << "        bool changed = false;\n";
-        ss << "        ui::section(\"" << title << "\", " << icon << ", [&]() {\n";
-        ss << "            changed = inspect_fields__" << comp.name << "(world, node, hooks);\n";
-        ss << "        });\n";
-        ss << "        return changed;\n";
-        ss << "    }\n\n";
+        ss << "        return FieldInspector::section(\"" << title << "\", " << icon << ", [&]() {\n";
+        ss << "            return inspect_fields__" << comp.name << "(world, node, hooks);\n";
+        ss << "        });\n    }\n\n";
     }
 
     // 4. Component descriptors table
@@ -513,6 +412,7 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
             ss << "            .display_name  = \"" << title << "\",\n";
             ss << "            .category      = \"" << comp.category << "\",\n";
             ss << "            .icon          = " << icon << ",\n";
+            ss << "            .persistence = [] { return ComponentPersistenceRegistry::instance().find(entt::type_id<" << comp.name << ">().hash()); },\n";
             ss << "            .has_component = [](const World& world, SceneNode node) -> bool { return world.any_of<" << comp.name << ">(node); },\n";
             ss << "            .add_component = [](World& world, SceneNode node) -> bool {\n";
             ss << "                if constexpr (std::is_default_constructible_v<" << comp.name << ">) {\n";
@@ -583,6 +483,16 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
             ss << "                }\n";
             ss << "            },\n";
             ss << "            .component_size = sizeof(" << comp.name << "),\n";
+            ss << "            .snapshots_equal = [](const ComponentData& lhs, const ComponentData& rhs) {\n";
+            ss << "                const auto& a = *static_cast<const " << comp.name << "*>(lhs.get());\n";
+            ss << "                const auto& b = *static_cast<const " << comp.name << "*>(rhs.get());\n";
+            ss << "                auto same = [](const auto& x, const auto& y) -> bool {\n";
+            ss << "                    if constexpr (requires { x == y; }) return static_cast<bool>(x == y);\n";
+            ss << "                    return false;\n                };\n";
+            for (const auto& field : comp.fields) {
+                ss << "                if (!same(a." << field.name << ", b." << field.name << ")) return false;\n";
+            }
+            ss << "                return " << (comp.fields.empty() ? "false" : "true") << ";\n            },\n";
             ss << "            .measure_snapshot = [](const ComponentData& data) { return snapshot_bytes(*static_cast<const " << comp.name << "*>(data.get())); },\n";
             ss << "            .track_composition = [](World& w) { w.track_composition<" << comp.name << ">(); },\n";
             ss << "            .supports_before_change = true,\n";
@@ -665,6 +575,16 @@ std::string Generator::generate(const ModuleReflection& module, const std::strin
     ss << "            },\n";
     ss << "        };\n";
     ss << "    }\n\n";
+
+    if (module.module_name == "Components") {
+        ss << "    void register_scene_fields(ComponentPersistenceRegistry& registry)\n    {\n";
+        for (const auto& comp : module.components) {
+            ss << "        register_fields<" << comp.name << ">(registry, [](auto& object, auto visit) {\n";
+            ss << "            visit__" << comp.name << "(object, [&](const ReflectedField& field, auto& value) { visit(field.key, value); });\n";
+            ss << "        }, [] { return \"" << comp.name << "\"; });\n";
+        }
+        ss << "    }\n";
+    }
 
     std::string mod_ns = to_lower_snake(module.module_name);
     ss << "} // namespace lyra::generated::" << mod_ns << "\n\n";
